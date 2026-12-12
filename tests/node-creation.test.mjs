@@ -14,7 +14,7 @@ function creator(t,initial,{stage='scene',selected='root',time=.4,hooks={}}={}){
   let project=initial,html='',title='',closed=0,sceneRequests=0;
   const state={selected,stage,time,tree:'bones',animation:initial.animations[0].id};
   function element(id,attrs=''){
-    const flags=new Set(),el={id,value:attrs.match(/\bvalue="([^"]*)"/)?.[1]||'',files:[],hidden:/\bhidden\b/.test(attrs),disabled:/\bdisabled\b/.test(attrs),dataset:{},style:{},tabIndex:0,textContent:'',className:'',
+    const flags=new Set(),el={id,value:attrs.match(/\bvalue="([^"]*)"/)?.[1]||'',hidden:/\bhidden\b/.test(attrs),disabled:/\bdisabled\b/.test(attrs),dataset:{},style:{},tabIndex:0,textContent:'',className:'',
       classList:{add(...names){names.forEach(n=>flags.add(n));},toggle(name,on){if(on===undefined)on=!flags.has(name);on?flags.add(name):flags.delete(name);},contains:name=>flags.has(name)},
       get valueAsNumber(){return this.value===''?NaN:Number(this.value);},
       setAttribute(name,value){this[name]=value;},focus(){controls.focused=id;},closest(){return modalElement;},
@@ -64,8 +64,11 @@ test('creator defaults to Node without spatial inputs and keeps the selected par
   const p=scene();addNode(p,'anchor','root','武器挂点','weapon',210,140);
   const h=creator(t,p,{stage:'rig',selected:'weapon'});h.desk.nodeDialog();
   assert.equal(h.title,'添加节点');assert.equal(h.controls.get('an-kind').value,'node');
-  assert.equal(h.controls.get('an-parent').value,'weapon');assert.equal(h.controls.get('an-typeClass').textContent,'Node');
-  assert.equal(h.controls.get('an-typeList').children.length,7);assert.equal(h.controls.get('an-position').hidden,true);
+  assert.equal(h.controls.focused,'an-typeSearch');
+  assert.equal(h.controls.get('an-typeList').children.length,7);
+  assert.ok(h.html.indexOf('an-label')>h.html.indexOf('an-typeList'));
+  assert.deepEqual([...h.html.matchAll(/<input\b[^>]* id="([^"]+)"/g)].map(match=>match[1]),['an-typeSearch','an-kind','an-label']);
+  assert.doesNotMatch(h.html,/<select|<details|高级设置|位置 X|贴图|节点 ID/);
   h.controls.get('an-label').value='武器分组';await h.controls.get('an-ok').click();
   const n=h.project.bones.at(-1);assert.equal(n.kind,'node');assert.equal(n.name,'武器分组');assert.equal(n.parent,'weapon');
   assert.equal(Object.hasOwn(n,'x'),false);assert.equal(Object.hasOwn(n,'y'),false);assert.equal(h.state.selected,n.id);assert.equal(h.state.stage,'rig');
@@ -80,13 +83,24 @@ test('ordinary desk focus preserves the active workspace while explicit animatio
   h.desk.focus('weapon','animate');assert.equal(h.state.stage,'animate');
 });
 
-test('Node2D is an explicit spatial choice with coordinates and its declared Node parent type',async t=>{
-  const h=creator(t,scene());h.desk.nodeDialog();
+test('Node2D starts at a spatial parent position and defaults its name from the type',async t=>{
+  const p=scene();addNode(p,'group','root','前景','foreground',120,75);
+  const h=creator(t,p,{selected:'foreground'});h.desk.nodeDialog();
   await h.controls.get('an-type-group').click();
-  assert.equal(h.controls.get('an-position').hidden,false);assert.equal(h.controls.get('an-x').disabled,false);
   assert.match(h.controls.get('an-typeClass').title,/Node/);
-  h.controls.get('an-x').value='120';h.controls.get('an-y').value='75';await h.controls.get('an-ok').click();
-  const node=h.project.bones.at(-1);assert.equal(node.kind,'group');assert.equal(node.x,120);assert.equal(node.y,75);
+  await h.controls.get('an-ok').click();
+  const node=h.project.bones.at(-1);assert.equal(node.kind,'group');assert.equal(node.name,'Node2D');assert.equal(node.parent,'foreground');assert.equal(node.x,120);assert.equal(node.y,75);
+});
+
+test('without a selection, creation through the name field uses the actual scene root',async t=>{
+  const p=scene();addNode(p,'anchor','root','Marker','marker',250,300);p.bones.reverse();
+  const h=creator(t,p,{selected:null});h.desk.nodeDialog('group');
+  const name=h.controls.get('an-label');name.value='灯';
+  name.onkeydown({key:'Enter',isComposing:true,preventDefault(){}});
+  assert.equal(h.commits.length,0);
+  name.onkeydown({key:'Enter',preventDefault(){}});
+  const node=h.project.bones.at(-1);
+  assert.deepEqual([node.name,node.parent,node.x,node.y],['灯','root',0,0]);
 });
 
 test('new-preset and save-branch commands delegate to the project host without exporting or mutating',async t=>{
@@ -111,23 +125,20 @@ test('choosing particle or trail creates the requested node and a visible effect
 
 test('Sprite2D can be created before choosing an image, with an editable attachment and loaded texture transaction',async t=>{
   const h=creator(t,scene(),{stage:'scene'});h.desk.nodeDialog('sprite');
-  assert.equal(h.controls.get('an-choose').hidden,false);assert.equal(h.controls.get('an-other').hidden,false);
-  h.controls.get('an-label').value='待指定贴图';h.controls.get('an-id').value='empty_sprite';
+  h.controls.get('an-label').value='待指定贴图';
   await h.controls.get('an-ok').click();
   const n=h.project.bones.at(-1),layer=h.project.layers.at(-1),texture=h.project.textures[layer.texture];
-  assert.equal(n.kind,'sprite');assert.equal(n.id,'empty_sprite');assert.equal(n.name,'待指定贴图');assert.equal(layer.bone,n.id);
+  assert.equal(n.kind,'sprite');assert.equal(n.id,'sprite');assert.equal(n.name,'待指定贴图');assert.equal(layer.bone,n.id);
   assert.equal(layer.width,64);assert.equal(layer.height,64);assert.equal(layer.rect.width,1);assert.equal(texture.src,EMPTY);
   assert.equal(texture.placeholder,true);
   assert.equal(h.state.selectedLayer,layer.id);assert.equal(h.state.stage,'scene');assert.equal(h.closed,1);
-  assert.match(h.messages.at(-1).message,/指定贴图/);assert.deepEqual(validateProject(h.project),[]);
+  assert.deepEqual(h.messages,[]);assert.deepEqual(validateProject(h.project),[]);
 });
 
 test('image imports create one node per file at the selected parent without changing tool context',async t=>{
   const p=scene();addNode(p,'group','root','前景','foreground',600,200);
-  const h=creator(t,p,{stage:'rig',selected:'foreground'});h.desk.nodeDialog('sprite');
-  const files=h.controls.get('an-files');files.files=[{name:'weapon.png'},{name:'spark.webp'}];files.onchange();
-  assert.equal(h.controls.get('an-other').hidden,true);assert.equal(h.controls.get('an-id').disabled,true);
-  await h.controls.get('an-ok').click();
+  const h=creator(t,p,{stage:'rig',selected:'foreground'});h.desk.nodeDialog();
+  await h.desk.addImages([{name:'weapon.png'},{name:'spark.webp'}],'foreground',600,200,h.controls.get('treeList'));
   assert.deepEqual(h.project.bones.slice(-2).map(n=>[n.name,n.kind,n.parent,n.x,n.y]),[['weapon','sprite','foreground',600,200],['spark','sprite','foreground',600,200]]);
   assert.equal(h.state.stage,'rig');assert.equal(h.messages.length,0);
 });
@@ -164,16 +175,19 @@ test('creator does not silently change a read-only selected parent and blocks lo
   const p=scene();addNode(p,'group','root','实例','instance',400,300);
   const child=addNode(p,'anchor','instance','源场景挂点','inherited',400,300);child.instanceOwner='instance';
   const h=creator(t,p,{selected:'inherited'});h.desk.nodeDialog();
-  assert.equal(h.controls.get('an-parent').value,'inherited');assert.equal(h.controls.get('an-ok').disabled,true);
+  assert.equal(h.controls.get('an-ok').disabled,true);
   assert.match(h.controls.get('an-unavailableText').textContent,/只读内容/);
-  h.controls.get('an-parent').value='root';h.controls.get('an-parent').onchange();assert.equal(h.controls.get('an-ok').disabled,false);
+  await h.controls.get('an-ok').click();assert.equal(h.commits.length,0);
+  h.state.selected='instance';h.desk.nodeDialog();assert.equal(h.controls.get('an-ok').disabled,false);
   p.bones[0].locked=true;
-  assert.equal(nodeCreationSupport(p,'group','instance').allowed,false);
-  assert.match(nodeCreationSupport(p,'group','instance').reason,/上级已锁定/);
+  h.desk.nodeDialog('group');assert.equal(h.controls.get('an-ok').disabled,true);
+  assert.match(h.controls.get('an-unavailableText').textContent,/上级已锁定/);
 });
 
 test('search and keyboard navigation choose node types without creating until Enter',async t=>{
   const h=creator(t,scene());h.desk.nodeDialog();
+  const noMatch=h.controls.get('an-typeSearch');noMatch.value='不存在';noMatch.oninput();
+  assert.equal(h.controls.get('an-ok').disabled,true);
   const search=h.controls.get('an-typeSearch');search.value='Bone2D';search.oninput();
   assert.equal(h.controls.get('an-kind').value,'bone');assert.equal(h.controls.get('an-typeList').children.length,1);
   assert.equal(h.project.bones.length,1);

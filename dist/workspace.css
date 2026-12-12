@@ -1,10 +1,15 @@
 /* Docked editor chrome. Scene content and exported assets never contain layout. */
 #app {
   --ws-left:230px;--ws-right:300px;--ws-bottom:280px;--ws-project:320px;
-  --ws-head:48px;--ws-nav:40px;--ws-foot:22px;
+  --ws-head:48px;--ws-foot:22px;
   min-height:0;
 }
-#app.ws-docked {grid-template-rows:var(--ws-head) var(--ws-nav) minmax(0,1fr) var(--ws-foot)}
+#app.ws-docked {
+  grid-template: "header" var(--ws-head) "editor" minmax(0,1fr) "status" var(--ws-foot) / minmax(0,1fr);
+}
+#app.ws-docked>.app-header {grid-area:header}
+#app.ws-docked>.editor-grid {grid-area:editor}
+#app.ws-docked>.status-bar {grid-area:status}
 #app.ws-docked .app-header {padding-inline:16px;gap:14px}
 #app.ws-docked .brand-name {font-size:17px}
 #app.ws-docked .brand-mark {width:27px;height:27px}
@@ -86,9 +91,7 @@
 #app.ws-docked .right-tabs button {min-height:34px;font-size:12px}
 #app.ws-docked .right-tabs .ai-tab-dot {display:none}
 #app.ws-docked .viewport-header {min-height:40px;height:40px;padding-inline:9px;gap:5px;overflow:auto hidden;scrollbar-width:thin}
-#app.ws-docked .viewport-heading {min-width:32px;flex-shrink:1}
 #app.ws-docked .tool-bar,#app.ws-docked .view-switches {flex-shrink:0}
-#app.ws-docked .viewport-dimension {font-size:9px;color:#9ba3ad}
 #app.ws-docked .tool-bar .icon-btn {width:29px;height:29px}
 #app.ws-docked .canvas-info {font-size:11px;color:#a5a6a8;bottom:14px}
 #app.ws-docked .canvas-corner-label {color:#858b94;font-size:9px}
@@ -155,7 +158,7 @@
 #app.ws-focused .ws-exit {display:inline-flex}
 #app.ws-focused #stageCanvas:focus-visible {outline:none}
 
-@container (max-width:850px) {
+@container (max-width:670px) {
   #timelinePanel .timeline-header {gap:4px 8px}
   #timelinePanel .animation-picker {flex:1}
   #timelinePanel .timeline-actions {order:3;width:100%;justify-content:flex-end}
@@ -168,7 +171,6 @@
   #timelinePanel .timeline-header {max-height:132px;overflow:auto}
   #timelinePanel .timeline-actions .btn>span:last-child {display:inline}
   #timelinePanel .timeline-actions .segmented {display:flex}
-  .viewport-header .viewport-heading>#stageLabel {display:none}
   .viewport-header .review-button {display:none}
 }
 @media(max-width:1250px) {
@@ -177,7 +179,6 @@
   #app.ws-docked .stage-tabs button {padding-inline:12px}
   #app.ws-docked .workspace-bar {gap:4px;padding-inline:8px}
   #app.ws-docked #sceneCheckBtn>span:last-child {display:none}
-  #app.ws-docked .ws-timeline-toggle {display:none}
 }
 @media(min-width:761px) {
   #app.ws-docked .mobile-panel-button {display:none}
@@ -188,12 +189,15 @@
   #app.ws-docked .ws-toolbar-button {padding-inline:5px}
 }
 @media(max-width:760px) {
-  #app {--ws-head:44px;--ws-nav:36px}
+  #app {--ws-head:44px}
   #app.ws-docked .editor-grid {grid-template-columns:0 minmax(0,1fr) 0;gap:3px}
-  #app.ws-docked .ws-zone-left,#app.ws-docked .ws-zone-right {display:none;position:absolute;top:0;bottom:calc(var(--ws-bottom) + 3px);width:min(310px,calc(100vw - 42px));z-index:25;box-shadow:0 8px 35px #0009}
+  #app.ws-docked :is(.ws-zone-left,.ws-zone-right) {
+    display:none;position:absolute;grid-area:1 / 1 / 2 / -1;top:65px;bottom:0;
+    width:min(310px,calc(100vw - 42px));z-index:25;box-shadow:0 8px 35px #0009;
+  }
   #app.ws-docked .ws-zone-left {left:0}
   #app.ws-docked .ws-zone-right {right:0}
-  #app.ws-docked .ws-zone:has(.side-panel.open),#app.ws-docked .ws-zone.ws-mobile-open {display:flex}
+  #app.ws-docked .ws-zone.ws-mobile-open {display:flex}
   #app.ws-docked .ws-grip-left,#app.ws-docked .ws-grip-right {display:none}
   #app.ws-docked .ws-lower {grid-template-columns:minmax(180px,var(--ws-project)) minmax(0,1fr)}
   #app.ws-docked .workspace-note .ws-toolbar-button>span {display:none}
@@ -208,12 +212,11 @@
   #app.ws-docked .header-history {display:none}
   #app.ws-docked .header-actions .btn {padding-inline:7px}
   #app.ws-docked .header-actions .shelf-button {display:none}
-  #app.ws-docked .viewport-heading {min-width:24px}
   #app.ws-maximized .ws-zone.is-maximized {position:relative;inset:auto;display:flex;width:100%;height:100%}
   #app.ws-maximized .ws-zone:not(.is-maximized) {display:none}
 }
 @media(max-height:620px) {
-  #app {--ws-head:42px;--ws-nav:34px;--ws-foot:20px}
+  #app {--ws-head:42px;--ws-foot:20px}
   #app.ws-docked .viewport-header {min-height:34px;height:34px}
   #app.ws-docked .canvas-info {display:none}
   .ws-tabstrip {height:28px;min-height:28px}

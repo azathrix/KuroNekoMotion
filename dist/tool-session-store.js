@@ -75,11 +75,33 @@ function createParticlesSession() {
   };
 }
 
+function createTransitionSession() {
+  return {
+    fromClipId: null,
+    toClipId: null,
+    fromAppearance: '',
+    toAppearance: '',
+    mode: 'crossfade', // 'direct' | 'crossfade' | 'inertial'
+    duration: 0.24,
+    attachmentMode: 'crossfade', // 'discrete' | 'crossfade'
+    swapThreshold: 0.5,
+    unauthoredPolicy: 'preserve', // 'preserve' | 'settle-rest'
+    scrubProgress: 0.5,
+    previewActive: false,
+    overlayEnabled: false,
+    overlayClipId: null,
+    overlayMode: 'additive', // 'additive' | 'override'
+    overlayWeight: 100,
+    maskRootBoneId: ''
+  };
+}
+
 const factories = {
   skeleton: createSkeletonSession,
   skin: createSkinSession,
   cut: createCutSession,
-  particles: createParticlesSession
+  particles: createParticlesSession,
+  transition: createTransitionSession
 };
 
 function hasNonEmptyMask(mask) {

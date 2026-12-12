@@ -362,62 +362,57 @@ export function assetDesk(api){
   }
   function nodeDialog(defaultKind='node'){
     const p=project();if(!isPresetProject(p))return toast('请打开有效的当前格式预设。',true);
-    const b=current(),stage=state.stage,initial=nodeTypeCatalog.some(t=>t.kind===defaultKind)?defaultKind:'node';
-    const parentOptions=p.bones.map(n=>`<option value="${esc(n.id)}" ${n.id===b.id?'selected':''} ${n.instanceOwner?'disabled':''}>${esc(n.name)}${n.instanceOwner?' · 引用内容（只读）':''}</option>`).join('');
+    const parent=nodeOf(p,state.selected)||presetRoot(p);
+    const parentId=parent.id,x=isSpatialNode(parent)?parent.x:0,y=isSpatialNode(parent)?parent.y:0;
+    const stage=state.stage,initial=nodeTypeCatalog.some(t=>t.kind===defaultKind)?defaultKind:'node';
+    const selectCreated=id=>{
+      focus(id,stage);
+      $('treeList').querySelector('.primary-selection')?.focus({preventScroll:true});
+    };
     show('添加节点',`<div id="an-nodeEditor" class="an-node-creator">
-      <p class="an-create-intro">Node 组织层级；Node2D 提供二维变换。图片、骨骼、挂点、粒子和光带继承 Node2D。</p>
       <div class="an-node-layout"><div class="an-node-browser">
-        <label class="an-node-search">${icon('search',16)}<input id="an-typeSearch" type="search" placeholder="搜索节点，如图片、Bone2D…" aria-label="搜索节点类型" autocomplete="off"></label>
+        <label class="an-node-search">${icon('search',15)}<input id="an-typeSearch" type="search" placeholder="搜索节点类型…" aria-label="搜索节点类型" autocomplete="off"></label>
         <div id="an-typeList" class="an-type-list" role="listbox" aria-label="节点类型"></div>
-        <p class="an-node-keyhint">↑ ↓ 选择类型 · Enter 创建</p>
       </div><div class="an-node-config">
         <input id="an-kind" type="hidden" value="${initial}">
         <div class="an-type-heading"><span id="an-typeIcon" class="an-type-icon"></span><div><h3 id="an-typeName"></h3><span id="an-typeClass"></span></div></div>
         <p id="an-desc" class="an-type-description"></p>
-        ${pick('parent','父节点',parentOptions)}
         <div id="an-unavailable" class="an-node-unavailable" role="status" hidden><p id="an-unavailableText"></p></div>
-        <div id="an-choose" hidden><label class="field"><span>贴图 <small>可选，创建后也能指定</small></span><input type="file" accept="image/png,image/jpeg,image/webp" id="an-files" multiple></label><p id="an-filesHint" class="help-text">不选文件会创建空图片节点；导入多张图片会分别创建节点。</p></div>
-        <div id="an-other">${textField('label','节点名称','','maxlength="64" placeholder="默认使用节点类型"')}</div>
-        <div id="an-position" class="property-grid">${num('x','节点位置 X',b.x??p.canvas.width/2)}${num('y','节点位置 Y',b.y??p.canvas.height/2)}</div>
-        <details class="an-node-advanced"><summary>高级设置</summary>${textField('id','节点 ID','','maxlength="60" placeholder="自动生成，游戏端可通过此 ID 访问"')}<p class="help-text">ID 是节点在工程中的稳定标识；导入文件时根据每张图片自动生成。</p></details>
-      </div></div></div>`,'创建节点',async el=>{
+      </div></div>
+      <div class="an-node-bottom-bar">
+        <label class="an-bottom-name-field"><span>节点名称</span><input class="input" id="an-label" maxlength="64" autocomplete="off"></label>
+      </div></div>`,'创建',async el=>{
       if(project()!==p)throw Error('工程已改变，请重新打开添加节点窗口。');
-      const kind=value('kind'),parent=value('parent'),x=number('x'),y=number('y'),support=nodeCreationSupport(p,kind,parent);
+      const kind=value('kind'),support=nodeCreationSupport(p,kind,parentId);
       if(!support.allowed)throw Error(support.reason);
-      if(kind!=='node'&&![x,y].every(Number.isFinite))throw Error('请填写有效的节点位置。');
-      const name=value('label'),key=value('id').trim();
+      const name=value('label').trim();
       if(kind==='sprite'){
-        const files=[...(field('files').files||[])];
-        if(files.length){await addImages(files,parent,x,y,el);return;}
         const next=structuredClone(p),context=api.captureContext();
-        const id=addEmptyImageNode(next,parent,name,key,x,y,transparent()).id;
-        if(await recordNew(next,context,el,'添加图片节点')){focus(id,stage);toast('已添加空图片节点 · 可在检查器指定贴图');}
+        const id=addEmptyImageNode(next,parentId,name,'',x,y,transparent()).id;
+        if(await recordNew(next,context,el,'添加图片节点'))selectCreated(id);
         return;
       }
       let id;
       if(commit('添加'+nodeNames[kind],next=>{
-        id=addNode(next,kind,parent,name,key,x,y).id;
+        id=addNode(next,kind,parentId,name,'',x,y).id;
         if(kind==='emitter'||kind==='trail'){
           const a=next.animations.find(a=>a.id===animation().id);
           if(a)(a.effects??={})[id]=[{start:state.time>=a.duration?0:state.time,end:a.duration}];
         }
-      })){closeDialog();focus(id,stage);}
+      })){closeDialog();selectCreated(id);}
     });
     field('nodeEditor').closest?.('.modal')?.classList.add('an-node-dialog');
     let visibleTypes=[];const foldedTypes=new Set();
     const sync=()=>{
-      const kind=value('kind'),type=nodeTypeCatalog.find(t=>t.kind===kind),support=nodeCreationSupport(p,kind,value('parent'));
+      const kind=value('kind'),type=nodeTypeCatalog.find(t=>t.kind===kind),support=nodeCreationSupport(p,kind,parentId);
       const chain=nodeInheritanceChain(kind);
-      field('typeName').textContent=type.name;field('typeClass').textContent=type.className;
-      field('typeClass').title=chain.length>1?'继承 '+chain.slice(1).join(' ◁ '):'基础节点';
-      field('typeIcon').innerHTML=icon(nodeIcons[kind],22);field('typeIcon').className='an-type-icon an-'+kind;
+      field('typeName').textContent=type.className+' · '+type.name;field('typeClass').textContent=chain.length>1?'继承：'+chain.slice(1).join(' ◁ '):'基础节点';
+      field('typeClass').title=field('typeClass').textContent;
+      field('typeIcon').innerHTML=icon(nodeIcons[kind],20);field('typeIcon').className='an-type-icon an-'+kind;
       field('desc').textContent=type.description;
-      field('choose').hidden=kind!=='sprite';
-      field('position').hidden=kind==='node';field('x').disabled=kind==='node';field('y').disabled=kind==='node';
-      const imported=kind==='sprite'&&(field('files').files?.length||0)>0;
-      field('other').hidden=imported;field('id').disabled=imported;
+      field('label').placeholder=type.className;
       field('unavailable').hidden=support.allowed;field('unavailableText').textContent=support.reason;
-      field('ok').disabled=!support.allowed;field('ok').textContent=imported?'导入图片节点':'创建 '+type.className;
+      field('ok').disabled=!support.allowed||!visibleTypes.length;
       field('typeList').querySelectorAll('[data-node-kind]').forEach(el=>{
         const active=el.dataset.nodeKind===kind;el.classList.toggle('selected',active);el.setAttribute('aria-selected',String(active));el.tabIndex=active?0:-1;
       });
@@ -434,8 +429,13 @@ export function assetDesk(api){
           if(fold?.dataset?.typeFold){e.stopPropagation?.();const k=fold.dataset.typeFold;foldedTypes.has(k)?foldedTypes.delete(k):foldedTypes.add(k);renderTypes();return;}
           choose(el.dataset.nodeKind);
         };
-        el.ondblclick=()=>{choose(el.dataset.nodeKind);if(!field('ok').disabled)field('ok').click();};
+        el.ondblclick=e=>{
+          if(e.target.closest('[data-type-fold]'))return;
+          choose(el.dataset.nodeKind);
+          if(!field('ok').disabled)field('ok').click();
+        };
         el.onkeydown=e=>{
+          if(e.isComposing)return;
           if(e.key==='ArrowDown'||e.key==='ArrowUp'){
             e.preventDefault();const i=visibleTypes.findIndex(t=>t.kind===el.dataset.nodeKind),next=visibleTypes[(i+(e.key==='ArrowDown'?1:-1)+visibleTypes.length)%visibleTypes.length];
             choose(next.kind);field('type-'+next.kind)?.focus();
@@ -444,14 +444,13 @@ export function assetDesk(api){
       });
       sync();
     };
-    field('kind').onchange=sync;
     field('typeSearch').oninput=renderTypes;
     field('typeSearch').onkeydown=e=>{
+      if(e.isComposing)return;
       if(e.key==='ArrowDown'&&visibleTypes.length){e.preventDefault();choose(visibleTypes[0].kind);field('type-'+visibleTypes[0].kind)?.focus();}
       else if(e.key==='Enter'&&visibleTypes.length){e.preventDefault();if(!field('ok').disabled)field('ok').click();}
     };
-    field('parent').onchange=()=>{const n=nodeOf(p,value('parent'));if(n){field('x').value=n.x??p.canvas.width/2;field('y').value=n.y??p.canvas.height/2;}sync();};
-    field('files').onchange=()=>{const count=field('files').files?.length||0;field('filesHint').textContent=count?'已选择 '+count+' 张图片；分别使用文件名创建节点。':'不选文件会创建空图片节点；导入多张图片会分别创建节点。';sync();};
+    field('label').onkeydown=e=>{if(!e.isComposing&&e.key==='Enter'&&!field('ok').disabled){e.preventDefault();field('ok').click();}};
     renderTypes();field('typeSearch').focus();
   }
   async function addImages(files,parent,x,y,el){

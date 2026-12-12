@@ -6,6 +6,7 @@ import {makeSkin,resizeSkin,gradientSkin,paintSkin} from './skin-weights.js';
 import {rasterLayer,splitLayerByMask} from './source-layers.js';
 import {flood,maskBounds,edge,segmentStroke,polygonMask} from './mask-tools.js';
 import {EDGE_PADDING,nearestEdge,extendEdge,repairEdges} from './edge-repair.js';
+import {checkTransitionCompatibility,resolveLayerVisualState} from './animation-blend.js';
 
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=value=>Number.isFinite(value)?String(Math.round(value*100)/100):'0';
@@ -1739,6 +1740,288 @@ export function createParticlesDesk({
     if(fxHost&&activeFx&&clip&&fxDesk&&!isInstanceChild(activeFx)){
       fxDesk.bindPanel(fxHost,activeFx,clip);
     }
+  }
+
+  render();
+  return {render};
+}
+
+/**
+ * Always-openable dockable Optional Transitions, Masks & Additive Motion Desk (#transitionPanel).
+ * No mandatory state graph: clips switch directly by default and opt into sparse transitions,
+ * discrete/crossfade attachment swaps, branch masks, or additive overlays on demand.
+ */
+export function createTransitionDesk({
+  host,getContext,sessionStore,onPreviewChange,onTriggerTransition,commit,canEdit=()=>true
+}){
+  if(!host)throw Error('过渡面板缺少宿主容器。');
+  host.classList.add('specialist-desk','transition-desk');
+  let signature='';
+
+  function render(){
+    const ctx=getContext(),project=ctx.project;
+    if(!project){host.innerHTML='';return;}
+    const session=sessionStore?.getSession(ctx.documentId,'transition')||{
+      fromClipId:null,toClipId:null,fromAppearance:'',toAppearance:'',mode:'crossfade',duration:.24,
+      attachmentMode:'crossfade',swapThreshold:.5,unauthoredPolicy:'preserve',scrubProgress:.5,
+      previewActive:false,overlayEnabled:false,overlayClipId:null,overlayMode:'additive',overlayWeight:100,maskRootBoneId:''
+    };
+    const writable=canEdit();
+    const clips=project.animations||[];
+    if(!clips.some(c=>c.id===session.fromClipId))session.fromClipId=ctx.animationId||clips[0]?.id||null;
+    if(!clips.some(c=>c.id===session.toClipId))session.toClipId=clips.find(c=>c.id!==session.fromClipId)?.id||clips[0]?.id||null;
+    if(!clips.some(c=>c.id===session.overlayClipId))session.overlayClipId=clips.find(c=>c.id!==ctx.animationId)?.id||clips[0]?.id||null;
+
+    const spatialBones=(project.bones||[]).filter(b=>isSpatialNode(b)&&!isInstanceChild(b));
+    if(session.maskRootBoneId&&!spatialBones.some(b=>b.id===session.maskRootBoneId))session.maskRootBoneId='';
+
+    const currentClip=clips.find(c=>c.id===ctx.animationId)||clips[0];
+    const appearances=Object.entries(project.appearances||{normal:{name:'常态'}});
+    const localLayers=(project.layers||[]).filter(l=>!l.carrier&&!isInstanceChild(l));
+
+    const compat=(session.fromClipId&&session.toClipId)?checkTransitionCompatibility(
+      project,session.fromClipId,project,session.toClipId,{
+        fromAppearance:session.fromAppearance||null,
+        toAppearance:session.toAppearance||null,
+        mask:session.maskRootBoneId?{rootBoneId:session.maskRootBoneId}:null
+      }
+    ):{compatible:true,swappedAttachments:[],incompatibleMeshes:[],warnings:[]};
+
+    const nextSig=JSON.stringify([
+      ctx.documentId,ctx.revision,ctx.animationId,writable,
+      session.fromClipId,session.toClipId,session.fromAppearance,session.toAppearance,
+      session.mode,session.duration,session.attachmentMode,session.swapThreshold,session.unauthoredPolicy,
+      session.previewActive,session.overlayEnabled,session.overlayClipId,session.overlayMode,session.overlayWeight,session.maskRootBoneId,
+      clips.map(c=>[c.id,c.name,c.appearance,c.layerSwaps]),
+      spatialBones.map(b=>[b.id,b.name]),
+      localLayers.map(l=>[l.id,l.name,l.visible,l.texture]),
+      compat.warnings
+    ]);
+    if(nextSig===signature&&host.contains?.(host.ownerDocument?.activeElement))return;
+    signature=nextSig;
+
+    host.innerHTML=`
+      <div class="sd-header">
+        <div>
+          <strong>过渡与叠加</strong>
+          <span>无需状态机 · 按需稀疏混合与部件换图</span>
+        </div>
+        <div class="sd-header-actions">
+          <button type="button" class="btn ${session.previewActive?'primary':'secondary'} small" data-tr-action="play-transition">▶ 试播切换</button>
+        </div>
+      </div>
+
+      <section class="sd-section">
+        <div class="sd-section-title">1. 可选动作切换（无状态图要求）</div>
+        <div class="sd-grid">
+          <label class="field">
+            <span>起始动作 (From)</span>
+            <select class="input" data-tr-from>
+              ${clips.map(c=>`<option value="${esc(c.id)}" ${c.id===session.fromClipId?'selected':''}>${esc(c.name)}</option>`).join('')}
+            </select>
+          </label>
+          <label class="field">
+            <span>目标动作 (To)</span>
+            <select class="input" data-tr-to>
+              ${clips.map(c=>`<option value="${esc(c.id)}" ${c.id===session.toClipId?'selected':''}>${esc(c.name)}</option>`).join('')}
+            </select>
+          </label>
+        </div>
+
+        <div class="sd-grid">
+          <label class="field">
+            <span>起始外观（可选）</span>
+            <select class="input" data-tr-app-from>
+              <option value="">跟随动作/场景</option>
+              ${appearances.map(([id,a])=>`<option value="${esc(id)}" ${id===session.fromAppearance?'selected':''}>${esc(a.name||id)}</option>`).join('')}
+            </select>
+          </label>
+          <label class="field">
+            <span>目标外观（可选）</span>
+            <select class="input" data-tr-app-to>
+              <option value="">跟随动作/场景</option>
+              ${appearances.map(([id,a])=>`<option value="${esc(id)}" ${id===session.toAppearance?'selected':''}>${esc(a.name||id)}</option>`).join('')}
+            </select>
+          </label>
+        </div>
+
+        <div class="sd-grid">
+          <label class="field">
+            <span>骨骼过渡方式</span>
+            <select class="input" data-tr-mode>
+              <option value="direct" ${session.mode==='direct'?'selected':''}>直接切换 (0s 硬切)</option>
+              <option value="crossfade" ${session.mode==='crossfade'?'selected':''}>稀疏交叉混合</option>
+              <option value="inertial" ${session.mode==='inertial'?'selected':''}>惯性连续衔接</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>过渡时长 (s)</span>
+            <input class="input" type="number" min="0" max="2" step="0.02" data-tr-duration value="${fmt(session.duration)}" ${session.mode==='direct'?'disabled':''}>
+          </label>
+        </div>
+
+        <div class="sd-grid">
+          <label class="field">
+            <span>换图 / 异构网格处理</span>
+            <select class="input" data-tr-attach-mode>
+              <option value="discrete" ${session.attachmentMode==='discrete'?'selected':''}>离散切换（不插值异图）</option>
+              <option value="crossfade" ${session.attachmentMode==='crossfade'?'selected':''}>双图交叉淡入淡出</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>未制作轨道策略</span>
+            <select class="input" data-tr-unauthored>
+              <option value="preserve" ${session.unauthoredPolicy==='preserve'?'selected':''}>保留原轨道（不覆盖）</option>
+              <option value="settle-rest" ${session.unauthoredPolicy==='settle-rest'?'selected':''}>平滑回归初始姿势</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="sd-compat-box ${compat.warnings.length?'is-warn':'is-ok'}" role="status">
+          ${compat.warnings.length
+            ?`<strong>${icon('sparkles',13)}兼容性提示（${compat.warnings.length}）</strong><ul>${compat.warnings.map(w=>`<li>${esc(w)}</li>`).join('')}</ul>`
+            :`<span>✓ 骨骼与网格拓扑完全兼容，可直接平滑混合</span>`}
+        </div>
+
+        <label class="field">
+          <span>手动拖动检查过渡进度（${Math.round(session.scrubProgress*100)}%）</span>
+          <input type="range" min="0" max="100" value="${Math.round(session.scrubProgress*100)}" data-tr-scrub>
+        </label>
+      </section>
+
+      <section class="sd-section">
+        <div class="sd-section-title-row">
+          <span class="sd-section-title">2. 局部遮罩与叠加动作（呼吸 / 上半身叠加）</span>
+          <label class="sc-tick" style="margin:0"><input type="checkbox" data-tr-overlay-on ${session.overlayEnabled?'checked':''}> 实时预览</label>
+        </div>
+        <div class="sd-grid">
+          <label class="field">
+            <span>叠加源动作</span>
+            <select class="input" data-tr-overlay-clip>
+              ${clips.map(c=>`<option value="${esc(c.id)}" ${c.id===session.overlayClipId?'selected':''}>${esc(c.name)}</option>`).join('')}
+            </select>
+          </label>
+          <label class="field">
+            <span>混合模式</span>
+            <select class="input" data-tr-overlay-mode>
+              <option value="additive" ${session.overlayMode==='additive'?'selected':''}>叠加增量 (Additive)</option>
+              <option value="override" ${session.overlayMode==='override'?'selected':''}>局部稀疏覆盖</option>
+            </select>
+          </label>
+        </div>
+        <div class="sd-grid">
+          <label class="field">
+            <span>遮罩起始骨骼分支</span>
+            <select class="input" data-tr-mask-root>
+              <option value="">全部已制作骨骼</option>
+              ${spatialBones.map(b=>`<option value="${esc(b.id)}" ${b.id===session.maskRootBoneId?'selected':''}>${esc(b.name)} 及子级</option>`).join('')}
+            </select>
+          </label>
+          <label class="field">
+            <span>叠加权重 (${session.overlayWeight}%)</span>
+            <input type="range" min="0" max="200" value="${session.overlayWeight}" data-tr-overlay-weight>
+          </label>
+        </div>
+        <p class="sd-note">仅修改叠加动作中实际制作了关键帧的骨骼通道；未制作关键帧的部位不会被默认值覆盖。</p>
+      </section>
+
+      ${currentClip?`
+        <section class="sd-section">
+          <div class="sd-section-title">3. 当前动作专属外观与部件显隐（${esc(currentClip.name)}）</div>
+          <label class="field">
+            <span>动作绑定外观（切到此动作时采用）</span>
+            <select class="input" data-tr-clip-app ${!writable?'disabled':''}>
+              <option value="">跟随场景当前外观</option>
+              ${appearances.map(([id,a])=>`<option value="${esc(id)}" ${currentClip.appearance===id?'selected':''}>${esc(a.name||id)}</option>`).join('')}
+            </select>
+          </label>
+          ${localLayers.length?`
+            <details class="sd-subdetails">
+              <summary>按动作切换部件显隐（如挥砍换裙摆 / 换手型）</summary>
+              <div class="sd-subdetails-body sd-list" style="max-height:150px">
+                ${localLayers.map(l=>{
+                  const vis=resolveLayerVisualState(project,l,{appearance:currentClip.appearance,layerSwaps:currentClip.layerSwaps}).visible;
+                  const hasOverride=currentClip.layerSwaps?.[l.id]?.visible!==undefined;
+                  return `<label class="sc-tick" style="margin:0;justify-content:space-between">
+                    <span><input type="checkbox" data-tr-layer-vis="${esc(l.id)}" ${vis?'checked':''} ${!writable?'disabled':''}> ${esc(l.name)}</span>
+                    ${hasOverride?'<small class="badge">此动作覆盖</small>':''}
+                  </label>`;
+                }).join('')}
+              </div>
+            </details>
+          `:''}
+        </section>
+      `:''}
+    `;
+
+    const syncChange=(activateScrub=false)=>{
+      if(activateScrub)session.previewActive=true;
+      onPreviewChange?.(session);
+      signature='';render();
+    };
+
+    host.querySelector?.('[data-tr-from]')?.addEventListener('change',e=>{session.fromClipId=e.target.value;syncChange();});
+    host.querySelector?.('[data-tr-to]')?.addEventListener('change',e=>{session.toClipId=e.target.value;syncChange();});
+    host.querySelector?.('[data-tr-app-from]')?.addEventListener('change',e=>{session.fromAppearance=e.target.value;syncChange();});
+    host.querySelector?.('[data-tr-app-to]')?.addEventListener('change',e=>{session.toAppearance=e.target.value;syncChange();});
+    host.querySelector?.('[data-tr-mode]')?.addEventListener('change',e=>{session.mode=e.target.value;syncChange();});
+    host.querySelector?.('[data-tr-duration]')?.addEventListener('change',e=>{
+      const v=e.target.valueAsNumber;if(Number.isFinite(v)&&v>=0&&v<=5)session.duration=v;syncChange();
+    });
+    host.querySelector?.('[data-tr-attach-mode]')?.addEventListener('change',e=>{session.attachmentMode=e.target.value;syncChange();});
+    host.querySelector?.('[data-tr-unauthored]')?.addEventListener('change',e=>{session.unauthoredPolicy=e.target.value;syncChange();});
+    host.querySelector?.('[data-tr-scrub]')?.addEventListener('input',e=>{
+      session.scrubProgress=Number(e.target.value)/100;
+      session.previewActive=true;
+      const lbl=e.target.closest('label')?.querySelector('span');
+      if(lbl)lbl.textContent=`手动拖动检查过渡进度（${Math.round(session.scrubProgress*100)}%）`;
+      onPreviewChange?.(session,{scrubbing:true});
+    });
+    host.querySelector?.('[data-tr-action="play-transition"]')?.addEventListener('click',()=>{
+      onTriggerTransition?.(session);
+      signature='';render();
+    });
+
+    host.querySelector?.('[data-tr-overlay-on]')?.addEventListener('change',e=>{session.overlayEnabled=e.target.checked;syncChange();});
+    host.querySelector?.('[data-tr-overlay-clip]')?.addEventListener('change',e=>{session.overlayClipId=e.target.value;syncChange();});
+    host.querySelector?.('[data-tr-overlay-mode]')?.addEventListener('change',e=>{session.overlayMode=e.target.value;syncChange();});
+    host.querySelector?.('[data-tr-mask-root]')?.addEventListener('change',e=>{session.maskRootBoneId=e.target.value;syncChange();});
+    host.querySelector?.('[data-tr-overlay-weight]')?.addEventListener('input',e=>{
+      session.overlayWeight=Number(e.target.value);
+      const lbl=e.target.closest('label')?.querySelector('span');
+      if(lbl)lbl.textContent=`叠加权重 (${session.overlayWeight}%)`;
+      onPreviewChange?.(session);
+    });
+
+    host.querySelector?.('[data-tr-clip-app]')?.addEventListener('change',e=>{
+      if(!currentClip)return;
+      const val=e.target.value;
+      commit('设置动作专属外观',doc=>{
+        const target=doc.animations.find(a=>a.id===currentClip.id);
+        if(!target)return;
+        if(val)target.appearance=val;else delete target.appearance;
+      });
+    });
+    host.querySelectorAll?.('[data-tr-layer-vis]')?.forEach(chk=>{
+      chk.onchange=()=>{
+        if(!currentClip)return;
+        const lid=chk.dataset.trLayerVis,vis=chk.checked;
+        commit('设置动作部件显隐切换',doc=>{
+          const target=doc.animations.find(a=>a.id===currentClip.id);
+          const baseLayer=doc.layers.find(l=>l.id===lid);
+          if(!target||!baseLayer)return;
+          const baseVis=baseLayer.visible!==false;
+          if(vis===baseVis&&!target.layerSwaps?.[lid]?.texture){
+            if(target.layerSwaps){
+              delete target.layerSwaps[lid];
+              if(!Object.keys(target.layerSwaps).length)delete target.layerSwaps;
+            }
+          }else{
+            ((target.layerSwaps??={})[lid]??={}).visible=vis;
+          }
+        });
+      };
+    });
   }
 
   render();

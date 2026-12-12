@@ -10,6 +10,7 @@ import {validateSceneCache} from './scene-cache.js';
 import {EASING_TYPES,validCurve,evaluateEasing} from './easing.js';
 import {validatePropertyAnimations} from './property-animation.js';
 import {validateClipTracks,applyClipTracksToPose,evaluateClipTrackEffects} from './clip-track.js';
+import {validateAnimationTransitionMetadata} from './animation-blend.js';
 
 const DEG = Math.PI / 180;
 const EPS = 1e-8;
@@ -827,6 +828,7 @@ export function validateProject(project) {
   errors.push(...validateEffects(project));
   errors.push(...validatePropertyAnimations(project));
   errors.push(...validateClipTracks(project));
+  errors.push(...validateAnimationTransitionMetadata(project));
   errors.push(...validateSceneStructure(project));
   errors.push(...validateSceneCache(project));
   return [...new Set(errors)];

@@ -121,7 +121,8 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     return {boneIds:compact([...pinned,...selected.map(k=>k.boneId)]),active:!!range,start:range?.start??0,end:range?.end??clip().duration};
   }
   function stats(){
-    $('togglePhases').classList.toggle('is-on',showPhases);$('togglePhases').setAttribute('aria-expanded',String(showPhases));$('togglePhases').disabled=!(clip().phases||[]).length;
+    const hasPhases=(clip().phases||[]).length>0;
+    $('togglePhases').classList.toggle('is-on',showPhases);$('togglePhases').setAttribute('aria-expanded',String(showPhases));$('togglePhases').disabled=!hasPhases;$('togglePhases').hidden=!hasPhases;
     $('trackView').value=trackView;
     const sources=timelineSourceScenes(project());
     $('editRange').title=sources.length?'含引用实例：可设置区间和循环预览，变速请进入源场景':'设置区间与局部变速';
@@ -134,8 +135,10 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     $('selEase').value='';
     $('selectSpan').textContent=range?`${range.start.toFixed(3)} – ${range.end.toFixed(3)} s`:'设置选区';
     $('selectSpan').classList.toggle('is-on',!!range);
+    $('selectSpan').hidden=!range;
     $('spanLoop').setAttribute('aria-pressed',String(loopRange));
     $('clearSpan').disabled=!range;$('spanLoop').disabled=!range;
+    $('clearSpan').hidden=!range;$('spanLoop').hidden=!range;
     $('spanLoop').title=loopRange?'选区循环已开启 · 按播放开始；点此关闭循环':'循环预览选区 · 按播放开始';
     $('gridSnap').setAttribute('aria-pressed',String(snap));
     $('zoomReset').textContent=zoom+'×';

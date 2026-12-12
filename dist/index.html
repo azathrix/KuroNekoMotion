@@ -53,17 +53,19 @@
       <div class="header-history"><button id="undoBtn" class="icon-btn" aria-label="撤销" title="撤销 · Ctrl Z" data-icon="undo"></button><button id="redoBtn" class="icon-btn" aria-label="重做" title="重做 · Ctrl Shift Z" data-icon="redo"></button></div>
       <button id="commandPaletteBtn" class="dcc-command-button" aria-label="搜索命令" title="搜索命令 · Ctrl Shift P"><span data-icon="search"></span><span class="dcc-command-label">搜索命令</span><kbd>Ctrl ⇧ P</kbd></button>
       <div class="header-actions">
-        <button class="btn ghost shelf-button dcc-command-source" id="shelfBtn" aria-label="工程管理" title="工程管理"><span data-icon="folder"></span><span class="wide-label">工程管理</span></button>
-        <button id="createPipelineBtn" class="btn primary create-pipeline-button dcc-command-source"><span data-icon="sparkles"></span><span>新建场景</span></button>
-        <button id="importBtn" class="btn ghost header-import dcc-command-source"><span data-icon="upload"></span><span>导入</span></button>
-        <button id="saveBtn" class="btn secondary" title="保存当前场景 · Ctrl S"><span data-icon="save"></span><span>保存</span></button>
-        <button id="exportBtn" class="btn primary export-button"><span data-icon="download"></span><span>导出</span></button>
-        <button id="settingsBtn" class="icon-btn dcc-command-source" aria-label="AI 服务设置" title="AI 服务设置" data-icon="settings"></button>
-        <button id="helpBtn" class="icon-btn help-button dcc-command-source" aria-label="使用指南和快捷键" title="使用指南" data-icon="help"></button>
+        <button id="sceneCheckBtn" class="btn ghost small" title="实机预览" aria-label="实机预览"><span data-icon="play"></span><span>实机预览</span></button>
+        <button id="saveBtn" class="btn secondary small" title="保存当前场景 · Ctrl S" aria-label="保存当前场景"><span data-icon="save"></span><span>保存</span></button>
+        <button id="exportBtn" class="btn primary small export-button" title="导出" aria-label="导出"><span data-icon="download"></span><span>导出</span></button>
+        <div class="workspace-note"></div>
+        <button class="btn ghost shelf-button dcc-command-source" id="shelfBtn" aria-label="工程管理" title="工程管理" hidden><span data-icon="folder"></span><span class="wide-label">工程管理</span></button>
+        <button id="createPipelineBtn" class="btn primary create-pipeline-button dcc-command-source" hidden><span data-icon="sparkles"></span><span>新建场景</span></button>
+        <button id="importBtn" class="btn ghost header-import dcc-command-source" hidden><span data-icon="upload"></span><span>导入</span></button>
+        <button id="settingsBtn" class="icon-btn dcc-command-source" aria-label="AI 服务设置" title="AI 服务设置" data-icon="settings" hidden></button>
+        <button id="helpBtn" class="icon-btn help-button dcc-command-source" aria-label="使用指南和快捷键" title="使用指南" data-icon="help" hidden></button>
       </div>
     </header>
 
-    <nav class="workspace-bar" aria-label="场景工具与窗口">
+    <nav class="workspace-bar" aria-label="场景工具与窗口" hidden>
       <div class="workspace-label"><span data-icon="layers"></span>2D 工作区</div>
       <div class="workbench-shortcuts" role="toolbar" aria-label="编辑工具窗口">
         <button id="toolsPanelBtn" class="btn ghost small" title="浏览所有编辑工具"><span data-icon="settings"></span>工具</button>
@@ -71,28 +73,27 @@
         <button id="skinWorkspaceBtn" class="btn ghost small" title="编辑网格与蒙皮权重"><span data-icon="mesh"></span><span class="shortcut-text">蒙皮</span></button>
         <button id="cutWorkspaceBtn" class="btn ghost small" title="拆层与边缘补绘"><span data-icon="scissors"></span><span class="shortcut-text">拆层</span></button>
         <button id="particlesWorkspaceBtn" class="btn ghost small" title="粒子与刀光拖尾"><span data-icon="sparkles"></span><span class="shortcut-text">粒子</span></button>
+        <button id="transitionWorkspaceBtn" class="btn ghost small" title="可选动作过渡、遮罩与叠加"><span data-icon="loop"></span><span class="shortcut-text">过渡</span></button>
         <button id="animationWorkspaceBtn" class="btn ghost small" title="打开动画时间轴"><span data-icon="curve"></span><span class="shortcut-text">动画</span></button>
         <button id="propertyWorkspaceBtn" class="btn ghost small" title="给节点参数制作属性动画"><span data-icon="key"></span>属性动画</button>
       </div>
-      <span id="presetTypeBadge" class="preset-type-badge" hidden>场景</span><button id="sceneSettingsBtn" class="btn ghost small" title="场景信息" hidden><span data-icon="settings"></span>场景设置</button><button id="insertEffectBtn" class="btn ghost small" title="添加粒子、刀光或插入特效场景"><span data-icon="sparkles"></span>添加特效</button><div class="mc-links" id="mcLaunch" hidden>
+      <span id="presetTypeBadge" class="preset-type-badge" hidden>场景</span><button id="sceneSettingsBtn" class="btn ghost small" title="场景信息" hidden><span data-icon="settings"></span>场景设置</button><button id="insertEffectBtn" class="btn ghost small" title="添加粒子、刀光或插入特效场景" hidden><span data-icon="sparkles"></span>添加特效</button><div class="mc-links" id="mcLaunch" hidden>
         <button class="btn small accent" id="topCut" title="从当前图层提取独立部件"><span data-icon="scissors"></span>精细拆层</button>
         <button class="btn small" id="topRepair" title="从透明边缘延展纹理">关节补绘</button>
         <button class="btn small" id="topRig" title="检查父级、方向和旋转中心">快速绑定</button>
         <button class="btn small" id="topSkin" title="绘制分层网格权重，实时试摆与试播"><span data-icon="mesh"></span>柔性蒙皮</button>
         <button class="btn small" id="topSeeds" title="从骨骼映射创建动作"><span data-icon="curve"></span>动作起稿</button>
       </div>
-      <button id="sceneCheckBtn" class="btn ghost small" title="实机场景预览" aria-label="实机预览"><span data-icon="image"></span><span>实机预览</span></button><div class="workspace-note"><span class="workspace-note-dot"></span>从一个姿势，开始创作</div>
     </nav>
 
     <main class="editor-grid">
       <aside id="leftPanel" class="side-panel left-panel" aria-label="场景层级">
-        <div class="panel-heading scene-tree-toolbar"><h1>节点树</h1><button id="addPartBtn" class="btn secondary small" aria-label="添加节点" title="在当前选中节点下创建子节点"><span data-icon="plus"></span>添加节点</button><button id="instanceSceneBtn" class="icon-btn" aria-label="实例化场景" title="把已有场景放入当前节点树" data-icon="link"></button><button id="drawOrderBtn" class="icon-btn" aria-label="绘制顺序" title="查看图片的前后遮挡顺序" data-icon="layers"></button></div>
-        <label class="search-box"><span data-icon="search"></span><input id="layerSearch" type="search" placeholder="搜索场景节点…" autocomplete="off" aria-label="搜索场景节点"></label>
-        <div id="treeKindFilter" class="tree-filter-bar" role="group" aria-label="按类型筛选节点">
-          <button type="button" class="tree-filter-btn active" data-tree-filter="all" aria-pressed="true">全部</button>
-          <button type="button" class="tree-filter-btn" data-tree-filter="bone" aria-pressed="false">骨骼</button>
-          <button type="button" class="tree-filter-btn" data-tree-filter="sprite" aria-pressed="false">图片</button>
-          <button type="button" class="tree-filter-btn" data-tree-filter="fx" aria-pressed="false">特效</button>
+        <div class="scene-tree-toolbar">
+          <h1 class="sr-only">节点树</h1>
+          <button id="addPartBtn" class="icon-btn" aria-label="添加节点" title="添加子节点" data-icon="plus"></button>
+          <button id="instanceSceneBtn" class="icon-btn" aria-label="实例化子场景" title="实例化子场景" data-icon="link"></button>
+          <label class="search-box scene-inline-search"><span data-icon="search"></span><input id="layerSearch" type="search" placeholder="筛选节点…" autocomplete="off" aria-label="筛选节点"></label>
+          <button id="drawOrderBtn" class="icon-btn" aria-label="绘制顺序" title="图片前后遮挡顺序" data-icon="layers"></button>
         </div>
         <div id="treeList" class="tree-list" role="tree" aria-label="场景节点树"><div class="empty-state compact-empty">正在准备场景结构…</div></div>
       </aside>
@@ -101,25 +102,23 @@
         <div id="documentTabs" class="project-document-tabs" aria-label="打开的场景"></div>
         <div id="sceneContext" class="sc-context" hidden></div>
         <div class="viewport-header">
-          <div class="viewport-heading"><button id="mobileLeftBtn" class="icon-btn mobile-panel-button" aria-label="打开节点树" title="节点树" data-icon="layers"></button><span id="stageLabel">场景编辑</span><span class="viewport-dimension">2D</span></div>
+          <button id="mobileLeftBtn" class="icon-btn mobile-panel-button" aria-label="打开场景树" title="场景树" data-icon="layers"></button>
           <div id="toolBar" class="tool-bar" role="toolbar" aria-label="画布工具">
             <button data-tool="select" class="icon-btn" aria-label="选择工具" aria-pressed="false" title="选择 · Q" data-icon="cursor"></button>
             <button data-tool="move" class="icon-btn active" aria-label="移动工具" aria-pressed="true" title="移动 · W" data-icon="move"></button>
             <button data-tool="rotate" class="icon-btn" aria-label="旋转工具" aria-pressed="false" title="旋转 · E" data-icon="rotate"></button>
             <button data-tool="scale" class="icon-btn" aria-label="缩放工具" aria-pressed="false" title="缩放 · R" data-icon="scale"></button>
             <button data-tool="pan" class="icon-btn" aria-label="平移画布" aria-pressed="false" title="平移 · H" data-icon="hand"></button>
-            <span class="tool-divider"></span>
-            <button data-tool="cut" class="icon-btn" aria-label="切割部件" aria-pressed="false" title="切割部件" data-icon="scissors"></button>
-            <button data-tool="weights" class="icon-btn" aria-label="编辑权重" aria-pressed="false" title="权重" data-icon="brush"></button>
+            <button data-tool="cut" class="icon-btn" aria-label="切割部件" aria-pressed="false" title="切割部件" data-icon="scissors" hidden></button>
+            <button data-tool="weights" class="icon-btn" aria-label="编辑权重" aria-pressed="false" title="权重笔刷" data-icon="brush" hidden></button>
           </div>
-          <div class="view-switches"><label class="appearance-preview"><span>外观</span><select id="appearancePreview" aria-label="预览外观"></select></label><button id="manageAppearanceBtn" class="icon-btn" aria-label="管理外观" title="管理换皮与战损贴图" data-icon="settings"></button><button id="motionReviewBtn" class="btn ghost small review-button" title="对照动作关键姿势">姿势对照</button><button id="onionToggle" class="icon-btn" aria-pressed="false" aria-label="前后帧叠影" title="前后帧叠影 · 仅预览，不导出" data-icon="layers"></button><button id="onionSettingsBtn" class="icon-btn" aria-label="叠影设置" title="叠影设置" data-icon="chevron-down"></button><button id="trajectoryToggle" class="icon-btn" aria-pressed="false" aria-label="显示武器轨迹" title="武器轨迹" data-icon="curve"></button><button id="bonesToggle" class="icon-btn" aria-pressed="false" aria-label="显示节点控制点" title="显示全部骨骼控制点" data-icon="bone"></button><button id="meshToggle" class="icon-btn" aria-pressed="false" aria-label="显示网格" title="网格" data-icon="mesh"></button><button id="bgToggle" class="icon-btn" aria-pressed="false" aria-label="切换背景" title="背景" data-icon="image"></button><button id="mobileRightBtn" class="icon-btn mobile-panel-button" aria-label="打开编辑面板" title="编辑面板" data-icon="settings"></button></div>
+          <div class="view-switches"><label class="appearance-preview" id="appearancePreviewWrap" hidden><span>外观</span><select id="appearancePreview" aria-label="预览外观"></select></label><button id="manageAppearanceBtn" class="icon-btn" aria-label="管理外观" title="管理换皮与外观贴图" data-icon="settings" hidden></button><button id="motionReviewBtn" class="btn ghost small review-button" title="对照动作关键姿势" hidden>姿势对照</button><button id="onionToggle" class="icon-btn" aria-pressed="false" aria-label="前后帧叠影" title="前后帧叠影" data-icon="layers"></button><button id="onionSettingsBtn" class="icon-btn" aria-label="叠影设置" title="叠影设置" data-icon="chevron-down" hidden></button><button id="trajectoryToggle" class="icon-btn" aria-pressed="false" aria-label="显示武器轨迹" title="武器轨迹" data-icon="curve" hidden></button><button id="bonesToggle" class="icon-btn" aria-pressed="false" aria-label="显示节点控制点" title="显示骨骼与控制点" data-icon="bone"></button><button id="meshToggle" class="icon-btn" aria-pressed="false" aria-label="显示网格" title="显示变形网格" data-icon="mesh"></button><button id="bgToggle" class="icon-btn" aria-pressed="false" aria-label="切换背景" title="透明棋盘背景" data-icon="image"></button><button id="mobileRightBtn" class="icon-btn mobile-panel-button" aria-label="打开编辑面板" title="编辑面板" data-icon="settings"></button></div>
         </div>
         <div id="editingContext" class="editing-context" hidden></div>
         <div id="canvasWrap" class="canvas-wrap">
           <canvas id="stageCanvas" aria-label="可交互资产动画画布" tabindex="0"></canvas>
           <div id="posePreviewBar" class="pose-preview-bar" hidden role="status"><div><strong id="posePreviewMessage">试摆未记录</strong><small>切换时间或播放会还原；记录后才进入工程。</small></div><button id="recordPreviewBtn" class="btn primary small">记录姿势 · K</button><button id="discardPreviewBtn" class="btn ghost small">还原</button></div>
-          <div class="canvas-corner-label" aria-hidden="true"><span class="corner-cross"></span>SCENE VIEW</div>
-          <div id="revisionNotice" class="revision-notice" hidden></div><div id="onionLegend" class="onion-legend" hidden><span class="onion-before">前帧</span><span class="onion-after">后帧</span><span id="onionState" class="onion-state"></span></div><div id="canvasInfo" class="canvas-info">正在载入资产…</div>
+          <div id="revisionNotice" class="revision-notice" hidden></div><div id="onionLegend" class="onion-legend" hidden><span class="onion-before">前帧</span><span class="onion-after">后帧</span><span id="onionState" class="onion-state"></span></div><div id="canvasInfo" class="canvas-info" hidden></div>
           <div class="zoom-controls" aria-label="缩放控制"><button id="zoomOut" class="icon-btn" aria-label="缩小" title="缩小" data-icon="zoom-out"></button><span id="zoomLabel">100%</span><button id="zoomIn" class="icon-btn" aria-label="放大" title="放大" data-icon="zoom-in"></button><span class="tool-divider"></span><button id="fitBtn" class="icon-btn" aria-label="适应画布" title="适应画布" data-icon="fit"></button></div>
         </div>
       </section>
@@ -136,6 +135,7 @@
     <section id="skinPanel" class="skin-panel" aria-label="蒙皮"><div id="skinBody"></div></section>
     <section id="cutPanel" class="cut-panel" aria-label="拆层"><div id="cutBody"></div></section>
     <section id="particlesPanel" class="particles-panel" aria-label="粒子"><div id="particlesBody"></div></section>
+    <section id="transitionPanel" class="transition-panel" aria-label="过渡"><div id="transitionBody"></div></section>
     <section id="aiPanel" class="ai-panel" aria-label="AI 对话"><div id="aiPanelBody" class="ai-panel-body"></div></section>
     <section id="aiSettingsPanel" class="ai-settings-panel" aria-label="AI 设置"><div id="aiSettingsBody" class="ai-settings-body"></div></section>
 
@@ -150,9 +150,9 @@
 
     <section id="timelinePanel" class="timeline-panel" aria-label="动画时间轴">
       <div class="timeline-header">
-        <div class="animation-picker"><span class="timeline-heading">时间轴</span><span class="subtle-divider"></span><label class="sr-only" for="actionSelect">当前动作</label><select id="actionSelect"><option value="idle">待机循环</option></select><button id="newAnimationBtn" class="icon-btn" aria-label="新建动作" title="新建动作" data-icon="plus"></button><button id="manageClip" class="icon-btn" data-icon="more" aria-label="管理动作" title="管理动作"></button></div>
+        <div class="animation-picker"><label class="sr-only" for="actionSelect">当前动作</label><select id="actionSelect"><option value="idle">待机循环</option></select><button id="newAnimationBtn" class="icon-btn" aria-label="新建动作" title="新建动作" data-icon="plus"></button><button id="manageClip" class="icon-btn" data-icon="more" aria-label="动作设置" title="动作设置"></button></div>
         <div class="transport" role="group" aria-label="播放控制"><button id="prevBtn" class="icon-btn" aria-label="上一帧" title="上一帧" data-icon="skip-back"></button><button id="playBtn" class="icon-btn play-button" aria-label="播放" title="播放 · 空格" data-icon="play"></button><button id="nextBtn" class="icon-btn" aria-label="下一帧" title="下一帧" data-icon="skip-forward"></button><button id="loopBtn" class="icon-btn active" aria-label="循环播放" aria-pressed="true" title="循环" data-icon="loop"></button><label class="sr-only" for="speedSelect">播放速度</label><select id="speedSelect" class="speed-select"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option></select><span id="timeDisplay" class="time-display">0.00 / 0.00 s</span></div>
-        <div class="timeline-actions"><div id="timelineMode" class="segmented" role="tablist" aria-label="时间轴模式"><button data-timeline="keys" role="tab" class="active" aria-selected="true"><span data-icon="key"></span>关键帧</button><button data-timeline="curves" role="tab" aria-selected="false"><span data-icon="curve"></span>曲线</button></div><button id="enterAnimateBtn" class="btn secondary small" aria-pressed="false">预览</button><button id="autoKeyBtn" class="btn secondary small auto-key-button" aria-pressed="false" title="打开后将变换写入当前帧"><span class="auto-key-dot"></span><span class="auto-key-label">录制</span></button><button id="addKeyBtn" class="btn secondary small"><span data-icon="plus"></span><span>添加关键帧</span></button></div>
+        <div class="timeline-actions"><div id="timelineMode" class="segmented" role="tablist" aria-label="时间轴模式"><button data-timeline="keys" role="tab" class="active" aria-selected="true"><span data-icon="key"></span>关键帧</button><button data-timeline="curves" role="tab" aria-selected="false"><span data-icon="curve"></span>曲线</button></div><button id="enterAnimateBtn" hidden>预览</button><button id="autoKeyBtn" class="btn secondary small auto-key-button" aria-pressed="false" aria-label="录制" title="开启后变换自动写入当前帧"><span class="auto-key-dot"></span><span class="auto-key-label">录制</span></button><button id="addKeyBtn" class="icon-btn" aria-label="添加关键帧" title="添加关键帧 · K" data-icon="key"></button></div>
       </div>
       <div id="phaseRail" class="phase-rail" aria-label="动作阶段" hidden></div><div id="timelineTracks" class="timeline-tracks" aria-label="关键帧轨道"></div>
     </section>

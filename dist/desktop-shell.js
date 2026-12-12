@@ -53,6 +53,7 @@ export function createDesktopShell({workspace,canEdit=()=>true,toast=()=>{},extr
     button('trajectoryToggle','切换武器轨迹','视图'),
     button('motionReviewBtn','姿势对照…','视图'),
     button('sceneCheckBtn','实机预览…','视图'),
+    button('enterAnimateBtn','切换动画预览','视图'),
     ...Object.entries(workspacePanels).map(([id,panel])=>({id:'panel.'+id,label:panel.title,group:'窗口',run:()=>workspace.focusPanel(id)})),
     {id:'layout.standard',label:'布局：标准',group:'窗口',run:()=>workspace.setPreset('standard')},
     {id:'layout.animation',label:'布局：动画',group:'窗口',run:()=>workspace.setPreset('animation')},

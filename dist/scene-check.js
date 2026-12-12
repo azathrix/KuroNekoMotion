@@ -1,4 +1,5 @@
 import {samplePose, collectBounds, renderCharacter, getLayerTextureId} from './engine.js';
+import {sampleSparsePose, buildTransitionRenderPlan, renderTransitionPlan, applyLayerSwapsToProject} from './animation-blend.js';
 import {icon} from './icons.js';
 
 const W=1920, H=1080;
@@ -17,7 +18,7 @@ export function sceneAnchor(project){
 }
 
 export function paintScene(ctx,project,assets,frame){
-  const {animationId,appearance,time,x,y,zoom,flip,anchor,background,contain}=frame;
+  const {animationId,appearance,time,x,y,zoom,flip,anchor,background,contain,transition}=frame;
   ctx.save();
   ctx.setTransform(1,0,0,1,0,0);
   const gradient=ctx.createLinearGradient(0,0,0,H);
@@ -30,8 +31,22 @@ export function paintScene(ctx,project,assets,frame){
   }
   const scale=anchor.baseScale*zoom/100;
   ctx.translate(x,y);ctx.scale(flip?-scale:scale,scale);ctx.translate(-anchor.originX,-anchor.originY);
-  const result=renderCharacter(ctx,project,samplePose(project,animationId,time),assets.image,
-    {appearance,textureImages:assets.textureImages,appearanceImages:assets.appearances,fallback:false,animationId,time});
+  let result;
+  if(transition&&transition.progress<1){
+    const sFrom=sampleSparsePose(project,transition.fromAnimationId,transition.fromTime,{appearance:transition.fromAppearance});
+    const sTo=sampleSparsePose(project,animationId,time,{appearance});
+    const plan=buildTransitionRenderPlan(project,sFrom,project,sTo,transition.progress,{
+      mode:transition.mode||'crossfade',
+      attachmentMode:transition.attachmentMode||'crossfade',
+      inertialSnapshot:transition.snapshotPose||null
+    });
+    result=renderTransitionPlan(ctx,plan,assets.image,{textureImages:assets.textureImages,appearanceImages:assets.appearances,fallback:false});
+  }else{
+    const targetClip=project.animations?.find(a=>a.id===animationId);
+    const activeProj=applyLayerSwapsToProject(project,appearance||targetClip?.appearance,targetClip?.layerSwaps);
+    result=renderCharacter(ctx,activeProj,samplePose(project,animationId,time),assets.image,
+      {appearance:activeProj.appearance,textureImages:assets.textureImages,appearanceImages:assets.appearances,fallback:false,animationId,time});
+  }
   ctx.restore();
   return result;
 }
@@ -62,6 +77,7 @@ export function openSceneCheck({project,animationId,time,image,textureImages,app
     '</div><div class="scene-status"><span>1920 × 1080</span><span id="scene-message" role="status"></span></div>'+
     '</section><aside class="scene-options">'+
       field('动作','clip',actions.map(a=>option(a.id,a.name)).join(''))+
+      field('切换过渡','blend',option('0','直接切换 (0s)')+option('0.18','快速交叉过渡 (0.18s)')+option('0.3','柔和交叉过渡 (0.30s)')+option('inertial','惯性连续衔接 (0.22s)'))+
       field('外观','skin',skins.map(([id,s])=>option(id,s.name||id)).join(''))+
       '<div class="scene-bg">'+field('背景','background',option('dark','深色背景')+refs.map((r,i)=>option(String(i),r.name||'参考图 '+(i+1))).join(''))+
       '<button id="scene-upload" class="btn secondary" title="选择本地背景图" aria-label="选择本地背景图">'+icon('upload',16)+'</button></div>'+
@@ -116,7 +132,13 @@ export function openSceneCheck({project,animationId,time,image,textureImages,app
     if(!canvas.isConnected || !playing)return;
     const dt=Math.min(.1,Math.max(0,(now-prev)/1000));
     prev=now;
-    frame.time+=dt*Number(get('speed').value);
+    const speed=Number(get('speed').value);
+    frame.time+=dt*speed;
+    if(frame.transition){
+      frame.transition.elapsed+=dt*speed;
+      frame.transition.progress=clamp(frame.transition.elapsed/Math.max(.01,frame.transition.duration),0,1);
+      if(frame.transition.progress>=1)frame.transition=null;
+    }
     if(frame.time>=clip.duration){
       if(repeat)frame.time%=clip.duration;
       else {frame.time=clip.duration;play(false);return;}
@@ -128,7 +150,32 @@ export function openSceneCheck({project,animationId,time,image,textureImages,app
   get('seek').oninput=e=>{frame.time=e.target.valueAsNumber;play(false);};
   get('repeat').onclick=e=>{repeat=!repeat;e.currentTarget.setAttribute('aria-pressed',String(repeat));};
   get('clip').onchange=e=>{
+    const prevClipId=clip.id,prevTime=frame.time,prevApp=frame.appearance;
+    const blendOpt=get('blend')?.value||'0';
     clip=actions.find(a=>a.id===e.target.value);
+    if(clip.appearance&&project.appearances?.[clip.appearance]){
+      frame.appearance=clip.appearance;
+      get('skin').value=clip.appearance;
+    }
+    if(blendOpt!=='0'&&prevClipId!==clip.id){
+      const isInertial=blendOpt==='inertial';
+      const dur=isInertial?.22:Number(blendOpt)||.2;
+      frame.transition={
+        fromAnimationId:prevClipId,
+        fromTime:prevTime,
+        fromAppearance:prevApp,
+        mode:isInertial?'inertial':'crossfade',
+        attachmentMode:'crossfade',
+        duration:dur,
+        elapsed:0,
+        progress:0,
+        snapshotPose:isInertial?samplePose(project,prevClipId,prevTime):null
+      };
+      frame.animationId=clip.id;frame.time=0;get('seek').max=clip.duration;
+      play(true);
+      return;
+    }
+    frame.transition=null;
     frame.animationId=clip.id;frame.time=0;get('seek').max=clip.duration;
     play(playing);
   };

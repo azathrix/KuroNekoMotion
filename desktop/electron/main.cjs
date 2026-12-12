@@ -214,8 +214,15 @@ function createWindow() {
           })
         `;
         const result = await win.webContents.executeJavaScript(script);
+        result.layout = await win.webContents.executeJavaScript(`
+          Object.fromEntries(['canvasWrap', 'treeList', 'rightContent', 'projectPanel', 'timelineTracks'].map(id => {
+            const { width, height } = document.getElementById(id).getBoundingClientRect();
+            return [id, { width, height }];
+          }))
+        `);
         const reportArg = process.argv.find((arg) => arg.startsWith('--smoke-report='));
         const ok = errors.length === 0 && result.persistenceNoticeHidden === true && result.saveStatus !== 'error' &&
+          Object.values(result.layout).every(({ width, height }) => width > 0 && height > 0) &&
           (!SMOKE_LAUNCHER || (result.appHiddenOnLaunch && !result.hasCloseOnLaunch && result.appVisibleAfterCreate && result.startupHiddenAfterCreate));
         const payload = JSON.stringify({ ok, errors, result }, null, 2);
         if (reportArg) {

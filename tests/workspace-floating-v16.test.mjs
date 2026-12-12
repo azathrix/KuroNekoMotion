@@ -58,7 +58,7 @@ function harness(t,preferences){
       if(el.dataset.dockTab){const r=el.parentElement.getBoundingClientRect(),index=el.parentElement.children.indexOf(el);return rect(r.left+index*100,r.top,100,28);}
       if(el.classList.contains('ws-floating-title')){const r=el.closest('.ws-floating-window').getBoundingClientRect();return rect(r.left+5,r.top,r.width-104,28);}
       if(el.classList.contains('context-menu'))return rect(0,0,242,32*el.children.length);
-      if(id==='wsWindowBtn'||el.classList.contains('ws-toolbar-button'))return rect(W-150,50,120,28);
+      if(el.classList.contains('ws-toolbar-button'))return rect(W-150,50,120,28);
       if(el.parentElement)return el.parentElement.getBoundingClientRect();return rect(0,0,80,28);
     };return el;
   }
@@ -89,9 +89,9 @@ test('panel menus float the real panel, closing restores to its floating rectang
   const before=ui.workspace.getLayout().floating.inspector;assert.ok(before);assert.equal(panel.parentElement.parentElement.id,'floatingPanel-inspector');assert.equal(panel.hidden,false);
   assert.deepEqual(ui.persisted().floating.inspector,before);
   ui.control('floatingPanel-inspector').querySelector('[data-float-action="close"]').click();assert.equal(panel.hidden,true);
-  ui.workspace.menu(ui.control('wsWindowBtn'));ui.menu('检查器');assert.deepEqual(ui.workspace.getLayout().floating.inspector,before);assert.equal(panel.hidden,false);
+  ui.workspace.focusPanel('inspector');assert.deepEqual(ui.workspace.getLayout().floating.inspector,before);assert.equal(panel.hidden,false);
   const modal=ui.document.createElement('div');ui.control('dialogRoot').append(modal);
-  assert.equal(ui.workspace.menu(ui.control('wsWindowBtn')),false);assert.equal(ui.document.body.querySelector('.context-menu'),null);
+  ui.control('dockTab-hierarchy').emit('contextmenu',{clientX:30,clientY:90});assert.equal(ui.document.body.querySelector('.context-menu'),null);
 });
 
 test('dock tab gestures create a floating panel only on release, Escape rolls back and a floating title can dock again',t=>{

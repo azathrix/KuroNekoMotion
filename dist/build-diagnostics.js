@@ -15,6 +15,9 @@ export function godotExportDiagnostics(project){
         const node=value.bones?.find(item=>item.id===nodeId);
         diagnostics.push({code:'unsupported-clip-track',path,animationId:animation.id,nodeId,message:`${path} / ${animation.name||animation.id} / ${node?.name||nodeId} (子场景 Clip 轨道)`});
       }
+      if(animation.layerSwaps&&Object.keys(animation.layerSwaps).length){
+        diagnostics.push({code:'unsupported-layer-swap',path,animationId:animation.id,message:`${path} / ${animation.name||animation.id} (动作部件切换)`});
+      }
     }
     for(const entry of Object.values(value.sceneLibrary||{}))visit(entry.scene,path+' / '+(entry.name||entry.scene?.name||'引用预设'));
   }
@@ -25,6 +28,6 @@ export function assertGodotExportSupported(project){
   const diagnostics=godotExportDiagnostics(project);
   if(!diagnostics.length)return;
   const first=diagnostics[0];
-  const label=first.code==='unsupported-clip-track'?'子场景 Clip 轨道':'属性动画';
+  const label=first.code==='unsupported-clip-track'?'子场景 Clip 轨道':first.code==='unsupported-layer-swap'?'动作部件切换':'属性动画';
   throw Error(`当前 Godot 播放器尚未接入${label}：${first.message}。请先保存工程，或使用图片 / 序列帧导出；轨道数据会完整保存在工程中。`);
 }

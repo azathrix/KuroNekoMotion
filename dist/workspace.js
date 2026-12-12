@@ -87,21 +87,7 @@ export function setupWorkspace({fit=()=>{},onPanelActivated=()=>{},beforeClosePa
       {separator:true},{label:'关闭窗口',action:()=>hidePanel(id)},
     ]});
   }
-  function openWindowMenu(anchor){
-    if($('dialogRoot')?.firstElementChild)return false;
-    const rect=(anchor?.currentTarget||anchor||$('wsWindowBtn')).getBoundingClientRect();
-    return openContextMenu({x:rect.right-242,y:rect.bottom+5,label:'窗口与布局',items:[
-      ...Object.entries(workspacePanels).map(([id,def])=>({label:(panelZone(layout,id)||layout.floating[id]?'✓ ':'')+def.title+(layout.floating[id]?' · 浮动':''),action:()=>showPanel(id,true)})),
-      {separator:true},
-      {label:'标准布局 · 资源与动画并排',action:()=>setPreset('standard')},
-      {label:'动画布局 · 宽时间轴',action:()=>setPreset('animation')},
-      {label:'场景布局 · 资源库优先',action:()=>setPreset('scene')},
-      {separator:true},{label:'重置全部窗口与尺寸',action:()=>setPreset('standard')},
-    ]});
-  }
   note.innerHTML='';
-  button(note,'窗口与布局',icon('layers',15)+'<span>窗口 / 布局</span>',openWindowMenu,'ws-toolbar-button').id='wsWindowBtn';
-  const timelineBtn=button(note,'显示动画窗口',icon('curve',15),()=>showPanel('animation',true),'ws-toolbar-button ws-timeline-toggle');timelineBtn.id='wsTimelineBtn';
   const focusBtn=button(note,'专注画布 · Shift + F',icon('fit',15)+'<span>专注</span>',()=>setFocusMode(true),'ws-toolbar-button');focusBtn.id='wsFocusBtn';focusBtn.setAttribute('aria-keyshortcuts','Shift+F');
   const exit=button($('canvasWrap'),'退出专注画布',icon('fit',15)+'<span>退出专注</span><kbd>Esc</kbd>',()=>setFocusMode(false),'ws-exit');exit.id='wsExitBtn';
 
@@ -196,10 +182,10 @@ export function setupWorkspace({fit=()=>{},onPanelActivated=()=>{},beforeClosePa
           btn.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();fn(e,btn);});
         };
         addTabAction('menu',def.title+'窗口选项',icon('more',12),(_e,btn)=>{const rect=btn.getBoundingClientRect();panelMenu(id,Math.max(8,rect.right-210),rect.bottom+3);});
-        addTabAction('maximize',maximized===id?'恢复'+def.title+'窗口':'最大化'+def.title+'窗口',icon('fit',11),()=>setMaximized(id));
+        if(maximized===id)addTabAction('maximize','恢复'+def.title+'窗口',icon('fit',11),()=>setMaximized(id));
         addTabAction('close','关闭'+def.title+'窗口',icon('x',11),()=>hidePanel(id));
         tab.title=def.title+' · 拖动标签停靠，双击最大化';
-        tab.setAttribute('role','tab');tab.setAttribute('aria-selected',String(active));tab.setAttribute('aria-controls',def.element);tab.tabIndex=active?0:-1;
+        tab.setAttribute('role','tab');tab.setAttribute('aria-label',def.title);tab.setAttribute('aria-selected',String(active));tab.setAttribute('aria-controls',def.element);tab.tabIndex=active?0:-1;
         panel.classList.add('ws-panel');panel.setAttribute('role','tabpanel');panel.setAttribute('aria-labelledby',tab.id);panel.hidden=!active;group.host.append(panel);
         tab.addEventListener('click',e=>{if(e.target?.closest?.('[data-tab-action]'))return;if(suppressClick){suppressClick=false;return;}if(layout.active[zone]===id){onPanelActivated(id);return;}layout.active[zone]=id;save();render();$('dockTab-'+id).focus({preventScroll:true});onPanelActivated(id);});
         tab.addEventListener('dblclick',e=>{if(e.target?.closest?.('[data-tab-action]'))return;setMaximized(id);});
@@ -224,7 +210,6 @@ export function setupWorkspace({fit=()=>{},onPanelActivated=()=>{},beforeClosePa
     app.classList.toggle('ws-maximized',!!maximized);
     lower.hidden=!layout.zones.project.length&&!layout.zones.bottom.length;
     lower.dataset.only=!layout.zones.project.length?'bottom':!layout.zones.bottom.length?'project':'split';
-    timelineBtn.setAttribute('aria-pressed',String(!!panelZone(layout,'animation')||!!layout.floating.animation));
     layoutSizes();paintFloating();refit();
   }
 
@@ -384,7 +369,12 @@ export function setupWorkspace({fit=()=>{},onPanelActivated=()=>{},beforeClosePa
     else return;
     e.preventDefault();e.stopImmediatePropagation();
   },true);
-  const controller={showPanel:id=>showPanel(id),focusPanel:id=>showPanel(id,true),setPreset,getLayout:()=>JSON.parse(JSON.stringify(layout)),
-    dockPanel,floatPanel,closePanel:hidePanel,menu:openWindowMenu};
+  function toggleMobilePanel(id){
+    const group=zones[panelZone(layout,id)];
+    if(group?.root.classList.contains('ws-mobile-open')&&group.root.dataset.activePanel===id)group.root.classList.remove('ws-mobile-open');
+    else showPanel(id);
+  }
+  const controller={showPanel:id=>showPanel(id),focusPanel:id=>showPanel(id,true),toggleMobilePanel,setPreset,getLayout:()=>JSON.parse(JSON.stringify(layout)),
+    dockPanel,floatPanel,closePanel:hidePanel};
   layout=recoverFloatingPanels(layout,area());app.workspaceController=controller;render();save();return controller;
 }

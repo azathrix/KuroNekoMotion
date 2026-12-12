@@ -144,17 +144,17 @@ export function createProjectController(api){
     api.modal('新建场景',
       '<div id="newPresetEditor" class="an-node-creator">'+
       '<div class="an-node-layout"><div class="an-node-browser">'+
-      '<label class="an-node-search">'+icon('search',15)+'<input id="newPresetTypeSearch" type="search" placeholder="搜索节点类型，如 Node2D、Sprite2D…" aria-label="搜索根节点类型" autocomplete="off"></label>'+
+      '<label class="an-node-search">'+icon('search',15)+'<input id="newPresetTypeSearch" type="search" placeholder="搜索根节点类型…" aria-label="搜索根节点类型" autocomplete="off"></label>'+
       '<div id="newPresetTypeList" class="an-type-list" role="listbox" aria-label="根节点类型"></div>'+
-      '<p class="an-node-keyhint">↑ ↓ 选择类型 · 双击或按 Enter 创建</p>'+
       '</div><div class="an-node-config">'+
       '<input type="hidden" id="newPresetRootKind" value="'+escape(initialKind)+'">'+
       '<div class="an-type-heading"><span id="newPresetTypeIcon" class="an-type-icon"></span><div><h3 id="newPresetTypeName"></h3><span id="newPresetTypeClass"></span></div></div>'+
       '<p id="newPresetTypeDesc" class="an-type-description"></p>'+
-      '<label class="field"><span>场景名称</span><input class="input" id="newPresetName" value="'+escape(options.name||'')+'" placeholder="默认自动生成（同时作为根节点名称）" maxlength="80"></label>'+
-      '<p class="help-text">'+(directory?'将创建到目录：'+escape(directory)+'/':'将创建到当前项目根目录')+'。创建后即可在场景树中继续添加子节点或更改根节点类型。</p>'+
-      '</div></div></div>',
-      '<button id="newPresetCancel" class="btn ghost">取消</button><button id="newPresetAccept" class="btn primary">创建场景</button>');
+      '</div></div>'+
+      '<div class="an-node-bottom-bar">'+
+      '<label class="an-bottom-name-field"><span>场景名称</span><input class="input" id="newPresetName" value="'+escape(options.name||'')+'" placeholder="未命名场景" maxlength="80" autocomplete="off"></label>'+
+      '</div></div>',
+      '<button id="newPresetCancel" class="btn ghost">取消</button><button id="newPresetAccept" class="btn primary">创建</button>');
     const editorEl=document.getElementById('newPresetEditor');
     editorEl?.closest?.('.modal')?.classList.add('an-node-dialog');
     const nameInput=document.getElementById('newPresetName'),kindInput=document.getElementById('newPresetRootKind');
@@ -168,15 +168,16 @@ export function createProjectController(api){
       const chain=nodeInheritanceChain(type.kind);
       if(titleEl)titleEl.textContent=type.className+' · '+type.name;
       if(classEl)classEl.textContent=chain.length>1?'继承：'+chain.slice(1).join(' ◁ '):'基础根节点类';
-      if(iconEl){iconEl.innerHTML=icon(nodeIcons[type.kind],22);iconEl.className='an-type-icon an-'+type.kind;}
+      if(iconEl){iconEl.innerHTML=icon(nodeIcons[type.kind],20);iconEl.className='an-type-icon an-'+type.kind;}
       if(descEl)descEl.textContent=type.description;
-      if(acceptBtn)acceptBtn.textContent='创建 '+type.className+' 场景';
+      acceptBtn.disabled=!visibleTypes.length;
       listEl?.querySelectorAll?.('[data-node-kind]')?.forEach(el=>{
         const active=el.dataset.nodeKind===type.kind;el.classList.toggle('selected',active);el.setAttribute('aria-selected',String(active));el.tabIndex=active?0:-1;
       });
     };
     const choose=kind=>{if(kindInput)kindInput.value=kind;sync();};
     const confirm=()=>{
+      if(acceptBtn.disabled)return;
       const enteredName=nameInput?.value.trim()||'';
       const chosenName=enteredName?cleanName(enteredName):uniqueNameInFolder(directory,'未命名场景');
       const targetPath=join(directory,chosenName);
@@ -200,8 +201,9 @@ export function createProjectController(api){
             if(fold?.dataset?.typeFold){e.stopPropagation?.();const k=fold.dataset.typeFold;foldedTypes.has(k)?foldedTypes.delete(k):foldedTypes.add(k);renderTypes();return;}
             choose(el.dataset.nodeKind);
           };
-          el.ondblclick=()=>{choose(el.dataset.nodeKind);confirm();};
+          el.ondblclick=e=>{if(!e.target.closest('[data-type-fold]')){choose(el.dataset.nodeKind);confirm();}};
           el.onkeydown=e=>{
+            if(e.isComposing)return;
             if(e.key==='ArrowDown'||e.key==='ArrowUp'){
               e.preventDefault();const i=visibleTypes.findIndex(t=>t.kind===el.dataset.nodeKind),next=visibleTypes[(i+(e.key==='ArrowDown'?1:-1)+visibleTypes.length)%visibleTypes.length];
               choose(next.kind);document.getElementById('new-root-type-'+next.kind)?.focus();
@@ -214,13 +216,15 @@ export function createProjectController(api){
     if(searchInput){
       searchInput.oninput=renderTypes;
       searchInput.onkeydown=e=>{
+        if(e.isComposing)return;
         if(e.key==='ArrowDown'&&visibleTypes.length){e.preventDefault();choose(visibleTypes[0].kind);document.getElementById('new-root-type-'+visibleTypes[0].kind)?.focus();}
         else if(e.key==='Enter'&&visibleTypes.length){e.preventDefault();confirm();}
       };
     }
     acceptBtn.onclick=confirm;
     renderTypes();
-    if(nameInput){nameInput.onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();confirm();}};nameInput.focus();}
+    if(nameInput)nameInput.onkeydown=event=>{if(!event.isComposing&&event.key==='Enter'){event.preventDefault();confirm();}};
+    searchInput?.focus();
   }
   async function recover(value,{assertCurrent,untitled=false}={}){
     if(busy||ready||api.canRecover?.()!==true)return false;
