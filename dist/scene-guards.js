@@ -5,6 +5,22 @@ const own=(value,key)=>Object.prototype.hasOwnProperty.call(value,key);
 export const isInstanceChild=value=>typeof value?.instanceOwner==='string'&&value.instanceOwner.length>0;
 export const isSceneInstance=value=>record(value?.sceneInstance)&&!isInstanceChild(value);
 
+// Compiled placement transforms drive playback. Present their children under
+// the actual instance, without hiding local copies or similarly named nodes.
+export function instancePlacementParents(project){
+  const owners=new Map(),parents=new Map();
+  for(const root of project.bones||[]){
+    const cache=root.sceneInstance?.cache;
+    if(!cache?.placementId||!isSceneInstance(root))continue;
+    owners.set(cache.placementId,root.id);
+    if(Array.isArray(cache.nestedPlacementIds))for(const id of cache.nestedPlacementIds)owners.set(id,root.id);
+  }
+  if(owners.size)for(const node of project.bones){
+    if(node.instanceOwner&&owners.get(node.id)===node.instanceOwner&&node.parent&&node.editorPlacement)parents.set(node.id,node.parent);
+  }
+  return parents;
+}
+
 // Node owns hierarchy only. Every drawable/transformable editor type derives
 // from Node2D; a Node in between starts an independent CanvasItem transform and
 // modulation chain, matching Godot's direct CanvasItem-parent semantics.

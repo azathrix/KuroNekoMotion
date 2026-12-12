@@ -1,4 +1,4 @@
-import {addNode, fresh, nodeOf, assetNames, typeOf} from './asset-model.js';
+import {addNode, fresh, nodeOf, assetNames, typeOf, sceneOrigin} from './asset-model.js';
 import {refreshSceneInstances} from './scene-model.js';
 
 export const RESOURCE_MIME = 'application/x-atelier-resource';
@@ -167,7 +167,7 @@ export function placeTextureResource(project, textureId, {parent, x, y, scale}={
   const owner = nodeOf(project, parent || project.bones.find(node=>!node.parent)?.id);
   if (!owner) throw Error('找不到图片的父节点。');
   const size = scale ?? Math.min(1, project.canvas.width/texture.width, project.canvas.height/texture.height);
-  const px=x??owner.x??project.canvas.width/2, py=y??owner.y??project.canvas.height/2;
+  const origin=sceneOrigin(project),px=x??owner.x??origin.x, py=y??owner.y??origin.y;
   if (![px,py,size].every(Number.isFinite) || size<=0 || ![texture.width*size,texture.height*size].every(n=>Number.isFinite(n)&&n>0)) throw Error('图片的位置和缩放需要有效数值。');
   const node = addNode(project, 'sprite', owner.id, texture.name, '', px, py);
   const layerId = fresh(project.layers, node.id);

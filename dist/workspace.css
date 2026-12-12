@@ -159,16 +159,14 @@
 #app.ws-focused #stageCanvas:focus-visible {outline:none}
 
 @container (max-width:670px) {
-  #timelinePanel .timeline-header {gap:4px 8px}
-  #timelinePanel .animation-picker {flex:1}
-  #timelinePanel .timeline-actions {order:3;width:100%;justify-content:flex-end}
-  #timelinePanel .transport {margin-left:auto}
+  #app.ws-docked #timelinePanel .timeline-header {gap:4px;padding-inline:5px}
+  #app.ws-docked #timelinePanel .animation-picker {flex:1 1 100%}
+  #app.ws-docked #timelinePanel #actionSelect {max-width:none}
+  #timelinePanel .timeline-actions {margin-left:auto}
 }
 @container (max-width:520px) {
-  #timelinePanel .transport {order:2;width:100%;justify-content:center;margin-left:0}
-  #timelinePanel .timeline-actions {justify-content:center}
-  #timelinePanel .animation-picker {justify-content:center}
   #timelinePanel .timeline-header {max-height:132px;overflow:auto}
+  #app.ws-docked #timelinePanel .timeline-header .time-display {min-width:0}
   #timelinePanel .timeline-actions .btn>span:last-child {display:inline}
   #timelinePanel .timeline-actions .segmented {display:flex}
   .viewport-header .review-button {display:none}

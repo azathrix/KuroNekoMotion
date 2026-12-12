@@ -4,7 +4,7 @@
 
 0.25.0 提供可独立运行的静态网页编辑器和 Windows x64 便携版。两者共用 `dist/` 下的编辑器。便携版通过 `app://atelier-motion` 载入本地文件，启动后先进入项目管理器。已有项目保存在本机用户数据中，复制 EXE 到另一台电脑时，请另外下载完整项目备份并在目标电脑导入。
 
-本地构建未签名。构建记录与校验值见[本地交接文档](LOCAL_HANDOFF.md)。
+本次工作区改进版为 `release/Atelier-Motion-0.25.0-Workspace-Portable.exe`，原版便携文件保留。两者都使用 0.25.0 版本号和同一应用标识。本地构建未签名。构建记录与校验值见[本地交接文档](LOCAL_HANDOFF.md)。
 
 ## 1. 浏览器运行
 
@@ -28,7 +28,7 @@ Windows Python Launcher 使用 `py -m http.server 3000 --directory dist`。
 
 支持网页应用安装的浏览器可能提供“安装应用”入口；以目标浏览器实际提示为准。Service Worker 一般需要 HTTPS 或本机 localhost 等安全上下文；`file://` 不属于支持的打开方式。官方说明见 [MDN：Making PWAs installable](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable)。
 
-网页的 Service Worker 使用 `atelier-motion-v25` 缓存名，缓存编辑器模块、随附角色与场景素材和 Godot 播放端资源。读取优先尝试网络，失败时回退缓存。只有资源已成功获取、Service Worker 注册与缓存完成后，才能依赖这些缓存离线使用。桌面版直接从应用包读取这些文件。
+网页的 Service Worker 使用 `atelier-motion-v25-workspace` 缓存名，缓存编辑器模块、随附角色与场景素材和 Godot 播放端资源。读取优先尝试网络，失败时回退缓存。只有资源已成功获取、Service Worker 注册与缓存完成后，才能依赖这些缓存离线使用。桌面版直接从应用包读取这些文件。
 
 | 内容 | 离线范围 |
 | --- | --- |
@@ -53,6 +53,13 @@ npm run desktop:build
 ```
 
 `desktop/electron/electron-builder.json` 配置 `release/Atelier-Motion-0.25.0-Portable.exe`。已有与锁定版本匹配的 Electron ZIP 时，可将完整路径放入 `$electronZip`，运行 `npm run desktop:build -- "--config.electronDist=$electronZip"`。
+
+需要并排保留旧版时，可单独指定输出目录和文件名。下面的命令生成工作区改进版，保留旧的 `release/win-unpacked`。本次交付将生成的 EXE 移到了 `release/` 下。
+
+```powershell
+$artifact = 'Atelier-Motion-0.25.0-Workspace-Portable.exe'
+npm run desktop:build -- "--config.electronDist=$electronZip" "--config.directories.output=release/workspace-build" "--config.win.artifactName=$artifact" "--config.portable.artifactName=$artifact"
+```
 
 `app-builder-lib` 26.18.0 中，`portable.unpackDirName` 设为 `true` 会让 `NsisTarget.js` 省略 `UNPACK_DIR_NAME`，从而让 `portable.nsi` 使用每次启动独有的 `$PLUGINSDIR`。该版本的选项说明与实际条件相反。升级打包依赖后，建议同时运行 `--smoke-launcher` 和 `--smoke-test` 复核两次启动能否各自解压。两种模式均使用隐藏窗口和临时用户数据，可通过 `--smoke-report=<绝对路径>` 分别保存结果。常规启动保留应用单实例行为。
 

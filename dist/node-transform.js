@@ -1,4 +1,4 @@
-import {getSetupMatrix,inverseMatrix,transformPoint,samplePose} from './engine.js';
+import {getBoneWorld,getSetupMatrix,inverseMatrix,transformPoint,samplePose} from './engine.js';
 import {assertCanTransformNodes,getNodeSetupTransform,setNodeSetupTransform} from './scene-authoring.js';
 import {isSpatialNode} from './scene-guards.js';
 
@@ -9,6 +9,13 @@ function context(project,id){
   if(!isSpatialNode(node))throw Error('Node 不包含二维变换。');
   const parent=project.bones.find(item=>item.id===node.parent);
   return {node,origin:isSpatialNode(parent)?parent:{x:0,y:0}};
+}
+// New children store bind coordinates. Undo the parent's full displayed
+// transform once at the canvas boundary, including nested animated parents.
+export function canvasDropPlacement(project,pose,parent,point){
+  const world=getBoneWorld(project,pose,parent);
+  const {x,y}=world?transformPoint(inverseMatrix(world.matrix),point):point;
+  return {parent,x,y};
 }
 /** Shared editor sampling for the viewport and transform inspector. */
 export function sampleEditorPose(project,animationId,time=0,options=null){

@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>工作区体验评审 · Atelier Motion</title>
+<style>
+  :root{color-scheme:dark;--bg:#1b1b1e;--text:#eee9e2;--muted:#b9b2aa;--line:#414144;--accent:#e8aa76;--scene:#8ccdc6}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:15px/1.75 "Segoe UI","Microsoft YaHei UI",sans-serif}
+  header,main,footer{width:min(1080px,92%);margin:auto}
+  header,footer,nav,.topline,.viewer-bar,.pair-label{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+  header{min-height:64px;padding:12px 0;border-bottom:1px solid var(--line)}
+  header strong{font:500 19px/1.5 "Segoe UI",sans-serif;display:flex;align-items:center;gap:8px}
+  header strong svg{width:24px;color:var(--accent)}
+  a{color:var(--muted);text-decoration:none}a:hover{color:var(--text);text-decoration:underline;text-underline-offset:5px}
+  nav,small,footer,.pair-label,.hint{font-size:13px;color:var(--muted)}
+  h1,h2,h3,p,figure{margin:0}h1,h2,h3{font-weight:600;line-height:1.45;text-wrap:balance}
+  h1{font-size:clamp(26px,3vw,34px)}h2{font-size:23px}h3{font-size:16px}
+  p{color:var(--muted);text-wrap:pretty}b{font-weight:600;color:var(--text)}
+  button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;padding:0}
+  :focus-visible{outline:2px solid var(--accent);outline-offset:4px}
+  section{padding:34px 0 42px;border-bottom:1px solid var(--line);scroll-margin-top:12px}
+  .intro{margin:10px 0 18px;text-wrap:balance}.topline{gap:6px}
+  .tabs{display:flex;flex-wrap:wrap;gap:0 24px;border-bottom:1px solid var(--line)}
+  .tabs button{padding:10px 0;color:var(--muted);border-bottom:2px solid transparent;font-size:14px}
+  .tabs button:hover{color:var(--text)}.tabs button[aria-pressed=true]{color:var(--accent);border-color:currentColor}
+  .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;margin:16px 0 20px}
+  .pair-label{margin-bottom:7px}.pair-label strong{color:var(--muted);font-weight:500}.pair figure:last-child strong{color:var(--scene)}
+  .crop,.sample button{display:block;position:relative;width:100%;overflow:hidden;background:#242426;cursor:zoom-in;box-shadow:0 0 0 1px var(--line)}
+  .crop:hover,.sample button:hover{box-shadow:0 0 0 1px var(--accent)}
+  .crop img{position:absolute;max-width:none;height:auto;display:block}
+  .summary{border-left:2px solid var(--accent);padding-left:16px;display:grid;gap:4px}
+  #finding{font-size:17px}#detail{font-size:14px;max-width:65em}
+  .evidence{display:grid;grid-template-columns:1.18fr 1fr;gap:32px;margin-top:24px;align-items:start}
+  .sample img{display:block;width:100%;height:auto}.sample figcaption{font-size:13px;color:var(--muted);margin:8px 0 0}
+  .gallery{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:18px}
+  .gallery img{aspect-ratio:1.75;object-fit:cover;object-position:top center}
+  .gallery figure:nth-child(2) img{transform:scale(3.65);transform-origin:100% 0}
+  .checks{display:grid;gap:20px}.checks h3{color:var(--scene);margin-bottom:4px}.checks p{font-size:14px}
+  .next-intro{margin:9px 0 22px}.roadmap{margin:0;padding:0;list-style:none;counter-reset:item}
+  .roadmap li{counter-increment:item;display:grid;grid-template-columns:38px 182px 1fr;gap:14px;align-items:baseline;padding:17px 0;border-top:1px solid var(--line)}
+  .roadmap li:before{content:counter(item,decimal-leading-zero);font:14px/1.6 Consolas,monospace;color:var(--accent)}
+  .roadmap p{font-size:14px}.roadmap small{display:block;margin-top:4px;color:var(--scene)}
+  footer{padding:22px 0 32px;gap:6px}footer span{overflow-wrap:anywhere}
+  dialog{width:min(1640px,98vw);max-width:98vw;height:96dvh;max-height:96dvh;padding:0;border:1px solid var(--line);background:#151517;color:var(--text)}
+  dialog[open]{display:flex;flex-direction:column}dialog::backdrop{background:#09090be6}
+  .viewer-bar{padding:10px 14px;border-bottom:1px solid var(--line);gap:10px;font-size:14px}
+  .viewer-bar div{display:flex;gap:8px;flex-wrap:wrap}.viewer-bar button{border:1px solid var(--line);padding:3px 10px;border-radius:3px}
+  .viewer-bar button:hover{border-color:var(--accent)}.viewer-bar button[aria-pressed=true]{color:var(--accent)}
+  .screen{min-height:0;flex:1;display:flex;overflow:auto}.screen img{max-width:100%;max-height:100%;object-fit:contain;flex:none;margin:auto;cursor:zoom-in}
+  .screen.actual img{max-width:none;max-height:none;cursor:zoom-out}body:has(dialog[open]){overflow:hidden}
+  @media(max-width:850px){.evidence{grid-template-columns:1fr}.roadmap li{grid-template-columns:30px 156px 1fr;gap:9px}}
+  @media(max-width:680px){.pair{grid-template-columns:1fr;gap:14px}section{padding:24px 0}.tabs{column-gap:18px}.roadmap li{grid-template-columns:28px 1fr}.roadmap li p{grid-column:2}.gallery{grid-template-columns:1fr 1fr}.gallery figure:last-child{grid-column:1/-1}.gallery figure:last-child img{aspect-ratio:auto}.hint{font-size:12px}.topline small{width:100%}}
+</style>
+</head>
+<body>
+<header id="top">
+  <strong><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20 12 4l8 16M7 14h10M2 6h4m12 0h4M12 19v2"/></svg>Atelier Motion</strong>
+  <nav aria-label="页面目录"><a href="#compare">前后对照</a><a href="#evidence">操作实测</a><a href="#next">后续建议</a></nav>
+</header>
+<main>
+  <section id="compare">
+    <div class="topline"><h1>工作区体验评审</h1><small>0.25.0 · Windows x64 · 2026 年 12 月 12 日</small></div>
+    <p class="intro">在资源库找到「流光」，把它放进「夜景」，再单独调整这份实例。每一步都要能看清对象、保存位置和修改范围。</p>
+    <div class="tabs" role="group" aria-label="选择对照内容" id="topics"></div>
+    <div class="pair">
+      <figure><figcaption class="pair-label"><strong>调整前</strong><span class="hint">点击查看完整截图</span></figcaption><button class="crop" id="before"><img alt=""></button></figure>
+      <figure><figcaption class="pair-label"><strong>调整后</strong><span id="resolution"></span></figcaption><button class="crop" id="after"><img alt=""></button></figure>
+    </div>
+    <div class="summary" aria-live="polite"><h2 id="finding"></h2><p id="detail"></p></div>
+    <noscript>请启用 JavaScript 切换真实截图对照。</noscript>
+  </section>
+  <section id="evidence">
+    <div class="topline"><h2>操作实测</h2><small>本地 Edge 和内置 Chromium · 真实编辑器截图</small></div>
+    <div class="evidence">
+      <div>
+        <figure class="sample"><button><img src="editor-1440.png" width="1440" height="900" alt="角色场景 · 1440 × 900"></button><figcaption>1440 × 900 的角色工作区。场景树、检查器和时间轴都能看到当前选择的「角色根」。</figcaption></figure>
+        <div class="gallery">
+          <figure class="sample"><button><img src="editor-810.png" alt="相同角色 · 810 × 831"></button><figcaption>810 像素宽的同一角色</figcaption></figure>
+          <figure class="sample"><button><img src="inherited.png" alt="选中指示灯里的只读灯芯"></button><figcaption>引用只读与源场景入口</figcaption></figure>
+          <figure class="sample"><button><img src="curve-selection.png" alt="同时选中关键帧、曲线和时间范围时的动画窗口"></button><figcaption>曲线和时间选区同时打开</figcaption></figure>
+        </div>
+      </div>
+      <div class="checks">
+        <div><h3>放下的位置能否保持</h3><p>在 904 × 472 画布放入 80 × 80 的图片实例，位置设为 (120, 80)。播放前和保存重载后，图像中心均为 (571.5, 315.5)。源图向右移动 13 像素，实例内的图像也向右移动 13 像素。另测了旋转 90°、缩放 150% 和 75% 的父节点。</p></div>
+        <div><h3>能否只改眼前这一份</h3><p>展开「指示灯 · 实例」，「灯芯」只出现一次。点「选择实例根节点」调整本地位置，点「编辑源场景」修改共享图片。另用两份嵌套实例验证了源事件更新、独立时钟、撤销重做和 JSON 重新导入。</p></div>
+        <div><h3>窄窗口能否完成操作</h3><p>在 810、910、1024、1280、1440 像素宽度检查关键帧、曲线和区间选择。时间轴工具栏与 1× 轨道区均无横向溢出。放大时间轴后仍可横向滚动。使用中文输入法确认「头部」，20 条轨道筛到 1 条。</p></div>
+        <div><h3>交付检查</h3><p>871 项测试全部通过，包含 Godot 4.7.1 现有播放器检查。便携版的项目管理器和示例同时启动，两个进程正常退出。对照构建目录中的应用包，191 个源码与资源文件逐字节一致。</p></div>
+      </div>
+    </div>
+  </section>
+  <section id="next">
+    <h2>下一轮优先解决什么</h2>
+    <p class="next-intro">下面按建议实施顺序排列，均为待做项。优先减少找错资源和改错范围造成的返工。</p>
+    <ol class="roadmap">
+      <li><h3>同类场景的内容预览</h3><p>场记板能认出类型，多个粒子场景仍得逐个打开。建议给网格增加可选封面帧，按空格快速预览选中场景。空首帧的特效可自行指定代表帧，列表保留小图标。<small>验收时用同名、首帧为空的三个效果，确认无需打开新标签就能选中目标。</small></p></li>
+      <li><h3>逐项查看和还原覆盖</h3><p>已有变换和外观覆盖标记。建议在字段右键菜单显示源值与当前值，可单独恢复某一项。源场景保存时可从底栏打开受影响实例，复用已有引用者列表。<small>只还原第二份实例的缩放，位置、外观、Clip 编排和第一份实例都应保留。支持一次撤销。</small></p></li>
+      <li><h3>长时间轴与曲线编辑</h3><p>换行解决了裁切，但选区工具仍占用轨道高度。优先支持按节点树折叠轨道、固定常用轨与仅看有关键帧的轨道。独立通道切线、姿势库和镜像可分步评估。<small>用 100 条轨道检验筛选、跨轨选区和批量改时，切换视图后保留播放头与选择。</small></p></li>
+      <li><h3>嵌套动画的排查入口</h3><p>当多层 Clip、事件与粒子同时播放时，很难仅靠画面定位偏差。建议增加可选停靠窗口，同步显示父时间、源时间、实例路径、触发事件和存活粒子数。<small>沿 1×、0.625×、1× 三段连续变速逐帧核对，查出事件属于哪个实例，拖动时间尺保持静默。</small></p></li>
+      <li><h3>小字号与面板边界</h3><p>紧凑布局的树行使用 13 像素文字、26 像素行高，舒适布局为 14 和 30。搜索结果的路径仍只有 10 像素。建议让路径字号跟随密度，减淡连续分隔线，保留当前焦点、拖放目标和录制状态的对比度。<small>在 125% 和 150% 系统缩放下核对长名称、字段焦点和拖动命中区。这两档实机缩放尚未验证。</small></p></li>
+      <li><h3>大项目的保存反馈</h3><p>场景依赖计算已能跳过无关文件，整份工程写入本地存储还需要单独计时。建议把大贴图解码、轨道滚动、工程序列化和实际写入分别测量，优先处理影响连续编辑的停顿。<small>用同一份大型工程比较首次打开、修改后保存、自动恢复和离线重载，记录耗时和内存峰值。</small></p></li>
+    </ol>
+    <p class="hint">当前 Godot 播放端尚不支持子场景 Clip、属性动画和按动作换图。Bank 与插件接入仍在后续计划中。</p>
+  </section>
+</main>
+<footer><span>Atelier Motion · 本地工作区评审 · 截图可离线查看</span><a href="#top">回到顶部 ↑</a></footer>
+<dialog id="viewer" aria-labelledby="image-label">
+  <div class="viewer-bar"><strong id="image-label"></strong><div><button id="swap">切换对照</button><button aria-pressed="false" id="zoom">原始大小</button><button id="close" autofocus>关闭 · Esc</button></div></div>
+  <div class="screen"><img alt=""></div>
+</dialog>
+<script>
+  const byId=id=>document.getElementById(id);
+  const grid=['before-grid.png','after-grid.png'];
+  const compact=['before-start-810.png','after-start-810.png'];
+  const topics=[
+    {name:'资源图标',images:grid,size:[1440,900],crop:[0,574,360,303],
+      title:'目录用暖色文件夹，场景用青绿色场记板',
+      body:'旧网格里的文件夹和场景有相同轮廓，收窄后还会隐藏类型文字。新图标即使去掉颜色也能区分。相同面板现在每行能看到 3 项，原先为 2 项。场景标签和实例化列表沿用场记板。'},
+    {name:'新建场景',images:['before-duplicate.png','after-duplicate.png'],size:[1440,900],crop:[368,187,704,526],
+      title:'创建前核对目录，重名时就地改名',
+      body:'根类型仍从继承树搜索，名称只填一次。保存目录放在名称上方，重名提示跟着输入框，保留已经选好的 Node2D。取消时不创建文件。拖入上级目录和根目录也会带入相应路径。'},
+    {name:'同名场景',images:['before-picker.png','after-picker.png'],size:[1024,680],crop:[213,110,598,456],
+      title:'两个「流光」按路径选择',
+      body:'从场景树的链环或空白处右键进入。选中的父节点写在搜索框上方，名称和目录分行显示。输入法确认候选字时不会误提交。方向键选择，回车或双击放入，Esc 取消并返回原入口。'},
+    {name:'实例检查器',images:grid,size:[1440,900],crop:[1140,33,300,539],max:330,
+      title:'先辨认引用，再决定修改范围',
+      body:'紫色链环代表引用实例。位置、旋转、缩放从五行减为三行，露出源场景、外观和 Clip。点击源场景可编辑共享内容。展开实例后，继承的图片和特效只供查看。'},
+    {name:'窄窗口',images:['before-list-810.png','after-list-810.png'],size:[810,831],crop:[0,0,810,831],
+      title:'切换标签后仍能看见正在编辑的「夜景」',
+      body:'810 像素宽时，场景栏只显示能放下的标签，其余文档从右侧下拉菜单找回。底栏报告选择，画布让给作品。文件名很长时会省略，悬停可查看完整路径。'},
+    {name:'画布与层级',images:compact,size:[810,831],crop:[0,33,530,332],
+      title:'让出角色头部，保留选择线索',
+      body:'启动回执移出画面。左侧用细线连接父子关系，Node2D 的坐标轴与骨骼图标分别标明节点类型。画布工具栏原来超出 47 像素，调整后全部可见。中键平移可用 Esc 取消，Home 恢复自动取景。'},
+    {name:'时间轴',images:compact,size:[810,831],crop:[206,530,604,280],
+      title:'曲线、吸附与时间轴缩放能一起操作',
+      body:'810 像素宽时，原工具栏超出 80 像素，1× 轨道区超出 42 像素。现在按停靠区宽度分组换行，两处均为 0。窄栏把次要文字收进提示，选区工具出现时会多占一行。'}
+  ];
+  const viewer=byId('viewer'),screen=viewer.querySelector('.screen'),full=screen.querySelector('img');
+  let active,side=0;
+  function zoom(actual){
+    screen.classList.toggle('actual',actual);
+    byId('zoom').setAttribute('aria-pressed',String(actual));
+    byId('zoom').textContent=actual?'适应窗口':'原始大小';
+  }
+  function setImage(src,title){
+    full.src=src;full.alt=title;byId('image-label').textContent=title;
+  }
+  function showPair(index){
+    side=index;
+    setImage(active.images[index],active.name+' · '+(index?'调整后':'调整前'));
+    byId('swap').textContent=index?'查看调整前':'查看调整后';
+  }
+  function openImage(image){
+    byId('swap').hidden=!!image;zoom(false);
+    if(image)setImage(image.src,image.alt);else showPair(side);
+    viewer.showModal();
+  }
+  function select(topic){
+    active=topic;
+    const [x,y,w,h]=topic.crop,[width,height]=topic.size;
+    for(const btn of byId('topics').children)btn.setAttribute('aria-pressed',String(btn.textContent===topic.name));
+    for(const [i,id] of ['before','after'].entries()){
+      const btn=byId(id),image=btn.firstElementChild;
+      btn.style.aspectRatio=w+'/'+h;
+      btn.setAttribute('aria-label',topic.name+(i?'调整后':'调整前')+'，查看完整截图');
+      image.style.width=width/w*100+'%';image.style.left=-x/w*100+'%';image.style.top=-y/h*100+'%';
+      image.src=topic.images[i];
+      btn.onclick=()=>{side=i;openImage()};
+    }
+    document.querySelector('.pair').style.maxWidth=topic.max?(topic.max*2+24)+'px':'none';
+    document.querySelector('.pair').style.marginInline='auto';
+    byId('resolution').textContent=width+' × '+height;
+    byId('finding').textContent=topic.title;byId('detail').textContent=topic.body;
+  }
+  for(const topic of topics){
+    const btn=document.createElement('button');btn.textContent=topic.name;btn.onclick=()=>select(topic);byId('topics').append(btn);
+  }
+  byId('topics').onkeydown=event=>{
+    if(!['ArrowRight','ArrowLeft'].includes(event.key))return;
+    const buttons=[...byId('topics').children],i=buttons.indexOf(event.target),step=event.key==='ArrowRight'?1:-1;
+    const next=buttons[(i+step+buttons.length)%buttons.length];next.focus();next.click();event.preventDefault();
+  };
+  select(topics[0]);
+  document.querySelectorAll('.sample img').forEach(image=>image.parentElement.onclick=()=>openImage(image));
+  byId('close').onclick=()=>viewer.close();
+  byId('zoom').onclick=full.onclick=()=>zoom(!screen.classList.contains('actual'));
+  byId('swap').onclick=()=>showPair(1-side);
+  viewer.onkeydown=event=>{
+    if(byId('swap').hidden||!['ArrowRight','ArrowLeft'].includes(event.key))return;
+    event.preventDefault();showPair(event.key==='ArrowRight'?1:0);
+  };
+</script>
+</body>
+</html>

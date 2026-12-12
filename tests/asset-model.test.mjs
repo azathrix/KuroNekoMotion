@@ -179,6 +179,9 @@ test('subtree and orderedNodes respect parents independently of storage order an
   assert.deepEqual(closed.map(r=>r.node.id),['root','right','left']);assert.equal(closed.at(-1).closed,true);
   const found=orderedNodes(p,'  SOCKet  ',new Set(['root','left','nested']));
   assert.deepEqual(found.map(r=>r.node.id),['root','left','nested','socket']);
+  assert.deepEqual(found.filter(r=>!r.contextOnly).map(r=>r.node.id),['socket']);
+  assert.deepEqual(orderedNodes(p,'left',new Set(),node=>node.id==='socket'),[],'a text match on the parent cannot satisfy a type filter on its child');
+  assert.deepEqual(orderedNodes(p,'',new Set(['left']),node=>node.id==='socket').map(r=>r.node.id),['root','left','nested','socket']);
   assert.ok(found.every(r=>r.closed===false));assert.deepEqual(orderedNodes(p,'no match'),[]);
 });
 

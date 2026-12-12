@@ -99,10 +99,13 @@
       </aside>
 
       <section class="viewport-section" aria-label="动画画布">
-        <div id="documentTabs" class="project-document-tabs" aria-label="打开的场景"></div>
+        <div class="scene-document-bar">
+          <div id="documentTabs" class="project-document-tabs" aria-label="打开的场景"></div>
+          <div id="editingContext" class="editing-context" hidden></div>
+        </div>
         <div id="sceneContext" class="sc-context" hidden></div>
         <div class="viewport-header">
-          <button id="mobileLeftBtn" class="icon-btn mobile-panel-button" aria-label="打开场景树" title="场景树" data-icon="layers"></button>
+          <button id="mobileLeftBtn" class="icon-btn mobile-panel-button" aria-label="打开场景树" title="场景树" data-icon="hierarchy"></button>
           <div id="toolBar" class="tool-bar" role="toolbar" aria-label="画布工具">
             <button data-tool="select" class="icon-btn" aria-label="选择工具" aria-pressed="false" title="选择 · Q" data-icon="cursor"></button>
             <button data-tool="move" class="icon-btn active" aria-label="移动工具" aria-pressed="true" title="移动 · W" data-icon="move"></button>
@@ -114,7 +117,6 @@
           </div>
           <div class="view-switches"><label class="appearance-preview" id="appearancePreviewWrap" hidden><span>外观</span><select id="appearancePreview" aria-label="预览外观"></select></label><button id="manageAppearanceBtn" class="icon-btn" aria-label="管理外观" title="管理换皮与外观贴图" data-icon="settings" hidden></button><button id="motionReviewBtn" class="btn ghost small review-button" title="对照动作关键姿势" hidden>姿势对照</button><button id="onionToggle" class="icon-btn" aria-pressed="false" aria-label="前后帧叠影" title="前后帧叠影" data-icon="layers"></button><button id="onionSettingsBtn" class="icon-btn" aria-label="叠影设置" title="叠影设置" data-icon="chevron-down" hidden></button><button id="trajectoryToggle" class="icon-btn" aria-pressed="false" aria-label="显示武器轨迹" title="武器轨迹" data-icon="curve" hidden></button><button id="bonesToggle" class="icon-btn" aria-pressed="false" aria-label="显示节点控制点" title="显示骨骼与控制点" data-icon="bone"></button><button id="meshToggle" class="icon-btn" aria-pressed="false" aria-label="显示网格" title="显示变形网格" data-icon="mesh"></button><button id="bgToggle" class="icon-btn" aria-pressed="false" aria-label="切换背景" title="透明棋盘背景" data-icon="image"></button><button id="mobileRightBtn" class="icon-btn mobile-panel-button" aria-label="打开编辑面板" title="编辑面板" data-icon="settings"></button></div>
         </div>
-        <div id="editingContext" class="editing-context" hidden></div>
         <div id="canvasWrap" class="canvas-wrap">
           <canvas id="stageCanvas" aria-label="可交互资产动画画布" tabindex="0"></canvas>
           <div id="posePreviewBar" class="pose-preview-bar" hidden role="status"><div><strong id="posePreviewMessage">试摆未记录</strong><small>切换时间或播放会还原；记录后才进入工程。</small></div><button id="recordPreviewBtn" class="btn primary small">记录姿势 · K</button><button id="discardPreviewBtn" class="btn ghost small">还原</button></div>
@@ -157,7 +159,10 @@
       <div id="phaseRail" class="phase-rail" aria-label="动作阶段" hidden></div><div id="timelineTracks" class="timeline-tracks" aria-label="关键帧轨道"></div>
     </section>
 
-    <footer class="status-bar"><span id="statusLeft">就绪</span><span id="statusMiddle">2D 场景与节点</span><span id="statusRight">选择工具</span></footer>
+    <footer class="status-bar">
+      <span id="selectionStatus" role="status"></span><span id="statusLeft">就绪</span>
+      <span id="statusNotice" role="status"></span><span id="statusMiddle">2D 场景与节点</span><span id="statusRight">选择工具</span>
+    </footer>
   </div>
   <section id="persistenceNotice" class="persistence-notice" role="alert" hidden></section>
   <div id="documentBusy" class="document-busy" hidden role="status" aria-live="polite"><div>正在保存并打开场景…</div></div>

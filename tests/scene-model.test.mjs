@@ -23,6 +23,63 @@ function source(type='character'){
 function setup(){const p=parent(),q=source(),rid=addSceneResource(p,q),id=instantiateScene(p,rid,{parent:'root',clipId:'idle',sourceClip:'idle',at:.1,repeat:true,x:120,y:150,scale:.7});valid(p);return {p,q,rid,id};}
 function unchanged(p,fn,re){const before=copy(p);assert.throws(fn,re);assert.deepEqual(p,before);}
 
+test('zero-origin scenes place the artwork at the instance pivot in bind pose, playback and local copies',()=>{
+  for(const rootKind of ['group','node'])for(const useClipTrack of [false,true]){
+    const p=parent(),q=newAsset('generic','Lamp',1024,1024,empty,{rootKind,rootOrigin:{x:0,y:0}});
+    const sprite=addImageNode(q,'root',{src:empty,width:80,height:80,name:'Light'},0,0);
+    const rid=addSceneResource(p,q),id=instantiateScene(p,rid,{x:120,y:80,scale:.5,useClipTrack});
+    const checkRect=(doc,pose,x)=>{
+      const points=getLayerVertices(doc,pose,doc.layers[0]);
+      assert.deepEqual([Math.min(...points.map(v=>v.x)),Math.max(...points.map(v=>v.x)),Math.min(...points.map(v=>v.y)),Math.max(...points.map(v=>v.y))],[x-20,x+20,60,100]);
+    };
+    checkRect(p,getSceneBindPose(p),120);
+    checkRect(p,samplePose(p,'idle',.25),120);
+    q.animations[0].tracks[sprite.id]=[{time:0,x:12}];
+    updateSceneResource(p,rid,q);
+    const restored=JSON.parse(JSON.stringify(p));
+    checkRect(restored,getSceneBindPose(restored),120);
+    checkRect(restored,samplePose(restored,'idle',.25),126);
+    makeSceneLocal(restored,id);valid(restored);
+    checkRect(restored,getSceneBindPose(restored),120);
+    checkRect(restored,samplePose(restored,'idle',.25),126);
+    assert.equal(nodeOf(exportRuntime(q),'root').preset.placementOrigin,undefined);
+  }
+});
+
+test('scaled nested zero-origin Clips compose each local displacement once after reopening',()=>{
+  for(const rootKind of ['group','node']){
+    const make=name=>newAsset('generic',name,1024,1024,empty,{rootKind,rootOrigin:{x:0,y:0}});
+    const lamp=make('Light'),room=make('Room'),stage=parent();
+    const image=addImageNode(lamp,'root',{src:empty,width:80,height:80,name:'Glow'},0,0);
+    lamp.animations[0].tracks[image.id]=[{time:0,x:7,y:-10}];
+    instantiateScene(room,addSceneResource(room,lamp),{x:30,y:-20,scale:.5,useClipTrack:true});
+    instantiateScene(stage,addSceneResource(stage,room),{x:120,y:80,scale:2,useClipTrack:true});
+    const restored=JSON.parse(JSON.stringify(stage));
+    refreshSceneInstances(restored);valid(restored);
+    const bounds=pose=>{
+      const vertices=getLayerVertices(restored,pose,restored.layers[0]);
+      return [Math.min(...vertices.map(v=>v.x)),Math.min(...vertices.map(v=>v.y)),Math.max(...vertices.map(v=>v.x)),Math.max(...vertices.map(v=>v.y))];
+    };
+    assert.deepEqual(bounds(getSceneBindPose(restored)),[140,0,220,80]);
+    assert.deepEqual(bounds(samplePose(restored,'idle',.35)),[147,-10,227,70]);
+  }
+});
+
+test('legacy artwork centered on its canvas keeps its placement even with an identity root at zero',()=>{
+  const p=parent(),q=newAsset('character','Older scene',640,360,empty,{rootKind:'group'});
+  Object.assign(nodeOf(q,'root'),{x:0,y:0,tipX:0,tipY:24});
+  addImageNode(q,'root',{src:empty,width:20,height:40,name:'Image'},320,180);
+  const rid=addSceneResource(p,q);
+  instantiateScene(p,rid,{x:70,y:105,useClipTrack:true});
+  for(const pose of [getSceneBindPose(p),samplePose(p,'idle',.5)]){
+    const points=getLayerVertices(p,pose,p.layers[0]);
+    assert.equal(Math.min(...points.map(v=>v.x)),60);
+    assert.equal(Math.min(...points.map(v=>v.y)),85);
+  }
+  nodeOf(q,'root').preset.placementOrigin='unknown';
+  assert.match(validateProject(q).join(' '),/场景放置原点/);
+});
+
 test('any asset category registers as a scene definition and instantiates a real shared reference with a readonly render cache',()=>{
   for(const type of ['character','scene','effect','generic']){
     const p=parent(),q=source(type),original=copy(q),rid=addSceneResource(p,q),id=instantiateScene(p,rid,{x:100,y:100});

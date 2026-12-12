@@ -2,11 +2,16 @@ import {samplePose,validateProject} from './engine.js';
 import {sliceEasing} from './easing.js';
 import {compileInsertedPropertyTracks,assertPropertyTrackLimits} from './property-timing.js';
 import {emitterDefaults,trailDefaults} from './fx.js';
-import {assertEditableNode,assertEditableLayer,isInstanceChild,isSceneInstance,isSpatialNode,nodeClassName,VALID_NODE_KINDS} from './scene-guards.js';
+import {assertEditableNode,assertEditableLayer,isInstanceChild,isSceneInstance,isSpatialNode,nodeClassName,VALID_NODE_KINDS,instancePlacementParents} from './scene-guards.js';
 export {isSpatialNode,isNode2D,nodeClassName,VALID_NODE_KINDS} from './scene-guards.js';
 export const assetNames={character:'角色',scene:'场景',effect:'特效',generic:'通用'};
 export const presetRootNames={character:'角色根',scene:'场景根',effect:'特效根',generic:'预设根'};
 export const presetRoot=p=>Array.isArray(p?.bones)?p.bones.find(node=>!node.parent):undefined;
+// Legacy scenes, including artwork with an identity root at (0, 0), were
+// authored around the canvas center. The transform alone cannot tell us which.
+export function sceneOrigin(p){
+  return presetRoot(p)?.preset?.placementOrigin==='zero'?{x:0,y:0}:{x:p.canvas.width/2,y:p.canvas.height/2};
+}
 export const typeOf=p=>{
   const type=presetRoot(p)?.preset?.type;
   return Object.hasOwn(assetNames,type)?type:'generic';
@@ -46,7 +51,7 @@ export function normalizeBundledPreset(project,type='generic'){
   return next;
 }
 export const nodeNames={node:'节点',group:'二维节点',bone:'骨骼',sprite:'图片',anchor:'挂点',emitter:'粒子',trail:'拖尾'};
-export const nodeIcons={node:'layers',group:'folder',bone:'bone',sprite:'image',anchor:'fit',emitter:'sparkles',trail:'brush'};
+export const nodeIcons={node:'node',group:'axes',bone:'bone',sprite:'image',anchor:'fit',emitter:'sparkles',trail:'brush'};
 // Editor node types are independent of the asset category and active tool.
 export const nodeTypeCatalog=Object.freeze([
   {kind:'node',name:'基础节点',className:'Node',parentKind:null,extends:null,summary:'组织节点，不包含位置、旋转或缩放',description:'最基础的节点，只有名称和父子层级。它不显示图片、不接受变换或姿势关键帧。其下的 Node2D 开始独立的二维变换与透明度继承链。',keywords:'逻辑 基础 空节点 容器'},
@@ -105,16 +110,28 @@ export function subtree(p,id){
   for(const parent of nodes)for(const n of p.bones)if(n.parent===parent)nodes.add(n.id);
   return nodes;
 }
-export function orderedNodes(p,query='',folded=new Set()){
-  const q=query.trim().toLowerCase(),items=[],show=new Set();
-  if(q)for(const n of p.bones){
-    if(!(n.id+' '+n.name).toLowerCase().includes(q))continue;
-    let item=n;while(item&&!show.has(item.id)){show.add(item.id);item=nodeOf(p,item.parent);}
+export function orderedNodes(p,query='',folded=new Set(),accept=null){
+  const q=query.trim().toLowerCase(),items=[],filtering=!!(q||accept),show=new Set(),matches=new Set();
+  const byId=new Map(),byParent=new Map(),placements=instancePlacementParents(p);
+  const parentOf=node=>placements.get(node.parent)??node.parent;
+  for(const node of p.bones){
+    if(placements.has(node.id))continue;
+    byId.set(node.id,node);
+    const parent=parentOf(node);
+    if(!byParent.has(parent))byParent.set(parent,[]);
+    byParent.get(parent).push(node);
+  }
+  // Apply both filters to the same node. Ancestors provide context only.
+  if(filtering)for(const n of byId.values()){
+    if(accept&&!accept(n)||q&&!(n.id+' '+n.name).toLowerCase().includes(q))continue;
+    matches.add(n.id);
+    let item=n;while(item&&!show.has(item.id)){show.add(item.id);item=byId.get(parentOf(item));}
   }
   const visit=(node,depth)=>{
-    if(q&&!show.has(node.id))return;
-    const children=p.bones.filter(n=>n.parent===node.id),closed=!q&&folded.has(node.id);
-    items.push({node,depth,folder:!!children.length,closed});
+    if(filtering&&!show.has(node.id))return;
+    const children=byParent.get(node.id)||[],closed=!filtering&&folded.has(node.id);
+    const folder=filtering?children.some(child=>show.has(child.id)):!!children.length;
+    items.push({node,parentId:parentOf(node),depth,folder,closed,contextOnly:filtering&&!matches.has(node.id)});
     if(!closed)children.forEach(n=>visit(n,depth+1));
   };
   p.bones.filter(n=>!n.parent).forEach(n=>visit(n,0));
@@ -129,7 +146,9 @@ export function newAsset(type,name,width,height,empty,{rootKind='node',rootName,
       animations:[{id:'idle',name:'空动画',duration:type==='scene'?6:2,loop:true,tracks:{},events:[]}]};
   const label=typeof rootName==='string'&&rootName.trim()?rootName.trim():nodeClassName(rootKind);
   const rx=Number.isFinite(rootOrigin?.x)?rootOrigin.x:width/2,ry=Number.isFinite(rootOrigin?.y)?rootOrigin.y:height/2;
-  addNode(p,rootKind,null,label,'root',rx,ry).preset={type};
+  const root=addNode(p,rootKind,null,label,'root',rx,ry);
+  root.preset={type};
+  if(rx===0&&ry===0)root.preset.placementOrigin='zero';
   return p;
 }
 export const newPreset=newAsset;
@@ -333,9 +352,9 @@ export function changeNodeType(p,id,toKind,{allowDestructive=false}={}){
         if(a.propertyTracks)delete a.propertyTracks[id];
       }
     }else if(!fromSpatial&&toSpatial){
-      const parent=nodeOf(next,node.parent);
-      const x=isSpatialNode(parent)&&Number.isFinite(parent.x)?parent.x:next.canvas.width/2;
-      const y=isSpatialNode(parent)&&Number.isFinite(parent.y)?parent.y:next.canvas.height/2;
+      const parent=nodeOf(next,node.parent),origin=sceneOrigin(next);
+      const x=isSpatialNode(parent)&&Number.isFinite(parent.x)?parent.x:origin.x;
+      const y=isSpatialNode(parent)&&Number.isFinite(parent.y)?parent.y:origin.y;
       Object.assign(node,{x,y,tipX:x,tipY:y+Math.max(12,next.canvas.height*.07)});
     }
     if(fromKind==='emitter'&&toKind!=='emitter'){
@@ -594,7 +613,8 @@ export function insertEffect(p,fx,{parent,clipId,sourceClip,at=0,x,y,scale=1,rep
     .sort((l,r)=>l.z-r.z);
   const layerZ=new Map(),nodeZ=new Map();
   drawOrder.forEach((item,i)=>(item.layer?layerZ:nodeZ).set(item.id,top+i+1));
-  const place=addNode(p,'group',parent,fx.name+' · 实例','',fx.canvas.width/2,fx.canvas.height/2);
+  const origin=sceneOrigin(fx);
+  const place=addNode(p,'group',parent,fx.name+' · 实例','',origin.x,origin.y);
   const key={x:x-place.x,y:y-place.y,sx:scale,sy:scale,rotation:0,opacity:1,easing:'linear'};
   // Explicit editor placement survives local copies and save/reopen. Playback
   // continues to use the existing tracks; runtime export removes this hint.
@@ -615,6 +635,7 @@ export function insertEffect(p,fx,{parent,clipId,sourceClip,at=0,x,y,scale=1,rep
   }));
   place.preset={...copy(sourceRoot.preset),type:typeOf(fx),appearance:fx.appearance||'normal',
     appearances:remapCatalog(fx.appearances&&Object.keys(fx.appearances).length?fx.appearances:{normal:{name:'默认外观',texture:null}})};
+  delete place.preset.placementOrigin;
   // A logical source root cannot carry placement. For an instance only, this
   // explicit Node2D wrapper takes its place and adopts its direct children.
   // The source document stays a true Node. Nested logical Nodes still break

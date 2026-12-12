@@ -75,8 +75,6 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .editing-context strong{font-weight:500}.editing-context .context-copy{color:#96918a}.editing-context .btn{min-height:22px;height:22px;font-size:11px;padding:1px 6px;background:#343436}
 .editing-context[data-mode=animate]{background:#32302b;border-bottom-color:#665944}.editing-context[data-mode=animate] strong{color:#dfcba4}.editing-context[data-mode=rig]{background:#2e2b29}
 #app.ws-docked .canvas-wrap{background:#2a2a2d}
-.selection-status{padding:3px 7px;border-radius:2px;border-color:#616163;background:#272420e8;color:#e4dfd8;font-size:11px}
-.selection-status:before{background:#e8aa76}
 .zoom-controls{border-radius:3px;background:#252527e8;border-color:#505052;box-shadow:none;padding:2px;bottom:11px;right:11px}.zoom-controls .icon-btn{width:23px;height:23px}.zoom-controls #zoomLabel{font-size:10px;min-width:36px}
 #app.ws-docked .canvas-info{color:#99948d;font-size:10px;bottom:11px}
 .ws-reference-drawer{background:#232325;border-color:#3e3e40}.ws-reference-drawer>summary{padding:3px 8px;font-size:11px;color:#a5a099}

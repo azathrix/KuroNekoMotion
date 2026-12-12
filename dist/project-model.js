@@ -1,5 +1,5 @@
 import {getLayerAppearance,validateProject} from './engine.js';
-import {fresh, typeOf, subtree, selectedBranchRoots, isSpatialNode, deleteBranches, branchEditError} from './asset-model.js';
+import {fresh, typeOf, subtree, selectedBranchRoots, isSpatialNode, deleteBranches, branchEditError, sceneOrigin, presetRoot} from './asset-model.js';
 import {instantiateScene, refreshSceneInstances, relinkSceneInstance} from './scene-model.js';
 import {sceneEditSignature} from './scene-session.js';
 
@@ -698,6 +698,9 @@ export function extractBranchPreset(scene, nodeIds, {name, id = uid('preset'), d
     root.parent = null;
     root.name = result.name;
     root.preset = {...(root.preset || {}), type: root.preset?.type || 'generic'};
+    // A logical branch keeps the source coordinates. Spatial branches promoted
+    // with centerPivot are explicitly recentered below.
+    if ((!centerPivot || !isSpatialNode(root)) && presetRoot(scene).preset.placementOrigin === 'zero') root.preset.placementOrigin = 'zero';
     if (resetRootSetup) { delete root.setupTransform; delete root.editorPlacement; }
   } else {
     root = result.bones.find(node => !node.parent); root.name = result.name;
@@ -781,8 +784,7 @@ export function extractAndReplaceBranch(project, targetDocumentId, nodeIds, {nam
   ].filter(Number.isFinite);
   const minZ = depths.length ? Math.min(...depths) - 0.5 : undefined;
   const origParent = single.parent;
-  const origX = isSpatialNode(single) ? single.x : scene.canvas.width / 2;
-  const origY = isSpatialNode(single) ? single.y : scene.canvas.height / 2;
+  const {x:origX, y:origY} = isSpatialNode(single) ? single : sceneOrigin(scene);
   const origSetup = single.setupTransform ? clone(single.setupTransform) : null;
   const origName = single.name;
   const working = cleanScene(next.documents[targetDocumentId].scene);

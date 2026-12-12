@@ -1,7 +1,8 @@
 import {editTiming,mapTime} from './timing.js';
 import {samplePose} from './engine.js';
 import {icon} from './icons.js';
-import {isInstanceChild,isSceneInstance,isSpatialNode} from './scene-guards.js';
+import {nodeIcons} from './asset-model.js';
+import {isInstanceChild,isSceneInstance,isSpatialNode,instancePlacementParents} from './scene-guards.js';
 import {openContextMenu,closeContextMenu} from './context-menu.js';
 import {openEasingEditor,easingNames} from './easing-ui.js';
 import {getClipTrackSegments,resolveSourceClip,addClipTrackSegment,updateClipTrackSegment,removeClipTrackSegment,upgradeBindingToClipTrack,clipDragPatch,evaluateClipSegmentElapsed,defaultSourceClip} from './clip-track.js';
@@ -17,18 +18,23 @@ const match=(a,b)=>a.boneId===b.boneId&&exact(a.time,b.time);
 const compact=(values)=>[...new Set(values)];
 const nodeChannels=new Set(['sx','sy','opacity']);
 const channelNames={rotation:'旋转',x:'位移 X',y:'位移 Y',sx:'缩放 X',sy:'缩放 Y',opacity:'透明度'};
-const trackIcons={bone:'bone',sprite:'image',group:'folder',anchor:'fit',emitter:'sparkles',trail:'curve'};
 
 // Track views are presentation only: the clip and time-range operations retain
 // their existing scope. Local locked tracks remain visible so they can be found.
-export function visibleTimelineNodes(project,{mode='editable',selectedId,query=''}={}){
+function timelineTrackView(project,{mode='editable',selectedId,query=''}={}){
   const nodes=project.bones||[],search=query.trim().toLowerCase();
+  const placements=instancePlacementParents(project);
   let branch;
   if(mode==='branch'){
     branch=new Set(nodes.some(n=>n.id===selectedId)?[selectedId]:[]);
     for(const id of branch)for(const n of nodes)if(n.parent===id)branch.add(n.id);
   }
-  return nodes.filter(n=>isSpatialNode(n)&&(mode==='all'||mode==='branch'?mode==='all'||branch.has(n.id):!isInstanceChild(n))&&(!search||(n.id+' '+n.name).toLowerCase().includes(search)));
+  const tracks=nodes.filter(n=>isSpatialNode(n)&&!placements.has(n.id));
+  const visible=tracks.filter(n=>(mode==='all'||(branch?branch.has(n.id):!isInstanceChild(n)))&&(!search||(n.id+' '+n.name).toLowerCase().includes(search)));
+  return {visible,total:tracks.length,inherited:tracks.filter(isInstanceChild).length};
+}
+export function visibleTimelineNodes(project,options){
+  return timelineTrackView(project,options).visible;
 }
 export function timelineSourceScenes(project){
   const ids=new Set();
@@ -78,7 +84,7 @@ export function curveTrackPoints(project,animation,id,channel,basePoses){
   }
   return points.sort((a,b)=>a.time-b.time||a.order-b.order).map(({time,value})=>({time,value}));
 }
-const btn=(id,desc,ic,label='')=>`<button id="${id}" title="${desc}" aria-label="${desc}" type="button">${icon(ic,15)}${label}</button>`;
+const btn=(id,desc,ic,label='')=>`<button id="${id}" title="${desc}" aria-label="${desc}" type="button">${icon(ic,15)}${label?`<span>${label}</span>`:''}</button>`;
 export function createTimeline({state,project,clip,seek,refresh,updateTransport,edit,commit,commands,toast,modal,closeDialog,rig,onDrag,insert,editSource,editable=()=>true,contextMenu=openContextMenu}){
   let selected=[],pinned=[],range=null,clipboard=[],drag=null,zoom=1,fps=24,snap=false,filter='',loopRange=false,channel='rotation',trackView='editable',showPhases=false;
   let lastId='',lastDoc='',oldDuration=0,anchor=null,branchRoot=null,branchSelection=null;
@@ -89,10 +95,10 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
   tools.innerHTML=`<div class="t-group t-track-view"><select id="trackView" aria-label="轨道显示范围" title="筛选只改变显示；时间选区仍对应整个动作"><option value="editable">可编辑轨道</option><option value="branch">选中分支</option><option value="all">全部轨道</option></select><span id="trackCount"></span></div><div id="timelineKeyActions" class="t-group t-actions" hidden>${btn('selCopy','复制关键帧 · Ctrl C','copy')}${btn('selPaste','从播放头粘贴 · Ctrl V','file')}${btn('selDelete','删除选中关键帧 · Delete','trash')}
   <select id="selEase" aria-label="批量修改插值"><option value="">插值</option><option value="step">保持</option><option value="smooth">平滑</option><option value="linear">线性</option><option value="bezier">自定义缓动…</option></select><span id="keyStats"></span></div>
   <div class="t-group t-range-tools">${btn('editRange','设置区间与局部变速','curve','区间变速')}<button id="selectSpan" title="设置预览选区 · 也可按住 Shift 拖动标尺">设置选区</button>${btn('spanLoop','循环预览选区 · 按播放开始','loop','循环选区')}${btn('clearSpan','清除预览选区 · Esc','x','清除选区')}</div>
-  <div class="t-group">${btn('togglePhases','展开或收起阶段栏','chevron-down')}${btn('tagsEdit','编辑动作阶段与游戏事件','key','阶段与事件')}${btn('footEdit','编辑脚底约束','link','接地约束')}</div>
+  <div class="t-group">${btn('togglePhases','展开或收起阶段栏','chevron-down')}${btn('tagsEdit','编辑动作阶段与游戏事件','key','阶段与事件')}${btn('footEdit','编辑脚底约束','ground','接地约束')}</div>
   <div class="t-group t-last"><select id="channel" aria-label="曲线通道"><option value="rotation">旋转 °</option><option value="x">位移 X</option><option value="y">位移 Y</option><option value="sx" data-layer-channel>缩放 X ×</option><option value="sy" data-layer-channel>缩放 Y ×</option><option value="opacity" data-layer-channel>透明度 %</option></select>
   <select id="gridFps" aria-label="时间轴帧率" title="步进和吸附的帧率">${[12,15,24,25,30,48,60].map(x=>`<option ${x===24?'selected':''} value="${x}">${x} fps</option>`).join('')}</select>
-  ${btn('gridSnap','吸附到帧','mesh','吸附')}${btn('zoomLess','缩小时间轴','zoom-out')}<button id="zoomReset" title="重置时间轴缩放">1×</button>${btn('zoomMore','放大时间轴','zoom-in')}</div>`;
+  ${btn('gridSnap','吸附到帧','magnet','吸附')}${btn('zoomLess','缩小时间轴','zoom-out')}<button id="zoomReset" title="重置时间轴缩放">1×</button>${btn('zoomMore','放大时间轴','zoom-in')}</div>`;
   const bars=$('phaseRail');
   $('togglePhases').onclick=()=>{showPhases=!showPhases;phases();stats();};
   function halt(){state.playing=false;updateTransport();}
@@ -158,9 +164,8 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
       if(branchSelection!==state.selected||!doc.bones.some(n=>n.id===branchRoot))branchRoot=state.selected;
       branchSelection=state.selected;
     }
-    const visible=visibleTimelineNodes(doc,{mode:trackView,selectedId:branchRoot,query:filter});
-    const inherited=doc.bones.filter(isInstanceChild).length;
-    $('trackCount').textContent=visible.length+' / '+doc.bones.length;
+    const {visible,total,inherited}=timelineTrackView(doc,{mode:trackView,selectedId:branchRoot,query:filter});
+    $('trackCount').textContent=visible.length+' / '+total;
     $('trackCount').title=trackView==='editable'&&inherited?`已隐藏 ${inherited} 条引用子轨道；切换“全部轨道”可只读查看`:trackView==='branch'?`分支：${doc.bones.find(n=>n.id===branchRoot)?.name||'未选择'} · 当前显示 / 全部轨道`:'当前显示 / 全部轨道';
     const desired=d*82/(Math.max(380,host.clientWidth-220)*zoom);
     const unit=10**Math.floor(Math.log10(desired));
@@ -173,7 +178,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     const pct=time=>time/d*100;
     const handles=['start','end'].map(edge=>`<button type="button" class="t-range-edge" data-range-edge="${edge}" ${range?'':'hidden'} style="left:${pct(range?.[edge]||0)}%" aria-label="拖动调整选区${edge==='start'?'起点':'终点'}" title="拖动调整选区${edge==='start'?'起点':'终点'}"></button>`).join('');
     const playhead=`<button type="button" class="t-playhead" data-playhead style="left:${pct(state.time)}%" aria-label="拖动播放头预览" title="拖动播放头 · 连续预览"></button>`;
-    let content=`<div class="t-sheet" style="width:${zoom*100}%;--tick:${100/n}%"><div class="t-row t-ruler"><div class="t-name">${icon('search',14)}<input id="trackSearch" type="search" aria-label="搜索轨道" placeholder="在当前范围搜索轨道" value="${esc(filter)}"></div><div class="t-lane" data-ruler title="拖动标尺或播放头预览 · Shift 拖动选区 · 右键更多操作">${ticks}${shade}${line}${handles}${playhead}</div></div>`;
+    let content=`<div class="t-sheet" style="width:${zoom*100}%;--tick:${100/n}%"><div class="t-row t-ruler"><div class="t-name">${icon('search',14)}<input id="trackSearch" type="search" aria-label="搜索轨道" placeholder="搜索轨道" value="${esc(filter)}"></div><div class="t-lane" data-ruler title="拖动标尺或播放头预览 · Shift 拖动选区 · 右键更多操作">${ticks}${shade}${line}${handles}${playhead}</div></div>`;
     content+=`<div class="t-row t-events"><button class="t-name" id="timelineEventBtn">${icon('plus',14)}游戏事件 <small>${a.events.length}</small></button><div class="t-lane" data-scrub>${shade}${a.events.map((m,i)=>`<button data-marker="${i}" title="${esc(m.name)} · ${sec(m.time)} s · 拖动调时 / 点击编辑" style="left:${pct(m.time)}%" class="t-marker ${pct(m.time)>86?'end':''}"><span>${esc(m.name)}</span></button>`).join('')}${line}</div></div>`;
     const names=new Set(selection().boneIds);
     const poses=curve?Array.from({length:121},(_,i)=>{const time=i*d/120;return {time,pose:samplePose(doc,a,time)};}):null;
@@ -198,10 +203,15 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
             const cName=cClip?.name||seg.sourceClipName||seg.sourceClip;
             const visWidth=Math.max(.6,pct(Math.min(d-seg.start,seg.duration)));
             const badges=[];
-            if(Math.abs((seg.speed||1)-1)>1e-3)badges.push(`${+seg.speed.toFixed(2)}×`);
+            if(Math.abs((seg.speed||1)-1)>1e-3)badges.push(`${+seg.speed.toFixed(3)}×`);
             if(seg.loop)badges.push(seg.repetitions>0?`×${seg.repetitions}`:'↻');
             if(seg.mode==='independent')badges.push('独立');
-            return `<div class="t-clip-block ${seg.mode==='independent'?'is-independent':''}" data-clip-seg="${esc(seg.id)}" style="left:${pct(seg.start)}%;width:${visWidth}%" title="${esc(srcName)} · ${esc(cName)} · ${sec(seg.start)}s 起 · 时长 ${sec(seg.duration)}s · 偏移 ${sec(seg.offset||0)}s · ${sec(seg.speed)}×&#10;拖动移动 · 两端裁剪 · Ctrl 拖动变速 · Alt 拖动复制 · 双击进入源动作 · 右键编辑"><i class="t-clip-resize" data-edge="start" data-clip-resize="${esc(seg.id)}" title="裁剪起点并调整偏移 · Ctrl 拖动变速"></i><span class="t-clip-label">${icon('link',11)}<b>${esc(srcName)}:${esc(cName)}</b>${badges.map(x=>`<small>${esc(x)}</small>`).join('')}</span><i class="t-clip-resize" data-edge="end" data-clip-resize="${esc(seg.id)}" title="裁剪终点 · Ctrl 拖动变速"></i></div>`;
+            const timing=`${sec(seg.start)}s 起 · 时长 ${sec(seg.duration)}s · 偏移 ${sec(seg.offset||0)}s · ${sec(seg.speed)}×`;
+            const mode=seg.mode==='independent'?'独立时钟':'同步',loop=seg.loop?(seg.repetitions>0?`循环 ${seg.repetitions} 次`:'循环'):'不循环';
+            return `<div class="t-clip-block ${seg.mode==='independent'?'is-independent':''}" data-clip-seg="${esc(seg.id)}" style="left:${pct(seg.start)}%;width:${visWidth}%" title="${esc(srcName)} · ${esc(cName)} · ${timing} · ${mode} · ${loop}&#10;拖动移动 · 两端裁剪 · Ctrl 拖动变速 · Alt 拖动复制 · 双击进入源动作 · 右键编辑">
+              <i class="t-clip-resize" data-edge="start" data-clip-resize="${esc(seg.id)}" title="裁剪起点并调整偏移 · Ctrl 拖动变速"></i>
+              <span class="t-clip-label">${icon('link',11)}<b><span class="t-clip-source">${esc(srcName)}:</span>${esc(cName)}</b>${badges.map(x=>`<small>${esc(x)}</small>`).join('')}</span>
+              <i class="t-clip-resize" data-edge="end" data-clip-resize="${esc(seg.id)}" title="裁剪终点 · Ctrl 拖动变速"></i></div>`;
           }).join('');
         }else if(b.sceneInstance.bindings?.[a.id]){
           const bind=b.sceneInstance.bindings[a.id],cClip=resEntry?.scene?.animations?.find(c=>c.id===bind.sourceClip);
@@ -215,12 +225,18 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
         return `<button class="t-key ${picked?'picked':''} ${locked?'frozen':''}" style="left:${pct(k.time)}%;top:${top(curveValue(k,channel))}%" data-ki="${i}" data-easing="${k.easing||'linear'}" title="${esc(b.name)} · ${sec(k.time)} s · ${formatCurveValue(curveValue(k,channel),channel)} · ${easingNames[k.easing||'linear']}" aria-label="${esc(b.name)} ${sec(k.time)} 秒 ${channelNames[channel]} ${formatCurveValue(curveValue(k,channel),channel)}" aria-pressed="${picked}" ${locked?'disabled':''}></button>`;
       }).join('');
       content+=`<div class="t-row ${active?'current':''} ${names.has(id)?'marked':''} ${curve?'graph':''} ${isSceneInstance(b)?'is-instance-track':''}">
-      <button class="t-name" data-track="${esc(id)}" aria-pressed="${names.has(id)}" title="${esc(b.name)} · ${b.instanceOwner?'引用子轨道只读，请进入源场景编辑':isSceneInstance(b)?'子场景实例轨道 · 右键管理子动作 Clip':'Ctrl 多选轨道 · Shift 连选'}">${icon(b.instanceOwner||isSceneInstance(b)?'link':b.locked?'lock':locked?'link':trackIcons[b.kind||'bone'],14)}<span>${esc(b.name)}</span><small>${b.instanceOwner?'只读':isSceneInstance(b)&&a.clipTracks?.[id]?.length?'Clip×'+a.clipTracks[id].length:locked&&!b.locked?'IK':keys.length||'·'}</small></button>
+      <button class="t-name" data-track="${esc(id)}" data-kind="${esc(b.kind||'bone')}" aria-pressed="${names.has(id)}" title="${esc(b.name)} · ${b.instanceOwner?'引用子轨道只读，请进入源场景编辑':isSceneInstance(b)?'子场景实例轨道 · 右键管理子动作 Clip':'Ctrl 多选轨道 · Shift 连选'}">${icon(b.instanceOwner||isSceneInstance(b)?'link':b.locked?'lock':locked?'link':nodeIcons[b.kind||'bone'],15)}<span>${esc(b.name)}</span><small>${b.instanceOwner?'只读':isSceneInstance(b)&&a.clipTracks?.[id]?.length?'Clip×'+a.clipTracks[id].length:locked&&!b.locked?'IK':keys.length||'·'}</small></button>
       <div class="t-lane" data-bid="${esc(id)}"${domain}>${shade}${windows}${clipBars}${path}${dots}${line}</div></div>`;
     }
     host.innerHTML=content+(visible.length?'':`<p class="t-empty">${trackView==='editable'&&state.selected&&isInstanceChild(doc.bones.find(n=>n.id===state.selected))?'所选节点属于引用场景。切换“选中分支”或“全部轨道”可只读查看。':'当前范围没有匹配的轨道。可清空搜索或切换显示范围。'}</p>`)+'</div>';
     host.scrollTop=startScroll;host.scrollLeft=leftScroll;
-    $('trackSearch').oninput=e=>{filter=e.target.value;const caret=e.target.selectionStart;render();$('trackSearch').focus({preventScroll:true});$('trackSearch').setSelectionRange(caret,caret);};
+    // Replacing the input mid-composition would close the IME candidate list.
+    const search=$('trackSearch');
+    search.oninput=e=>{
+      if(e.isComposing||filter===e.target.value)return;
+      filter=e.target.value;const caret=e.target.selectionStart;render();$('trackSearch').focus({preventScroll:true});$('trackSearch').setSelectionRange(caret,caret);
+    };
+    search.addEventListener('compositionend',search.oninput);
     $('timelineEventBtn').onclick=()=>editable()?marker('events'):markers();
     stats();
   }

@@ -32,7 +32,6 @@
 .fx-window>div>.field:nth-child(3){grid-column:1/-1}
 .fx-empty{padding:13px 10px;background:#12151955;border:1px dashed #47413b;border-radius:5px;font-size:13px;line-height:1.7;color:#b0a197}
 #fxAddWindow{font-size:13px;margin-top:10px;min-height:33px;background:#332c26;border-color:#5e4939;color:#deb18f}
-.fx-ai{border-top:1px solid #ffffff0b!important;padding-top:13px!important;color:#b1a0c6;margin-top:3px}
 .fx-create-modal{width:min(760px,95vw)!important}
 .fx-create-modal .modal-body{padding:22px 27px}
 .fx-intro{color:#a39c94;font-size:14px;line-height:1.8;margin:0 0 20px}

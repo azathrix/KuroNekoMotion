@@ -7,6 +7,10 @@
 .an-row{gap:5px;min-height:33px;cursor:default}
 .an-row .tree-name{font-size:14px}
 .an-row .tree-actions{gap:0}
+.an-guide{pointer-events:none;position:absolute;left:calc(12px + var(--level)*13px);top:-1px;bottom:-1px;border-left:1px solid #47464a}
+.an-guide.joint:after{content:"";position:absolute;top:50%;left:0;width:8px;border-top:1px solid #47464a}
+.an-guide.last{bottom:50%}.an-guide.last:after{top:100%}
+.an-row.selected .an-guide,.an-row.selected .an-guide:after{border-color:#695340}
 .an-row.selected{background:#b3835830;border-color:#ab805b88}
 .an-row.selected.primary-selection{box-shadow:inset 3px 0 #e3b28e}
 .an-row[draggable=true]{cursor:default}
@@ -27,7 +31,7 @@
 .an-action.danger{color:#d9a49a}.an-action:disabled{opacity:.4;cursor:not-allowed}
 .an-action-separator{height:1px;background:#37383b;margin:8px 0}
 .an-ic{width:17px;display:flex;align-items:center;flex:none}
-.an-group{color:#a8a0c5}.an-sprite{color:#b8baac}.an-anchor{color:#85b9c9}.an-bone{color:#cda78b}
+.an-group{color:var(--node-2d-icon)}.an-sprite{color:#b8baac}.an-anchor{color:#85b9c9}.an-bone{color:#cda78b}
 .an-fold{display:grid;place-items:center;width:17px;height:22px;flex:none;padding:0;background:transparent;border:0;color:#8e8983;border-radius:3px;cursor:pointer}
 .an-fold:hover{color:#edc0a3;background:#ffffff10}
 .an-fold.closed .icon{transform:rotate(-90deg)}
@@ -125,6 +129,10 @@
 .an-node-search input::placeholder{color:#7f7c77}
 .an-type-list{padding:4px;height:236px;overflow:auto}
 .an-node-bottom-bar{margin-top:12px;padding-top:12px;border-top:1px solid #35363a}
+.an-destination{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:12px;margin:0 0 8px;overflow-wrap:anywhere}
+.an-destination .icon{flex:none}
+#newPresetError:not(:empty){margin:6px 0 0 74px;font-size:12px;color:#ffaf99;overflow-wrap:anywhere}
+#newPresetName[aria-invalid=true]{border-color:#dd897e;outline-color:#dd897e}
 .an-bottom-name-field{display:grid;grid-template-columns:64px minmax(0,1fr);align-items:center;gap:10px;margin:0}
 .an-bottom-name-field>span{font-size:12px;color:#c5bdb3;white-space:nowrap}
 .an-bottom-name-field .input{width:100%;height:30px;min-height:30px;font-size:13px}

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {newPreset,addNode,nodeOf} from '../dist/asset-model.js';
-import {getNodeLocalTransform,setNodeLocalTransform,sampleEditorPose} from '../dist/node-transform.js';
+import {getNodeLocalTransform,setNodeLocalTransform,sampleEditorPose,canvasDropPlacement} from '../dist/node-transform.js';
 import {getBoneWorld,samplePose,validateProject} from '../dist/engine.js';
 import {addSceneResource,instantiateScene,getSceneBindPose} from '../dist/scene-model.js';
 import {setupFixture} from './fixtures/setup-transform-v14.mjs';
@@ -33,6 +33,21 @@ test('root and child use the same local-position API, relative to the direct par
   near(pivot(p,'branch'),{x:110,y:200});
   for(const node of [root,branch])for(const key of ['x','y','tipX','tipY'])assert.equal(node[key],bind.find(n=>n.id===node.id)[key]);
   assert.deepEqual(p.animations[0].tracks,{});assert.deepEqual(validateProject(p),[]);
+});
+
+test('a canvas drop hits the pointer through nested transforms and respects a nonspatial parent',()=>{
+  const {project:p,animation:a}=fixture();
+  setNodeLocalTransform(p,'root',{x:100,y:80,rotation:90,sx:2,sy:.5});
+  setNodeLocalTransform(p,'branch',{rotation:-35,sy:1.8});
+  a.tracks.branch=[{time:0,x:5,y:-9,rotation:20}];
+  addNode(p,'node','branch','Logic','logic');
+  const target={x:120,y:80};
+  for(const parent of ['branch','logic']){
+    const point=canvasDropPlacement(p,sampleEditorPose(p,a,.5),parent,target);
+    const child=addNode(p,'sprite',point.parent,'Glow','',point.x,point.y);
+    near(pivot(p,child.id,sampleEditorPose(p,a,.5)),target);
+    if(parent==='logic')near(getNodeLocalTransform(p,child.id),target);
+  }
 });
 
 test('parent animation and nonuniform setup transform affect rendered position without leaking into child-local fields',()=>{

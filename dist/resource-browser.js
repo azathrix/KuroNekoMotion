@@ -136,7 +136,7 @@ export function initResourceBrowser(api) {
     }).catch(()=>{if(canvas.isConnected)canvas.parentElement?.classList.add('rb-preview-failed');});
   }
   function thumb(item,large=false) {
-    if(item.kind==='scene')return `<span class="rb-thumb rb-scene-thumb">${icon('layers',large?28:23)}<canvas width="${large?480:180}" height="${large?320:120}" data-rb-scene="${esc(item.id)}" aria-label="${esc(item.name)}静态预览"></canvas></span>`;
+    if(item.kind==='scene')return `<span class="rb-thumb rb-scene-thumb">${icon('scene',large?28:23)}<canvas width="${large?480:180}" height="${large?320:120}" data-rb-scene="${esc(item.id)}" aria-label="${esc(item.name)}静态预览"></canvas></span>`;
     return `<span class="rb-thumb"><img src="${esc(item.src)}" alt="" loading="lazy" draggable="false"></span>`;
   }
   function itemTitle(item) {

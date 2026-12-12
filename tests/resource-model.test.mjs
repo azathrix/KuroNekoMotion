@@ -24,6 +24,14 @@ function sceneFixture() {
   valid(project);return {project,source,scene,instance};
 }
 
+test('texture placement follows the logical scene origin, a selected parent or an explicit drop point',()=>{
+  const p=newAsset('generic','Light',1024,1024,transparent,{rootKind:'node',rootOrigin:{x:0,y:0}});
+  const texture=addImage(p),first=placeTextureResource(p,texture),second=placeTextureResource(p,texture,{x:65,y:42});
+  const third=placeTextureResource(p,texture,{parent:second});
+  assert.deepEqual([first,second,third].map(id=>{const {x,y}=nodeOf(p,id);return [x,y];}),[[0,0],[65,42],[65,42]]);
+  valid(p);
+});
+
 test('Project resources expose existing maps, all references and searchable categories without transparent carriers or instance caches',()=>{
   const {project,scene}=sceneFixture(),texture=addImage(project,'Moonlight 刀光');
   project.references=Array.from({length:5},(_,index)=>({name:`Design ${index}`,src:`data:image/png;base64,ref${index}`}));

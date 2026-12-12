@@ -739,6 +739,7 @@ export function validateProject(project) {
     if (!bone || typeof bone !== 'object') { errors.push('Invalid bone record.'); continue; }
     if (!VALID_NODE_KINDS.includes(bone.kind)) errors.push(`Invalid node kind: ${bone.id}`);
     if(bone.preset!==undefined&&(!VALID_NODE_KINDS.includes(bone.kind)||!['character','effect','scene','generic'].includes(bone.preset?.type))) errors.push(`Invalid preset declaration: ${bone.id}`);
+    if(bone.preset?.placementOrigin!==undefined&&(bone.parent||bone.preset.placementOrigin!=='zero'))errors.push(`无法识别「${bone.name||bone.id}」的场景放置原点。请使用支持该原点的编辑器打开。`);
     if(bone.kind==='node'&&['x','y','tipX','tipY','rotation','sx','sy','opacity','setupTransform','editorPlacement','emitter','trail','skin','mesh'].some(key=>Object.hasOwn(bone,key)))
       errors.push(`Node ${bone.id} cannot contain spatial, mesh or effect fields.`);
     if(bone.setupTransform!==undefined){
@@ -869,6 +870,7 @@ export function exportRuntime(project) {
   delete out.sceneLibrary;
   delete out.sceneLibraryId;
   out.bones = out.bones.map(({ locked, visible, instanceOwner, sceneInstance, sceneSourceLocked, editorPlacement, ...bone }) => bone);
+  delete out.bones.find(node=>!node.parent).preset.placementOrigin;
   if (out.layers) out.layers = out.layers.map(({locked,instanceOwner,sceneSourceLocked,...layer}) => layer);
   if (out.textures) out.textures=Object.fromEntries(Object.entries(out.textures).map(([id,{instanceOwner,...texture}])=>[id,texture]));
   return out;

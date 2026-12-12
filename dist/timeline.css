@@ -1,6 +1,6 @@
 .timeline-panel{--t-row-height:var(--dcc-row,26px);--t-ruler-height:26px;--t-muted:color-mix(in srgb,var(--text) 65%,var(--panel));--t-surface:color-mix(in srgb,var(--panel) 95%,var(--text));--t-hover:color-mix(in srgb,var(--panel) 91%,var(--text));--t-selected:color-mix(in srgb,var(--panel) 83%,var(--accent))}
 .time-tools,.t-group,.time-tools button,.t-name,.t-row,.t-pair,.timing-summary,.marker-list h3,.marker-list>button,#evtPreview>div{display:flex;align-items:center}
-.time-tools{background:var(--panel);border-bottom:1px solid var(--line);padding:2px 8px;overflow:auto;white-space:nowrap;flex:none;min-height:29px;gap:7px;scrollbar-width:thin}
+.time-tools{background:var(--panel);border-bottom:1px solid var(--line);padding:2px 8px;overflow:auto;white-space:nowrap;flex:none;flex-wrap:wrap;min-height:29px;gap:2px 7px;scrollbar-width:thin}
 .time-tools [hidden],.t-band[hidden],.t-range-edge[hidden]{display:none}
 .time-tools button,.time-tools select,.t-group{gap:4px;font:var(--dcc-font,13px) var(--font);color:var(--text);flex:none}
 .time-tools button,.time-tools select{border:1px solid transparent;background:transparent;border-radius:2px;min-height:var(--dcc-control,26px);height:var(--dcc-control,26px);padding:0 5px;justify-content:center}
@@ -33,7 +33,7 @@
 .timeline-header .segmented button{border-radius:1px}
 .animation-picker select{width:clamp(155px,15vw,245px);font-size:13px}
 #timelineTracks{overscroll-behavior:contain;scrollbar-gutter:stable;--t-label:clamp(164px,16vw,238px);background:var(--panel)}
-.t-sheet{min-width:635px;user-select:none;position:relative}
+.t-sheet{min-width:340px;user-select:none;position:relative}
 .t-row{box-sizing:border-box;background:var(--panel);border-bottom:1px solid color-mix(in srgb,var(--line) 60%,transparent);height:var(--t-row-height,26px);align-items:stretch;padding-right:12px}
 .t-row:nth-child(2n){background:color-mix(in srgb,var(--panel) 98%,var(--text))}
 .t-row.graph{height:85px}
@@ -113,6 +113,33 @@
 @media(max-width:960px){.timeline-header{height:auto;min-height:36px}.t-name{touch-action:pan-y}.timeline-actions{gap:4px}.time-tools{padding:2px 5px}#keyStats{display:none}}
 @media(max-width:680px){.timeline-header{justify-content:flex-start;flex-wrap:nowrap;overflow-x:auto}.timeline-header .transport{flex:none}.animation-picker select{width:120px}.time-tools,.phase-rail{scrollbar-width:none}#timelineTracks{--t-label:130px}.t-group button{padding:0 5px}.t-name{padding:0 6px}.timeline-panel .phase-rail button{font-size:12px}.t-pair{gap:7px}.app-header .shelf-button .wide-label{display:none}}
 #sceneCheckBtn{align-self:center;white-space:nowrap}
+/* Adapt to the dock width, even when the timeline is floating. */
+@container (max-width:1250px){
+  .time-tools :is(#spanLoop,#clearSpan)>span{display:none}
+  .time-tools #selEase{width:62px}
+}
+@container (max-width:1010px){
+  .time-tools:has(#timelineKeyActions:not([hidden]),#selectSpan:not([hidden]),#channel:not([hidden])) :is(#footEdit,#gridSnap,#tagsEdit)>span{display:none}
+}
+@container (max-width:850px){
+  .time-tools:has(#timelineKeyActions:not([hidden]),#selectSpan:not([hidden])) :is(#trackCount,#keyStats,#editRange>span){display:none}
+}
+@container (max-width:740px){
+  .time-tools{gap:2px 4px;padding-inline:4px}
+  .time-tools .t-group+.t-group{padding-left:4px}
+  .time-tools .t-group{gap:2px}
+  .time-tools button,.time-tools select{font-size:12px;padding-inline:4px}
+  .time-tools :is(#footEdit,#gridSnap,#spanLoop,#clearSpan)>span{display:none}
+}
+@container (max-width:600px){
+  #timelineTracks{--t-label:144px}
+  .t-name{gap:4px;padding-inline:6px}
+  .time-tools #tagsEdit>span,.time-tools #trackCount{display:none}
+}
+@container (max-width:500px){
+  .time-tools #editRange>span{display:none}
+  #timelineTracks{--t-label:128px}
+}
 @media(max-width:990px){#sceneCheckBtn span:last-child{display:none}#sceneCheckBtn{padding:6px}}
 @media(max-width:780px){#shelfBtn .wide-label{display:none}.app-header #shelfBtn{display:inline-flex;padding:5px}}
 @media(max-width:490px){.app-header .project-heading,.app-header .header-divider{display:none}.app-header .header-history{gap:0}.app-header .header-actions{gap:2px}.app-header #shelfBtn{padding:3px}}

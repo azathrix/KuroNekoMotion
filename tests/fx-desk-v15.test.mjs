@@ -113,6 +113,22 @@ test('locked parents and expired creation dialogs cannot write even through reta
   ui.desk.addDialog();ui.control('fxCancel').onclick();ui.control('fxCreate').onclick();assert.equal(ui.writes.length,0);
 });
 
+test('inherited effects show their values without offering local timing or key authoring',t=>{
+  const ui=harness(t),p=ui.project(),clip=p.animations[0];
+  const desk=createFxDesk({onAnimateProperty(){assert.fail('read-only effects cannot create tracks');}});
+  for(const kind of ['emitter','trail']){
+    const source=attachFx(p,clip.id,kind,'root',160,120);
+    const local=desk.panelHTML(source,clip);
+    assert.match(local,/data-fx-animate/);assert.match(local,/fxAddWindow/);
+    const inherited={...source,instanceOwner:'owner',locked:false};
+    const html=desk.panelHTML(inherited,clip);
+    assert.match(html,/<fieldset disabled>/);assert.match(html,/fx-param-life/);
+    assert.doesNotMatch(html,/fxAddWindow|fxOpenProperties|data-fx-animate|尚未启用/);
+    desk.bindPanel(ui.host,inherited,clip);
+    assert.equal(ui.control('fx-param-life').onchange,undefined);
+  }
+});
+
 test('parameter modules edit the real emitter, distinguish the two supported spaces and reject invalid transactions',t=>{
   const ui=harness(t);ui.desk.addDialog();ui.control('fxCreate').onclick();const id=ui.state.selected,html=ui.panel(id);
   for(const section of ['basic','emission','motion','appearance','render','schedule'])assert.match(html,new RegExp('data-fx-section="'+section+'"'));

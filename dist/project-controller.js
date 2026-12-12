@@ -91,7 +91,7 @@ export function createProjectController(api){
     document.getElementById('projectAssetCancel').onclick=cancel;
     const confirm=()=>{if(finished)return;const value=cleanName(nameInput.value),directory=folderInput?.value.trim()||'';if(!nameInput.value.trim()){nameInput.focus();return;}finished=true;unwatch();api.closeDialog();void accept(value,directory);};
     document.getElementById('projectAssetAccept').onclick=confirm;
-    nameInput.onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();confirm();}};
+    nameInput.onkeydown=event=>{if(!event.isComposing&&event.key==='Enter'){event.preventDefault();confirm();}};
     const close=document.getElementById('closeDialogBtn');if(close)close.onclick=cancel;
     unwatch=watchDialogClosed(()=>{if(!finished){finished=true;onCancel();}});
     nameInput.select();
@@ -153,7 +153,9 @@ export function createProjectController(api){
       '<p id="newPresetTypeDesc" class="an-type-description"></p>'+
       '</div></div>'+
       '<div class="an-node-bottom-bar">'+
-      '<label class="an-bottom-name-field"><span>场景名称</span><input class="input" id="newPresetName" value="'+escape(options.name||'')+'" placeholder="未命名场景" maxlength="80" autocomplete="off"></label>'+
+      '<div class="an-destination">'+icon('folder',14)+'<span>保存到 · '+escape([project?.name||'项目',directory].filter(Boolean).join(' / '))+'</span></div>'+
+      '<label class="an-bottom-name-field"><span>场景名称</span><input class="input" id="newPresetName" value="'+escape(options.name||'')+'" placeholder="未命名场景" maxlength="80" autocomplete="off" aria-describedby="newPresetError"></label>'+
+      '<div id="newPresetError" role="alert"></div>'+
       '</div></div>',
       '<button id="newPresetCancel" class="btn ghost">取消</button><button id="newPresetAccept" class="btn primary">创建</button>');
     const editorEl=document.getElementById('newPresetEditor');
@@ -161,7 +163,8 @@ export function createProjectController(api){
     const nameInput=document.getElementById('newPresetName'),kindInput=document.getElementById('newPresetRootKind');
     const searchInput=document.getElementById('newPresetTypeSearch'),listEl=document.getElementById('newPresetTypeList');
     const iconEl=document.getElementById('newPresetTypeIcon'),titleEl=document.getElementById('newPresetTypeName'),classEl=document.getElementById('newPresetTypeClass'),descEl=document.getElementById('newPresetTypeDesc');
-    const acceptBtn=document.getElementById('newPresetAccept');
+    const acceptBtn=document.getElementById('newPresetAccept'),nameError=document.getElementById('newPresetError');
+    if(nameInput)nameInput.oninput=()=>{nameError.textContent='';nameInput.removeAttribute('aria-invalid');};
     document.getElementById('newPresetCancel').onclick=api.closeDialog;
     let visibleTypes=[];const foldedTypes=new Set();
     const sync=()=>{
@@ -182,8 +185,10 @@ export function createProjectController(api){
       const enteredName=nameInput?.value.trim()||'';
       const chosenName=enteredName?cleanName(enteredName):uniqueNameInFolder(directory,'未命名场景');
       const targetPath=join(directory,chosenName);
-      if(enteredName&&Object.values(project?.assets||{}).some(asset=>asset.path===targetPath)){
-        api.toast('当前目录已存在同名场景，请更换名称：'+targetPath,true);
+      const duplicate=enteredName&&Object.values(project?.assets||{}).some(asset=>asset.path===targetPath);
+      if(duplicate||!chosenName.trim()){
+        nameError.textContent=duplicate?'此目录已有「'+chosenName+'」，请换一个名称。':'请填写场景名称。';
+        nameInput.setAttribute('aria-invalid','true');
         nameInput?.focus();nameInput?.select();return;
       }
       const chosenKind=kindInput?.value||'group';
@@ -313,8 +318,7 @@ export function createProjectController(api){
       if(!project.assets[id])throw Error('请从资源库选择已保存的场景。');
       const scene=api.getScene(),clip=api.getAnimation();
       const targetParentId=placement.parent||api.getSelectedNode?.()||scene.bones.find(n=>!n.parent).id;
-      const targetParent=scene.bones.find(n=>n.id===targetParentId);
-      const options={parent:targetParentId,x:placement.x??targetParent?.x??0,y:placement.y??targetParent?.y??0,clipId:clip.id,at:0,scale:1,...placement};
+      const options={parent:targetParentId,clipId:clip.id,at:0,scale:1,...placement};
       const result=instantiateProjectAsset(project,target,id,options);
       const next=result.project.documents[target].scene;
       // The canvas command records one undo transaction, then capture installs it.
@@ -332,7 +336,8 @@ export function createProjectController(api){
     const roots=selectedBranchRoots(scene,ids);
     const single=roots.length===1?scene.bones.find(n=>n.id===roots[0]):null;
     const isRoot=Boolean(single&&!single.parent);
-    const targetFolder=folderPath(options.folderId)||current()?.suggestedFolder||'';
+    const destination=options.folderId??ui?.getFolder?.();
+    const targetFolder=destination==null?current()?.suggestedFolder||'':folderPath(destination);
     const currentAsset=current()?.assetId?project.assets[current().assetId]:null;
     let defaultName=isRoot?(currentAsset?.name||scene.name||'新场景'):(single?.name||'新场景');
     if(Object.values(project.assets).some(asset=>asset.path===join(targetFolder,defaultName))){
@@ -381,7 +386,7 @@ export function createProjectController(api){
       });
     };
     document.getElementById('projectAssetAccept').onclick=confirm;
-    nameInput.onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();confirm();}};
+    nameInput.onkeydown=event=>{if(!event.isComposing&&event.key==='Enter'){event.preventDefault();confirm();}};
     nameInput.select();
   }
   function newFolder(parentId='root'){

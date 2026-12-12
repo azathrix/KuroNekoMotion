@@ -7,7 +7,7 @@ import {
 } from '../dist/asset-model.js';
 import {validateProject, exportRuntime, samplePose, getLayerVertices} from '../dist/engine.js';
 import {
-  createProject, addPreset, instantiateProjectAsset, validateProjectWorkspace
+  createProject, addPreset, instantiateProjectAsset, validateProjectWorkspace, extractAndReplaceBranch
 } from '../dist/project-model.js';
 import {createProjectController} from '../dist/project-controller.js';
 import {loadProjectWorkspace} from '../dist/project-store.js';
@@ -87,6 +87,8 @@ function controllerHarness() {
         disabled: /\bdisabled\b/.test(tag[0]),
         onclick: null, onkeydown: null, onchange: null,
         select() {}, focus() {},
+        setAttribute(key, value) { this[key] = value; },
+        removeAttribute(key) { delete this[key]; },
         querySelectorAll() { return []; }
       });
     }
@@ -183,6 +185,32 @@ test('v20 new presets accept Node, Node2D and every valid functional node class 
   assert.deepEqual(validateProjectWorkspace(inserted.project), []);
   const stageScene = inserted.project.documents.stage.scene;
   assert.ok(stageScene.bones.some(n => n.instanceOwner === inserted.instanceId && n.kind === 'emitter'));
+});
+
+test('new scene keeps the chosen type and dialog through IME confirmation and a duplicate name', async () => {
+  const app = controllerHarness();
+  await app.controller.initialize(createLampScene(), {draft: false});
+  await app.controller.newPreset({name:'流光',rootKind:'group',untitled:false});
+  const count = app.controller.getAssetList().length;
+  app.controller.newPresetDialog({rootKind:'emitter'});
+  const name = elements.get('newPresetName'), error = elements.get('newPresetError');
+  name.value = '流光';
+  name.onkeydown({key:'Enter',isComposing:true});
+  assert.ok(!error.textContent);
+  elements.get('newPresetAccept').onclick();
+  assert.match(error.textContent, /流光/);
+  assert.equal(name['aria-invalid'], 'true');
+  assert.equal(name.value, '流光');
+  assert.equal(app.controller.getAssetList().length, count);
+  name.value = '流光粒子';
+  name.oninput();
+  assert.equal(error.textContent, '');
+  assert.equal(name['aria-invalid'], undefined);
+  name.onkeydown({key:'Enter',preventDefault(){}});
+  await app.idle();
+  assert.equal(app.controller.getAssetList().length, count+1);
+  assert.equal(app.scene().bones[0].kind, 'emitter');
+  assert.equal(app.scene().name, '流光粒子');
 });
 
 test('v20 newPresetDialog creates a scene in target resource folder with (0,0) root origin, matching root name, no canvas size/folder/purpose inputs, and cancel does nothing', async () => {
@@ -352,6 +380,37 @@ test('v20 root and normal nodes share unified tree HTML, draggable, context menu
   assert.doesNotMatch(stylesCss, /\.tree-row\{[^}]*cursor:pointer/);
   assert.doesNotMatch(interactCss, /\.layer-row\[draggable=true\]\{cursor:grab\}/);
   assert.doesNotMatch(projectCss, /\.pu-file-row\[draggable=true\]\{cursor:grab\}/);
+});
+
+test('save branch uses the current folder for context commands and honors an explicit root drop over the draft suggestion', async () => {
+  const app = controllerHarness();
+  await app.controller.initialize(createLampScene(), {draft:false});
+  await app.controller.newPreset({name:'分镜',rootKind:'group',folderId:'草稿目录'});
+  app.controller.attachUI({render(){},getFolder:()=> '特效'});
+  app.controller.saveBranch({ids:['root']});
+  assert.equal(elements.get('projectAssetFolder').value, '特效');
+  elements.get('projectAssetCancel').onclick();
+  app.controller.saveBranch({ids:['root'],folderId:'root'});
+  assert.equal(elements.get('projectAssetFolder').value, '');
+  elements.get('projectAssetCancel').onclick();
+  assert.equal(app.controller.getActiveAssetId(), null);
+});
+
+test('extracting and replacing a logical or spatial branch from a zero-origin scene preserves every image vertex',()=>{
+  for(const kind of ['group','node']){
+    const room=newAsset('generic','Room',1024,1024,PNG,{rootKind:'group',rootOrigin:{x:0,y:0}});
+    const branch=addNode(room,kind,'root','Lamp','lamp',30,40);
+    const light=addImageNode(room,branch.id,{src:PNG,width:24,height:36,name:'Glow'},45,65);
+    room.animations[0].tracks[light.id]=[{time:0,x:3},{time:1,x:17}];
+    const project=createProject(room),id=project.activeDocumentId;
+    const result=extractAndReplaceBranch(project,id,[branch.id],{name:'Extracted',replace:true});
+    const replaced=result.project.documents[id].scene;
+    for(const t of [0,.5,1]){
+      const vertices=doc=>getLayerVertices(doc,samplePose(doc,'idle',t),doc.layers[0]);
+      assert.deepEqual(vertices(replaced),vertices(room));
+    }
+    assert.deepEqual(validateProjectWorkspace(result.project),[]);
+  }
 });
 
 test('v20 dragging root or child to resources creates reusable preset without overwriting, supports replace + undo/redo', async () => {

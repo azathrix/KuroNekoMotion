@@ -1,5 +1,6 @@
 **/.godot/
 node_modules/
+release/
 .DS_Store
 *.log
 

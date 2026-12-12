@@ -1,6 +1,6 @@
 import {icon} from './icons.js';
 import {renderCharacter,samplePose} from './engine.js';
-import {newAsset,nodeOf,addNode,subtree,orderedNodes,insertEffect,addImageNode,addEmptyImageNode,typeOf,assetNames,presetRoot,presetRootNames,isPresetProject,setPresetType,nodeNames,nodeIcons,nodeTypeCatalog,findNodeTypes,nodeInheritanceChain,nodeCreationSupport,selectedBranchRoots,reparentNodes,reparentNodeError,duplicateBranches,deleteBranches,setNodesLocked,branchEditError,previewNodeTypeChange,changeNodeType} from './asset-model.js';
+import {newAsset,nodeOf,addNode,subtree,orderedNodes,insertEffect,addImageNode,addEmptyImageNode,typeOf,assetNames,presetRoot,presetRootNames,sceneOrigin,isPresetProject,setPresetType,nodeNames,nodeIcons,nodeTypeCatalog,findNodeTypes,nodeInheritanceChain,nodeCreationSupport,selectedBranchRoots,reparentNodes,reparentNodeError,duplicateBranches,deleteBranches,setNodesLocked,branchEditError,previewNodeTypeChange,changeNodeType} from './asset-model.js';
 import {transparent,sealEffect,emberEffect} from './sigil.js';
 import {slashDemo,withAtmosphere,withSwordFx} from './fx-presets.js';
 import {importProjectFile} from './io.js';
@@ -100,19 +100,18 @@ export function assetDesk(api){
     const p=project(),folded=folds.sync(p),selected=new Set(selectedIds());
     const list=$('treeList');
     list.setAttribute('aria-multiselectable','true');
-    let rows=orderedNodes(p,q,folded);
-    if(kindFilter&&kindFilter!=='all'){
-      const allowed=new Set();
-      for(const node of p.bones||[])if(matchesTreeKind(p,node,kindFilter)){
-        let cur=node;const seen=new Set();
-        while(cur&&!seen.has(cur.id)){seen.add(cur.id);allowed.add(cur.id);cur=cur.parent?nodeOf(p,cur.parent):null;}
-      }
-      rows=orderedNodes(p,q,new Set()).filter(item=>allowed.has(item.node.id));
-    }
-    list.innerHTML=rows.map(({node:b,depth,folder,closed})=>{
+    const accept=kindFilter&&kindFilter!=='all'?node=>matchesTreeKind(p,node,kindFilter):null;
+    const rows=orderedNodes(p,q,folded,accept),filtering=!!(q?.trim()||accept);
+    // Draw connectors for visible children only, including filtered branches.
+    const lastChild=new Map(rows.map(({node,parentId})=>[parentId,node.id])),branches=[];
+    list.innerHTML=rows.map(({node:b,parentId,depth,folder,closed,contextOnly})=>{
       const kind=b.kind||'bone',id=esc(b.id),typeLabel=nodeClassName(b);
-      return `<div role="treeitem" tabindex="${b.id===state.selected?'0':'-1'}" class="tree-row an-row ${selected.has(b.id)?'selected':''} ${b.id===state.selected?'primary-selection':''} ${b.sceneInstance?'sc-instance-row':''} ${b.instanceOwner?'sc-inherited-row':''}" data-bone="${id}" draggable="${!b.instanceOwner}" title="${esc(typeLabel)} · 拖到节点改父级，或拖到资源库保存为场景" aria-selected="${selected.has(b.id)}" ${folder?`aria-expanded="${!closed}"`:''} style="padding-left:${Math.min(8,depth)*13+5}px">
-      ${folder?`<button class="an-fold ${closed?'closed':''}" data-fold="${id}" aria-label="${closed?'展开':'折叠'}${esc(b.name)}">${icon('chevron-down',13)}</button>`:'<i class="an-space"></i>'}<span class="an-ic an-${kind}">${icon(b.sceneInstance?'link':nodeIcons[kind],15)}</span>
+      const level=Math.min(8,depth),last=lastChild.get(parentId)===b.id;
+      const guides=branches.slice(1,level).join('')+(level?`<i class="an-guide joint${last?' last':''}" style="--level:${level-1}"></i>`:'');
+      branches[level]=last?'':`<i class="an-guide" style="--level:${level-1}"></i>`;
+      const hint=b.instanceOwner?'引用子节点只读 · 双击编辑源场景':b.sceneInstance?'引用实例 · 双击设置外观':'拖到节点改父级，或拖到资源库保存为场景';
+      return `<div role="treeitem" aria-level="${depth+1}" tabindex="${b.id===state.selected?'0':'-1'}" class="tree-row an-row ${selected.has(b.id)?'selected':''} ${b.id===state.selected?'primary-selection':''} ${b.sceneInstance?'sc-instance-row':''} ${b.instanceOwner?'sc-inherited-row':''} ${contextOnly?'an-context-only':''}" data-bone="${id}" draggable="${!b.instanceOwner}" data-tree-parent="${esc(parentId)}" title="${esc(b.name)} · ${esc(typeLabel)}&#10;${hint}" aria-selected="${selected.has(b.id)}" ${folder?`aria-expanded="${!closed}"`:''} style="padding-left:${level*13+5}px">${guides}
+      ${folder&&!filtering?`<button class="an-fold ${closed?'closed':''}" data-fold="${id}" aria-label="${closed?'展开':'折叠'}${esc(b.name)}">${icon('chevron-down',13)}</button>`:'<i class="an-space"></i>'}<span class="an-ic an-${kind}">${icon(b.sceneInstance?'link':nodeIcons[kind],16)}</span>
       <span class="tree-name">${esc(b.name)}</span>
       <span class="tree-actions"><button class="icon-btn" data-visible="${id}" title="显示或隐藏控制点" aria-label="${b.visible===false?'显示':'隐藏'}${esc(b.name)}的控制点" ${b.instanceOwner?'disabled':''}>${icon(b.visible===false?'eye-off':'eye',13)}</button><button class="icon-btn an-node-menu" data-node-menu="${id}" title="节点操作" aria-label="节点操作 · ${esc(b.name)}" aria-haspopup="menu">${icon(b.instanceOwner?'link':'more',14)}</button></span></div>`;
     }).join('')||'<div class="empty-state">未找到匹配节点</div>';
@@ -195,8 +194,8 @@ export function assetDesk(api){
     const access=nodeBranchActions(p,id),source=isInstanceChild(b),instance=isSceneInstance(b);
     const item=(key,label,ic,disabled=false)=>`<button class="an-action ${key==='remove'?'danger':''}" id="an-action-${key}" ${disabled?'disabled':''}>${icon(ic,17)}<span>${label}</span>${icon('chevron-right',13)}</button>`;
     modal('节点操作 · '+b.name,`<div class="an-action-menu"><p class="an-action-caption">${source?'引用子节点只读。修改源预设后，应用到实例即可更新。':instance?'引用实例的变换可在当前预设调整；内部节点由源预设管理。':`${esc(nodeNames[b.kind||'bone'])} · ${esc(b.id)}`}</p>
-      ${source?item('source','编辑源预设','link')+item('owner','选择实例根节点','folder'):
-        item('settings',instance?'实例设置':'节点设置','settings')+(instance?item('source','编辑源预设','link'):'')+item('add',instance?'添加本地子节点':'添加子节点','plus')+
+      ${source?item('source','编辑源场景','scene')+item('owner','选择实例根节点','link'):
+        item('settings',instance?'实例设置':'节点设置','settings')+(instance?item('source','编辑源场景','scene'):'')+item('add',instance?'添加本地子节点':'添加子节点','plus')+
         item('visible',b.visible===false?'显示控制点':'隐藏控制点',b.visible===false?'eye':'eye-off')+
         item('lock',b.locked?'解锁节点':'锁定节点',b.locked?'unlock':'lock')+
         (instance?'':`<div class="an-action-separator"></div>${item('copy','复制分支','copy',!access.canCopy)}${item('remove','删除分支','trash',!access.canDelete)}${access.reason?`<p class="an-action-caption">${access.reason}</p>`:''}`)}
@@ -232,13 +231,16 @@ export function assetDesk(api){
       return contextMenu({...position,label:'已选 '+ids.length+' 个节点 · '+selectedBranchRoots(project(),ids).length+' 个分支',items});
     }
     const access=nodeBranchActions(project(),id),source=isInstanceChild(b),instance=isSceneInstance(b);
+    const owner=source?nodeOf(project(),b.instanceOwner):b;
+    const assetId=project().sceneLibrary?.[owner?.sceneInstance?.resourceId]?.projectAssetId;
+    const editSource={label:assetId?'编辑源场景':'编辑源预设',action:()=>routeScene('source',id)};
     const convertDisabled=instance||b.locked,convertReason=instance?'引用实例根节点必须保持为 Node2D；请先解除引用。':b.locked?'请先解锁节点。':'';
     const items=source?[
-      {label:'编辑源预设',action:()=>routeScene('source',id)},
+      editSource,
       {label:'选择实例根节点',action:()=>focus(b.instanceOwner,state.stage)}
     ]:[
       {label:instance?'实例设置':'节点属性 / 重命名',shortcut:'F2',action:()=>instance?routeScene('settings',id):details()},
-      ...(instance?[{label:'编辑源预设',action:()=>routeScene('source',id)}]:[]),
+      ...(instance?[editSource]:[]),
       {label:'更改类型…',disabled:convertDisabled,reason:convertReason,action:()=>changeTypeDialog(id)},
       {label:'添加子节点…',action:()=>nodeDialog()},
       ...(onSaveBranch?[{label:'保存为场景…',action:()=>onSaveBranch(id)}]:[]),
@@ -250,8 +252,6 @@ export function assetDesk(api){
       {label:'删除分支…',shortcut:'Delete',danger:true,disabled:!access.canDelete,reason:access.reason,action:()=>removeDialog(id)}
     ];
     if((instance||source)&&api.onRevealSource){
-      const root=source?nodeOf(project(),b.instanceOwner):b;
-      const assetId=project().sceneLibrary?.[root?.sceneInstance?.resourceId]?.projectAssetId;
       if(assetId)items.splice(source?1:2,0,{label:'在资源库中定位',action:()=>api.onRevealSource(assetId)},
         ...(!source&&api.onRelink?[{label:'重新关联场景…',disabled:!!b.locked,reason:'请先解锁实例。',action:()=>api.onRelink(id)}]:[]));
     }
@@ -369,7 +369,8 @@ export function assetDesk(api){
   function nodeDialog(defaultKind='node'){
     const p=project();if(!isPresetProject(p))return toast('请打开有效的当前格式预设。',true);
     const parent=nodeOf(p,state.selected)||presetRoot(p);
-    const parentId=parent.id,x=isSpatialNode(parent)?parent.x:0,y=isSpatialNode(parent)?parent.y:0;
+    // A new node under a logical Node starts its own local transform chain.
+    const parentId=parent.id,{x,y}=isSpatialNode(parent)?parent:{x:0,y:0};
     const stage=state.stage,initial=nodeTypeCatalog.some(t=>t.kind===defaultKind)?defaultKind:'node';
     const selectCreated=id=>{
       focus(id,stage);
@@ -386,6 +387,7 @@ export function assetDesk(api){
         <div id="an-unavailable" class="an-node-unavailable" role="status" hidden><p id="an-unavailableText"></p></div>
       </div></div>
       <div class="an-node-bottom-bar">
+        <div class="an-destination">${icon('hierarchy',14)}<span>父节点 · ${esc(parent.name)}</span></div>
         <label class="an-bottom-name-field"><span>节点名称</span><input class="input" id="an-label" maxlength="64" autocomplete="off"></label>
       </div></div>`,'创建',async el=>{
       if(project()!==p)throw Error('工程已改变，请重新打开添加节点窗口。');
@@ -485,7 +487,7 @@ export function assetDesk(api){
     stop();
     const cards=[['character','角色','瑟琳 · 分层与蒙皮'],['effect','特效','流火 · 刀光与星屑'],['scene','场景','月蚀礼拜堂 · 环境循环']];
     modal('新建预设',`<p class="an-intro">所有作品都是可复用的预设。根节点定义用途，内部自由组合图片、骨骼、蒙皮、动作、粒子与特效。场景也使用同一套编辑方式。</p>
-      <div class="an-starts"><button id="an-char" class="an-start primary">${icon('image',22)}<span><strong>从图片开始</strong><small>创建图片节点，再按需要拆分与制作动作</small></span>${icon('arrow-right',18)}</button><button id="an-empty" class="an-start">${icon('plus',22)}<span><strong>空白预设</strong><small>选择根节点用途，自由添加内容</small></span>${icon('arrow-right',18)}</button><button id="an-load" class="an-start">${icon('folder',22)}<span><strong>打开预设</strong><small>继续编辑已保存的预设工程</small></span>${icon('arrow-right',18)}</button></div>
+      <div class="an-starts"><button id="an-char" class="an-start primary">${icon('image',22)}<span><strong>从图片开始</strong><small>创建图片节点，再按需要拆分与制作动作</small></span>${icon('arrow-right',18)}</button><button id="an-empty" class="an-start">${icon('plus',22)}<span><strong>空白预设</strong><small>选择根节点用途，自由添加内容</small></span>${icon('arrow-right',18)}</button><button id="an-load" class="an-start">${icon('scene',22)}<span><strong>打开预设</strong><small>继续编辑已保存的预设工程</small></span>${icon('arrow-right',18)}</button></div>
       <div class="an-examples-title"><h3>先看看示例</h3><p>演示素材会作为独立工程打开，可随时回到你的工程。</p></div>
       <div class="an-cards">${cards.map(([k,title,sub])=>`<button class="an-card" data-demo="${k}"><canvas width="560" height="338" aria-label="${title}示例预览"></canvas><div><strong>${title}示例</strong><small>${sub}</small></div></button>`).join('')}</div>
       <div class="an-links">${btn('dust','更多示例：星仪分层','sparkles')}<span>示例用于熟悉工具，正式作品可从自己的图片开始。</span></div>`);
@@ -523,7 +525,7 @@ export function assetDesk(api){
   function effectDialog(standalone=false){
     const p=project(),root=p.bones.find(b=>!b.parent),a=animation(),now=state.time>=a.duration?0:state.time;
     let custom;
-    const x=p.canvas.width/2,y=p.canvas.height/2;
+    const {x,y}=sceneOrigin(p);
     show(standalone?'制作浮光特效':'插入特效副本',`<div class="an-edit">
       ${standalone?'':pick('preset','来源预设',option('dust','浮光 · 微尘')+option('seal','星仪 · 流金')+option('file','从预设工程导入'))}
       <div id="an-open" hidden><input type="file" accept=".json" id="an-fxFile"></div>
@@ -560,7 +562,7 @@ export function assetDesk(api){
       }catch(err){toast(err.message,true);}
     };
     field('fxClip').onchange=()=>{const src=value('preset')==='seal'?sealEffect():custom;field('repeat').checked=!!src?.animations.find(a=>a.id===value('fxClip'))?.loop;};
-    field('parent').onchange=()=>{const b=nodeOf(p,value('parent'));field('x').value=b.x;field('y').value=b.y;};
+    field('parent').onchange=()=>{const b=nodeOf(p,value('parent'));field('x').value=b.x??x;field('y').value=b.y??y;};
   }
   return {hub,tree,details,changeTypeDialog,focus,nodeDialog,addImages,effectDialog,context,duplicate,remove:removeDialog,duplicateSelected,removeSelected,setSelectedLocked,reveal:id=>folds.reveal(project(),id)};
 }

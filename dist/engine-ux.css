@@ -7,6 +7,7 @@
   --accent:#e8aa76;--accent-soft:#e8aa7617;--animation-accent:#d6b98d;
   --dcc-input:#1c1c1f;--selection-fill:#44372d;--selection-line:#89684a;
   --record:#e69773;--record-surface:#3b2c27;--blue:#c2b8a8;
+  --scene-icon:#8ccdc6;--node-2d-icon:#97bfe9;--instance-icon:#c8a9e2;
 }
 body{background:var(--bg);color:var(--text)}
 ::selection{background:#77583d;color:#fff1e2}
@@ -34,6 +35,13 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:1px soli
 .app-header #exportBtn.export-button{background:#39322c!important;border-color:#77604b!important;color:#e8c5a3!important}
 .app-header #exportBtn.export-button:hover{background:#4b3c30!important;border-color:#ad8057!important}
 .dcc-menubar .dcc-menu-trigger{color:var(--text-secondary)}
+.app-header .project-heading{container:project-heading / inline-size}
+.app-header .project-heading>#fileName{min-width:0}
+.app-header .project-heading .save-state{flex:none;display:inline;font-size:11px;color:var(--muted);max-width:100%}
+.app-header .save-state[data-status=dirty]:before{background:var(--accent)}
+.app-header .save-state[data-status=error]:before{background:#efad9a}
+@container project-heading (max-width:300px){.save-state>span{display:none}}
+@container project-heading (max-width:176px){.app-header .project-heading .save-state{max-width:62%}}
 .dcc-menu-trigger:hover,.dcc-menu-trigger[aria-expanded=true]{background:#34312e;border-color:#60564c;color:var(--text)}
 .dcc-command-button{border-color:var(--line);background:#252528;color:var(--muted)}
 .dcc-command-button:hover{background:#34312f;border-color:#76624f;color:var(--text)}
@@ -67,12 +75,12 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:1px soli
 .project-document-tabs{background:#1c1c1f;border-bottom-color:#48423c}
 .pu-document-tab{border-right-color:#343336;color:#a39d94}
 .pu-document-tab.is-active{background:#29282a;border-top-color:var(--accent);color:#f0e4d7}
-.pu-document-tab.is-active .pu-preset-icon{color:var(--accent)}
 .pu-document-tab:hover:not(.is-active){background:#302e2d}
 .pu-document-tab.is-active:hover{background:#302c29}
 .pu-tab-close:hover{background:#4b3d32;color:#ffddbc}
 .pu-dirty-dot{background:#e5b27d}
 .pu-file-row.is-selected,.pu-folder-row.is-selected{box-shadow:inset 2px 0 #d6a374}
+.pu-folder-tree:not(:focus-within) .pu-folder-row.is-selected{background:#333235;box-shadow:inset 2px 0 #827568}
 .pu-search{background:#1d1d20}
 .pu-search input{background:transparent}
 .project-texture-preview{background:repeating-conic-gradient(#202023 0% 25%,#2b2b2e 0% 50%) 0 0/16px 16px}
@@ -86,12 +94,41 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:1px soli
 #app.ws-docked .tree-row.selected .an-root-type,#app.ws-docked .tree-row.selected .tree-name small{color:#c9b49f}
 #app.ws-docked .an-row .tree-actions .an-node-menu{color:#a39a8e}
 #app.ws-docked .an-row.selected .tree-actions .an-node-menu{background:#48392e;border-color:#7e6046;color:#ecc8a6}
+#app.ws-docked .left-panel .scene-inline-search:focus-within{border-color:var(--accent)}
+#app.ws-docked .left-panel .scene-inline-search input:focus-visible,#instSceneSearch:focus-visible{outline:0}
+#app.ws-docked .an-row{gap:4px;padding-right:4px}
+#app.ws-docked .an-context-only:not(.selected) .tree-name{color:var(--muted)}
+#app.ws-docked .an-row :is(.an-fold,.an-space){width:15px}
+#app.ws-docked .an-row .an-fold{cursor:default}
+.an-ic svg,.pu-resource-icon svg,.pu-preset-icon svg,.t-name[data-track] svg{stroke-width:1.85}
+#app.ws-docked .status-bar{font-size:11px;gap:14px}
+.status-bar #selectionStatus{color:var(--text-secondary);max-width:29%;padding-left:7px;border-left:2px solid var(--accent)}
+.status-bar #statusLeft{margin-right:auto}
+.status-bar #statusLeft:before{display:none}
+.status-bar #statusNotice,.status-bar #statusMiddle{margin-right:auto}
+.status-bar #statusNotice{color:#e4ba93}
+.status-bar #statusNotice:empty,.status-bar #statusNotice:not(:empty)+#statusMiddle{display:none}
+@media(max-width:760px){.status-bar #statusLeft{display:none}}
+@container (max-width:395px){
+  #app.ws-docked .viewport-header{padding-inline:3px;gap:2px;flex-wrap:wrap;height:auto;flex:none;padding-block:3px}
+  #app.ws-docked .viewport-header :is(.tool-bar,.view-switches){gap:0;flex:none}
+  #app.ws-docked .viewport-header :is(.tool-bar,.view-switches) .icon-btn{width:24px;min-width:24px}
+  .appearance-preview select{max-width:clamp(62px,100cqi - 250px,110px);padding-inline:2px}
+}
+#instSceneList .sd-list-row{flex:none;gap:10px;min-height:44px;padding:5px 9px}
+#instSceneList .icon{color:var(--scene-icon);flex:none}
+.export-option[data-export=project] .export-icon,.project-shelf .shelf-thumb.is-scene,#fxLegacy .icon,#an-load>.icon:first-child{color:var(--scene-icon)}
+.project-shelf .shelf-thumb.is-linked{color:var(--instance-icon)}
+#instSceneList .sd-row-name{font-size:13px;line-height:1.5}
+#instSceneList .sd-row-name small{display:block;white-space:normal;overflow-wrap:anywhere}
+#instSceneList .is-selected small{color:#d0bca9}
 .an-root-type{color:#9a9187}.an-anchor{color:#cbb797}
 .panel-tabs button.active,.panel-tabs button[aria-selected=true]{color:#e5d0b9}
 .panel-tabs button.active:after,.panel-tabs button[aria-selected=true]:after{background:var(--accent)}
 
 /* The inspector always names this section Transform. Recording is a state. */
 #rightContent :is(input,select,textarea){background:var(--dcc-input);border-color:var(--line);color:var(--text)}
+#rightContent :is(input,select,textarea):disabled{color:var(--muted);background:var(--panel);border-color:var(--line-soft);cursor:default}
 #rightContent :is(input,select,textarea):focus{background:#28231f;border-color:var(--accent)}
 #rightContent input[type=number]{font-family:var(--mono);font-variant-numeric:tabular-nums}
 #rightContent .field>span{color:#c1b9af}
@@ -104,7 +141,10 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:1px soli
 #rightContent .node-transform-section[data-recording=true] .section-title>.badge{border-color:#815841;background:#3b2a22;color:#efb695}
 #rightContent .node-type-caption{color:#a59c90}
 #rightContent .selected-heading .selection-icon{background:#302b26;border-color:#5c4d40;color:#dfb68d}
+#rightContent .selection-icon[data-kind=group],.an-type-icon.an-group{background:#26303a;border-color:#42566c;color:var(--node-2d-icon)}
+#rightContent .selection-icon[data-kind=instance]{background:#322a39;border-color:#594561;color:var(--instance-icon)}
 #rightContent .node-image-card:hover{border-color:#ae8159;background:#342d27}
+#rightContent .node-image-card.is-inherited{cursor:default;background:transparent;border-color:var(--line-soft)}
 .fx-window .field>span{color:var(--text-secondary)}
 .fx-property-key.has-track{color:var(--animation-accent);border-color:#856b4b;background:#3b3227}
 .pa-property.selected{border-color:#b68a654d;background:#e8aa7610}
@@ -112,8 +152,10 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:1px soli
 .pa-ruler{background:#1d1d2088}.pa-plot{background:#1c1c1f88}
 .pa-curve-key.selected{color:#f3c28b!important;text-shadow:none}
 
-/* Context is a compact status strip, not another mode-selection workflow. */
-#app.ws-docked .editing-context{min-height:29px;height:auto;padding:3px 9px;background:#232325;border-bottom:1px solid #3c3936;gap:9px}
+/* Keep the canvas origin fixed while scrubbing, recording and binding. */
+.scene-document-bar{display:flex;align-items:stretch;flex:none;min-width:0;container:scene-documents / inline-size}
+.scene-document-bar .project-document-tabs{flex:1;min-width:0}
+#app.ws-docked .editing-context{min-height:0;height:33px;padding:0 6px 0 10px;background:#232325;border-left:1px solid var(--line);border-bottom:1px solid #3c3936;gap:9px}
 .editing-context .context-state{display:inline-flex;align-items:center;gap:6px;flex:none;min-width:42px;color:#d3c6b7;font-size:12px;font-weight:500;white-space:nowrap}
 .editing-context .write-description{font-size:11px;color:#a69d93}
 .editing-context .write-time{font:11px var(--mono);color:#c5b399}
@@ -125,6 +167,11 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:1px soli
 #app.ws-docked .editing-context[data-mode=record] .context-state{color:#efb997}
 #app.ws-docked .editing-context[data-mode=record] .write-time{color:#e9b68d}
 #app.ws-docked .editing-context[data-mode=rig]{background:#2b2926;border-bottom-color:#62533f}
+@container scene-documents (max-width:535px){
+  #app.ws-docked .editing-context{padding-inline:5px;gap:4px}
+  .editing-context .context-state{display:none}
+  .editing-context[data-mode=record] .btn{color:#ffc7a9;border-color:#985e46}
+}
 .record-dot{display:inline-block;flex:none;width:6px;height:6px;border-radius:50%;background:var(--record)}
 .auto-key-dot{background:#8c8276;box-shadow:none}
 #autoKeyBtn[aria-pressed=true]{border-color:#aa7353!important;background:#503426!important;color:#f1c1a1!important}
@@ -142,6 +189,8 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:1px soli
 .t-key.picked:before,.t-key:hover:before{background:#e8b780;border-color:#f6d6af;box-shadow:0 0 0 1px #caa77944}
 .t-row.current .t-name,.t-row.marked .t-name{color:#e7d4be}
 .t-row.current .t-name{box-shadow:inset 2px 0 #d6a477}
+.t-row .t-name[data-kind=group] svg{color:var(--node-2d-icon)}
+.t-row.is-instance-track .t-name svg{color:var(--instance-icon)}
 .t-band{background:#e8aa7612;border-left-color:#c6966377;border-right-color:#c6966377}
 .t-ruler .t-band{background:#e8aa762b;border-bottom-color:#d6a476}
 .t-range-edge{background:#c2a382}

@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {visibleTimelineNodes,timelineSourceScenes,createTimeline} from '../dist/timeline.js';
 import {assetDesk,createNodeFoldState,nodeBranchActions} from '../dist/asset-desk.js';
-import {orderedNodes} from '../dist/asset-model.js';
+import {orderedNodes,newPreset,addNode} from '../dist/asset-model.js';
+import {addSceneResource,instantiateScene,refreshSceneInstances,makeSceneLocal} from '../dist/scene-model.js';
 
 function fixture(){
   return {format:'atelier-motion',version:2,id:'parent',sceneLibraryId:'library',renderMode:'layers',canvas:{width:100,height:100},
@@ -32,6 +33,37 @@ test('timeline defaults hide derived tracks but keep editable instance roots and
   assert.deepEqual(visibleTimelineNodes(p,{query:'发梢'}),[]);
   assert.deepEqual(p,before,'view filters must not rewrite clips, caches or render nodes');
   assert.deepEqual(timelineSourceScenes(p),[{id:'hero',name:'角色源预设'}]);
+});
+
+test('expanded nested instances show authored children without duplicate placement rows or tracks',()=>{
+  const create=name=>newPreset('generic',name,512,512,undefined,{rootOrigin:{x:0,y:0}});
+  const lamp=create('灯'),room=create('房间'),stage=create('舞台');
+  addNode(lamp,'sprite','root','灯芯','glow',10,20);
+  instantiateScene(room,addSceneResource(room,lamp),{useClipTrack:true});
+  const outer=instantiateScene(stage,addSceneResource(stage,room),{useClipTrack:true});
+  addNode(stage,'group',outer,'房间 · 实例','local',0,0);
+  const doc=JSON.parse(JSON.stringify(stage));
+  refreshSceneInstances(doc);
+  const before=structuredClone(doc),path=orderedNodes(doc,'灯芯',new Set([outer]));
+  assert.deepEqual(path.map(r=>[r.node.name,r.depth,r.contextOnly]),[['Node',0,true],['房间 · 实例',1,true],['灯 · 实例',2,true],['灯芯',3,false]]);
+  assert.deepEqual(path.slice(1).map(r=>r.parentId),path.slice(0,-1).map(r=>r.node.id));
+  assert.equal(orderedNodes(doc).length,5,'a real, identically named attachment remains visible');
+  assert.deepEqual(ids(visibleTimelineNodes(doc,{mode:'branch',selectedId:outer})),[outer,'local',path[2].node.id,path[3].node.id]);
+  assert.deepEqual(ids(visibleTimelineNodes(doc,{mode:'all',query:'灯 · 实例'})),[path[2].node.id]);
+  assert.deepEqual(doc,before,'presentation must leave the compiled hierarchy and animation data intact');
+  makeSceneLocal(doc,outer);
+  assert.equal(orderedNodes(doc).length,doc.bones.length,'all editable transforms are available after conversion');
+});
+
+test('empty logical instances are leaves, while authored spatial roots remain inspectable',()=>{
+  const parent=newPreset('scene','Room',400,300);
+  for(const rootKind of ['node','group']){
+    const src=newPreset('generic','Source '+rootKind,100,100,undefined,{rootKind,rootName:'真实根'});
+    const rootId=instantiateScene(parent,addSceneResource(parent,src));
+    const rows=orderedNodes(parent),row=rows.find(r=>r.node.id===rootId);
+    assert.equal(row.folder,rootKind==='group');
+    assert.deepEqual(rows.filter(r=>r.parentId===rootId).map(r=>r.node.name),rootKind==='group'?['真实根']:[]);
+  }
 });
 
 test('reference trees start collapsed, search reveals the path, and explicit focus expands only ancestors',()=>{

@@ -52,6 +52,30 @@ test('drag reorder supports either edge without changing the original tab order'
   assert.deepEqual(ids,['hero','room','spell','cloth']);
 });
 
+test('same-name tabs distinguish source folders from drafts and simplify again when the other tabs close',()=>{
+  const project=fixture();
+  project.documents.room.scene.name='Hero';project.assets.room.path='Hero.atelier.json';
+  project.documents.draft={id:'draft',assetId:null,scene:{name:'Hero'},dirty:true};
+  project.openTabIds.push('draft');
+  const before=structuredClone(project);
+  assert.deepEqual(projectTabItems(project).map(tab=>tab.qualifier),['Characters','根目录','草稿 1']);
+  assert.deepEqual(project,before);
+  project.openTabIds=['hero'];
+  assert.equal(projectTabItems(project)[0].qualifier,undefined);
+});
+
+test('tabs show the shortest distinct folder suffix and retain the full source path',()=>{
+  const project=fixture();
+  project.documents.room.scene.name='Hero';
+  project.assets.hero.path='Team/Red/Models/Hero.atelier.json';
+  project.assets.room.path='Team/Blue/Art/Hero.atelier.json';
+  assert.deepEqual(projectTabItems(project).map(tab=>tab.qualifier),['Models','Art']);
+  project.assets.room.path='Team/Blue/Models/Hero.atelier.json';
+  const tabs=projectTabItems(project);
+  assert.deepEqual(tabs.map(tab=>tab.qualifier),['Red/Models','Blue/Models']);
+  assert.equal(tabs[1].path,project.assets.room.path);
+});
+
 test('folder tree uses declared hierarchy and expansion, while breadcrumbs keep every ancestor',()=>{
   const project=fixture();
   assert.deepEqual(projectFolderRows(project).map(row=>row.id),['root']);

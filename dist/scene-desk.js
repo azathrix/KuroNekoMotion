@@ -1,5 +1,5 @@
 import {icon} from './icons.js';
-import {nodeOf,newAsset} from './asset-model.js';
+import {nodeOf,newAsset,sceneOrigin} from './asset-model.js';
 import {transparent} from './sigil.js';
 import {slashDemo} from './fx-presets.js';
 import {importProjectFile,loadSceneNavigation,saveSourceDraft,loadSourceDraft,deleteSourceDraft,prepareWorkspace} from './io.js';
@@ -32,7 +32,7 @@ export function createSceneDesk(api){
   }
   function tree(query=''){
     const q=query.trim().toLowerCase(),p=project(),items=Object.entries(library()).filter(([id,r])=>(id+' '+r.name).toLowerCase().includes(q));
-    $('treeList').innerHTML='<div class="sc-resource-head"><p>预设是可复用的节点树。</p><button class="btn secondary small full" id="sc-add-resource">'+icon('plus',14)+'加入预设资源</button></div>'+items.map(([id,r])=>`<div class="sc-resource"><button data-sc-instantiate="${esc(id)}"><span class="sc-resource-icon">${icon('layers',21)}</span><span><strong>${esc(r.name||r.scene.name)}</strong><small>版本 ${r.revision} · ${instances(id,p).length} 个实例</small></span></button><div><button class="icon-btn" data-sc-open="${esc(id)}" title="编辑源预设" aria-label="编辑源预设 ${esc(r.name)}">${icon('settings',14)}</button></div></div>`).join('')+(items.length?'':'<div class="sc-resource-empty">导入预设文件，或从现有示例开始。角色、特效和环境都可实例化。</div>');
+    $('treeList').innerHTML='<div class="sc-resource-head"><p>预设是可复用的节点树。</p><button class="btn secondary small full" id="sc-add-resource">'+icon('plus',14)+'加入预设资源</button></div>'+items.map(([id,r])=>`<div class="sc-resource"><button data-sc-instantiate="${esc(id)}"><span class="sc-resource-icon">${icon('scene',21)}</span><span><strong>${esc(r.name||r.scene.name)}</strong><small>版本 ${r.revision} · ${instances(id,p).length} 个实例</small></span></button><div><button class="icon-btn" data-sc-open="${esc(id)}" title="编辑源预设" aria-label="编辑源预设 ${esc(r.name)}">${icon('settings',14)}</button></div></div>`).join('')+(items.length?'':'<div class="sc-resource-empty">导入预设文件，或从现有示例开始。角色、特效和环境都可实例化。</div>');
     $('sc-add-resource').onclick=chooser;
     $('treeList').querySelectorAll('[data-sc-instantiate]').forEach(el=>el.onclick=()=>instanceDialog(el.dataset.scInstantiate));
     $('treeList').querySelectorAll('[data-sc-open]').forEach(el=>el.onclick=()=>openSource(el.dataset.scOpen));
@@ -40,7 +40,7 @@ export function createSceneDesk(api){
   function chooser(){
     const resources=Object.entries(library());
     const host=show('预设资源',`<div class="sc-intro"><span class="eyebrow">PRESETS & NODES</span><h3>一份源预设，多个实例。</h3><p>实例保留自己的位置与动作绑定。修改源预设后，所有引用它的实例一起更新。</p></div>
-      <div class="sc-choices">${resources.map(([id,r])=>`<button class="sc-choice" data-sc-use="${esc(id)}">${icon('layers',24)}<span><strong>${esc(r.name)}</strong><small>${r.scene.bones.filter(b=>!b.instanceOwner).length} 个源节点 · ${instances(id).length} 个实例</small></span><span class="badge">引用</span></button>`).join('')||'<p class="sc-empty">当前预设还没有引用资源。</p>'}</div>
+      <div class="sc-choices">${resources.map(([id,r])=>`<button class="sc-choice" data-sc-use="${esc(id)}">${icon('scene',24)}<span><strong>${esc(r.name)}</strong><small>${r.scene.bones.filter(b=>!b.instanceOwner).length} 个源节点 · ${instances(id).length} 个实例</small></span><span class="badge">引用</span></button>`).join('')||'<p class="sc-empty">当前预设还没有引用资源。</p>'}</div>
       <div class="sc-tools">${btn('import','导入预设文件','upload')+btn('demo','加入刀光示例','sparkles')+btn('blank','新建源预设','plus')}</div><input id="sc-file" type="file" accept=".json" hidden><p class="help-text">支持已有 .atelier.json 文件。Godot 运行包会展开引用结果，播放端继续使用同一个播放器。</p>`);
     host.querySelectorAll('[data-sc-use]').forEach(el=>el.onclick=()=>instanceDialog(el.dataset.scUse));
     field('import').onclick=()=>field('file').click();
@@ -60,10 +60,10 @@ export function createSceneDesk(api){
     const initialContext=captureContext(),initialTime=state.time,initialStage=state.stage;
     const a=animation(),b=instanceId?nodeOf(p,instanceId):null,prev=b?.sceneInstance?.bindings?.[a.id];
     const current=nodeOf(p,state.selected)||p.bones[0],parent=b?.parent||(current.instanceOwner?current.instanceOwner:current.id),base=nodeOf(p,parent)||p.bones[0];
-    const initial=defaultSourceClip(r.scene,a);
+    const initial=defaultSourceClip(r.scene,a),origin=sceneOrigin(p),sourceLabel=r.projectAssetId?'源场景':'源预设';
     const clip=prev?.sourceClip||initial?.id,at=prev?.at??(state.time>=a.duration?0:state.time),repeat=prev?.repeat??!!initial?.loop;
     const catalog=r.scene.appearances||{normal:{name:'常态'}},sourceAppearance=r.scene.appearance||'normal';
-    const appearanceChoices=[['','跟随源预设 · '+(catalog[sourceAppearance]?.name||sourceAppearance)],...Object.entries(catalog).map(([id,value])=>[id,value.name||id])];
+    const appearanceChoices=[['','跟随'+sourceLabel+' · '+(catalog[sourceAppearance]?.name||sourceAppearance)],...Object.entries(catalog).map(([id,value])=>[id,value.name||id])];
     if(b&&!prev){
       show('实例外观',pick('appearance','外观',appearanceChoices,b.sceneInstance.appearance??'')+
         '<p class="help-text">在时间轴或检查器中编辑此实例的 Clip 片段。</p>',async host=>{
@@ -72,14 +72,14 @@ export function createSceneDesk(api){
         await loadChange(next,'修改实例外观',initialContext,host,b.id,initialTime,initialStage);
       },'应用设置');return;
     }
-    const host=show(b?'预设实例设置':'实例化预设',`<div class="sc-instance-source">${icon('link',23)}<span><strong>${esc(r.name)}</strong><small>源版本 ${r.revision} · 当前动作 ${esc(a.name)}</small></span></div>
+    const host=show(b?'实例设置':'实例化子场景',`<div class="sc-instance-source">${icon('link',23)}<span><strong>${esc(r.name)}</strong><small>源版本 ${r.revision} · 当前动作 ${esc(a.name)}</small></span></div>
       ${b?'':pick('parent','父节点',p.bones.filter(n=>!n.instanceOwner).map(n=>[n.id,n.name]),parent)}
       ${pick('appearance','外观',appearanceChoices,b?.sceneInstance.appearance??'')}
       ${pick('clip','来源动作',r.scene.animations.map(c=>[c.id,c.name]),clip)}
-      <div class="property-grid">${num('at','开始时间 s',at)}${b?'':num('scale','初始缩放 %',Math.min(1,p.canvas.width/r.scene.canvas.width,p.canvas.height/r.scene.canvas.height)*100)}${b?'':num('x','轴心 X',base.x??p.canvas.width/2)+num('y','轴心 Y',base.y??p.canvas.height/2)}</div>
+      <div class="property-grid">${num('at','开始时间 s',at)}${b?'':num('scale','初始缩放 %',Math.min(1,p.canvas.width/r.scene.canvas.width,p.canvas.height/r.scene.canvas.height)*100)}${b?'':num('x','轴心 X',base.x??origin.x)+num('y','轴心 Y',base.y??origin.y)}</div>
       <label class="sc-tick"><input id="sc-repeat" type="checkbox" ${repeat?'checked':''}> 重复到当前动作结束</label>
       ${b?'<label class="sc-tick"><input id="sc-enable" type="checkbox" '+(prev?'checked':'')+'> 在当前动作启用此实例</label>':''}
-      <p class="help-text">外观只作用于这个实例。来源动作编排到当前预设时间轴；实例根节点可独立做位移、旋转、缩放与淡出。源节点需在源预设中编辑。</p>` ,async host=>{
+      <p class="help-text">外观只作用于这个实例。可在当前场景的时间轴上编排动作、移动或淡出实例。要修改共享节点，请打开${sourceLabel}。</p>` ,async host=>{
         const next=structuredClone(p),context=initialContext;let id=instanceId;
         if(b){
           const instance=nodeOf(next,b.id).sceneInstance;
@@ -88,42 +88,51 @@ export function createSceneDesk(api){
         }else id=instantiateScene(next,resourceId,{useClipTrack:true,parent:field('parent').value,clipId:a.id,sourceClip:field('clip').value,at:field('at').valueAsNumber,repeat:field('repeat').checked,x:field('x').valueAsNumber,y:field('y').valueAsNumber,scale:field('scale').valueAsNumber/100,appearance:field('appearance').value||undefined});
         await loadChange(next,b?'修改实例设置':'实例化预设',context,host,id,b?initialTime:Math.min(a.duration,field('at').valueAsNumber+.52),b?initialStage:undefined);
       },b?'应用设置':'创建实例');
-    if(!b)field('parent').onchange=()=>{const n=nodeOf(p,field('parent').value);field('x').value=n.x;field('y').value=n.y;};
+    if(!b)field('parent').onchange=()=>{const n=nodeOf(p,field('parent').value);field('x').value=n.x??origin.x;field('y').value=n.y??origin.y;};
   }
   function panelHTML(b){
     const root=owner(b);if(!root)return '';
     const r=library()[root.sceneInstance.resourceId];
     if(!r)return '';
-    if(b.instanceOwner)return `<section class="panel-section sc-inherited-note"><span>${icon('link',15)}共享源节点</span><p>这个节点来自「${esc(r.name)}」。进入源预设修改，所有引用实例会一起更新。</p><button id="sc-select-owner" class="btn secondary small full">选择实例根节点</button><button id="sc-open-source" class="btn ghost small full">编辑源预设</button></section>`;
+    const sourceLabel=r.projectAssetId?'源场景':'源预设';
+    const projectAsset=r.projectAssetId?api.getProjectAsset?.(r.projectAssetId):null;
+    const path=esc(projectAsset?.path||'');
+    const sourceLink=`<button type="button" id="sc-open-source" class="sc-source-link" title="编辑${sourceLabel} · ${path||esc(r.name)}">${icon('scene',16)}<span class="sc-source-name">${esc(r.name)}</span><small>编辑${sourceLabel}</small></button>`;
+    if(b.instanceOwner)return `<section class="panel-section sc-inherited-note">${sourceLink}<p>修改${sourceLabel}会更新所有引用实例。</p><button id="sc-select-owner" class="btn ghost small" title="选择 ${esc(root.name)}">${icon('link',14)}选择实例根节点</button></section>`;
     const a=animation(),binding=b.sceneInstance.bindings?.[a.id],sourceClip=r.scene.animations.find(c=>c.id===binding?.sourceClip);
     const clipSegments=getClipTrackSegments(a,b.id);
     const appearance=b.preset?.appearance||b.sceneInstance.appearance||r.scene.appearance||'normal',appearanceName=b.preset?.appearances?.[appearance]?.name||r.scene.appearances?.[appearance]?.name||appearance;
-    const projectAsset=r.projectAssetId?api.getProjectAsset?.(r.projectAssetId):null;
     const overrides=[];
     if(b.setupTransform&&Object.keys(b.setupTransform).length)overrides.push('初始变换覆盖');
-    if(b.sceneInstance.appearance)overrides.push('外观覆盖 · '+appearanceName);
+    if(b.sceneInstance.appearance)overrides.push('外观覆盖');
     if(project().animations?.some(anim=>anim.tracks?.[b.id]?.length))overrides.push('根动画覆盖');
-    if(clipSegments.length)overrides.push(`Clip 轨道 ×${clipSegments.length}`);
-    const overrideChips=overrides.length?overrides.map(label=>`<span class="sc-override-chip">${esc(label)}</span>`).join(''):'<span class="sc-override-chip is-default">跟随源预设默认</span>';
+    const overrideChips=overrides.map(label=>`<span class="sc-override-chip">${esc(label)}</span>`).join('');
     const clipRows=clipSegments.map(seg=>{
       const cClip=resolveSourceClip(r.scene,seg);
       const cName=cClip?.name||seg.sourceClipName||seg.sourceClip;
       return `<div class="sc-clip-row">
-        <button type="button" class="sc-clip-edit" data-sc-clip-edit="${esc(seg.id)}" title="点击编辑偏移、时长、倍速、循环与同步模式">
+        <button type="button" class="sc-clip-edit" data-sc-clip-edit="${esc(seg.id)}" title="${esc(cName)} · 编辑偏移、时长、倍速、循环与同步模式">
           <strong>${esc(cName)}</strong>
-          <small>${+seg.start.toFixed(2)}s 起 · ${+seg.duration.toFixed(2)}s · ${+seg.speed.toFixed(2)}×${seg.offset?` · 偏移 ${+seg.offset.toFixed(2)}s`:''}${seg.loop?' · 循环':''} · ${seg.mode==='independent'?'独立时钟':'同步'}</small>
+          <small>${+seg.start.toFixed(3)}s 起 · ${+seg.duration.toFixed(3)}s · ${+seg.speed.toFixed(3)}×${seg.offset?` · 偏移 ${+seg.offset.toFixed(3)}s`:''}${seg.loop?' · 循环':''} · ${seg.mode==='independent'?'独立时钟':'同步'}</small>
         </button>
         <button type="button" class="icon-btn" data-sc-clip-del="${esc(seg.id)}" title="删除此 Clip 片段" aria-label="删除 Clip 片段">${icon('x',13)}</button>
       </div>`;
     }).join('');
     const clipBlock=`<div class="sc-clip-section">
-      <div class="sc-clip-head"><span>子场景 Clip 轨道（${esc(a.name)}）</span><button type="button" class="btn secondary small" id="sc-add-clip">${icon('plus',13)}添加片段</button></div>
+      <div class="sc-clip-head"><span title="当前动作 · ${esc(a.name)}">Clip 轨道 · ${esc(a.name)}</span><button type="button" class="btn secondary small" id="sc-add-clip">${icon('plus',13)}添加片段</button></div>
       ${clipSegments.length?`<div class="sc-clip-list">${clipRows}</div>`
         :binding?`<p class="help-text">当前使用固定绑定：${esc(sourceClip?.name||binding.sourceClip)} · ${binding.at} s 开始。<button type="button" class="btn ghost small" id="sc-upgrade-clip" style="margin-top:4px">升级为灵活 Clip 轨道（支持偏移/倍速/独立时钟）</button></p>`
         :'<p class="help-text">当前父动作尚未编排此子场景的 Clip 片段。</p>'}
     </div>`;
-    return `<section class="panel-section sc-instance-panel"><div class="sc-panel-heading">${icon('link',16)}<h3>预设实例</h3><span class="badge">版本 ${r.revision}</span></div><p class="sc-source-name">${esc(r.name)}</p>${projectAsset?.path?`<p class="sc-source-path">${esc(projectAsset.path)}</p>`:''}<div class="sc-override-list">${overrideChips}</div><p class="help-text">外观 ${esc(appearanceName)}</p>${clipBlock}
-      <div class="sc-instance-buttons">${btn('binding',binding?'设置外观与动作':'设置外观','play')+btn('open-source','编辑源预设','settings')+(api.openProjectSource?'':btn('replace-source','从文件更新源预设','upload'))+btn('duplicate','复制实例','copy')+btn('local','转为本地','layers')+btn('delete','删除实例','trash')}</div><p class="help-text">${instances(b.sceneInstance.resourceId).length} 个实例共享源预设。${api.openProjectSource?'源预设在标签页中保存后，引用自动更新并保留实例覆盖。':''}转为本地后可单独编辑子节点。</p></section>`;
+    return `<section class="panel-section sc-instance-panel">
+      <div class="sc-panel-heading">${icon('link',16)}<h3>引用实例</h3><span class="badge">版本 ${r.revision}</span></div>
+      ${sourceLink}
+      ${path?`<p class="sc-source-path" title="${path}">${path}</p>`:''}
+      ${overrideChips?`<div class="sc-override-list">${overrideChips}</div>`:''}
+      <div class="sc-appearance-row"><span title="${b.sceneInstance.appearance?'实例外观':'跟随'+sourceLabel} · ${esc(appearanceName)}">${appearanceName==='默认外观'?'':'外观 '}${esc(appearanceName)}</span>${btn('binding',binding?'设置外观与动作':'设置外观','image')}</div>
+      ${clipBlock}
+      <div class="sc-instance-buttons">${(api.openProjectSource?'':btn('replace-source','从文件更新源预设','upload'))+btn('duplicate','复制实例','copy')+btn('local','转为本地','layers')}<button type="button" id="sc-delete" class="icon-btn" title="删除实例" aria-label="删除实例">${icon('trash',14)}</button></div>
+      <p class="help-text">当前场景有 ${instances(b.sceneInstance.resourceId).length} 个实例共享${sourceLabel}。${r.projectAssetId?'保存源场景后，引用自动更新并保留实例覆盖。':''}转为本地后可单独编辑子节点。</p></section>`;
   }
   function bindPanel(host,b){
     const root=owner(b);if(!root)return;
@@ -251,7 +260,7 @@ export function createSceneDesk(api){
     const current=status();bar.hidden=!current.active;if(!current.active)return;
     const label=current.dirty?(state.saveError?'未应用修改 · 草稿保存失败':state.savePending?'未应用修改 · 正在保存草稿':state.dirty?'未应用修改 · 等待自动保存':'草稿已保存 · 尚未应用'):'与已应用版本一致';
     bar.classList.toggle('sc-dirty',current.dirty);
-    bar.innerHTML=`<div class="sc-context-info"><span>${icon('layers',14)}源预设 <strong>${esc(current.sourceName)}</strong></span><small>${label}${current.conflict?' · 已应用内容已更新':''}</small></div>
+    bar.innerHTML=`<div class="sc-context-info"><span>${icon('scene',14)}源预设 <strong>${esc(current.sourceName)}</strong></span><small>${label}${current.conflict?' · 已应用内容已更新':''}</small></div>
       <button id="sc-return" class="btn ghost small" ${navigationBusy?'disabled':''}>返回父场景</button><button id="sc-apply-source" class="btn secondary small" ${!current.dirty||navigationBusy?'disabled':''}>应用并返回</button>`;
     $('sc-return').onclick=requestReturn;$('sc-apply-source').onclick=()=>requestApply();
   }

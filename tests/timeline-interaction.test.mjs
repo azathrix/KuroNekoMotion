@@ -21,10 +21,13 @@ function harness(t,options={}){
   const state={playing:false,timeline:'keys',time:0,revision:0,selected:'root',stage:options.stage||'animate'};
   function element(id=''){
     let html='';const classes=new Set(),attributes=new Map();
+    const listeners=new Map();
     return {id,dataset:{},style:{},value:'',isConnected:true,hidden:false,disabled:false,clientWidth:800,offsetWidth:160,scrollTop:0,scrollLeft:0,
       get valueAsNumber(){return this.value===''?NaN:Number(this.value);},
       classList:{toggle(name,on){on?classes.add(name):classes.delete(name);},contains:name=>classes.has(name),add:name=>classes.add(name)},
-      addEventListener(type,fn){this['on'+type]=fn;},setAttribute(name,value){attributes.set(name,value);},getAttribute:name=>attributes.get(name),
+      addEventListener(type,fn){if(type==='compositionend')listeners.set(type,fn);else this['on'+type]=fn;},
+      dispatchEvent(event){listeners.get(event.type)?.({...event,target:this});},
+      setAttribute(name,value){attributes.set(name,value);},getAttribute:name=>attributes.get(name),
       insertBefore(){},focus(){globalThis.document.activeElement=this;},
       get innerHTML(){return html;},set innerHTML(value){html=value;if(id==='timelineTracks')parse(value);},
       querySelectorAll(selector){
@@ -118,6 +121,19 @@ function harness(t,options={}){
 }
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-8,`${a} ~= ${b}`);
 function selectRange(ui){ui.down(ui.ruler(),300,{shiftKey:true});ui.move(700);ui.up();}
+
+test('track search waits for composed text, keeps the caret and does not edit the animation',t=>{
+  const ui=harness(t),field=ui.control('trackSearch');
+  field.setSelectionRange=(start,end)=>{field.selectionStart=start;field.selectionEnd=end;};
+  field.value='guang';field.selectionStart=5;
+  field.oninput({target:field,isComposing:true});
+  assert.ok(ui.track('root')&&ui.track('target'));
+  field.value='光';field.selectionStart=1;
+  field.dispatchEvent({type:'compositionend'});
+  assert.ok(ui.track('root'));assert.equal(ui.track('target'),undefined);
+  assert.equal(document.activeElement,field);assert.equal(field.selectionEnd,1);
+  assert.deepEqual(ui.writes,[]);
+});
 
 test('ordinary ruler drags continuously preview, stop playback and never create a time range',t=>{
   const ui=harness(t),before=structuredClone(ui.project());ui.state.playing=true;

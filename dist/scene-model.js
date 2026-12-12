@@ -1,4 +1,4 @@
-import {addNode,fresh,insertEffect,nodeOf,subtree} from './asset-model.js';
+import {addNode,fresh,insertEffect,nodeOf,subtree,sceneOrigin} from './asset-model.js';
 import {validateProject} from './engine.js';
 import {sealSceneCache,validateSceneCache} from './scene-cache.js';
 import {assertEditableNode} from './scene-guards.js';
@@ -175,7 +175,11 @@ function buildInstance(project,root,source,bindPose,sourceBindPose={}){
   const scale=root.sceneInstance.scale??1;
   bindPose[placementId]={x:root.x-placement.x,y:root.y-placement.y,rotation:0,sx:scale,sy:scale,opacity:1};
   const sourceNodes=new Map(renderSource.bones.map(node=>[sourceNodeIds[node.id],node]));
-  for(const [id,value] of Object.entries(sourceBindPose))if(sourceNodeIds[id])bindPose[sourceNodeIds[id]]={...value};
+  const nestedPlacementIds=[];
+  for(const [id,value] of Object.entries(sourceBindPose))if(sourceNodeIds[id]){
+    bindPose[sourceNodeIds[id]]={...value};
+    nestedPlacementIds.push(sourceNodeIds[id]);
+  }
   generatedNodes.forEach(node=>{
     node.instanceOwner=root.id;node.sceneSourceLocked=!!sourceNodes.get(node.id)?.locked;node.locked=true;node.visible=false;
   });
@@ -186,7 +190,7 @@ function buildInstance(project,root,source,bindPose,sourceBindPose={}){
   for(const [id,texture] of Object.entries(result.textures))if(!baseTextures.has(id))texture.instanceOwner=root.id;
   check(result.bones.length<=LIMITS.nodes,'引用展开后超过 2500 个节点，请减少实例或简化源预设。');
   replace(project,result);
-  return {placementId,nodeMap:sourceNodeIds};
+  return {placementId,nodeMap:sourceNodeIds,...(nestedPlacementIds.length?{nestedPlacementIds}:{})};
 }
 function rebuild(project){
   const lib=library(project);check(Object.keys(lib).length<=LIMITS.resources,'一个工程最多保存 32 份源预设。');
@@ -277,7 +281,7 @@ export function addSceneResource(project,source,{id,name}={}){
 export function instantiateScene(project,resourceId,{parent,clipId,sourceClip,at=0,repeat,x,y,scale=1,appearance,useClipTrack=false,clipTrack=null}={}){
   return atomic(project,p=>{
     const item=resource(p,resourceId),rootParent=nodeOf(p,parent||p.bones.find(n=>!n.parent)?.id);check(rootParent,'找不到实例的父节点。');assertEditableNode(p,rootParent);
-    const px=x??rootParent.x??p.canvas.width/2,py=y??rootParent.y??p.canvas.height/2;
+    const origin=sceneOrigin(p),px=x??rootParent.x??origin.x,py=y??rootParent.y??origin.y;
     check(Number.isFinite(px)&&Number.isFinite(py),'实例位置需要是有限坐标。');
     const root=addNode(p,'group',rootParent.id,item.name+' · 实例','',px,py);
     const targetId=clipId||p.animations[0]?.id;

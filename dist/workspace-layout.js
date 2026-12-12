@@ -1,6 +1,6 @@
 // Browser layout preferences are independent of scene content and undo history.
 export const workspacePanels = Object.assign(Object.create(null), {
-  hierarchy: {element:'leftPanel',title:'场景',icon:'layers',home:'left'},
+  hierarchy: {element:'leftPanel',title:'场景',icon:'hierarchy',home:'left'},
   inspector: {element:'rightPanel',title:'检查器',icon:'settings',home:'right'},
   resources: {element:'projectPanel',title:'资源库',icon:'folder',home:'project'},
   animation: {element:'timelinePanel',title:'动画',icon:'curve',home:'bottom'},

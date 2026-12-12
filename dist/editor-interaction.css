@@ -8,7 +8,8 @@
 #enterAnimateBtn[hidden],#autoKeyBtn[hidden],#addKeyBtn[hidden]{display:none!important}
 @container (max-width:590px){.pose-preview-bar small{display:none}}
 
-#app.ws-docked .time-tools{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;min-height:34px;flex-shrink:0}#app.ws-docked .time-tools .t-group{flex-shrink:0}#app.ws-docked .time-tools .t-last{margin-left:auto}.time-tools #togglePhases{padding-inline:5px}.pose-preview-bar strong{font-weight:600}
+#app.ws-docked .time-tools{min-height:34px;max-height:calc(2 * var(--dcc-control,26px) + 10px)}
+.time-tools #togglePhases{padding-inline:5px}.pose-preview-bar strong{font-weight:600}
 #app.ws-docked .left-panel .panel-heading h1{display:none}#app.ws-docked .left-panel .panel-heading{position:absolute;right:5px;top:1px;min-height:32px;padding:0;gap:0;z-index:2}#app.ws-docked .left-panel .panel-heading #instanceSceneBtn span:not(svg){display:none}#app.ws-docked .left-panel .panel-heading .icon-btn{width:27px;padding:0}#app.ws-docked #leftPanel .tree-tabs{padding-right:63px;min-height:34px}#app.ws-docked #leftPanel .tree-tabs button{font-size:13px;padding-inline:4px;gap:4px}
 
 .setup-transform-grid .field:nth-child(3){grid-column:1 / -1}
