@@ -28,8 +28,9 @@ import {openSceneCheck} from './scene-check.js';
 import {samplePose,renderCharacter,getBoneWorld,applyEdit,validateProject,getLayerMatrix,getLayerCorners,getLayerOutline,getLayerTextureId,getLayerAppearance,collectBounds} from './engine.js';
 import {saveProject,loadSavedProject,downloadProject,exportGodot,exportSpriteSheet,exportFrame,exportLayers,importProjectFile} from './io.js';
 import {createAIController} from './ai.js';
-import {createWorkflowController,loadLayeredDemo,loadMoonbellDemo} from './workflow.js';
+import {createWorkflowController,loadLayeredDemo,loadMoonbellDemo,loadWindbellDemo} from './workflow.js';
 import {moonbellPackage} from './moonbell.js';
+import {windbellPackage} from './windbell.js';
 import {icon} from './icons.js';
 import {createSourceLayerProject,splitLayerByPolygon} from './source-layers.js';
 import {rebakeContacts} from './kinematics.js';
@@ -864,7 +865,7 @@ function fit({automatic=false}={}){
   state.manualView=false;
   // The transparent corners of rotating spell textures extend beyond the shot.
   // Frame the authored canvas on open and resize. Home still fits every layer.
-  if(automatic&&project.id==='moonbell'&&state.stage==='preview'){
+  if(automatic&&['moonbell','windbell'].includes(project.id)&&state.stage==='preview'){
     state.zoom=clamp(Math.min((v.w-40)/project.canvas.width,(v.h-40)/project.canvas.height),.06,1);
     state.panX=state.panY=0;draw();return;
   }
@@ -1650,9 +1651,9 @@ const viewKeys=['stage','tool','right','animation','selected','selectedIds','sel
 function captureEditorView(){return{interactionVersion:19,...Object.fromEntries(viewKeys.map(key=>[key,clone(state[key])])),layerSearch:$('layerSearch').value};}
 async function activateProjectDocument(next,document={},options={}){
   const errors=validateProject(next);if(errors.length)throw Error(errors[0]);
-  if(next.id==='moonbell'&&!document.view?.stage&&next.animations.some(a=>a.id==='showcase')){
-    const treeView={folded:['garden','travel','palm','spells','lantern','bloom']};
-    document={...document,view:{stage:'preview',animation:'showcase',treeView,grid:{fps:30,showPhases:true},...document.view}};
+  if(['moonbell','windbell'].includes(next.id)&&!document.view?.stage&&next.animations.some(a=>a.id==='showcase')){
+    const folded=next.id==='windbell'?['terrace','glow','silk','head','train','effects']:['garden','travel','palm','spells','lantern','bloom'];
+    document={...document,view:{stage:'preview',animation:'showcase',mesh:false,treeView:{folded},grid:{fps:30,showPhases:true},...document.view}};
   }
   numericScrubber?.cancel('document-change');
   const pending=options.preserveView?posePreview.entries(poseContext()):{};
@@ -1937,6 +1938,7 @@ async function openSourceImage(src,name,operation=beginProjectLoad(),{openCut=tr
 function creationDialog(){
   modal('示例与原画工具','<div class="export-options">'+
     '<button class="export-option" id="moonbellDemoOption"><span class="export-icon">'+icon('play',24)+'</span><span><strong>月铃 · 枫庭连舞</strong><small>逐帧角色、三段连击、灯灵受击与动态庭院。空格播放，点击阶段定位命中。</small></span></button>'+
+    '<button class="export-option" id="windbellDemoOption"><span class="export-icon">'+icon('bone',24)+'</span><span><strong>风铃 · 云上引风</strong><small>澪的骨骼动画。查看脚底接触、双臂挂点和飘带的网格权重。</small></span></button>'+
     '<button class="export-option" id="motionDemoOption"><span class="export-icon">'+icon('bone',24)+'</span><span><strong>SELENE · 分层动作示例</strong><small>查看骨骼绑定、支撑脚与三种外观。</small></span></button>'+
     '<button class="export-option" id="sourceCreateOption"><span class="export-icon">'+icon('scissors',24)+'</span><span><strong>保留原画 · 精细拆层</strong><small>框选、点选、画笔修边或 AI 建议轮廓，可同时指定关节。</small></span></button>'+
     '<button class="export-option" id="sourceCurrentOption"><span class="export-icon">'+icon('image',24)+'</span><span><strong>拆分当前设计参考</strong><small>从当前设计参考建立新的图片预设，再拆层、补绘与绑定。</small></span></button>'+
@@ -1945,11 +1947,13 @@ function creationDialog(){
   $('sourceCurrentOption').disabled=!project.asset?.src;
   $('sourceCurrentOption').onclick=async()=>{try{const src=project.asset.src,name=project.name;closeDialog();await openSourceImage(src,name+' · 原画拆层');}catch(e){toast(e.message,true);}};
   $('aiRedrawOption').onclick=()=>workflow.open();
-  $('moonbellDemoOption').onclick=async event=>{
+  const openDemo=(load,label)=>async event=>{
     const host=event.currentTarget,operation=beginProjectLoad();host.disabled=true;
-    try{if(await replaceProject(await loadMoonbellDemo(),'打开月铃示例',{...operation,host}))closeDialog();}
+    try{if(await replaceProject(await load(),label,{...operation,host}))closeDialog();}
     catch(error){toast(error.message,true);}finally{host.disabled=false;}
   };
+  $('moonbellDemoOption').onclick=openDemo(loadMoonbellDemo,'打开月铃示例');
+  $('windbellDemoOption').onclick=openDemo(loadWindbellDemo,'打开风铃示例');
   $('motionDemoOption').onclick=async()=>{await openLayeredDemo();closeDialog();};
 }
 function importDialog(){
@@ -1968,6 +1972,7 @@ async function runExport(kind,button){
   try{
     if(kind==='godot')await exportGodot(project);
     if(kind==='moonbell')await exportGodot(project,{packageRuntime:moonbellPackage});
+    if(kind==='windbell')await exportGodot(project,{packageRuntime:windbellPackage});
     if(kind==='project')await downloadProject(project);
     if(kind==='spritesheet')await exportSpriteSheet(project,animation().id);
     if(kind==='frame')await exportFrame(project,animation().id,state.time);
@@ -1978,6 +1983,7 @@ async function runExport(kind,button){
 function exportDialog(){
   modal('导出你的作品','<p class="help-text">编辑器负责制作。Godot 读取导出的资产数据，在游戏内播放。</p>'+(posePreview.has(poseContext())?'<p class="help-text recovery-inline">当前有未记录试摆。导出使用已记录的姿势；需要当前试摆时，请返回画布按 K 记录。</p>':'')+'<div class="export-options">'+[
     ...(project.id==='moonbell'?[['moonbell','play','月铃 · Godot 交互示例','使用单招、连击、待机与受击动作，附独立资源、控制和音效 · ZIP']]:[]),
+    ...(project.id==='windbell'?[['windbell','play','风铃 · Godot 交互示例','独立角色与云台，支持骨架、网格、慢放和单招 · ZIP']]:[]),
     ['godot','bone','Godot 运行包','统一预设数据 + Godot 播放器 + 演示项目 · ZIP'],
     ['project','scene','可编辑场景','当前场景、引用的子场景、贴图与动画 · JSON'],
     ['spritesheet','layers','当前动作序列帧','透明精灵图 + 帧与事件数据 · ZIP'],
@@ -1987,7 +1993,7 @@ function exportDialog(){
   const diagnostics=godotExportDiagnostics(project);
   if(diagnostics.length){
     const features=[...new Set(diagnostics.map(godotFeatureLabel))].join('、');
-    for(const button of $('dialogRoot').querySelectorAll('[data-export="godot"],[data-export="moonbell"]')){
+    for(const button of $('dialogRoot').querySelectorAll('[data-export="godot"],[data-export="moonbell"],[data-export="windbell"]')){
       button.disabled=true;button.querySelector('small').textContent='当前 Godot 播放器暂不支持'+features;
     }
     const note=document.createElement('p');note.className='help-text recovery-inline';note.textContent='可编辑工程会保留全部轨道，也可以导出画面和序列帧。受影响的位置包括 '+diagnostics[0].message+'。';
@@ -2686,6 +2692,7 @@ async function openProjectManager({startup=false}={}){
       '<button type="button" class="btn primary" id="pmNewToggle">'+icon('plus',15)+'新建项目</button>'+
       '<button type="button" class="btn secondary" id="pmImportFile">'+icon('upload',15)+'导入项目 / 场景…</button>'+
       '<button type="button" class="btn secondary" id="pmOpenDemo">'+icon('play',15)+'月铃 · 连击示例</button>'+
+      '<button type="button" class="btn secondary" id="pmOpenWindbell">'+icon('bone',15)+'风铃 · 骨骼示例</button>'+
       '</div>'+
       '<div class="pm-create-form" id="pmCreateForm" hidden>'+
       '<p class="pm-section-title">新建空白项目</p>'+
@@ -2766,14 +2773,16 @@ async function openProjectManager({startup=false}={}){
       input.onchange=()=>importFile(input.files?.[0]);
       input.click();
     };
-    host.querySelector('#pmOpenDemo').onclick=async()=>{
-      const btn=host.querySelector('#pmOpenDemo');btn.disabled=true;
+    const createDemo=load=>async event=>{
+      const btn=event.currentTarget;btn.disabled=true;
       try{
-        const demo=await loadMoonbellDemo();
+        const demo=await load();
         if(btn.isConnected&&await projectController.createNewProject({name:demo.name,scene:demo,draft:false}))finishEnter();
       }catch(error){toast(error.message||String(error),true);}
       finally{if(btn.isConnected)btn.disabled=false;}
     };
+    host.querySelector('#pmOpenDemo').onclick=createDemo(loadMoonbellDemo);
+    host.querySelector('#pmOpenWindbell').onclick=createDemo(loadWindbellDemo);
     const openById=async(id,btn)=>{
       if(id===currentId&&!startup){closeDialog();return;}
       if(btn)btn.disabled=true;

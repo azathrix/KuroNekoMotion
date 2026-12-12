@@ -22,13 +22,13 @@ DEFAULT_OUTPUT = ROOT / f"release/KuroNekoMotion-{VERSION}-Preview-Source.zip"
 MAX_FILE_BYTES = 26_214_400  # Hosting requires strictly less than 25 MiB.
 PREFIX = "KuroNekoMotion/"
 FIXED_TIME = (1980, 1, 1, 0, 0, 0)
-SOURCE_DIRS = (".github", "desktop", "dist", "runtime", "tests", "scripts", "docs", "art/moonbell")
+SOURCE_DIRS = (".github", "desktop", "dist", "runtime", "tests", "scripts", "docs", "art/moonbell", "art/windbell")
 ROOT_FILES = (
     ".gitignore", "README.md", "CONTRIBUTING.md", "LICENSE", "LICENSE.md", "NOTICE", "package.json",
     "package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock",
     "dev-server.mjs", "SOURCE_PACKAGE.txt", ".gitattributes",
 )
-CURRENT_EXAMPLES = ("examples/browser-preset-v13", "examples/game-consumer-v15", "examples/moonbell")
+CURRENT_EXAMPLES = ("examples/browser-preset-v13", "examples/game-consumer-v15", "examples/moonbell", "examples/windbell")
 CACHE_DIRS = {
     ".git", "node_modules", ".godot", ".cache", "__pycache__",
     ".pytest_cache", ".mypy_cache", ".ruff_cache", "coverage",

@@ -11,6 +11,7 @@ const imageFrom=src=>new Promise((resolve,reject)=>{const im=new Image();im.onlo
 
 export const loadLayeredDemo=()=>loadExample('layered','分层角色');
 export const loadMoonbellDemo=()=>loadExample('moonbell','月铃');
+export const loadWindbellDemo=()=>loadExample('windbell','风铃');
 async function loadExample(folder,name){
   const response=await fetch(`./assets/${folder}/project.json`,{cache:'no-cache'});
   if(!response.ok)throw new Error(`${name}示例资源暂时不可用，请刷新重试`);

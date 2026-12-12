@@ -2,6 +2,7 @@ import {renderCharacter,samplePose,getLayerTextureId,getLayerVertices,getLayerTr
 import {makeSkin,resizeSkin,gradientSkin,paintSkin} from './skin-weights.js';
 import {softParts,initialSkin,skinPreset,scanFolds,setInfluence,listSkinInfluenceNodes} from './skin-tools.js';
 import {icon} from './icons.js';
+import {getSceneBindPose} from './scene-model.js';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clamp=(n,a,b)=>Math.max(a,Math.min(n,b));
 const option=(v,t)=>`<option value="${esc(v)}">${esc(t)}</option>`;
@@ -198,11 +199,13 @@ export function openSkinStudio({project,textureImages,layerId,animationId,time,m
   $('amount').onkeydown=e=>{if(e.key==='Enter')$('enter').click();};
   $('clear').onclick=()=>pick(-1);
   const clip=()=>project.animations.find(a=>a.id===$('clip').value);
+  const rest=getSceneBindPose(project);
+  const testPose=rotation=>({...rest,[active.bone]:{...rest[active.bone],rotation}});
   let sceneBox=null,sceneKey='';
   function drawResult(){
     const {ctx:g,w,h}=surface(scene);
     if(!active||w<1||h<1)return;
-    const a=clip(),pose=a?samplePose(project,a.id,progress):{[active.bone]:{rotation:angle}};
+    const a=clip(),pose=a?samplePose(project,a.id,progress):testPose(angle);
     const display={...project,appearance,layers:(solo?[active]:project.layers).map(l=>{
       const next={...l},s=active===l?(rigid?null:skin):current(l);
       if(s)next.skin=s;else delete next.skin;
@@ -214,7 +217,7 @@ export function openSkinStudio({project,textureImages,layerId,animationId,time,m
       sceneKey=key;
       const bounds=[];
       for(let n=0;n<=(a?20:2);n++){
-        const test=a?samplePose(project,a.id,a.duration*n/20):{[active.bone]:{rotation:(n-1)*25}};
+        const test=a?samplePose(project,a.id,a.duration*n/20):testPose((n-1)*25);
         const box=collectBounds(display,test);
         bounds.push({x:box.minX,y:box.minY},{x:box.maxX,y:box.maxY});
       }

@@ -7,6 +7,8 @@ Browser fixture: examples/browser-preset-v13/.
 Godot game consumer example in examples/game-consumer-v15/.
 Moonbell playable project in examples/moonbell/ with art in art/moonbell/.
 See docs/MOONBELL.md for playback, editing and regeneration instructions.
+Windbell skeletal animation in examples/windbell/ with art in art/windbell/.
+See docs/WINDBELL.md for rigging, mesh weights and rebuilding the example.
 
 Excluded from this download only:
 - Git/dependency/editor caches and generated temporary files.

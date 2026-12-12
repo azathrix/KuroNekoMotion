@@ -156,7 +156,7 @@
 .pm-startup .btn{border-radius:5px}
 .pm-startup .btn.primary{background:#edaf7e;border-color:#f6bd90;color:#241711;font-weight:500}
 .pm-startup .btn.primary:hover:not(:disabled){background:#ffc796;border-color:#ffcfaf}
-.pm-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:16px}
+.pm-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;margin-bottom:16px}
 .pm-actions .btn{justify-content:center;min-height:36px}
 .pm-section-title{font-size:12px;font-weight:500;color:var(--muted);margin:0 0 8px}
 .pm-list{display:flex;flex-direction:column;gap:6px;max-height:340px;overflow:auto}
