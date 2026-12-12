@@ -29,12 +29,14 @@ python -m pip install playwright
 python -m playwright install chromium
 python scripts/check-drag.py
 python scripts/check-motion.py
+python scripts/moonbell/check.py
 ```
 
-两个脚本都使用独立的临时浏览器环境。可传入 `--url http://127.0.0.1:3126/` 指定其他端口。
+这些脚本使用独立的临时浏览器环境。可传入 `--url http://127.0.0.1:3126/` 指定其他端口。
 
 - `check-drag.py` 通过 Chromium 文件拖放接口传入真实 PNG，检查待保存贴图、放置、撤销、重做、重载和目录移动。随后取消一次根节点导出，把子分支拖入资源库，放置两次，编辑源场景并重新打开项目，检查两个实例的更新、各自的位置与 Clip。
 - `check-motion.py` 分别从模拟桌面启动页和网页角色示例开始。它记录标签动画的开始和结束事件，检查键盘焦点、重排、取消拖动、窗口停靠和最大化、检查器保存、播放头跟随、场景树恢复及断网重载。覆盖 1440 和 1024 像素宽度，并模拟不同设备像素比和减少动态效果。
+- `moonbell/check.py` 检查月铃的取景、阶段跳转、单招和连击事件、编辑后重新导出、撤销重做及离线导出。下载的文件保存在 `release/moonbell-check/`。修改示例后按[月铃指南](docs/MOONBELL.md)同步脚本、图集和动作文件。
 
 Windows 文件管理器的拖放手势、中文输入法候选窗和多屏缩放仍需在实际设备上验收。
 

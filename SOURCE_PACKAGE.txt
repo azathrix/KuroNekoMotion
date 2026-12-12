@@ -4,7 +4,9 @@ Includes the web editor, desktop host, both Godot runtime copies, GitHub
 templates, tests, development scripts and documentation. See LICENSE for the
 MIT license and docs/LICENSING.md for artwork and third-party components.
 Browser fixture: examples/browser-preset-v13/.
-Current Godot game consumer: examples/game-consumer-v15/.
+Godot game consumer example in examples/game-consumer-v15/.
+Moonbell playable project in examples/moonbell/ with art in art/moonbell/.
+See docs/MOONBELL.md for playback, editing and regeneration instructions.
 
 Excluded from this download only:
 - Git/dependency/editor caches and generated temporary files.

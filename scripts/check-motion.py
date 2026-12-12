@@ -101,6 +101,11 @@ def verify_demo(page, url, reduced):
     key = page.keyboard.press
     page.goto(url, wait_until='networkidle')
     expect(locate(READY)).to_be_visible()
+    expect(locate('#actionSelect')).to_have_value('showcase')
+    locate('.dcc-menu-trigger', has_text='文件').click()
+    page.get_by_text('打开示例与原画工具…', exact=True).click()
+    locate('#motionDemoOption').click()
+    expect(locate(READY)).to_be_visible()
     head = locate('.an-row[data-bone=head]')
     root = locate('.an-row').first
     root.locator('.tree-name').click()
@@ -131,7 +136,7 @@ def verify_demo(page, url, reduced):
     scroll = tree.evaluate('e => {e.scrollTop=60;return e.scrollTop}')
     assert scroll > 0
     new_scene(page, '回到原处')
-    locate('.pu-tab-button').first.click()
+    locate('.pu-tab-button').nth(1).click()
     expect(head).to_have_attribute('aria-expanded', 'false')
     expect(locate(READY)).to_be_visible()
     assert tree.evaluate('e => e.scrollTop') == scroll
@@ -144,7 +149,8 @@ def verify_demo(page, url, reduced):
         page.mouse.move(ruler['x'] + ruler['width'] * fraction, ruler['y'] + 6, steps=4)
         assert abs(playhead.evaluate('e => parseFloat(e.style.left)') - fraction*100) < 1
     page.mouse.up()
-    page.wait_for_function('''async () => !!navigator.serviceWorker.controller && !!await caches.match('./ui-rows.js')''')
+    page.wait_for_function("() => navigator.serviceWorker.controller?.state === 'activated'")
+    assert page.evaluate("async () => !!await caches.match('./ui-rows.js')")
     page.context.set_offline(True)
     page.reload()
     expect(locate(READY)).to_be_visible()

@@ -589,10 +589,14 @@ export async function downloadProject(value) {
   return download(blob, `${safeName(project.name)}.atelier.json`);
 }
 
-export async function exportGodot(value) {
+export async function exportGodot(value, {packageRuntime} = {}) {
   assertGodotExportSupported(value);
   const project = await portableProject(value, true);
   const runtime = exportRuntime(flattenScene(project));
+  if (packageRuntime) {
+    const entries = await packageRuntime(runtime);
+    return download(await makeZip(entries), `${safeName(project.name)}-godot-demo.zip`);
+  }
   const manifestURL = new URL('./runtime/godot/files.json', import.meta.url);
   const response = await fetch(manifestURL);
   if (!response.ok) throw new Error('Godot 运行时资源尚未就绪，请稍后重试。');

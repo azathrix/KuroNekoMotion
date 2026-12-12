@@ -564,11 +564,12 @@ export function createProjectController(api){
       api.toast('已切换项目 · '+project.name);return true;
     });
   }
-  async function createNewProject({name='未命名项目',rootKind='group',scene}={}){
+  async function createNewProject({name='未命名项目',rootKind='group',scene,draft=!!scene}={}){
     const projectName=String(name||'').trim()||'未命名项目';
     const initialScene=scene||api.newPreset('主场景',rootKind,{rootName:'主场景',rootOrigin:{x:0,y:0}});
     if(busy)return false;
-    const makeProject=()=>scene?createDocument(createProject(undefined,{name:projectName}),initialScene):addPreset(createProject(undefined,{name:projectName}),initialScene,{name:'主场景',path:join('', '主场景'),open:true});
+    const makeProject=()=>draft?createDocument(createProject(undefined,{name:projectName}),initialScene):
+      createProject(initialScene,{name:projectName,path:join('',initialScene.name)});
     if(!ready){
       setBusy(true);
       try{
@@ -623,12 +624,19 @@ export function createProjectController(api){
     get ready(){return ready;},get busy(){return busy;},getProject:()=>project,getActiveId:active,getActiveDocumentId:active,getActiveAssetId:()=>current()?.assetId||null,getDocument:current,
     getAssetList:options=>project?getAssetList(project,options):[],getAssetItems:assetItems,getBrowserTextures:browserTextures,
     attachUI(value){ui=value;render();},capture,render,persistDraft:persist,
-    async initialize(fallback,{draft=true}={}){
+    async initialize(fallback,{draft=true,example}={}){
       if(busy)throw Error('项目正在载入，请稍候。');
       ready=false;setBusy(true);
       try{
-        const loaded=await loadProjectWorkspace(),scene=loaded?null:(typeof fallback==='function'?await fallback():fallback)||api.newPreset('未命名场景','node');
-        project=loaded||(draft?createDocument(createProject(undefined,{name:'黑猫项目'}),scene):createProject(scene,{name:'黑猫项目',path:join('预设',scene.name)}));
+        const loaded=await loadProjectWorkspace(),saved=loaded?null:(typeof fallback==='function'?await fallback():fallback);
+        if(loaded)project=loaded;
+        else if(!saved&&example){
+          const demo=await example();
+          project=createProject(demo,{name:demo.name,path:join('',demo.name)});
+        }else{
+          const scene=saved||api.newPreset('未命名场景','node');
+          project=draft?createDocument(createProject(undefined,{name:'黑猫项目'}),scene):createProject(scene,{name:'黑猫项目',path:join('预设',scene.name)});
+        }
         ensureOpenDocument();await install(active());ready=true;return !!loaded;
       }finally{setBusy(false);render();}
     },

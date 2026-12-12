@@ -30,7 +30,7 @@ Windows Python Launcher 使用 `py -m http.server 3000 --directory dist`。
 
 支持网页应用安装的浏览器可能提供“安装应用”入口；以目标浏览器实际提示为准。Service Worker 一般需要 HTTPS 或本机 localhost 等安全上下文；`file://` 不属于支持的打开方式。官方说明见 [MDN：Making PWAs installable](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable)。
 
-网页的 Service Worker 使用 `atelier-motion-v25-1-kuroneko-motion` 缓存名，缓存编辑器模块、随附角色与场景素材和 Godot 播放端资源。读取优先尝试网络，失败时回退缓存。只有资源已成功获取、Service Worker 注册与缓存完成后，才能依赖这些缓存离线使用。桌面版直接从应用包读取这些文件。
+网页的 Service Worker 使用 `atelier-motion-v25-1-moonbell` 缓存名，缓存编辑器模块、随附角色与场景素材、月铃交互导出模板和 Godot 播放端资源。读取优先尝试网络，失败时回退缓存。只有资源已成功获取、Service Worker 注册与缓存完成后，才能依赖这些缓存离线使用。桌面版直接从应用包读取这些文件。
 
 | 内容 | 离线范围 |
 | --- | --- |

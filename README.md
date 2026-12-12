@@ -16,7 +16,13 @@
 
 **0.25.1 预览版** · 在场景标签上连续按左右键切换，按住 `Alt` 可调整顺序。每个场景会记住节点树的折叠与滚动位置。检查器里按 `Ctrl S` 保存后，可以直接接着输入。查看[此次更新与验证范围](docs/PREVIEW.md)。
 
-![KuroNeko Motion 中的角色骨架、画布和关键帧时间轴](docs/preview/editor.png)
+## 月铃 · 枫庭连舞
+
+![《月铃》Godot 实机录制，澪在月下枫庭完成三段连击](docs/preview/moonbell.webp)
+
+用 Godot 4.7 导入 [`examples/moonbell/project.godot`](examples/moonbell/project.godot)，按 `F5`。按 `1`、`2`、`3` 看单招，空格连击，`S` 慢放。将 `duel.tscn` 放进自己的场景后，调用 `play_action("combo")`，用 `contact` 信号获取招式序号和世界坐标。[查看接入代码和导出说明](examples/moonbell/README.md)。
+
+编辑器里可以逐帧调整澪的姿势、步法、绸带、弧光和灯灵反应。[查看时间轴和重新生成方法](docs/MOONBELL.md)。
 
 ## 运行
 
@@ -26,7 +32,9 @@
 npm run dev
 ```
 
-Windows x64 用户可以使用便携版。首次启动时，拖入一张 PNG 创建项目，或选择「打开角色示例」查看已绑定的角色。网页首次打开会直接载入示例。浏览器与桌面版分别保存工程，跨环境请使用完整备份。
+Windows x64 用户可以使用便携版。首次启动时，拖入一张 PNG 创建项目，或选择「月铃 · 连击示例」。网页端优先恢复已有项目。使用「文件 → 打开示例与原画工具…」可打开月铃或 SELENE 骨骼绑定示例。浏览器与桌面版分别保存工程，跨环境请使用完整备份。
+
+![KuroNeko Motion 中的角色骨架、画布和关键帧时间轴](docs/preview/editor.png)
 
 <details>
 <summary>查看 13 秒操作演示 · 从新项目到放置第一张图片</summary>

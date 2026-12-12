@@ -142,7 +142,7 @@ function harness(initial, options = {}) {
     const clone=structuredClone, isLayered=()=>project.renderMode==='layers';
     const animation=()=>project.animations.find(value=>value.id===state.animation)||project.animations[0];
     const poseContext=()=>({project,revision:state.revision,animationId:animation().id,time:state.time,stage:state.stage});
-    const cancelCanvasDrag=()=>{drag=null;},timeline={reset:()=>{events.push('timeline-reset');}};
+    const cancelCanvasDrag=()=>{drag=null;},timeline={reset:()=>{events.push('timeline-reset');},restoreGrid:()=>{}};
     const writer={writable:options.writable!==false,acquire:async()=>{events.push('acquire');return options.acquire?options.acquire():true;}};
     const saveProject=async(value,settings)=>{saves.push({project:clone(value),...clone(settings)});events.push('save');return options.saveProject?.(value,settings);};
     const checkpointProject=async(value,settings)=>{checkpoints.push({project:clone(value),...clone(settings)});events.push('checkpoint');return options.checkpointProject?.(value,settings);};
@@ -160,7 +160,7 @@ function harness(initial, options = {}) {
     const desk={hub:()=>{hubCalls++;}};
     const navigator={},requestAnimationFrame=()=>{animationFrames++;};
     const loadSavedProject=async()=>{events.push('load-saved');return options.loadSavedProject?options.loadSavedProject():null;};
-    const loadLayeredDemo=async()=>{events.push('load-demo');if(options.loadLayeredDemo)return options.loadLayeredDemo();throw new Error('Unexpected demo load');};
+    const loadMoonbellDemo=async()=>{events.push('load-demo');if(options.loadMoonbellDemo)return options.loadMoonbellDemo();throw new Error('Unexpected demo load');};
     ${actualLoaders}
     projectController=createProjectController({getScene:()=>project,getRevision:()=>state.revision,captureView:captureEditorView,captureHistory:()=>({past:[...history],future:[...future]}),
       activateScene:activateProjectDocument,installSceneChange:installProjectSceneChange,prepareScene:async scene=>(await prepareWorkspace(scene,[])).project,

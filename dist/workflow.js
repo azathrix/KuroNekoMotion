@@ -9,9 +9,11 @@ const copy=value=>structuredClone(value);
 const blobData=blob=>new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(new Error('无法读取图片'));r.readAsDataURL(blob);});
 const imageFrom=src=>new Promise((resolve,reject)=>{const im=new Image();im.onload=()=>resolve(im);im.onerror=()=>reject(new Error('图片无法解码'));im.src=src;});
 
-export async function loadLayeredDemo(){
-  const response=await fetch('./assets/layered/project.json',{cache:'no-cache'});
-  if(!response.ok)throw new Error('分层角色资源暂时不可用，请刷新重试');
+export const loadLayeredDemo=()=>loadExample('layered','分层角色');
+export const loadMoonbellDemo=()=>loadExample('moonbell','月铃');
+async function loadExample(folder,name){
+  const response=await fetch(`./assets/${folder}/project.json`,{cache:'no-cache'});
+  if(!response.ok)throw new Error(`${name}示例资源暂时不可用，请刷新重试`);
   const project=await response.json(),errors=validateProject(project);
   if(errors.length)throw new Error(errors[0]);
   return project;

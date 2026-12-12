@@ -1,4 +1,4 @@
-import {getBoneWorld,getLayerOutline,getLayerVertices,collectBounds,nodeOpacity,renderCharacter,sampleEffects} from './engine.js';
+import {getBoneWorld,getLayerOutline,getLayerVertices,collectBounds,computeBoneMatrices,renderCharacter,sampleEffects} from './engine.js';
 import {drawEffect,emitterDefaults} from './fx.js';
 
 const MAX_GLOW_PIXELS=2097152,MAX_GLOW_SIDE=2048;
@@ -43,9 +43,12 @@ export function createSelectionGlow({createCanvas}={}){
       const selected=selectedBranches(project,selectedIds),exactLayers=layerIds===null?null:new Set(layerIds);
       const nodes=(project.bones||[]).filter(node=>selected.has(node.id));
       const color=opts.color||(nodes.length&&nodes.every(node=>node.locked||node.instanceOwner)?'#aaa196':'#efa45e');
+      // A cel sheet can have dozens of hidden poses. Resolve their inherited
+      // opacity once per frame instead of traversing the tree for each sprite.
+      const opacity=Object.create(null);computeBoneMatrices(project,pose,opacity);
       const items=project.layers.map((layer,index)=>({kind:'layer',layer,index,z:Number(layer.z)||0,
         selected:!layer.carrier&&(exactLayers?exactLayers.has(layer.id):selected.has(layer.bone))}))
-        .filter(item=>item.layer.visible!==false&&nodeOpacity(project,pose,item.layer.bone)*(item.layer.opacity??1)>.005);
+        .filter(item=>item.layer.visible!==false&&(opacity[item.layer.bone]??1)*(item.layer.opacity??1)>.005);
       const selectedLayers=items.filter(item=>item.selected).map(item=>item.layer.id);
       // A particle effect is selected through its emitter guide. Outlining all
       // live particles changes the effect's appearance and costs a raster pass
@@ -118,8 +121,9 @@ export function selectionGeometry(project, pose, id, layerId, {layerIds=null} = 
   const branch = new Set([id]);
   if (node.kind === 'group') for (const parent of branch)
     for (const child of project.bones) if (child.parent === parent) branch.add(child.id);
+  const opacity=Object.create(null);computeBoneMatrices(project,pose,opacity);
   const layers = project.layers.filter(item => !item.carrier && item.visible !== false && (!layerIds || layerIds.includes(item.id)) &&
-    nodeOpacity(project,pose,item.bone) * (item.opacity ?? 1) > .005 &&
+    (opacity[item.bone]??1) * (item.opacity ?? 1) > .005 &&
     (branch.has(item.bone) || item.id === layerId && item.skin?.weights.some(row => row.some(w => w.bone === id && w.weight > .01))));
   const outlines = layers.map(item => ({id:item.id,points:getLayerOutline(project,pose,item)}));
   const points = [...outlines.flatMap(item => item.points),{x:world.x,y:world.y}];

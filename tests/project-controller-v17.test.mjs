@@ -145,7 +145,7 @@ function appImport(app){
     const field={value:''},$=()=>field,poseContext=()=>({project,revision:state.revision,animationId:project.animations[0].id,time:state.time,stage:state.stage});
     const closeDialog=()=>{effects.closed++;effects.dialog=null;},focus=id=>effects.focused.push(id),fit=()=>effects.fit++;
     const prepareImages=async()=>{if(decodeGate){decodeGate.started.resolve();await decodeGate.ready.promise;}return{};};
-    const installImages=()=>effects.installed++,cancelCanvasDrag=()=>{drag=null;},timeline={reset(){}},scenes={restoreNavigation(){}},refresh=()=>effects.refreshes.push({sceneId:project.id,nodeIds:project.bones.map(node=>node.id),selected:state.selected,animation:state.animation});
+    const installImages=()=>effects.installed++,cancelCanvasDrag=()=>{drag=null;},timeline={reset(){},restoreGrid(grid){effects.grid=grid;}},scenes={restoreNavigation(){}},refresh=()=>effects.refreshes.push({sceneId:project.id,nodeIds:project.bones.map(node=>node.id),selected:state.selected,animation:state.animation});
     ${excerpt(appSource,'const documentKey=','\nconst canvas =')}
     ${excerpt(appSource,'const viewKeys=','\nasync function installProjectSceneChange(')}
     ${excerpt(appSource,'async function replaceProject(','\nfunction loadImage(')}
@@ -204,6 +204,19 @@ test('the real app import control adds a ready-project document and preserves th
   assert.deepEqual(controls.effects.refreshes,[{sceneId:imported.id,nodeIds:imported.bones.map(node=>node.id),selected:'root',animation:imported.animations[0].id}],
     'a newly fitted document must also refresh hierarchy, inspector and timeline against the new scene');
   assert.deepEqual(validateProjectWorkspace(project),[]);
+});
+
+test('Moonbell starts on its authored grid only on a fresh view and respects the saved grid when reopened',async()=>{
+  const app=harness(),initial=scene('Moonbell');
+  initial.id='moonbell';initial.animations[0].id='showcase';
+  await app.controller.initialize(()=>null,{example:async()=>initial});
+  assert.equal(app.controller.getAssetList().length,1);
+  const {activateProjectDocument,effects}=appImport(app);
+  await activateProjectDocument(initial);
+  assert.deepEqual(effects.grid,{fps:30,showPhases:true});
+  const view={stage:'assets',grid:{fps:60,showPhases:false}};
+  await activateProjectDocument(initial,{view});
+  assert.deepEqual(effects.grid,view.grid);
 });
 
 test('a dismissed real import control cannot add a resource after its data arrives in a ready project',async()=>{

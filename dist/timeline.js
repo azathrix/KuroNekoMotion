@@ -123,6 +123,11 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     pinned=pinned.filter(id=>doc.bones.some(b=>b.id===id));
   }
   function reset(){selected=[];pinned=[];range=null;loopRange=false;}
+  function captureGrid(){return {fps,showPhases};}
+  function restoreGrid(grid){
+    fps=[...$('gridFps').options].some(option=>Number(option.value)===grid?.fps)?grid.fps:24;
+    $('gridFps').value=String(fps);showPhases=grid?.showPhases===true;
+  }
   function selection(){
     return {boneIds:compact([...pinned,...selected.map(k=>k.boneId)]),active:!!range,start:range?.start??0,end:range?.end??clip().duration};
   }
@@ -866,6 +871,6 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     const time=Math.min(at(event,r),clip().duration-.01);
     return {id:lane.dataset.bid,time,x:r.left+r.width*time/clip().duration};
   }
-  return {prepare,selection,render,position,phases,clearKeys,reset,shortcut,marker,openClipDialog,reveal,dropTarget,step:()=>1/fps,playRange:()=>loopRange?range:null};
+  return {prepare,selection,render,position,phases,clearKeys,reset,captureGrid,restoreGrid,shortcut,marker,openClipDialog,reveal,dropTarget,step:()=>1/fps,playRange:()=>loopRange?range:null};
 }
 

@@ -1,0 +1,20 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="duel.gd" id="1_duel"]
+[ext_resource type="Script" path="motion_player.gd" id="2_player"]
+
+[node name="Moonbell" type="Node2D"]
+script = ExtResource("1_duel")
+
+[node name="Garden" type="Node2D" parent="."]
+script = ExtResource("2_player")
+
+[node name="Lantern" type="Node2D" parent="."]
+script = ExtResource("2_player")
+
+[node name="Mio" type="Node2D" parent="."]
+script = ExtResource("2_player")
+
+[node name="Bloom" type="Node2D" parent="."]
+visible = false
+script = ExtResource("2_player")

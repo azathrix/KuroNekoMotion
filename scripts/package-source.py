@@ -22,13 +22,13 @@ DEFAULT_OUTPUT = ROOT / f"release/KuroNekoMotion-{VERSION}-Preview-Source.zip"
 MAX_FILE_BYTES = 26_214_400  # Hosting requires strictly less than 25 MiB.
 PREFIX = "KuroNekoMotion/"
 FIXED_TIME = (1980, 1, 1, 0, 0, 0)
-SOURCE_DIRS = (".github", "desktop", "dist", "runtime", "tests", "scripts", "docs")
+SOURCE_DIRS = (".github", "desktop", "dist", "runtime", "tests", "scripts", "docs", "art/moonbell")
 ROOT_FILES = (
     ".gitignore", "README.md", "CONTRIBUTING.md", "LICENSE", "LICENSE.md", "NOTICE", "package.json",
     "package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock",
     "dev-server.mjs", "SOURCE_PACKAGE.txt", ".gitattributes",
 )
-CURRENT_EXAMPLES = ("examples/browser-preset-v13", "examples/game-consumer-v15")
+CURRENT_EXAMPLES = ("examples/browser-preset-v13", "examples/game-consumer-v15", "examples/moonbell")
 CACHE_DIRS = {
     ".git", "node_modules", ".godot", ".cache", "__pycache__",
     ".pytest_cache", ".mypy_cache", ".ruff_cache", "coverage",
@@ -107,7 +107,7 @@ def build(output):
     if output.is_relative_to(ROOT / "dist"):
         print(f"Headroom: {MAX_FILE_BYTES - size:,} bytes below the strict file limit")
     print(f"SHA-256: {hashlib.sha256(output.read_bytes()).hexdigest()}")
-    print("Included: GitHub templates and workflows, desktop, dist (except downloads), runtime, tests, scripts, docs, root project files, examples/browser-preset-v13, examples/game-consumer-v15")
+    print("Included: root project files, " + ", ".join((*SOURCE_DIRS, *CURRENT_EXAMPLES)))
     print("Excluded: historical examples, dist/downloads, dependency/Git/cache directories, logs and temporary files")
     oversized = sorted((p.stat().st_size, p.relative_to(ROOT).as_posix())
                        for p in (ROOT / "dist").rglob("*")

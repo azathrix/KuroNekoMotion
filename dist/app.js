@@ -28,7 +28,8 @@ import {openSceneCheck} from './scene-check.js';
 import {samplePose,renderCharacter,getBoneWorld,applyEdit,validateProject,getLayerMatrix,getLayerCorners,getLayerOutline,getLayerTextureId,getLayerAppearance,collectBounds} from './engine.js';
 import {saveProject,loadSavedProject,downloadProject,exportGodot,exportSpriteSheet,exportFrame,exportLayers,importProjectFile} from './io.js';
 import {createAIController} from './ai.js';
-import {createWorkflowController,loadLayeredDemo} from './workflow.js';
+import {createWorkflowController,loadLayeredDemo,loadMoonbellDemo} from './workflow.js';
+import {moonbellPackage} from './moonbell.js';
 import {icon} from './icons.js';
 import {createSourceLayerProject,splitLayerByPolygon} from './source-layers.js';
 import {rebakeContacts} from './kinematics.js';
@@ -858,9 +859,16 @@ function motionBounds(){
   if(!points.length){const b=collectBounds(project,getSceneBindPose(project));points=[{x:b.minX,y:b.minY},{x:b.maxX,y:b.maxY}];}
   const bounds=collectBounds(points,null,18);motionBoundsCache={key,bounds};return bounds;
 }
-function fit(){
-  const v=viewport(),b=motionBounds();
+function fit({automatic=false}={}){
+  const v=viewport();
   state.manualView=false;
+  // The transparent corners of rotating spell textures extend beyond the shot.
+  // Frame the authored canvas on open and resize. Home still fits every layer.
+  if(automatic&&project.id==='moonbell'&&state.stage==='preview'){
+    state.zoom=clamp(Math.min((v.w-40)/project.canvas.width,(v.h-40)/project.canvas.height),.06,1);
+    state.panX=state.panY=0;draw();return;
+  }
+  const b=motionBounds();
   state.zoom=clamp(Math.min((v.w-85)/Math.max(1,b.width),(v.h-72)/Math.max(1,b.height)),.06,1);
   state.panX=(project.canvas.width/2-(b.minX+b.maxX)/2)*state.zoom;
   state.panY=(project.canvas.height/2-(b.minY+b.maxY)/2)*state.zoom;draw();
@@ -1408,7 +1416,7 @@ function promptPendingToolDraft({title,summary,onDiscard,onApply}){
   if(onApply&&$('draftPromptApply'))$('draftPromptApply').onclick=()=>{closeDialog();void onApply();};
 }
 const workspace=setupWorkspace({
-  fit:()=>{if(!state.manualView&&canvas.clientWidth&&canvas.clientHeight)fit();},
+  fit:()=>{if(!state.manualView&&canvas.clientWidth&&canvas.clientHeight)fit({automatic:true});},
   onPanelActivated:id=>{
     if(id==='property-animation'&&state.stage!=='animate'){ensureAnimationContext();state.playing=false;refresh();}
     else if(id==='ai')renderAiPanel();
@@ -1642,9 +1650,14 @@ const viewKeys=['stage','tool','right','animation','selected','selectedIds','sel
 function captureEditorView(){return{interactionVersion:19,...Object.fromEntries(viewKeys.map(key=>[key,clone(state[key])])),layerSearch:$('layerSearch').value};}
 async function activateProjectDocument(next,document={},options={}){
   const errors=validateProject(next);if(errors.length)throw Error(errors[0]);
+  if(next.id==='moonbell'&&!document.view?.stage&&next.animations.some(a=>a.id==='showcase')){
+    const treeView={folded:['garden','travel','palm','spells','lantern','bloom']};
+    document={...document,view:{stage:'preview',animation:'showcase',treeView,grid:{fps:30,showPhases:true},...document.view}};
+  }
   numericScrubber?.cancel('document-change');
   const pending=options.preserveView?posePreview.entries(poseContext()):{};
-  const resources=await prepareImages(next);options.assertCurrent?.();clearTimeout(saveTimer);cancelCanvasDrag();posePreview.clear();if(!options.preserveView)timeline.reset();
+  const resources=await prepareImages(next);options.assertCurrent?.();clearTimeout(saveTimer);cancelCanvasDrag();posePreview.clear();
+  if(!options.preserveView){timeline.reset();timeline.restoreGrid(document.view?.grid);}
   project=next;project.parts??=[];project.references??=[];imageLoadToken++;installImages(resources);scenes.restoreNavigation([]);
   history.splice(0,history.length,...(document.history?.past||[]));future.splice(0,future.length,...(document.history?.future||[]));
   Object.assign(state,{stage:'assets',tool:'move',tree:'bones',right:'properties',manualView:false,selected:next.bones[0].id,selectedIds:[next.bones[0].id],selectedLayer:null,selectedLayerIds:[],animation:next.animations[0].id,time:0,autoKey:false,playing:false,bones:false,inspectLayer:false,isolate:false,previewLoop:null,cut:[]});
@@ -1664,7 +1677,7 @@ async function activateProjectDocument(next,document={},options={}){
   $('app').hidden=false;
   refresh({treeView:document.view?.treeView??null});
   const view=document.view;
-  if(!view||![view.zoom,view.panX,view.panY].every(Number.isFinite)||view.zoom<.06||view.zoom>3)fit();
+  if(!view||![view.zoom,view.panX,view.panY].every(Number.isFinite)||view.zoom<.06||view.zoom>3)fit({automatic:true});
 }
 async function installProjectSceneChange(next,label,selectedId){
   const before=clone(project),errors=validateProject(next);if(errors.length)throw Error(errors[0]);
@@ -1712,7 +1725,7 @@ function projectBusyChanged(busy){
     }
   }
 }
-projectController=createProjectController({getScene:()=>project,getRevision:()=>state.revision,captureView:()=>({...captureEditorView(),treeView:desk.captureTreeView()}),captureHistory:()=>({past:[...history],future:[...future]}),revealLocation,
+projectController=createProjectController({getScene:()=>project,getRevision:()=>state.revision,captureView:()=>({...captureEditorView(),grid:timeline.captureGrid(),treeView:desk.captureTreeView()}),captureHistory:()=>({past:[...history],future:[...future]}),revealLocation,
   activateScene:activateProjectDocument,installSceneChange:installProjectSceneChange,prepareScene:async scene=>(await prepareWorkspace(scene,[])).project,
   canRecover:()=>workspaceReady&&writer.writable&&!workspaceBusy&&!!recoveryIssue,
   canEdit:()=>writer.writable&&!workspaceBusy&&!recoveryIssue&&!drag&&!trackDrag&&!numericScrubber?.active,onBusy:projectBusyChanged,onFailure:persistenceFailure,renderStatus:renderSaveStatus,toast,modal,closeDialog,stop:stopForDialog,
@@ -1922,15 +1935,21 @@ async function openSourceImage(src,name,operation=beginProjectLoad(),{openCut=tr
   refresh();fit();if(openCut)startStudio();
 }
 function creationDialog(){
-  modal('从原画开始制作','<p class="help-text">先选择素材处理方式。原画拆层直接使用已有像素；AI 图集会重新绘制部件。</p><div class="export-options">'+
+  modal('示例与原画工具','<div class="export-options">'+
+    '<button class="export-option" id="moonbellDemoOption"><span class="export-icon">'+icon('play',24)+'</span><span><strong>月铃 · 枫庭连舞</strong><small>逐帧角色、三段连击、灯灵受击与动态庭院。空格播放，点击阶段定位命中。</small></span></button>'+
+    '<button class="export-option" id="motionDemoOption"><span class="export-icon">'+icon('bone',24)+'</span><span><strong>SELENE · 分层动作示例</strong><small>查看骨骼绑定、支撑脚与三种外观。</small></span></button>'+
     '<button class="export-option" id="sourceCreateOption"><span class="export-icon">'+icon('scissors',24)+'</span><span><strong>保留原画 · 精细拆层</strong><small>框选、点选、画笔修边或 AI 建议轮廓，可同时指定关节。</small></span></button>'+
     '<button class="export-option" id="sourceCurrentOption"><span class="export-icon">'+icon('image',24)+'</span><span><strong>拆分当前设计参考</strong><small>从当前设计参考建立新的图片预设，再拆层、补绘与绑定。</small></span></button>'+
-    '<button class="export-option" id="aiRedrawOption"><span class="export-icon">'+icon('sparkles',24)+'</span><span><strong>AI 重绘部件图集</strong><small>实验流程 · 需要图像接口，会改变原图像素，需检查比例与绑定。</small></span></button>'+
-    '<button class="export-option" id="motionDemoOption"><span class="export-icon">'+icon('play',24)+'</span><span><strong>打开分层动作示例</strong><small>查看挥剑阶段、支撑脚与三种外观，继续手工调整。</small></span></button></div>');
+    '<button class="export-option" id="aiRedrawOption"><span class="export-icon">'+icon('sparkles',24)+'</span><span><strong>AI 重绘部件图集</strong><small>实验流程 · 需要图像接口，会改变原图像素，需检查比例与绑定。</small></span></button></div>');
   $('sourceCreateOption').onclick=()=>{state.importMode='character';closeDialog();$('fileInput').click();};
   $('sourceCurrentOption').disabled=!project.asset?.src;
   $('sourceCurrentOption').onclick=async()=>{try{const src=project.asset.src,name=project.name;closeDialog();await openSourceImage(src,name+' · 原画拆层');}catch(e){toast(e.message,true);}};
   $('aiRedrawOption').onclick=()=>workflow.open();
+  $('moonbellDemoOption').onclick=async event=>{
+    const host=event.currentTarget,operation=beginProjectLoad();host.disabled=true;
+    try{if(await replaceProject(await loadMoonbellDemo(),'打开月铃示例',{...operation,host}))closeDialog();}
+    catch(error){toast(error.message,true);}finally{host.disabled=false;}
+  };
   $('motionDemoOption').onclick=async()=>{await openLayeredDemo();closeDialog();};
 }
 function importDialog(){
@@ -1948,6 +1967,7 @@ async function runExport(kind,button){
   const label=button.innerHTML;button.disabled=true;button.textContent='正在准备文件…';
   try{
     if(kind==='godot')await exportGodot(project);
+    if(kind==='moonbell')await exportGodot(project,{packageRuntime:moonbellPackage});
     if(kind==='project')await downloadProject(project);
     if(kind==='spritesheet')await exportSpriteSheet(project,animation().id);
     if(kind==='frame')await exportFrame(project,animation().id,state.time);
@@ -1957,6 +1977,7 @@ async function runExport(kind,button){
 }
 function exportDialog(){
   modal('导出你的作品','<p class="help-text">编辑器负责制作。Godot 读取导出的资产数据，在游戏内播放。</p>'+(posePreview.has(poseContext())?'<p class="help-text recovery-inline">当前有未记录试摆。导出使用已记录的姿势；需要当前试摆时，请返回画布按 K 记录。</p>':'')+'<div class="export-options">'+[
+    ...(project.id==='moonbell'?[['moonbell','play','月铃 · Godot 交互示例','使用单招、连击、待机与受击动作，附独立资源、控制和音效 · ZIP']]:[]),
     ['godot','bone','Godot 运行包','统一预设数据 + Godot 播放器 + 演示项目 · ZIP'],
     ['project','scene','可编辑场景','当前场景、引用的子场景、贴图与动画 · JSON'],
     ['spritesheet','layers','当前动作序列帧','透明精灵图 + 帧与事件数据 · ZIP'],
@@ -1965,9 +1986,10 @@ function exportDialog(){
   $('dialogRoot').querySelectorAll('[data-export]').forEach(el=>el.onclick=()=>runExport(el.dataset.export,el));
   const diagnostics=godotExportDiagnostics(project);
   if(diagnostics.length){
-    const button=$('dialogRoot').querySelector('[data-export="godot"]');button.disabled=true;
     const features=[...new Set(diagnostics.map(godotFeatureLabel))].join('、');
-    button.querySelector('small').textContent='当前 Godot 播放器暂不支持'+features;
+    for(const button of $('dialogRoot').querySelectorAll('[data-export="godot"],[data-export="moonbell"]')){
+      button.disabled=true;button.querySelector('small').textContent='当前 Godot 播放器暂不支持'+features;
+    }
     const note=document.createElement('p');note.className='help-text recovery-inline';note.textContent='可编辑工程会保留全部轨道，也可以导出画面和序列帧。受影响的位置包括 '+diagnostics[0].message+'。';
     $('dialogRoot').querySelector('.export-options').after(note);
   }
@@ -2663,7 +2685,7 @@ async function openProjectManager({startup=false}={}){
     const content='<div class="pm-actions">'+
       '<button type="button" class="btn primary" id="pmNewToggle">'+icon('plus',15)+'新建项目</button>'+
       '<button type="button" class="btn secondary" id="pmImportFile">'+icon('upload',15)+'导入项目 / 场景…</button>'+
-      '<button type="button" class="btn secondary" id="pmOpenDemo">'+icon('sparkles',15)+'打开角色示例</button>'+
+      '<button type="button" class="btn secondary" id="pmOpenDemo">'+icon('play',15)+'月铃 · 连击示例</button>'+
       '</div>'+
       '<div class="pm-create-form" id="pmCreateForm" hidden>'+
       '<p class="pm-section-title">新建空白项目</p>'+
@@ -2747,8 +2769,8 @@ async function openProjectManager({startup=false}={}){
     host.querySelector('#pmOpenDemo').onclick=async()=>{
       const btn=host.querySelector('#pmOpenDemo');btn.disabled=true;
       try{
-        const demo=await loadLayeredDemo();
-        if(await projectController.createNewProject({name:'SELENE 示例项目',scene:demo}))finishEnter();
+        const demo=await loadMoonbellDemo();
+        if(btn.isConnected&&await projectController.createNewProject({name:demo.name,scene:demo,draft:false}))finishEnter();
       }catch(error){toast(error.message||String(error),true);}
       finally{if(btn.isConnected)btn.disabled=false;}
     };
@@ -2777,7 +2799,7 @@ async function init(){
     return;
   }
   try{
-    await projectController.initialize(async()=>await loadSavedProject()||await loadLayeredDemo());
+    await projectController.initialize(loadSavedProject,{example:loadMoonbellDemo});
     installed=true;
   }catch(error){
     recoveryIssue=error.message||String(error);state.playing=false;toast('项目恢复失败，原始记录已保留。',true);

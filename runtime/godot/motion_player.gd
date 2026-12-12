@@ -1043,8 +1043,13 @@ class EffectCanvas:
 					var a: Vector2 = points[indices[0]]
 					var b: Vector2 = points[indices[1]]
 					var c: Vector2 = points[indices[2]]
-					if absf((b - a).cross(c - a)) > 0.00000001:
-						draw_polygon(PackedVector2Array([a, b, c]), PackedColorArray([colors[indices[0]], colors[indices[1]], colors[indices[2]]]))
+					# Compute winding near zero. At a distant canvas position a
+					# thin tip's signed area can round to zero in the triangulator.
+					var ab := b - a
+					var ac := c - a
+					if absf(ab.cross(ac)) > 0.00001:
+						draw_set_transform(a)
+						draw_polygon(PackedVector2Array([Vector2.ZERO, ab, ac]), PackedColorArray([colors[indices[0]], colors[indices[1]], colors[indices[2]]]))
 
 
 func _clear_effect_nodes() -> void:
