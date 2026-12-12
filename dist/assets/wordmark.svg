@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="712" height="216" viewBox="0 0 356 108" fill="none" stroke-linejoin="round" stroke-linecap="round">
+  <title>KuroNeko Motion</title>
+  <g stroke="#fff6e6" stroke-width="12.5">
+    <path d="M9 11V59M41 11L10 40M24 28L42 59M58 28V46C58 65 84 64 84 45V27M84 45V59M101 28V59M101 43Q104 26 117 27"/>
+    <circle cx="145" cy="43" r="16"/>
+    <path d="M179 59V11L211 59V11M272 10V59M297 27L274 47M285 39L299 59"/>
+    <path d="M254 55C244 65 227 59 227 43C227 21 255 20 256 40L229 45" stroke-width="10.5"/>
+    <circle cx="328" cy="43" r="16"/>
+  </g>
+  <path d="M312 37L314 20Q315 17 318 19L329 28M329 28L340 19Q343 17 344 20L345 37" fill="#fff6e6"/>
+  <g stroke="#ffd882" stroke-width="5.3">
+    <path d="M81 99V81L91 94L101 81V99M148 81H166M157 81V99M185 81V99M242 99V81L258 99V81"/>
+    <circle cx="125" cy="90" r="9.4"/><circle cx="214" cy="90" r="9.4"/>
+  </g>
+  <path d="M13 90H60M280 90H344" stroke="#afa2f3" stroke-width="2.5"/>
+  <path d="M58 83L65 90L58 97L51 90ZM282 83L289 90L282 97L275 90Z" fill="#afa2f3"/>
+</svg>

@@ -1,6 +1,8 @@
 {
   "appId": "com.ateliermotion.editor",
-  "productName": "KomaHane",
+  "productName": "KuroNeko Motion",
+  "executableName": "KuroNekoMotion",
+  "extraResources": ["LICENSE"],
   "directories": {
     "output": "release"
   },
@@ -22,10 +24,10 @@
       }
     ],
     "icon": "desktop/electron/icon.ico",
-    "artifactName": "KomaHane-${version}-Preview-Portable.exe"
+    "artifactName": "KuroNekoMotion-${version}-Preview-Portable.exe"
   },
   "portable": {
     "unpackDirName": true,
-    "artifactName": "KomaHane-${version}-Preview-Portable.exe"
+    "artifactName": "KuroNekoMotion-${version}-Preview-Portable.exe"
   }
 }

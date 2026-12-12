@@ -27,9 +27,9 @@ def drop_file(page, target, path):
 def verify(page, folder):
     locate = page.locator
     root = locate(".an-row").first
-    image = folder / "小羽.png"
+    image = folder / "小黑.png"
     image.write_bytes((Path(__file__).resolve().parents[1] / "desktop/electron/icon.png").read_bytes())
-    draft = locate(".pu-file-row").filter(has=page.get_by_text("小羽", exact=True))
+    draft = locate(".pu-file-row").filter(has=page.get_by_text(image.stem, exact=True))
     ready = locate("#app:not([inert]) #canvasWrap.is-ready")
     saved = locate('#saveState[data-status="ok"]')
 
@@ -45,7 +45,7 @@ def verify(page, folder):
     page.keyboard.press("Control+Shift+z")
     expect(draft).to_have_count(1)
     draft.drag_to(locate("#stageCanvas"))
-    expect(locate(".an-row.primary-selection .tree-name")).to_have_text("小羽")
+    expect(locate(".an-row.primary-selection .tree-name")).to_have_text(image.stem)
     page.keyboard.press("Control+s")
     expect(saved).to_be_visible()
     expect(ready).to_be_visible()

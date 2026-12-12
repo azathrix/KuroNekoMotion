@@ -103,7 +103,7 @@ function createWindow() {
     height: 900,
     minWidth: 1024,
     minHeight: 680,
-    title: '帧羽 KomaHane · 预览版',
+    title: 'KuroNeko Motion · 黑猫动画编辑器 · 预览版',
     backgroundColor: '#1c1c1f',
     icon: fs.existsSync(ICON_PATH) ? ICON_PATH : undefined,
     autoHideMenuBar: true,

@@ -4,7 +4,10 @@
   "private": true,
   "type": "module",
   "main": "desktop/electron/main.cjs",
-  "description": "KomaHane is a 2D scene, character animation and effects editor for the web and Windows.",
+  "description": "KuroNeko Motion is a lightweight 2D skeletal animation and VFX editor for the web and Windows.",
+  "author": "azathrix",
+  "license": "MIT",
+  "repository": "github:azathrix/KuroNekoMotion",
   "scripts": {
     "dev": "node dev-server.mjs",
     "icons": "node scripts/build-icons.mjs",

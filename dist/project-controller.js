@@ -628,7 +628,7 @@ export function createProjectController(api){
       ready=false;setBusy(true);
       try{
         const loaded=await loadProjectWorkspace(),scene=loaded?null:(typeof fallback==='function'?await fallback():fallback)||api.newPreset('未命名场景','node');
-        project=loaded||(draft?createDocument(createProject(undefined,{name:'帧羽项目'}),scene):createProject(scene,{name:'帧羽项目',path:join('预设',scene.name)}));
+        project=loaded||(draft?createDocument(createProject(undefined,{name:'黑猫项目'}),scene):createProject(scene,{name:'黑猫项目',path:join('预设',scene.name)}));
         ensureOpenDocument();await install(active());ready=true;return !!loaded;
       }finally{setBusy(false);render();}
     },

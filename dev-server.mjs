@@ -14,4 +14,4 @@ http.createServer(async(req,res)=>{
     const data=await readFile(file);
     res.writeHead(200,{'Content-Type':types[extname(file)]||'application/octet-stream','Cache-Control':'no-cache'});res.end(data);
   }catch{res.writeHead(404);res.end('Not found');}
-}).listen(port,host,()=>process.stdout.write('KomaHane · http://'+host+':'+port+'\n'));
+}).listen(port,host,()=>process.stdout.write('KuroNeko Motion · http://'+host+':'+port+'\n'));

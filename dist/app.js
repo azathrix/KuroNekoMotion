@@ -1956,7 +1956,7 @@ function newAnimationDialog(){
 }
 function eventDialog(){timeline.marker('events');}
 function helpDialog(){
-  modal('编辑器使用指南',`<div class="help-intro"><span class="eyebrow">帧羽 KomaHane · 0.25.0 · 预览版</span><h2>从一个场景开始</h2><p>在资源库点「新建」创建场景。骨骼、蒙皮、时间轴和属性动画共用当前场景与撤销历史。</p></div><div class="help-steps">
+  modal('编辑器使用指南',`<div class="help-intro"><span class="eyebrow">KuroNeko Motion · 0.25.0 · 预览版</span><h2>从一个场景开始</h2><p>在资源库点「新建」创建场景。骨骼、蒙皮、时间轴和属性动画共用当前场景与撤销历史。</p></div><div class="help-steps">
     <div><b>01</b><span><strong>拖入图片与场景</strong><small>把图片拖到画布或节点树可创建图片节点。拖到资源库会显示可直接放置的贴图，Ctrl S 保存后可跨场景复用。场景 JSON 拖到目标目录导入，双击打开。切到另一个场景，再把源场景拖到画布创建引用实例。</small></span></div>
     <div><b>02</b><span><strong>选择与编辑</strong><small>点击“添加节点”选择 Node、Node2D、图片、骨骼、挂点、粒子或刀光。Node 只组织层级，Node2D 及空间节点才有变换。点击画布或场景树选中，Ctrl / Cmd 多选，Shift 连选。W 移动、E 旋转、R 缩放，F 聚焦；Alt 点击选择引用内部节点。</small></span></div>
     <div><b>03</b><span><strong>预览与录制</strong><small>普通操作直接修改基础变换；拖时间尺只预览，不会开启录制。打开“录制”后，使用同一组变换工具在当前时间写入关键帧。绑定、蒙皮等工具独立打开。</small></span></div>
@@ -2652,7 +2652,7 @@ async function openProjectManager({startup=false}={}){
       host.hidden=false;host.dataset.active='true';
       host.innerHTML=`<div class="pm-startup-card"><header class="pm-startup-head">
         <img class="brand-mark" src="./assets/app-icon.svg" alt="" draggable="false">
-        <div><h1>帧羽 <b>Koma<span>Hane</span></b></h1><p>2D 动画与特效编辑器 <span>预览版</span></p></div>
+        <div class="pm-signature"><h1><img src="./assets/wordmark.svg" alt="KuroNeko Motion" draggable="false"></h1><p>黑猫动画编辑器 <span>预览版</span></p></div>
         <svg class="pm-curve" viewBox="0 0 280 96" aria-hidden="true" fill="none">
           <path d="M0 80C99 104 102 7 174 31S262 84 313 -8" stroke="#827ca5" stroke-dasharray="3 6"/>
           <path d="M4 99C101 99 117 31 186 43S259 63 300 3" stroke="#f4b88c"/>
