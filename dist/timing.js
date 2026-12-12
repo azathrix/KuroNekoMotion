@@ -3,6 +3,7 @@ import {rebakeContacts} from './kinematics.js';
 import {assertEditableNode,assertCanRetime} from './scene-guards.js';
 import {EASING_TYPES,validCurve,sliceEasing} from './easing.js';
 import {retimePropertyTracks} from './property-timing.js';
+import {retimeClipTracks,rebuildTimedInstances} from './clip-track.js';
 
 // Match keys using engine precision, never the rounded time shown in the UI.
 export const TIMING_EPS = 1e-5;
@@ -155,13 +156,14 @@ function guardCuts(track,clip,start,end) {
   if(extra.length) {track.push(...extra);track.sort(byTime);}
 }
 
-function stretch(clip,cmd,bones) {
+function stretch(project,clip,cmd,bones) {
   const {start,end,duration}=cmd;
   check([start,end,duration].every(Number.isFinite) && start>=0 && end<=clip.duration+1e-9
     && end-start>=TIMING_EPS && duration>=TIMING_EPS,'请设置有效区间，起点应早于终点，区间新时长必须大于零。');
   const remap=t=>mapTime(t,start,end,duration), length=remap(clip.duration);
   check(length>=.1 && length<=30,'调整后的动作总时长必须在 0.1 到 30 秒之间。');
   if(Math.abs(length-clip.duration)<1e-12) return false;
+  retimeClipTracks(project,clip,remap,cmd);
   const propertyTracks=retimePropertyTracks(clip,{start,end,mapTime:remap},bones);
   for(const [id,windows] of Object.entries(clip.effects||{})) {
     if(bones.get(id)?.locked)check(!windows.some(w=>w.start>start||w.end>start||(w.cutoff??clip.duration)>start),'区间涉及锁定的特效时段，请先解锁对应节点。');
@@ -200,7 +202,8 @@ export function editTiming(project,animationId,cmd) {
   check(['stretch','move','delete','paste','ease'].includes(cmd?.type),'不支持该时间轴操作。');
   const bones=new Map(result.bones.map(b=>[b.id,b])), automated=automaticBones(result,clip);
   if(cmd.type==='stretch'&&Math.abs(cmd.duration-(cmd.end-cmd.start))>1e-12)assertCanRetime(result);
-  const needsBake=cmd.type==='stretch'?stretch(clip,cmd,bones):changeKeys(result,clip,cmd,bones,automated);
+  const needsBake=cmd.type==='stretch'?stretch(result,clip,cmd,bones):changeKeys(result,clip,cmd,bones,automated);
+  if(cmd.type==='stretch'&&needsBake)rebuildTimedInstances(result);
   const output=needsBake && automated.size?rebakeContacts(result,animationId):result;
   check(!validateProject(output).length,'时间轴修改未通过工程校验，已保留原动作。');
   return output;

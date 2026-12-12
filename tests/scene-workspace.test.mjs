@@ -4,6 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {newAsset,addNode,selectedBranchRoots,subtree,isSpatialNode} from '../dist/asset-model.js';
 import {assertCanTransformNodes,transformSceneNodes,getNodeSetupTransform} from '../dist/scene-authoring.js';
 import {getSceneBindPose} from '../dist/scene-model.js';
+import {hasLockedTiming} from '../dist/scene-guards.js';
 import {setNodeSelection,syncNodeSelection,setLayerSelection,syncLayerSelection,clearLayerSelection,clickedSelection,localPoseDelta,localSetupVector,localAttachmentDelta,transformGesture,transformSelection,createPosePreview,canEditPose} from '../dist/editor-interaction.js';
 import {samplePose,applyEdit,getBoneWorld,getLayerVertices,validateProject} from '../dist/engine.js';
 import {makeSkin} from '../dist/skin-weights.js';
@@ -64,7 +65,7 @@ function harness({stage='assets',selected=['branch'],autoKey=false}={}){
     excerpt("$('manageClip').onclick=","$('createPipelineBtn').onclick=")
   ].join('\n');
   const build=new Function('initial','options','helpers',`
-    const {setNodeSelection,syncNodeSelection,setLayerSelection,syncLayerSelection,clearLayerSelection,clickedSelection,localPoseDelta,localSetupVector,localAttachmentDelta,transformGesture,transformSelection,createPosePreview,canEditPose,
+    const {hasLockedTiming,setNodeSelection,syncNodeSelection,setLayerSelection,syncLayerSelection,clearLayerSelection,clickedSelection,localPoseDelta,localSetupVector,localAttachmentDelta,transformGesture,transformSelection,createPosePreview,canEditPose,
       assertCanTransformNodes,transformSceneNodes,getNodeSetupTransform,selectedBranchRoots,subtree,samplePose,applyEdit,getBoneWorld,validateProject,rebakeContacts,playbackStart,getSceneBindPose,isSpatialNode,getGizmo,hitGizmo,gizmoGesture,getNodeLocalTransform,sampleEditorPose}=helpers;
     let project=initial,drag=null,hitId='branch',hitLayer='cloth',range=null,writable=true;
     const state={stage:options.stage,autoKey:options.autoKey,selected:null,selectedIds:[],selectedLayer:null,tree:'bones',inspectLayer:false,right:'properties',
@@ -97,7 +98,7 @@ function harness({stage='assets',selected=['branch'],autoKey=false}={}){
       control:$,range:value=>range=value,hit:(id,layerId)=>{hitId=id;hitLayer=layerId;},writable:value=>writable=value,
       refreshes:()=>refreshes,redraws:()=>redraws};
   `);
-  return build(fixture(),{stage,selected,autoKey},{setNodeSelection,syncNodeSelection,setLayerSelection,syncLayerSelection,clearLayerSelection,clickedSelection,localPoseDelta,localSetupVector,localAttachmentDelta,transformGesture,transformSelection,createPosePreview,canEditPose,
+  return build(fixture(),{stage,selected,autoKey},{hasLockedTiming,setNodeSelection,syncNodeSelection,setLayerSelection,syncLayerSelection,clearLayerSelection,clickedSelection,localPoseDelta,localSetupVector,localAttachmentDelta,transformGesture,transformSelection,createPosePreview,canEditPose,
     assertCanTransformNodes,transformSceneNodes,getNodeSetupTransform,selectedBranchRoots,subtree,samplePose,applyEdit,getBoneWorld,validateProject,rebakeContacts,playbackStart,getSceneBindPose,isSpatialNode,getGizmo,hitGizmo,gizmoGesture,getNodeLocalTransform,sampleEditorPose});
 }
 

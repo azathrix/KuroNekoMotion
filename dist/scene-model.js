@@ -2,7 +2,7 @@ import {addNode,fresh,insertEffect,nodeOf,subtree} from './asset-model.js';
 import {validateProject} from './engine.js';
 import {sealSceneCache,validateSceneCache} from './scene-cache.js';
 import {assertEditableNode} from './scene-guards.js';
-import {reconcileClipTracksWithLibrary,registerSubSceneCompiler,addClipTrackSegment} from './clip-track.js';
+import {reconcileClipTracksWithLibrary,registerSubSceneCompiler,addClipTrackSegment,defaultSourceClip,resolveSourceClip} from './clip-track.js';
 
 const clone=value=>structuredClone(value),own=(o,k)=>Object.hasOwn(o||{},k);
 const object=v=>v&&typeof v==='object'&&!Array.isArray(v);
@@ -224,7 +224,7 @@ registerSubSceneCompiler((sourceScene,sharedLibrary)=>{
   doc.sceneLibrary=clone(sharedLibrary||{});
   doc.sceneLibraryId='subscene_eval';
   return rebuild(doc);
-});
+},rebuild);
 
 /** Static editor view: instance placement only, with every authored bone at rest. */
 export function getSceneBindPose(project){
@@ -282,15 +282,17 @@ export function instantiateScene(project,resourceId,{parent,clipId,sourceClip,at
     const root=addNode(p,'group',rootParent.id,item.name+' · 实例','',px,py);
     const targetId=clipId||p.animations[0]?.id;
     if(useClipTrack||clipTrack){
+      const target=p.animations.find(a=>a.id===targetId);
+      const selected=clipTrack?.sourceClip??sourceClip??defaultSourceClip(item.scene,target)?.id;
+      const from=clipTrack?.start??at,loop=clipTrack?.loop??repeat??!!item.scene.animations.find(c=>c.id===selected)?.loop;
       root.sceneInstance={resourceId,scale,z:nextDepth(p),bindings:{}};
       if(appearance!==undefined)root.sceneInstance.appearance=appearance;
       addClipTrackSegment(p,targetId,root.id,{
-        sourceClip:clipTrack?.sourceClip??sourceClip??item.scene.animations[0]?.id,
-        start:clipTrack?.start??at,
+        sourceClip:selected,start:from,
         offset:clipTrack?.offset??0,
-        ...(clipTrack?.duration!==undefined?{duration:clipTrack.duration}:{}),
+        duration:clipTrack?.duration??(loop&&target?target.duration-from:undefined),
         speed:clipTrack?.speed??1,
-        loop:clipTrack?.loop??(repeat??Boolean(item.scene.animations[0]?.loop)),
+        loop,
         repetitions:clipTrack?.repetitions??0,
         fadeIn:clipTrack?.fadeIn??0,
         fadeOut:clipTrack?.fadeOut??0,
@@ -307,29 +309,19 @@ export function instantiateScene(project,resourceId,{parent,clipId,sourceClip,at
 export function relinkSceneInstance(project,instanceId,newResourceId){
   return atomic(project,p=>{
     const root=editableInstance(p,instanceId);
-    const item=resource(p,newResourceId);
-    root.sceneInstance.resourceId=newResourceId;
-    const cat=item.scene.appearances||{normal:{name:'常态'}};
-    if(root.sceneInstance.appearance&&!own(cat,root.sceneInstance.appearance)){
-      delete root.sceneInstance.appearance;
+    const ref=root.sceneInstance,old=resource(p,ref.resourceId).scene,source=resource(p,newResourceId).scene;
+    check(ref.resourceId!==newResourceId,'该实例已引用这个源场景。');
+    check(!ref.appearance||own(source.appearances,ref.appearance),'新场景缺少当前实例的外观，请先修改外观设置。');
+    function match(block){
+      const name=old.animations.find(a=>a.id===block.sourceClip)?.name||block.sourceClipName;
+      const target=resolveSourceClip(source,{sourceClip:block.sourceClip,sourceClipName:name});
+      check(target,`新场景中找不到唯一匹配的动作「${name||block.sourceClip}」。`);
+      check((block.offset||0)<target.duration,'新动作比当前 Clip 偏移更短，请先调整偏移。');
+      block.sourceClip=target.id;
     }
-    for(const [cid,b] of Object.entries(root.sceneInstance.bindings||{})){
-      if(!item.scene.animations.some(a=>a.id===b.sourceClip)){
-        root.sceneInstance.bindings[cid]={...b,sourceClip:item.scene.animations[0].id};
-      }
-    }
-    for(const a of p.animations||[]){
-      const segs=a.clipTracks?.[instanceId];
-      if(!Array.isArray(segs))continue;
-      for(const seg of segs){
-        const byId=item.scene.animations.find(c=>c.id===seg.sourceClip);
-        const byName=item.scene.animations.find(c=>c.name===seg.sourceClipName);
-        const target=byId||byName||item.scene.animations[0];
-        seg.sourceClip=target.id;
-        seg.sourceClipName=target.name;
-        if(seg.offset>=target.duration)seg.offset=0;
-      }
-    }
+    for(const binding of Object.values(ref.bindings))match(binding);
+    for(const a of p.animations)for(const seg of a.clipTracks?.[instanceId]||[])match(seg);
+    ref.resourceId=newResourceId;
     return root.id;
   });
 }
@@ -354,9 +346,39 @@ export function setSceneAppearance(project,instanceId,appearance){
     else root.sceneInstance.appearance=appearance;
   });
 }
+// The default single sync Clip has the same timing as a legacy placement.
+// Compile it only when explicitly making the instance local. While linked it
+// always remains a reference, including after saving or updating its source.
+function localBinding(scene,animation,segments){
+  if(segments.length!==1)return null;
+  const [seg]=segments,source=scene.animations.find(a=>a.id===seg.sourceClip);
+  if(!source||seg.mode!=='sync'||seg.speed!==1||seg.offset||seg.fadeIn||seg.fadeOut||seg.repetitions||seg.stopMode!=='hide')return null;
+  const span=Math.min(animation.duration-seg.start,seg.loop?Infinity:source.duration);
+  if(seg.duration<span-1e-6)return null;
+  return {sourceClip:seg.sourceClip,at:seg.start,repeat:seg.loop};
+}
+export function localClipLosses(project,instanceId){
+  const root=nodeOf(project,instanceId),source=project.sceneLibrary?.[root?.sceneInstance?.resourceId]?.scene;
+  if(!source)return [];
+  return project.animations.filter(a=>{
+    const segs=a.clipTracks?.[instanceId];if(!segs?.length)return false;
+    const binding=localBinding(source,a,segs);
+    const clip=source.animations.find(c=>c.id===binding?.sourceClip);
+    return !clip||clip.events?.length||Object.keys(clip.clipTracks||{}).length;
+  }).map(a=>a.name||a.id);
+}
 export function makeSceneLocal(project,instanceId){
   return atomic(project,p=>{
-    const root=editableInstance(p,instanceId),rest=getSceneBindPose(p);
+    const ref=editableInstance(p,instanceId).sceneInstance;
+    let compile=false;
+    for(const a of p.animations){
+      const segments=a.clipTracks?.[instanceId];if(!segments?.length)continue;
+      const binding=localBinding(p.sceneLibrary[ref.resourceId].scene,a,segments);
+      if(!binding)continue;
+      ref.bindings[a.id]=binding;delete a.clipTracks[instanceId];compile=true;
+    }
+    if(compile)rebuild(p);
+    const root=nodeOf(p,instanceId),rest=getSceneBindPose(p);
     for(const node of p.bones)if(node.instanceOwner===instanceId&&rest[node.id])node.editorPlacement={...rest[node.id]};
     for(const item of [...p.bones,...p.layers])if(item.instanceOwner===instanceId){
       item.locked=!!item.sceneSourceLocked;if('tipX' in item)item.visible=true;delete item.instanceOwner;delete item.sceneSourceLocked;

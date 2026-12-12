@@ -167,8 +167,9 @@ async function portableProject(value, verifyImages = false, {keepEditorState = f
   const referenced = project.sceneLibrary !== undefined || project.bones.some(node => node.sceneInstance && !node.instanceOwner);
   if (referenced) refreshSceneInstances(project);
   if (verifyImages) {
-    const rendered = referenced ? flattenScene(project) : project;
-    const sources = new Set([rendered.asset?.src, ...Object.values(rendered.appearances || {}).map(a => a.src), ...Object.values(rendered.textures || {}).map(t => t.src)].filter(Boolean));
+    // A refreshed editor scene already includes the images of its instances.
+    // Flattening would strip the owners required by editable Clip tracks.
+    const sources = new Set([project.asset?.src, ...Object.values(project.appearances || {}).map(a => a.src), ...Object.values(project.textures || {}).map(t => t.src)].filter(Boolean));
     await Promise.all([...sources].map(loadImage));
   }
   return project;

@@ -15,6 +15,11 @@ const clone = v => structuredClone(v);
 export const CLIP_STOP_MODES = Object.freeze(['hide', 'hold']);
 export const CLIP_PLAYBACK_MODES = Object.freeze(['sync', 'independent']);
 
+export function defaultSourceClip(scene,parent){
+  const clips=scene.animations,byName=clips.filter(a=>a.name===parent?.name);
+  return clips.find(a=>a.id===parent?.id)||(byName.length===1?byName[0]:clips[0]);
+}
+
 /** Resolve a child scene animation by stable clip ID, with name fallback after external reimports. */
 export function resolveSourceClip(sourceScene, segment) {
   const clips = sourceScene?.animations;
@@ -24,8 +29,8 @@ export function resolveSourceClip(sourceScene, segment) {
     if (byId) return byId;
   }
   if (typeof segment.sourceClipName === 'string' && segment.sourceClipName) {
-    const byName = clips.find(c => c.name === segment.sourceClipName);
-    if (byName) return byName;
+    const byName = clips.filter(c => c.name === segment.sourceClipName);
+    if (byName.length === 1) return byName[0];
   }
   return null;
 }
@@ -96,14 +101,10 @@ export function normalizeClipSegment(raw, {sourceScene = null, parentDuration = 
   const result = {
     id,
     sourceClip,
-    start: +start.toFixed(6),
-    offset: +offset.toFixed(6),
-    duration: +duration.toFixed(6),
-    speed: +speed.toFixed(6),
+    start, offset, duration, speed,
     loop,
     repetitions,
-    fadeIn: +fadeIn.toFixed(6),
-    fadeOut: +fadeOut.toFixed(6),
+    fadeIn, fadeOut,
     stopMode,
     mode
   };
@@ -171,7 +172,30 @@ export function getClipTrackSegments(animation, instanceId) {
   return Array.isArray(list) ? list : [];
 }
 
-// A resource dropped into a scene initially has a fixed binding. Its ordinary
+// A drag is a preview until pointerup. Always measure against the original
+// reference, including when crossing a loop boundary and dragging back.
+export function clipDragPatch(seg,child,parentDuration,{edge,stretch=false,delta,fps=0}){
+  const snap=t=>fps?Math.round(t*fps)/fps:t;
+  const end=seg.start+seg.duration,min=Math.min(.01,seg.duration);
+  if(!edge&&!stretch)return {start:clamp(snap(seg.start+delta),0,parentDuration-min)};
+  const left=edge==='start';
+  if(stretch){
+    const extent=left?end-snap(seg.start+delta):snap(end+delta)-seg.start;
+    const sourceSpan=seg.duration*seg.speed;
+    const duration=clamp(extent,Math.max(min,sourceSpan/20,left?end-parentDuration+min:0),Math.min(left?end:300,300,sourceSpan/.05));
+    const ratio=duration/seg.duration;
+    return {start:left?end-duration:seg.start,duration,speed:clamp(sourceSpan/duration,.05,20),fadeIn:seg.fadeIn*ratio,fadeOut:seg.fadeOut*ratio};
+  }
+  if(!left)return {duration:clamp(snap(Math.min(end,parentDuration)+delta)-seg.start,Math.max(min,seg.fadeIn+seg.fadeOut),300)};
+  const first=seg.loop?0:seg.start-seg.offset/seg.speed;
+  const limit=seg.loop?end:Math.min(end,seg.start+(child.duration-seg.offset)/seg.speed);
+  const start=clamp(snap(seg.start+delta),Math.max(0,end-300,first),Math.min(parentDuration-min,limit-min,end-seg.fadeIn-seg.fadeOut));
+  const raw=seg.offset+(start-seg.start)*seg.speed;
+  const offset=seg.loop?raw-Math.floor(raw/child.duration)*child.duration:Math.max(0,raw);
+  return {start,offset:offset>=child.duration-5e-7?0:offset,duration:end-start};
+}
+
+// Older scenes may have a fixed binding. Its ordinary
 // keys and schedules already exist in the cache, but nested linked tracks and
 // source events do not. Traverse those through a transient sync segment.
 export function playbackTracks(project, animation, includeEvents = false) {
@@ -214,9 +238,7 @@ export function reconcileClipTracksWithLibrary(project) {
         if (resolved) {
           seg.sourceClip = resolved.id;
           seg.sourceClipName = resolved.name || resolved.id;
-          if (seg.offset >= resolved.duration && resolved.duration > EPS) {
-            seg.offset = 0;
-          }
+          if (seg.offset >= resolved.duration - EPS) throw Error(`「${project.name}」中实例「${root.name}」的 Clip 偏移超出源动作「${resolved.name||resolved.id}」，请先调整偏移。`);
         }
       }
     }
@@ -314,6 +336,24 @@ function segmentLimit(seg, clip) {
   return Math.min(seg.duration, span / (seg.speed || 1));
 }
 
+function bindingSegment(binding,sourceScene,anim){
+  const child=resolveSourceClip(sourceScene,binding);
+  if(!child)throw Error('找不到引用动作，请先重新关联场景。');
+  const duration=Math.min(anim.duration-binding.at,binding.repeat?Infinity:child.duration);
+  return normalizeClipSegment({sourceClip:child.id,start:binding.at,duration,loop:binding.repeat},{sourceScene,parentDuration:anim.duration});
+}
+
+// Two adjoining sync pieces can describe one continuous source interval.
+// The left piece delivers its endpoint. Continue the nested clocks there too.
+// At a loop wrap the right piece owns the new frame at zero.
+function continuousCut(left,right,clip){
+  if(!left||!right||left.mode!=='sync'||right.mode!=='sync'||left.sourceClip!==right.sourceClip||!right.offset)return false;
+  const span=segmentLimit(left,clip);
+  if(Math.abs(left.start+span-right.start)>EPS)return false;
+  const raw=left.offset+span*left.speed;
+  return Math.abs((left.loop?raw%clip.duration:raw)-right.offset)<=EPS;
+}
+
 export function createClipPlaybackRuntime({onEvent, ownerId = 'preview'} = {}) {
   const root = clockScope();
   let scene, clip, cursor, generation = 0, cycle = 0, serial = 0, seeking = false;
@@ -367,9 +407,10 @@ export function createClipPlaybackRuntime({onEvent, ownerId = 'preview'} = {}) {
           const wa = wallAt(a), wb = b===to ? wallTo : wallAt(b);
           let state = scope.states.get(id);
           const initial = state?.segmentId !== seg.id;
+          const continued=initial&&state&&state.segmentId===sorted[i-1]?.id&&continuousCut(sorted[i-1],seg,target);
           if (initial) {
             const elapsed = Math.max(0, a - seg.start);
-            state = {segmentId:seg.id, independent:seg.mode === 'independent', scope:clockScope(),
+            state = {segmentId:seg.id, independent:seg.mode === 'independent', scope:continued?state.scope:clockScope(),
               parentTime:a, localElapsed:elapsed, history:[{parentTime:a, localElapsed:elapsed}], seedSalt:++serial};
             scope.states.set(id, state);
           }
@@ -380,10 +421,10 @@ export function createClipPlaybackRuntime({onEvent, ownerId = 'preview'} = {}) {
           if (before >= limit - EPS) continue;
           const speed = seg.speed || 1, offset = seg.offset || 0, d = target.duration;
           const first = offset + before * speed, last = offset + Math.min(after,limit) * speed;
-          const interrupted = ending || next <= to + EPS || !state.active;
+          const interrupted = (ending && b>=to-EPS) || ((next <= to + EPS || !state.active)&&!continuousCut(seg,sorted[i+1],target));
           const wall = t => after > before ? wa + (wb - wa) * (t - first) / ((after - before) * speed) : wa;
           let localCycle = Math.floor((first + EPS) / d), pos = first;
-          let entering = initial && (enter || seg.start > from + EPS) && before < EPS;
+          let entering = initial && !continued && (enter || seg.start > from + EPS) && before < EPS;
           while (budget > 0) {
             const boundary = (localCycle + 1) * d, stop = Math.min(last,boundary);
             const route = [...path, {instanceId:id, segmentId:seg.id, cycle:localCycle}];
@@ -462,14 +503,100 @@ function getCompiledSourceForSampling(sourceScene, sharedLibrary, buildSubScene)
   return built;
 }
 
-let subSceneCompiler = null;
+let subSceneCompiler = null, rebuildScene = null;
 function instanceSource(project, id) {
   const root = project.bones?.find(n => n.id === id && n.sceneInstance && !n.instanceOwner);
   const raw = project.sceneLibrary?.[root?.sceneInstance.resourceId]?.scene;
   return raw && getCompiledSourceForSampling(raw, project.sceneLibrary, subSceneCompiler);
 }
-export function registerSubSceneCompiler(fn) {
-  subSceneCompiler = fn;
+
+// Scalar inspection uses the same clock and mapping as the rendered child.
+// A nested definition may itself contain a different instance of this asset.
+export function linkedPropertyTarget(project,animation,node,time){
+  for(let depth=0;node?.instanceOwner&&depth<8;depth++){
+    const id=node.instanceOwner,segments=playbackTracks(project,animation)?.[id];
+    if(!segments?.length)break;
+    const root=project.bones.find(n=>n.id===id),source=instanceSource(project,id);
+    const sample=resolveInstanceClipState(segments,source,time);
+    if(!sample?.visible)break;
+    const localId=Object.entries(root.sceneInstance.cache?.nodeMap||{}).find(([,value])=>value===node.id)?.[0];
+    const local=source.bones.find(n=>n.id===localId);
+    if(!local)break;
+    project=source;node=local;time=sample.childTime;
+    animation=sample.childClip.loop&&time===sample.childClip.duration?{...sample.childClip,loop:false}:sample.childClip;
+  }
+  return {node,animation,time};
+}
+export function registerSubSceneCompiler(fn,rebuild) {
+  subSceneCompiler = fn;rebuildScene=rebuild;
+}
+
+// Called on the caller's private edit copy. The source hash includes duration
+// and loop, so these edits must recompile derived output before validation.
+export function rebuildTimedInstances(project){
+  if(!project.bones?.some(n=>n.sceneInstance&&!n.instanceOwner))return;
+  if(!rebuildScene)throw Error('请在场景编辑器中更新引用动作。');
+  rebuildScene(project);
+}
+
+export function retimeClipTracks(project,anim,remap,{start=0,end=anim.duration}={}){
+  const length=remap(anim.duration);
+  for(const node of project.bones){
+    if(node.instanceOwner){
+      // Fixed binding keys are generated and locked. Rebuild them after editing
+      // the parent instead of stretching the disposable cache as authored keys.
+      for(const group of [anim.tracks,anim.effects,anim.propertyTracks])if(group)delete group[node.id];
+      continue;
+    }
+    const ref=node.sceneInstance;if(!ref)continue;
+    const sourceScene=project.sceneLibrary?.[ref.resourceId]?.scene;
+    const binding=ref.bindings[anim.id];
+    let segments=getClipTrackSegments(anim,node.id);
+    if(!segments.length&&binding){
+      const segment=bindingSegment(binding,sourceScene,anim);
+      if(segment.start+segment.duration<=start+EPS)continue;
+      segments=[segment];
+      delete ref.bindings[anim.id];
+    }
+    if(!segments.length)continue;
+    const result=[],ids=[...segments],ordered=[...segments].sort((a,b)=>a.start-b.start);
+    for(const [index,seg] of ordered.entries()){
+      const from=seg.start,to=from+seg.duration,trigger=remap(from);
+      if(to<=start+EPS&&!binding){result.push(seg);continue;}
+      if(node.locked&&(binding||trigger!==from||(seg.mode!=='independent'&&remap(to)!==to)))throw Error(`请先解锁实例「${node.name}」再变速。`);
+      if(seg.mode==='independent'){
+        result.push({...seg,start:trigger});continue;
+      }
+      const child=resolveSourceClip(sourceScene,seg);
+      if(!child)throw Error(`实例「${node.name}」找不到源动作。`);
+      const finish=from+segmentLimit(seg,child);
+      // A constant-speed Clip needs a separate reference for each slope. The
+      // offset at each cut keeps the source time continuous without baking keys.
+      const until=Math.min(finish,anim.duration,ordered[index+1]?.start??Infinity);
+      const cuts=[from,...[start,end].filter(t=>t>from+EPS&&t<until-EPS),to];
+      for(let i=1;i<cuts.length;i++){
+        const a=cuts[i-1],b=cuts[i],first=i===1,last=i===cuts.length-1;
+        const duration=remap(b)-remap(a),activeEnd=Math.min(b,until);
+        const factor=activeEnd>a+EPS?(remap(activeEnd)-remap(a))/(activeEnd-a):1;
+        const raw=(seg.offset||0)+(a-from)*seg.speed;
+        const offset=seg.loop?Math.max(0,raw-Math.floor((raw+EPS)/child.duration)*child.duration):raw;
+        const id=first?seg.id:freshSegmentId(ids);
+        const finiteLoop=seg.loop&&seg.repetitions>0&&cuts.length>2;
+        const span=finiteLoop?Math.min(duration,(finish-a)*factor):duration;
+        const fadeIn=first?remap(from+(seg.fadeIn||0))-trigger:0;
+        const fadeOut=last?remap(to)-remap(to-(seg.fadeOut||0)):0;
+        if(fadeIn+fadeOut>span+EPS)throw Error(`变速边界穿过「${node.name}」的淡入淡出，请调整区间或淡化时长。`);
+        const piece={...seg,id,start:remap(a),duration:span,offset,speed:seg.speed/factor,
+          fadeIn,fadeOut,repetitions:finiteLoop?0:seg.repetitions,stopMode:last?seg.stopMode:'hide'};
+        // Preserve calculated speeds so markers exactly on cuts stay aligned.
+        const normalized=normalizeClipSegment(piece,{sourceScene,parentDuration:length});
+        if(!first)ids.push(piece);
+        result.push(normalized);
+      }
+    }
+    if(result.length>MAX_SEGMENTS_PER_TRACK)throw Error('变速分段后超过单轨 128 个片段，请缩小变速区间。');
+    (anim.clipTracks??={})[node.id]=result.sort((a,b)=>a.start-b.start);
+  }
 }
 
 function resolveInstanceMapping(project, root, compiledSource) {
@@ -563,15 +690,25 @@ export function evaluateClipTrackEffects(project, animation, parentTime, {
       if (!mapping || !resolved?.visible || !resolved.active) continue;
       const {segment, childClip, childTime, elapsed} = resolved;
       const clock = scope?.getInstanceState(instanceId, time);
+      // A speed cut changes the slope of the time mapping. Earlier births and
+      // trail samples still belong to this run and need the previous slope.
+      const ordered=segments.length>1?[...segments].sort((a,b)=>a.start-b.start):segments;
+      const current=ordered.indexOf(segment);
+      let first=current;
+      while(first>0&&continuousCut(ordered[first-1],ordered[first],childClip))first--;
       const childAt = t => {
-        const local = Math.max(0, elapsed - (childTime - t) / (segment.speed || 1));
-        const parent = clock ? clockAt(clock, local, 'localElapsed', 'parentTime') : segment.start + local;
-        return parentAt(clamp(parent, segment.start, time));
+        let index=current,piece=segment,remaining=childTime-t-elapsed*(piece.speed||1);
+        while(remaining>EPS&&index>first){
+          piece=ordered[--index];remaining-=piece.duration*piece.speed;
+        }
+        const local=Math.max(0,-remaining/(piece.speed||1));
+        const parent=clock?clockAt(clock,local,'localElapsed','parentTime'):piece.start+local;
+        return parentAt(clamp(parent,piece.start,time));
       };
       // Compose through the actual instance mappings, including repeated
       // source IDs at different depths, all the way to the outer canvas.
       const mapped = id => mapNode(mapping.nodeMap[id]);
-      const owner = [...path, segment.id];
+      const owner = [...path, ordered[first].id];
       const independent = segment.mode === 'independent';
       const childTiming = {owner:JSON.stringify(owner),independent:independent || timing.independent,
         rate:(independent ? 1 : timing.rate) * (segment.speed || 1)};
@@ -604,18 +741,25 @@ function requireEditableClipTrackTarget(project, animationId, instanceId) {
   return {anim, root, sourceScene};
 }
 
-export function addClipTrackSegment(project, animationId, instanceId, options = {}, {rebuildFn = null} = {}) {
+function checkSegmentStart(list,start,except=null){
+  if(list.some(s=>s!==except&&Math.abs(s.start-start)<=EPS))throw Error('此处已有 Clip 起点，请选择其他时间。');
+}
+
+export function addClipTrackSegment(project, animationId, instanceId, options = {}, {rebuildFn = null, preserveBinding = false} = {}) {
   const next = clone(project);
   const {anim, root, sourceScene} = requireEditableClipTrackTarget(next, animationId, instanceId);
   const existing = [...getClipTrackSegments(anim, instanceId)];
+  const binding=root.sceneInstance.bindings?.[animationId];
+  if(preserveBinding&&binding&&!existing.length)existing.push(bindingSegment(binding,sourceScene,anim));
   if (existing.length >= MAX_SEGMENTS_PER_TRACK) throw Error('单个子场景轨道最多添加 128 个动作片段。');
   const segment = normalizeClipSegment(options, {sourceScene, parentDuration: anim.duration, existing});
+  checkSegmentStart(existing,segment.start);
+  if(existing.some(s=>s.id===segment.id))throw Error('同一轨道的 Clip 片段 ID 必须唯一。');
   existing.push(segment);
   existing.sort((a, b) => a.start - b.start);
   (anim.clipTracks ??= {})[instanceId] = existing;
   // Remove legacy baked binding on this clip so zero child keys are copied into parent tracks
-  const hadLegacyBinding = Boolean(root.sceneInstance.bindings?.[animationId]);
-  if (hadLegacyBinding) delete root.sceneInstance.bindings[animationId];
+  if (binding) delete root.sceneInstance.bindings[animationId];
   if (rebuildFn) rebuildFn(next);
   for (const k of Object.keys(project)) delete project[k];
   Object.assign(project, next);
@@ -637,7 +781,9 @@ export function updateClipTrackSegment(project, animationId, instanceId, segment
       delete merged.duration;
     }
   }
-  list[idx] = normalizeClipSegment(merged, {sourceScene, parentDuration: anim.duration, existing: list});
+  const segment=normalizeClipSegment(merged, {sourceScene, parentDuration: anim.duration, existing: list});
+  if(segment.start!==list[idx].start)checkSegmentStart(list,segment.start,list[idx]);
+  list[idx]=segment;
   list.sort((a, b) => a.start - b.start);
   anim.clipTracks[instanceId] = list;
   for (const k of Object.keys(project)) delete project[k];
@@ -663,23 +809,8 @@ export function removeClipTrackSegment(project, animationId, instanceId, segment
 }
 
 export function upgradeBindingToClipTrack(project, animationId, instanceId, {rebuildFn = null} = {}) {
-  const root = (project.bones || []).find(n => n.id === instanceId && n.sceneInstance && !n.instanceOwner);
+  const {root,anim,sourceScene}=requireEditableClipTrackTarget(project,animationId,instanceId);
   const binding = root?.sceneInstance?.bindings?.[animationId];
-  const anim = (project.animations || []).find(a => a.id === animationId);
-  const sourceScene = project.sceneLibrary?.[root?.sceneInstance?.resourceId]?.scene;
-  const childClip = sourceScene?.animations?.find(c => c.id === binding?.sourceClip) || sourceScene?.animations?.[0];
-  if (!anim || !root || !childClip) throw Error('无法转换子场景动作轨道。');
-  const start = binding?.at ?? 0;
-  const repeat = Boolean(binding?.repeat);
-  const duration = repeat ? Math.max(0.05, anim.duration - start) : Math.min(childClip.duration, Math.max(0.05, anim.duration - start));
-  return addClipTrackSegment(project, animationId, instanceId, {
-    sourceClip: childClip.id,
-    start,
-    offset: 0,
-    duration,
-    speed: 1,
-    loop: repeat,
-    repetitions: 0,
-    mode: 'sync'
-  }, {rebuildFn});
+  if(!binding)throw Error('当前动作没有可转换的固定绑定。');
+  return addClipTrackSegment(project,animationId,instanceId,bindingSegment(binding,sourceScene,anim),{rebuildFn});
 }

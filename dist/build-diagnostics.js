@@ -24,10 +24,14 @@ export function godotExportDiagnostics(project){
   visit(project,project?.name||'预设');return diagnostics;
 }
 
+export function godotFeatureLabel({code}){
+  return code==='unsupported-clip-track'?'子场景 Clip 轨道':code==='unsupported-layer-swap'?'动作部件切换':'属性动画';
+}
+
 export function assertGodotExportSupported(project){
   const diagnostics=godotExportDiagnostics(project);
   if(!diagnostics.length)return;
   const first=diagnostics[0];
-  const label=first.code==='unsupported-clip-track'?'子场景 Clip 轨道':first.code==='unsupported-layer-swap'?'动作部件切换':'属性动画';
+  const label=godotFeatureLabel(first);
   throw Error(`当前 Godot 播放器尚未接入${label}：${first.message}。请先保存工程，或使用图片 / 序列帧导出；轨道数据会完整保存在工程中。`);
 }

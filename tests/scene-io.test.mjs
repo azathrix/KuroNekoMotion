@@ -55,7 +55,7 @@ after(()=>{
 });
 function png(color=null){const c=graphics.createCanvas(4,4);if(color){const g=c.getContext('2d');g.fillStyle=color;g.fillRect(0,0,4,4);}return c.toDataURL('image/png');}
 function remote(name,color){const src='https://scene.test/editor/images/'+name+'.png';images.set(src,Buffer.from(png(color).split(',')[1],'base64'));return src;}
-function fixture(suffix='normal'){
+function fixture(suffix='normal',useClipTrack=false){
   const empty=png(),parent=newAsset('scene','Main scene',160,100,empty);
   addImageNode(parent,'root',{src:remote('root_'+suffix,'#223344'),width:4,height:4,name:'Backdrop'},80,50,8);
   const leaf=newAsset('effect','Leaf effect',40,40,empty);
@@ -68,9 +68,9 @@ function fixture(suffix='normal'){
   Object.assign(emitter.emitter,{rate:0,burst:3,life:.8,size:4,endSize:1});
   leaf.animations[0].effects={dust:[{start:.2,end:.2}]};leaf.editorSceneResource='old_nested_marker';
   const branch=newAsset('scene','Branch scene',80,60,empty);
-  addSceneResource(branch,leaf,{id:'leaf'});instantiateScene(branch,'leaf',{x:30,y:30});
+  addSceneResource(branch,leaf,{id:'leaf'});instantiateScene(branch,'leaf',{x:30,y:30,useClipTrack});
   addSceneResource(parent,branch,{id:'branch'});
-  instantiateScene(parent,'branch',{x:35,y:50});instantiateScene(parent,'branch',{x:120,y:50});
+  instantiateScene(parent,'branch',{x:35,y:50,useClipTrack});instantiateScene(parent,'branch',{x:120,y:50,useClipTrack});
   const unused=newAsset('scene','Unused but portable',20,20,empty);
   addImageNode(unused,'root',{src:remote('unused_'+suffix,'#44bb77'),width:4,height:4,name:'Unused art'},10,10);
   addSceneResource(parent,unused,{id:'unused'});
@@ -105,6 +105,19 @@ test('editable download embeds root, nested dependency and unused library images
   assert.deepEqual(validateSceneCache(imported),[]);
   assert.deepEqual(sampleEffects(imported,'idle',.5),sampleEffects(project,'idle',.5));
   assert.ok(openSceneResource(imported,'branch').bones.some(n=>n.sceneInstance),'source scenes remain independently openable');
+});
+
+test('editable JSON round-trips two linked Clip levels, image data and instance effects without flattening',async()=>{
+  const project=fixture('clip',true),before=structuredClone(project);
+  const out=await downloadProject(project),restored=await importProjectFile(out.blob);
+  assert.deepEqual(project,before);assertPortable(restored);
+  assert.deepEqual(validateProject(restored),[]);assert.deepEqual(validateSceneCache(restored),[]);
+  assert.deepEqual(restored.animations[0].clipTracks,project.animations[0].clipTracks);
+  assert.deepEqual(restored.sceneLibrary.branch.scene.animations[0].clipTracks,project.sceneLibrary.branch.scene.animations[0].clipTracks);
+  const effects=sampleEffects(restored,'idle',.5);
+  assert.equal(effects.particles.length,6);
+  assert.deepEqual(effects,sampleEffects(project,'idle',.5));
+  await assert.rejects(exportGodot(restored),/子场景 Clip 轨道/);
 });
 
 test('Godot ZIP contains authoritative flat playback data and no editor reference or navigation metadata',async()=>{

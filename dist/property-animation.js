@@ -1,5 +1,6 @@
 import {EASING_TYPES,validCurve,evaluateEasing} from './easing.js';
 import {getPropertyDescriptor,listNodeProperties,readPropertyValue} from './property-registry.js';
+import {linkedPropertyTarget} from './clip-track.js';
 
 const EPS=1e-9,KEY_EPS=1e-7;
 const object=value=>!!value&&typeof value==='object'&&!Array.isArray(value);
@@ -255,5 +256,10 @@ export function createPropertySampler(animation,node){
 export function sampleProperty(project,animationOrId,nodeIdOrNode,propertyId,time=0){
   const node=typeof nodeIdOrNode==='object'?nodeIdOrNode:project.bones?.find(item=>item.id===nodeIdOrNode);
   if(!node||!getPropertyDescriptor(propertyId,node))throw Error(`节点不支持属性：${propertyId}`);
-  return createPropertySampler(resolveAnimation(project,animationOrId),node).sample(propertyId,time);
+  const animation=resolveAnimation(project,animationOrId);
+  if(node.instanceOwner){
+    const target=linkedPropertyTarget(project,animation,node,time);
+    return createPropertySampler(target.animation,target.node).sample(propertyId,target.time);
+  }
+  return createPropertySampler(animation,node).sample(propertyId,time);
 }

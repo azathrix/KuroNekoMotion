@@ -15,6 +15,7 @@ import {openQuickRig} from './quick-rig.js';
 import {openEdgeRepair} from './edge-repair.js';
 import {openMotionSeeds} from './motion-seeds.js';
 import {createTimeline} from './timeline.js';
+import {addClipTrackSegment,defaultSourceClip} from './clip-track.js';
 import {openEasingEditor} from './easing-ui.js';
 import {createOnionSkin,onionDefaults} from './onion-skin.js';
 import {setupWorkspace} from './workspace.js';
@@ -40,7 +41,7 @@ import {createNumericScrubber,resolveNumericLabel} from './numeric-scrub.js';
 import {getNodeLocalTransform,setNodeLocalTransform,sampleEditorPose} from './node-transform.js';
 import {assertCanTransformNodes,getNodeSetupTransform,setNodeSetupTransform,transformSceneNodes} from './scene-authoring.js';
 import {playbackStart,createPreviewPlayback} from './playback.js';
-import {assertEditableNode,assertEditableLayer} from './scene-guards.js';
+import {assertEditableNode,assertEditableLayer,hasLockedTiming} from './scene-guards.js';
 import {initResourceBrowser} from './resource-browser.js';
 import {addTextureResource,placeTextureResource,findResource,RESOURCE_MIME,replaceTextureResource,MAX_RESOURCE_PLACEMENT} from './resource-model.js';
 import {addSceneResource,instantiateScene} from './scene-model.js';
@@ -53,7 +54,7 @@ import {createSkeletonDesk,createSkinDesk,createImageCutDesk,createParticlesDesk
 import {createToolSessionStore} from './tool-session-store.js';
 import {sampleSparsePose,blendSparsePoses,applyAdditivePose,buildTransitionRenderPlan,renderTransitionPlan,applyLayerSwapsToProject} from './animation-blend.js';
 import {createPropertyDemo} from './property-demo.js';
-import {godotExportDiagnostics} from './build-diagnostics.js';
+import {godotExportDiagnostics,godotFeatureLabel} from './build-diagnostics.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -81,7 +82,7 @@ const documentKey=p=>JSON.stringify([p.id||'',p.editorSceneResource||'',p.sceneL
 const captureContext=()=>({project,revision:state.revision});
 function contextIsCurrent(context){
   const editingDrag=drag&&['layer','scene','bind','pose','weights'].includes(drag.kind);
-  const editingKeyDrag=['key','event','box'].includes(trackDrag?.kind);
+  const editingKeyDrag=['key','event','box','clip-move','clip-resize'].includes(trackDrag?.kind);
   return project===context.project&&state.revision===context.revision&&!editingDrag&&!editingKeyDrag&&!numericTransaction&&(!workspaceBusy||workspaceBusy===context);
 }
 function beginProjectLoad(){return{...captureContext(),token:++projectLoadToken};}
@@ -201,9 +202,12 @@ async function undo(redo=false){
     const operation={...beginProjectLoad(),nextNavigation:item.navigation||[],sceneHistory:{past:redo?nextTarget:nextSource,future:redo?nextSource:nextTarget}};
     try{await replaceProject(clone(item.project),(redo?'重做：':'撤销：')+item.label,operation);toast((redo?'重做：':'撤销：')+item.label);}catch(e){toast(e.message,true);}return;
   }
+  let next;
+  try{next=projectController?.normalizeScene(item.project)||item.project;}
+  catch(error){toast('无法恢复此步骤 · '+error.message,true);return;}
   source.pop();target.push(counterpart);
   if(follow)state.time=item.previousTime;
-  project=projectController?.normalizeScene(item.project)||item.project;state.revision++;projectController?.capture();
+  project=next;state.revision++;projectController?.capture();
   timeline.reset();state.playing=false;state.time=Math.min(state.time,animation().duration);state.dirty=true;loadImages().then(refresh);
   clearTimeout(saveTimer);saveTimer=setTimeout(autoSave,400);toast((redo?'重做：':'撤销：')+item.label);refresh();renderSaveStatus();
 }
@@ -1285,11 +1289,12 @@ function openContacts(){
 }
 const timeline=createTimeline({state,project:()=>project,clip:animation,seek,refresh,updateTransport,editable:()=>canEdit()&&state.stage!=='rig',
   edit:(next,label,previousTime)=>{if(!canEdit())return;ensureAnimationContext();const before=project;project=next;record(label,before,previousTime);},
-  editSource:id=>scenes.openSource(id),commit:(label,fn)=>{ensureAnimationContext();return commit(label,fn);},commands:(edits,label,time)=>{ensureAnimationContext();return editCommands(edits,label,time);},toast,modal,closeDialog,rig:openContacts,onDrag:d=>trackDrag=d,insert:setKey});
+  editSource:(id,location)=>scenes.openSource(id,location),commit:(label,fn)=>{ensureAnimationContext();return commit(label,fn);},commands:(edits,label,time)=>{ensureAnimationContext();return editCommands(edits,label,time);},toast,modal,closeDialog,rig:openContacts,onDrag:d=>trackDrag=d,insert:setKey});
 const desk=assetDesk({project:()=>project,state,modal,closeDialog,beginProjectLoad,replaceProject,prepareImages,
   commit,refresh,fit,toast,fileData,loadImage,animation,stop:stopForDialog,creationDialog,captureContext,getSelectedIds:selectedNodeIds,selectNodes,
   onNewPreset:next=>next?.format?projectController.add(next,{untitled:true}):projectController.newPresetDialog(next||{}),
   onSaveBranch:(ids,opts={})=>projectController.saveBranch({ids:Array.isArray(ids)?ids:ids?[ids]:undefined,...opts}),
+  onRevealSource:id=>{workspace.focusPanel('resources');projectUI.focusAsset(id);},onRelink:id=>projectController.relink(id),
   sceneAction:(action,id)=>{const node=project.bones.find(item=>item.id===id),root=node&&scenes.owner(node);if(!root)return;if(action==='settings')scenes.instanceDialog(root.sceneInstance.resourceId,root.id);else if(action==='source')scenes.openSource(root.sceneInstance.resourceId);},
   recordNew:(next,context,host,label)=>insertLayers(next,label,context,host,null,{preserveContext:true})});
 const fx=createFxDesk({project:()=>project,state,animation,commit,refresh,modal,closeDialog,toast,onAnimateProperty:openPropertyAnimation,bindNumeric,
@@ -1305,7 +1310,7 @@ const legacyScenes=createSceneDesk({project:()=>project,state,animation,modal,cl
   },
   captureHistory:()=>({past:[...history],future:[...future]}),
   recordNew:(next,context,host,label)=>insertLayers(next,label,context,host,null,{preserveContext:true})});
-const scenes={...legacyScenes,openSource:id=>projectController?.ready?projectController.openSource(id):legacyScenes.openSource(id)};
+const scenes={...legacyScenes,openSource:(id,location)=>projectController?.ready?projectController.openSource(id,location):legacyScenes.openSource(id)};
 const resourceBrowser=initResourceBrowser({container:$('resourcePanel'),getProject:()=>project,commit,canEdit,toast,
   onImport:importResources,onImportFiles:importResourceFiles,onPlace:placeResource,onPlaceMany:placeResources,onReimport:reimportTexture,onOpenScene:id=>scenes.openSource(id),onReveal:revealResourceUsage});
 registerWorkspacePanel('tools',{element:'editorToolsPanel',title:'工具',icon:'settings',home:'left',defaultVisible:true,floatingSize:{width:290,height:510}});
@@ -1587,7 +1592,25 @@ async function installProjectSceneChange(next,label,selectedId){
   if(selectedId){state.selected=selectedId;state.selectedIds=[selectedId];state.inspectLayer=false;state.right='properties';state.playing=false;state.tool='move';}
   record(label,before);return true;
 }
-projectController=createProjectController({getScene:()=>project,getRevision:()=>state.revision,captureView:captureEditorView,captureHistory:()=>({past:[...history],future:[...future]}),
+function revealLocation({nodeId,layerId,clipId,time,segmentId,sourceId,textureId}){
+  const target=project.animations.find(a=>a.id===clipId);
+  const node=project.bones.find(n=>n.id===nodeId),seg=target?.clipTracks?.[nodeId]?.find(s=>s.id===segmentId);
+  if((nodeId&&!node)||(clipId&&!target)||(segmentId&&!seg)||(sourceId&&project.sceneLibrary?.[node?.sceneInstance?.resourceId]?.projectAssetId!==sourceId)||
+      (textureId&&!project.textures[textureId])||(layerId&&!project.layers.some(l=>l.id===layerId&&l.bone===nodeId))){
+    toast('此位置已在当前草稿中更改。',true);return;
+  }
+  state.playing=false;
+  if(nodeId){$('layerSearch').value='';state.treeKindFilter='all';selectNodes([nodeId],{reveal:true,refresh:false,layerId});}
+  if(target){
+    state.animation=clipId;state.previewLoop=null;state.autoKey=false;timeline.reset();
+    seek(seg?.start??node?.sceneInstance?.bindings?.[clipId]?.at??time??0);workspace.showPanel('animation');
+  }
+  refresh();
+  if(target)timeline.reveal(nodeId,segmentId);
+  else if(nodeId)workspace.showPanel('hierarchy');
+  else if(textureId){const texture=projectController.getAssetItems().find(t=>t.src===project.textures[textureId].src);if(texture)projectUI.focusAsset(texture.id);}
+}
+projectController=createProjectController({getScene:()=>project,getRevision:()=>state.revision,captureView:captureEditorView,captureHistory:()=>({past:[...history],future:[...future]}),revealLocation,
   activateScene:activateProjectDocument,installSceneChange:installProjectSceneChange,prepareScene:async scene=>(await prepareWorkspace(scene,[])).project,
   canRecover:()=>workspaceReady&&writer.writable&&!workspaceBusy&&!!recoveryIssue,
   canEdit:()=>writer.writable&&!workspaceBusy&&!recoveryIssue&&!drag&&!trackDrag&&!numericScrubber?.active,onBusy:()=>{syncWorkspaceAccess();renderSaveStatus();propertyDesk?.render();toolShelf?.render();skeletonDesk?.render();skinDesk?.render();cutDesk?.render();particlesDesk?.render();},onFailure:persistenceFailure,renderStatus:renderSaveStatus,toast,modal,closeDialog,stop:stopForDialog,
@@ -1614,6 +1637,8 @@ projectController=createProjectController({getScene:()=>project,getRevision:()=>
 projectUI=createProjectUI({tabsHost:$('documentTabs'),resourcesHost:$('projectAssets'),getProject:projectController.getProject,getActiveScene:()=>project,getAssetItems:projectController.getAssetItems,
   onOpen:id=>id.startsWith('texture:')?showProjectTexture(id):projectController.openAsset(id),onActivateDocument:id=>projectController.openDocument(id),onNew:opts=>projectController.newPresetDialog(opts),onSave:projectController.save,onSaveAs:projectController.saveAs,onClose:projectController.close,onReorder:projectController.reorder,
   onInstantiate:(id,placement)=>id.startsWith('texture:')?placeProjectTexture(id,placement):projectController.instantiate(id,placement),onNewFolder:projectController.newFolder,onRename:projectController.rename,onSaveBranch:opts=>projectController.saveBranch(opts),
+  onLocations:projectController.showLocations,onDuplicate:projectController.duplicateAsset,onDelete:projectController.deleteAsset,
+  showPath:path=>{modal('复制资源路径','<input class="input" id="puPath" readonly aria-label="资源路径">');$('puPath').value=path;$('puPath').select();},
   onImport:()=>importProjectAssets(),onSelectResource:item=>{if(item.kind==='texture')showProjectTexture(item.id);},canEdit,toast,contextMenu:openContextMenu});
 projectController.attachUI(projectUI);
 const selectionStatus=document.createElement('div');selectionStatus.id='selectionStatus';selectionStatus.className='selection-status';selectionStatus.setAttribute('role','status');$('canvasWrap').append(selectionStatus);
@@ -1692,8 +1717,8 @@ async function placeResources(resources,placement={}){
     const entry=findResource(next,resource);if(!entry)throw Error('资源已不存在，请重新选择。');
     const offset=index*24,options={parent,x:(placement.x??next.canvas.width/2)+offset,y:(placement.y??next.canvas.height/2)+offset};let id;
     if(resource.kind==='scene'){
-      const source=next.sceneLibrary[resource.id].scene,clip=source.animations[0];
-      id=instantiateScene(next,resource.id,{...options,clipId:animation().id,sourceClip:clip.id,at:0,repeat:clip.loop,
+      const source=next.sceneLibrary[resource.id].scene,clip=defaultSourceClip(source,animation());
+      id=instantiateScene(next,resource.id,{...options,clipId:animation().id,sourceClip:clip.id,at:0,repeat:clip.loop,useClipTrack:true,
         scale:Math.min(1,next.canvas.width/source.canvas.width,next.canvas.height/source.canvas.height)});
     }else{
       let textureId=resource.id;
@@ -1805,8 +1830,9 @@ function exportDialog(){
   const diagnostics=godotExportDiagnostics(project);
   if(diagnostics.length){
     const button=$('dialogRoot').querySelector('[data-export="godot"]');button.disabled=true;
-    button.querySelector('small').textContent='当前预设包含属性动画；Godot 接入将在后续版本完成';
-    const note=document.createElement('p');note.className='help-text recovery-inline';note.textContent='属性动画可以完整保存为工程，并可导出画面和序列帧。当前 Godot 播放器尚不支持这些轨道，因此暂时禁用此项，避免导出后效果缺失。';
+    const features=[...new Set(diagnostics.map(godotFeatureLabel))].join('、');
+    button.querySelector('small').textContent='当前 Godot 播放器暂不支持'+features;
+    const note=document.createElement('p');note.className='help-text recovery-inline';note.textContent='可编辑工程会保留全部轨道，也可以导出画面和序列帧。受影响的位置包括 '+diagnostics[0].message+'。';
     $('dialogRoot').querySelector('.export-options').after(note);
   }
 }
@@ -2122,8 +2148,8 @@ function openProjectShelf(){
 }
 $('shelfBtn').onclick=()=>{workspace.focusPanel('resources');projectUI.focusSearch();};
 $('manageClip').onclick=()=>{
-  stopForDialog();const a=animation(),blocked=project.bones.some(b=>b.sceneInstance)||project.bones.some(b=>b.locked&&!b.instanceOwner&&a.tracks[b.id]?.length);
-  modal('动作设置','<label class="field"><span>名称</span><input id="clipName" class="input" maxlength="64" value="'+esc(a.name)+'"></label><p class="help-text">播放 ID：'+esc(a.id)+'</p>'+field('时长（秒）','clipDuration',a.duration,.01)+'<label class="field checkbox"><input id="clipLoop" type="checkbox" '+(a.loop?'checked':'')+'>默认循环播放</label>'+(a.contactConstraints?.length?'<label class="field checkbox"><input id="clipContacts" type="checkbox" '+(a.contactConstraintsEnabled!==false?'checked':'')+'>保持脚底接触</label>':'')+'<p class="help-text">'+(blocked?'包含共享实例或已锁定轨道，不能整体缩放时长。':'修改时长会等比缩放关键帧与事件。')+'</p><button class="btn secondary small" id="clipAddEvent">添加游戏事件…</button><p class="help-text">已有 '+a.events.length+' 个事件。可在时间轴中选择、移动或右键删除。</p>',
+  stopForDialog();const a=animation(),blocked=hasLockedTiming(project,a);
+  modal('动作设置','<label class="field"><span>名称</span><input id="clipName" class="input" maxlength="64" value="'+esc(a.name)+'"></label><p class="help-text">播放 ID：'+esc(a.id)+'</p>'+field('时长（秒）','clipDuration',a.duration,.01)+'<label class="field checkbox"><input id="clipLoop" type="checkbox" '+(a.loop?'checked':'')+'>默认循环播放</label>'+(a.contactConstraints?.length?'<label class="field checkbox"><input id="clipContacts" type="checkbox" '+(a.contactConstraintsEnabled!==false?'checked':'')+'>保持脚底接触</label>':'')+'<p class="help-text">'+(blocked?'请先解锁参与此动作的轨道，再修改时长。':'关键帧、事件和同步 Clip 等比缩放，独立 Clip 仅移动起点。')+'</p><button class="btn secondary small" id="clipAddEvent">添加游戏事件…</button><p class="help-text">已有 '+a.events.length+' 个事件。可在时间轴中选择、移动或右键删除。</p>',
     '<button class="btn ghost" id="removeClip" '+(project.animations.length===1?'disabled':'')+'>删除动作</button><button id="cloneClip" class="btn secondary">复制</button><button class="btn primary" id="renameClip">应用</button>');
   $('clipDuration').min='.1';$('clipDuration').max='30';$('clipDuration').disabled=blocked;
   $('clipAddEvent').onclick=()=>{closeDialog();eventDialog();};
@@ -2132,11 +2158,13 @@ $('manageClip').onclick=()=>{
     if(!value||!Number.isFinite(duration)||duration<.1||duration>30){toast('请输入名称和 0.1–30 秒的时长。',true);return;}
     const before=clone(project),previousTime=state.time;
     try{
-      let next=duration===a.duration?clone(project):applyEdit(project,{type:'retime',animationId:a.id,duration});
-      const clip=next.animations.find(x=>x.id===a.id);clip.name=value;clip.loop=loop;
+      const edits=[{type:'rename_animation',animationId:a.id,name:value},{type:'set_loop',animationId:a.id,loop}];
+      if(duration!==a.duration)edits.unshift({type:'retime',animationId:a.id,duration});
+      let next=applyEdit(project,{type:'batch',edits});
+      const clip=next.animations.find(x=>x.id===a.id);
       if(contacts!==undefined){clip.contactConstraintsEnabled=contacts;if(contacts)next=rebakeContacts(next,a.id);}
       const errors=validateProject(next);if(errors.length)throw Error(errors[0]);
-      project=next;state.time=previousTime*duration/a.duration;record('修改动作设置',before,previousTime);closeDialog();
+      project=next;state.time=previousTime*duration/a.duration;if(loop!==a.loop)state.previewLoop=null;record('修改动作设置',before,previousTime);closeDialog();
     }catch(error){toast(error.message,true);}
   };
   $('cloneClip').onclick=()=>{closeDialog();newAnimationDialog();$('newActionName').value=a.name+' · 副本';};
@@ -2226,15 +2254,56 @@ $('canvasWrap').addEventListener('drop',async e=>{e.preventDefault();$('canvasWr
   if(e.dataTransfer.types.includes(PROJECT_ASSET_MIME)){await dropProjectAsset(e,point);return;}
   if(resourceBrowser.handleDrop(e,point))return;
   const files=[...e.dataTransfer.files].filter(f=>f.type.startsWith('image/'));if(files.length){try{if(isLayered())await desk.addImages(files,project.bones.find(b=>!b.parent).id,point.x,point.y,$('canvasWrap'));else await importImages(files,'reference');}catch(error){toast(error.message,true);}}else if(e.dataTransfer.files.length)toast('画布可放入图片；预设文件请先导入资源库');});
+function droppedAssetId(event){
+  const data=JSON.parse(event.dataTransfer.getData(PROJECT_ASSET_MIME));
+  if(data.projectId!==projectController.getProject().id)throw Error('请从当前项目的资源库放入资源。');
+  if(typeof data.assetId!=='string')throw Error('无效的项目资源。');
+  return data.assetId;
+}
 async function dropProjectAsset(event,placement={}){
   try{
-    const data=JSON.parse(event.dataTransfer.getData(PROJECT_ASSET_MIME));
-    if(data.projectId!==projectController.getProject().id)throw Error('请从当前项目的资源库放入资源。');
-    if(typeof data.assetId!=='string')throw Error('无效的项目资源。');
-    if(data.assetId.startsWith('texture:'))await placeProjectTexture(data.assetId,placement);
-    else await projectController.instantiate(data.assetId,placement);
+    const id=droppedAssetId(event);
+    if(id.startsWith('texture:'))await placeProjectTexture(id,placement);
+    else await projectController.instantiate(id,placement);
   }catch(error){toast(error.message,true);}
 }
+const clipDropLine=document.createElement('div');clipDropLine.className='t-clip-drop';
+$('timelineTracks').addEventListener('dragover',event=>{
+  if(!event.dataTransfer.types.includes(PROJECT_ASSET_MIME))return;
+  event.preventDefault();const target=timeline.dropTarget(event);
+  event.dataTransfer.dropEffect=target?'copy':'none';
+  if(!target){clipDropLine.remove();return;}
+  const rect=$('timelineTracks').getBoundingClientRect();
+  clipDropLine.dataset.time=target.time.toFixed(3)+' s';
+  Object.assign(clipDropLine.style,{left:target.x+'px',top:rect.top+'px',height:rect.height+'px'});
+  if(!clipDropLine.isConnected)document.body.append(clipDropLine);
+});
+$('timelineTracks').addEventListener('dragleave',e=>{if(!$('timelineTracks').contains(e.relatedTarget))clipDropLine.remove();});
+document.addEventListener('dragend',()=>clipDropLine.remove());
+$('timelineTracks').addEventListener('drop',async event=>{
+  clipDropLine.remove();if(!event.dataTransfer.types.includes(PROJECT_ASSET_MIME))return;
+  event.preventDefault();event.stopPropagation();const target=timeline.dropTarget(event);if(!target)return;
+  try{
+    const assetId=droppedAssetId(event),a=animation(),start=target.time;
+    if(!projectController.getProject().assets[assetId])throw Error('请将场景资源拖到时间轴。');
+    const node=project.bones.find(n=>n.id===target.id),ref=node?.sceneInstance;
+    if(node?.locked||node?.instanceOwner)throw Error('请放到可编辑轨道或时间标尺上。');
+    const entry=project.sceneLibrary?.[ref?.resourceId];
+    let id,segmentId;
+    if(entry?.projectAssetId===assetId){
+      id=node.id;const child=defaultSourceClip(entry.scene,a);
+      if(!commit('添加子场景 Clip',next=>{
+        segmentId=addClipTrackSegment(next,a.id,id,{sourceClip:child.id,start,loop:child.loop,
+          duration:Math.min(child.loop?Infinity:child.duration,a.duration-start)},{rebuildFn:refreshSceneInstances,preserveBinding:true});
+      }))return;
+    }else{
+      const parent=node&&!ref?node.id:project.bones.find(n=>!n.parent).id;
+      id=await projectController.instantiate(assetId,{parent,at:start});if(!id)return;
+      segmentId=animation().clipTracks?.[id]?.[0]?.id;
+    }
+    revealLocation({nodeId:id,clipId:a.id,time:start,segmentId});
+  }catch(error){toast(error.message,true);}
+});
 function clearTreePresetDrop(){$('treeList').querySelectorAll('[data-bone]').forEach(el=>{el.classList.remove('is-drop-preset','is-drop-invalid');});}
 $('treeList').addEventListener('dragover',event=>{
   if(!event.dataTransfer.types.includes(PROJECT_ASSET_MIME))return;

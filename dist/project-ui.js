@@ -125,7 +125,17 @@ export function createProjectUI(api={}){
         items.push({label:item.kind==='preset'?'实例化到当前场景':'放入当前场景',disabled:!!reason,reason,action:()=>run(api.onInstantiate,item.id)});
       }
       if(!['preset','texture'].includes(item.kind)&&api.onSelectResource)items.push({label:'查看资源',action:()=>api.onSelectResource(item)});
-      if(api.onRename&&item.projectAsset)items.push({label:'重命名…',shortcut:'F2',disabled:!writable(),action:()=>run(api.onRename,{kind:'asset',id:item.id})});
+      if((item.projectAsset||item.kind==='texture')&&api.onLocations)items.push({separator:true},
+        ...(item.projectAsset?[{label:'查看依赖',action:()=>api.onLocations(item.id,'dependencies')}]:[]),
+        {label:'查看引用者',action:()=>api.onLocations(item.id,'users')},
+        {label:'复制资源路径',action:async()=>{
+          try{await doc.defaultView.navigator.clipboard.writeText(item.path);toast('已复制 · '+item.path);}
+          catch{api.showPath?.(item.path);}
+        }});
+      if(item.projectAsset&&api.onLocations)items.push({separator:true});
+      if(api.onRename&&item.projectAsset)items.push({label:api.onLocations?'重命名 / 移动…':'重命名…',shortcut:'F2',disabled:!writable(),action:()=>run(api.onRename,{kind:'asset',id:item.id})});
+      if(item.projectAsset&&api.onDuplicate)items.push({label:'复制场景…',shortcut:'Ctrl D',disabled:!writable(),action:()=>api.onDuplicate(item.id)});
+      if(item.projectAsset&&api.onDelete)items.push({label:'删除场景…',shortcut:'Delete',danger:true,disabled:!writable(),action:()=>api.onDelete(item.id)});
     }else items.push(...newItems());
     menu(items,item?.name||'项目资源',event);
   }
@@ -305,6 +315,10 @@ export function createProjectUI(api={}){
       const delta=event.key==='ArrowDown'?step:event.key==='ArrowUp'?-step:event.key==='ArrowLeft'?-1:1,next=event.key==='Home'?0:event.key==='End'?visible.length-1:Math.max(0,Math.min(visible.length-1,index<0?0:index+delta));if(visible[next])selectItem(visible[next],{focus:true});return;
     }
     const item=findItem(selection);
+    if(item?.projectAsset&&writable()){
+      if(event.key==='Delete'&&api.onDelete){event.preventDefault();api.onDelete(item.id);return;}
+      if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='d'&&api.onDuplicate){event.preventDefault();api.onDuplicate(item.id);return;}
+    }
     if(event.key==='Enter'){event.preventDefault();openItem(item);}
     if(event.key==='F2'&&item&&api.onRename&&writable()){event.preventDefault();if(item.kind==='folder'||item.projectAsset)run(api.onRename,{kind:item.kind==='folder'?'folder':'asset',id:item.id});}
     if(event.key==='Escape'){event.preventDefault();selection='';updateSelection();}
@@ -317,6 +331,6 @@ export function createProjectUI(api={}){
   listen(fileList,'dragend',()=>render(true));
   render(true);
   return {render,showFolder,getFolder:()=>folderId,getSelection:()=>findItem(selection),focusSearch(){search?.focus();},
-    focusAsset(id){const {project,extras}=snapshot(),item=projectAssetItems(project,extras).find(value=>value.id===id);if(!item)return false;showFolder(item.folderId);const current=visible.find(value=>value.key===item.key);if(current)selectItem(current,{focus:true});return !!current;},
+    focusAsset(id){const {project,extras}=snapshot(),item=projectAssetItems(project,extras).find(value=>value.id===id);if(!item)return false;kind='all';showFolder(item.folderId);const current=visible.find(value=>value.key===item.key);if(current)selectItem(current,{focus:true});return !!current;},
     destroy(){destroyed=true;controller.abort();tabsHost?.replaceChildren();resourcesHost?.replaceChildren();tabsHost?.classList.remove('project-document-tabs');resourcesHost?.classList.remove('project-assets');}};
 }

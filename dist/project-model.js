@@ -1,6 +1,6 @@
-import {validateProject} from './engine.js';
+import {getLayerAppearance,validateProject} from './engine.js';
 import {fresh, typeOf, subtree, selectedBranchRoots, isSpatialNode, deleteBranches, branchEditError} from './asset-model.js';
-import {instantiateScene, refreshSceneInstances} from './scene-model.js';
+import {instantiateScene, refreshSceneInstances, relinkSceneInstance} from './scene-model.js';
 import {sceneEditSignature} from './scene-session.js';
 
 export const PROJECT_FORMAT = 'atelier-motion-project';
@@ -231,28 +231,60 @@ function directAssetDependencies(scene) {
     return entry.projectAssetId;
   }))];
 }
-function checkAssetGraph(project, {includeDocuments = false} = {}) {
-  const visited = new Set(), visiting = [];
+// Reuse the same direct edges for cycle checks, navigation and invalidation.
+// Derived library entries can include unused aliases. Refresh these caches as
+// well, but never present them as authored instance links.
+export function projectDependencies(project) {
+  const forward=new Map(), reverse=new Map(), caches=new Map();
+  const documentLinks=new Map(),documentUsers=new Map(),open=new Map();
+  function add(index,key,value){
+    if(!index.has(key))index.set(key,new Set());
+    index.get(key).add(value);
+  }
+  for(const {id,scene} of Object.values(project.assets)){
+    const ids=directAssetDependencies(scene);
+    forward.set(id,ids);
+    for(const source of ids)add(reverse,source,id);
+    for(const entry of Object.values(scene.sceneLibrary||{}))if(entry.projectAssetId)add(caches,entry.projectAssetId,id);
+  }
+  for(const doc of Object.values(project.documents)){
+    if(doc.assetId)open.set(doc.assetId,doc);
+    const ids=new Set();
+    for(const node of localRefs(doc.scene)){
+      const id=doc.scene.sceneLibrary?.[node.sceneInstance.resourceId]?.projectAssetId;
+      if(id&&own(project.assets,id)){ids.add(id);add(documentUsers,id,doc.id);}
+    }
+    documentLinks.set(doc.id,[...ids]);
+  }
+  function affected(changed){
+    const ids=new Set(changed);
+    for(const id of ids)for(const owner of reverse.get(id)||[])ids.add(owner);
+    const rebuild=new Set(ids);
+    for(const id of ids)for(const owner of caches.get(id)||[])rebuild.add(owner);
+    return rebuild;
+  }
+  return {forward,reverse,documentLinks,documentUsers,open,affected};
+}
+function checkAssetGraph(project, {includeDocuments = false, index=projectDependencies(project)} = {}) {
+  const visited = new Map(), visiting = [];
   function visit(id) {
     check(own(project.assets, id), '引用的项目资源已不存在：' + id);
     check(!visiting.includes(id), '预设不能循环引用：' + [...visiting, id].map(key => project.assets[key]?.name || key).join(' → '));
-    if (visited.has(id)) return;
+    if (visited.has(id)) return visited.get(id);
     check(visiting.length < 9, '预设嵌套超过 8 层，请减少引用层级。');
     visiting.push(id);
-    const deps = new Set(directAssetDependencies(project.assets[id].scene));
+    const deps = new Set(index.forward.get(id));
     if (includeDocuments) {
-      const openDoc = getDocumentForAsset(project, id);
-      if (openDoc?.scene) {
-        for (const node of localRefs(openDoc.scene)) {
-          const depId = openDoc.scene.sceneLibrary?.[node.sceneInstance.resourceId]?.projectAssetId;
-          if (depId && own(project.assets, depId)) deps.add(depId);
-        }
-      }
+      const openDoc=index.open.get(id);
+      if(openDoc)for(const depId of index.documentLinks.get(openDoc.id))deps.add(depId);
     }
-    for (const dependency of deps) visit(dependency);
-    visiting.pop(); visited.add(id);
+    let depth=0;
+    for (const dependency of deps) depth=Math.max(depth,1+visit(dependency));
+    check(depth<=8,'预设嵌套超过 8 层，请减少引用层级。');
+    visiting.pop(); visited.set(id,depth);return depth;
   }
   for (const id of Object.keys(project.assets)) visit(id);
+  return visited.keys();
 }
 function checkSourceMappings(project, scene, {allowEmbedded = false} = {}) {
   for (const [id, entry] of Object.entries(scene.sceneLibrary || {})) check(
@@ -263,7 +295,7 @@ function checkSourceMappings(project, scene, {allowEmbedded = false} = {}) {
 /** Resolve the disposable library from authoritative saved project assets.
  * Existing cache entry IDs are never renamed, including duplicate old aliases.
  */
-export function resolveProjectScene(project, scene, {allowEmbedded = false} = {}) {
+export function resolveProjectScene(project, scene, {allowEmbedded = false, fromHistory = false} = {}) {
   requireProject(project);
   if (!object(scene.sceneLibrary) || !Object.keys(scene.sceneLibrary).length) return cleanScene(scene);
   const result = cleanScene(scene), library = result.sceneLibrary, primary = new Map(), completed = new Set(), visiting = [];
@@ -293,20 +325,49 @@ export function resolveProjectScene(project, scene, {allowEmbedded = false} = {}
     return id;
   }
   for (const [id, entry] of Object.entries({...library})) if (own(project.assets, entry.projectAssetId)) ensure(entry.projectAssetId, id);
+  // An old undo entry can predate a resource deletion. Preserve a restored
+  // instance as an embedded draft, without reviving its unused cache aliases.
+  if(fromHistory){
+    const missing=Object.keys(library).filter(id=>library[id].projectAssetId&&!own(project.assets,library[id].projectAssetId));
+    if(missing.length){
+      const keep=new Set(Object.keys(library).filter(id=>!missing.includes(id)));
+      const include=doc=>{for(const node of localRefs(doc))keep.add(node.sceneInstance.resourceId);};
+      include(result);
+      for(const id of keep)if(library[id])include(library[id].scene);
+      for(const id of missing){
+        if(keep.has(id))delete library[id].projectAssetId;
+        else delete library[id];
+      }
+    }
+  }
   refreshSceneInstances(result);
   return sceneChecked(result);
 }
 
-export function refreshProjectReferences(project) {
-  requireProject(project); checkAssetGraph(project);
+export function refreshProjectReferences(project,changed=null) {
+  requireProject(project);
+  const index=projectDependencies(project),order=checkAssetGraph(project,{index});
+  const affected=changed&&index.affected(changed);
   const next = shallowProject(project);
-  // Use the same authoritative snapshot for every cache rebuild.
-  for (const asset of Object.values(project.assets)) if (Object.keys(asset.scene.sceneLibrary || {}).length) next.assets[asset.id] = {...asset, scene:resolveProjectScene(project, asset.scene)};
+  // Resolve children before their parents so a renamed action is also current
+  // inside the parent's definition cached by a third, possibly closed, scene.
+  for (const id of order) {
+    if(affected&&!affected.has(id))continue;
+    const asset=project.assets[id];
+    if(Object.keys(asset.scene.sceneLibrary||{}).length)next.assets[id]={...asset,scene:resolveProjectScene(next,asset.scene)};
+  }
   for (const [id, document] of Object.entries(project.documents)) {
+    if(affected&&!affected.has(document.assetId)&&!Object.values(document.scene.sceneLibrary||{}).some(entry=>affected.has(entry.projectAssetId)))continue;
     const scene = Object.keys(document.scene.sceneLibrary || {}).length ? resolveProjectScene(next, document.scene, {allowEmbedded:true}) : document.scene;
     next.documents[id] = documentRecord(next.assets[document.assetId], scene, document);
   }
   return next;
+}
+
+function refreshChangedAssets(previous,next,id){
+  const changed=new Set([id]);
+  for(const key of Object.keys(next.assets))if(!own(previous.assets,key))changed.add(key);
+  return refreshProjectReferences(next,changed);
 }
 
 export function createProject(scene, {name = '未命名项目', id = uid('project'), assetId, path} = {}) {
@@ -342,7 +403,7 @@ export function addPreset(project, scene, {name, path, assetId = uid('asset'), o
   next.assets[assetId] = {id:assetId, kind:'preset', path:assetPath, name:assetName, revision:1, scene:source};
   source = adoptSources(next, source, assetId);
   next.assets[assetId] = {...next.assets[assetId], scene:source};
-  const synced = refreshProjectReferences(next);
+  const synced = refreshChangedAssets(project,next,assetId);
   return open ? openDocument(synced, assetId) : synced;
 }
 
@@ -377,9 +438,11 @@ export function saveDocument(project, documentId = project?.activeDocumentId, op
     next.documents[documentId] = documentRecord(next.assets[assetId], cleanScene(next.assets[assetId].scene), document);
     return next;
   }
-  const scene = adoptSources(next, cleanScene(document.scene), asset.id); scene.name = asset.name; sceneChecked(scene);
+  // Assigning IDs to embedded sources changes the library fingerprint. Check
+  // the draft before adoption, then rebuild and verify the new cache below.
+  const scene = adoptSources(next, cleanScene(sceneChecked(document.scene)), asset.id); scene.name = asset.name;
   next.assets[asset.id] = {...asset, revision:asset.revision + 1, scene};
-  next = refreshProjectReferences(next);
+  next = refreshChangedAssets(project,next,asset.id);
   next.documents[documentId] = documentRecord(next.assets[asset.id], cleanScene(next.assets[asset.id].scene), document);
   return next;
 }
@@ -422,7 +485,7 @@ export function renameAsset(project, assetId, {name, path} = {}) {
   next.assets[assetId] = {...asset, name:assetName, path:assetPath, revision:asset.revision + 1, scene:syncRootLabel(asset.scene, asset.name, assetName)};
   const document = getDocumentForAsset(next, assetId);
   if (document) next.documents[document.id] = {...document, scene:syncRootLabel(document.scene, asset.name, assetName)};
-  return refreshProjectReferences(next);
+  return refreshProjectReferences(next,[assetId]);
 }
 
 export function renameFolder(project, folderId, path) {
@@ -452,14 +515,136 @@ export function getAssetList(project, {folder, query = ''} = {}) {
     .sort((a, b) => a.path.localeCompare(b.path, 'zh-CN'));
 }
 
-export function instantiateProjectAsset(project, targetDocumentId, sourceAssetId, options = {}) {
+/** Return editor locations, keeping a dirty tab distinct from its saved copy. */
+export function projectAssetLocations(project,assetId,direction='users'){
+  requireAsset(project,assetId);
+  const rows=[],{forward,reverse,documentLinks,documentUsers,open}=projectDependencies(project);
+  const users=direction==='users',paths=new Map([[assetId,[assetId]]]);
+  const draft=open.get(assetId)?.dirty?open.get(assetId):null;
+  // One shortest route per scene avoids a combinatorial number of paths when
+  // many parent scenes share a nested scene. Instances stay separate below.
+  for(const [key,path] of paths){
+    const edges=users?reverse.get(key):key===assetId&&draft?documentLinks.get(draft.id):forward.get(key);
+    for(const next of edges||[])if(!paths.has(next))paths.set(next,[...path,next]);
+  }
+  function locations(scene,owner,doc){
+    if(!users&&!paths.has(owner?.id))return;
+    const base={assetId:owner?.id,documentId:doc?.id,draft:!!doc?.dirty,saved:!doc&&!!open.get(owner?.id)?.dirty,owner:owner?.path||scene.name};
+    for(const root of localRefs(scene)){
+      const ref=root.sceneInstance,source=scene.sceneLibrary?.[ref.resourceId]?.projectAssetId;
+      if(!source||!project.assets[source]||(users&&!paths.has(source)))continue;
+      const route=paths.get(users?source:owner.id);
+      const via=route.slice(1).map(id=>project.assets[id].name);
+      const row={...base,nodeId:root.id,nodeName:root.name,sourceId:source,source:project.assets[source].path,via:users?via.reverse():via};
+      const before=rows.length;
+      for(const clip of scene.animations){
+        const binding=ref.bindings?.[clip.id];
+        const blocks=clip.clipTracks?.[root.id]??(binding?[{start:binding.at,sourceClip:binding.sourceClip}]:[]);
+        for(const block of blocks)rows.push({...row,clipId:clip.id,clipName:clip.name||clip.id,time:block.start,segmentId:block.id,
+          sourceClipName:scene.sceneLibrary[ref.resourceId].scene.animations.find(a=>a.id===block.sourceClip)?.name||block.sourceClip,
+          sourceClip:block.sourceClip,offset:block.offset||0,mode:block.mode||'sync'});
+      }
+      if(rows.length===before)rows.push(row);
+    }
+    if(!users)textureLocations(rows,scene,{...base,via:paths.get(owner.id).slice(1).map(key=>project.assets[key].name)});
+  }
+  const drafts=new Set();
+  for(const id of paths.keys()){
+    const owner=project.assets[id];
+    if(!users&&id===assetId&&draft)locations(draft.scene,owner,draft);
+    else locations(owner.scene,owner,null);
+    if(users)for(const docId of documentUsers.get(id)||[])drafts.add(project.documents[docId]);
+  }
+  for(const doc of drafts)if(doc.dirty)locations(doc.scene,project.assets[doc.assetId],doc);
+  return rows.sort((a,b)=>a.via.length-b.via.length||a.owner.localeCompare(b.owner,'zh-CN')||(a.time||0)-(b.time||0));
+}
+
+function textureLocations(rows,scene,base,src){
+  const matches=new Map();
+  for(const [id,texture] of Object.entries(scene.textures||{})){
+    if(texture.placeholder||texture.instanceOwner||!texture.src||(src&&texture.src!==src))continue;
+    matches.set(id,{row:{...base,textureId:id,source:texture.name||id},uses:[]});
+  }
+  if(!matches.size)return;
+  const layers=new Map();
+  function add(id,layer,clip){
+    const match=matches.get(id);if(!match||!layer)return;
+    match.uses.push({...match.row,nodeId:layer.bone,layerId:layer.id,nodeName:layer.name||layer.id,
+      ...(clip?{clipId:clip.id,clipName:clip.name||clip.id}:{})});
+  }
+  for(const layer of scene.layers){
+    if(layer.instanceOwner)continue;
+    layers.set(layer.id,layer);
+    const ids=new Set([layer.texture,...Object.values(layer.textureOverrides||{})]);
+    if(layer.appearanceLinked!==false){
+      const {catalog}=getLayerAppearance(scene,layer);
+      for(const [key,state] of Object.entries(catalog))if(!layer.textureOverrides?.[key]&&state?.texture)ids.add(state.texture);
+    }
+    for(const id of ids)add(id,layer);
+  }
+  for(const clip of scene.animations)for(const [id,swap] of Object.entries(clip.layerSwaps||{})){
+    if(swap.texture)add(swap.texture,layers.get(id),clip);
+  }
+  for(const {row,uses} of matches.values())if(uses.length)rows.push(...uses);else rows.push(row);
+}
+
+// Project browser textures are deduplicated by image content. A local ID is
+// only meaningful within its owner, so identical IDs alone never match.
+export function projectTextureLocations(project,src){
+  requireProject(project);check(typeof src==='string'&&src,'请选择项目贴图。');
+  const rows=[],dirty=new Set(Object.values(project.documents).filter(d=>d.dirty).map(d=>d.assetId));
+  for(const owner of Object.values(project.assets))textureLocations(rows,owner.scene,{
+    assetId:owner.id,owner:owner.path,saved:dirty.has(owner.id),via:[]},src);
+  for(const doc of Object.values(project.documents))if(doc.dirty)textureLocations(rows,doc.scene,{
+    assetId:doc.assetId,documentId:doc.id,owner:project.assets[doc.assetId]?.path||doc.scene.name,draft:true,via:[]},src);
+  return rows;
+}
+
+export function duplicateProjectAsset(project,id,{name,path,assetId}={}){
+  const asset=requireAsset(project,id),scene=cleanScene(asset.scene);
+  scene.id=uid('preset');
+  const root=scene.bones.find(n=>!n.parent);
+  if(root?.name===asset.name)root.name=name||asset.name+' 副本';
+  return addPreset(project,scene,{assetId,name:name||asset.name+' 副本',path,open:false});
+}
+
+export function removeProjectAsset(project,id){
+  requireAsset(project,id);
+  check(!getDocumentForAsset(project,id),'请先关闭要删除的场景标签。');
+  const users=projectAssetLocations(project,id);
+  check(!users.length,`「${users[0]?.owner}」仍在使用该场景，请先移除引用或重新关联。`);
+  const next=shallowProject(project);
+  delete next.assets[id];
+  // Removing an instance can leave unreferenced library aliases behind. Only
+  // prune those copies when the user explicitly deletes the project asset.
+  function prune(scene){
+    const unused=Object.entries(scene.sceneLibrary||{}).filter(([,entry])=>entry.projectAssetId===id);
+    if(!unused.length)return scene;
+    const copy=cleanScene(scene);
+    for(const [key] of unused)delete copy.sceneLibrary[key];
+    refreshSceneInstances(copy);return copy;
+  }
+  for(const item of Object.values(next.assets)){
+    const scene=prune(item.scene);
+    if(scene!==item.scene)next.assets[item.id]={...item,scene};
+  }
+  for(const doc of Object.values(next.documents)){
+    const scene=prune(doc.scene);
+    if(scene!==doc.scene)next.documents[doc.id]=documentRecord(next.assets[doc.assetId],scene,doc);
+  }
+  return next;
+}
+
+function projectSource(project,targetDocumentId,sourceAssetId){
   const document = requireDocument(project, targetDocumentId), source = requireAsset(project, sourceAssetId);
   check(document.assetId !== sourceAssetId, '预设不能实例化自身，请选择其他预设。');
   const scene = cleanScene(document.scene); scene.sceneLibrary ??= {}; scene.sceneLibraryId ??= uid('library');
   let resourceId = Object.keys(scene.sceneLibrary).find(id => scene.sceneLibrary[id].projectAssetId === sourceAssetId);
   if (!resourceId) { resourceId = fresh(Object.keys(scene.sceneLibrary), 'resource'); scene.sceneLibrary[resourceId] = {projectAssetId:sourceAssetId, name:source.name, revision:source.revision, scene:definition(source.scene)}; }
-  const resolved = resolveProjectScene(project, scene, {allowEmbedded:true});
-  const instanceId = instantiateScene(resolved, resourceId, options);
+  return {document,resourceId,resolved:resolveProjectScene(project,scene,{allowEmbedded:true})};
+}
+function installReference(project,document,resolved,instanceId,resourceId){
+  const targetDocumentId=document.id;
   // A source may already depend on the target through another saved or open preset.
   if (document.assetId) {
     const probe = shallowProject(project);
@@ -468,6 +653,18 @@ export function instantiateProjectAsset(project, targetDocumentId, sourceAssetId
     checkAssetGraph(probe, {includeDocuments:true});
   }
   return {project:updateDocument(project, targetDocumentId, {scene:resolved}), instanceId, resourceId};
+}
+
+export function instantiateProjectAsset(project, targetDocumentId, sourceAssetId, options = {}) {
+  const {document,resourceId,resolved}=projectSource(project,targetDocumentId,sourceAssetId);
+  const instanceId=instantiateScene(resolved,resourceId,{useClipTrack:true,...options});
+  return installReference(project,document,resolved,instanceId,resourceId);
+}
+
+export function relinkProjectAsset(project,targetDocumentId,instanceId,sourceAssetId){
+  const {document,resourceId,resolved}=projectSource(project,targetDocumentId,sourceAssetId);
+  relinkSceneInstance(resolved,instanceId,resourceId);
+  return installReference(project,document,resolved,instanceId,resourceId);
 }
 
 /** Save only: the caller decides whether to replace the original branch.
@@ -522,6 +719,10 @@ export function extractBranchPreset(scene, nodeIds, {name, id = uid('preset'), d
     animation.tracks = Object.fromEntries(Object.entries(animation.tracks || {}).filter(([nodeId]) => retained.has(nodeId)));
     if (animation.effects) animation.effects = Object.fromEntries(Object.entries(animation.effects).filter(([nodeId]) => selected.has(nodeId)));
     if (animation.propertyTracks) animation.propertyTracks = Object.fromEntries(Object.entries(animation.propertyTracks).filter(([nodeId]) => selected.has(nodeId)));
+    if (animation.clipTracks) {
+      animation.clipTracks=Object.fromEntries(Object.entries(animation.clipTracks).filter(([nodeId])=>retained.has(nodeId)));
+      if(!Object.keys(animation.clipTracks).length)delete animation.clipTracks;
+    }
     if (animation.contactConstraints) animation.contactConstraints = animation.contactConstraints.filter(contact => retained.has(contact.bone));
     if (animation.derivedTracks) animation.derivedTracks = animation.derivedTracks.filter(nodeId => retained.has(nodeId));
   }
@@ -587,10 +788,10 @@ export function extractAndReplaceBranch(project, targetDocumentId, nodeIds, {nam
   const working = cleanScene(next.documents[targetDocumentId].scene);
   deleteBranches(working, [single.id]);
   const updatedWithDelete = updateDocument(next, targetDocumentId, {scene:working});
-  const sourceClip = extracted.animations[0];
+  const sourceClip = extracted.animations.find(a=>a.id===clipId)||extracted.animations[0];
   const instantiated = instantiateProjectAsset(updatedWithDelete, targetDocumentId, assetId, {
     parent:origParent, x:origX, y:origY, clipId:clipId || working.animations[0]?.id,
-    sourceClip:sourceClip?.id, at:0, repeat:Boolean(sourceClip?.loop), scale:1
+    sourceClip:sourceClip?.id, at:0, repeat:Boolean(sourceClip?.loop), scale:1,useClipTrack:true
   });
   const finalScene = cleanScene(instantiated.project.documents[targetDocumentId].scene);
   const instanceRoot = finalScene.bones.find(node => node.id === instantiated.instanceId);

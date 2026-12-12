@@ -249,6 +249,12 @@ export function assetDesk(api){
       {label:'复制分支',shortcut:'Ctrl D',disabled:!access.canCopy,reason:access.reason,action:()=>duplicate(id)},
       {label:'删除分支…',shortcut:'Delete',danger:true,disabled:!access.canDelete,reason:access.reason,action:()=>removeDialog(id)}
     ];
+    if((instance||source)&&api.onRevealSource){
+      const root=source?nodeOf(project(),b.instanceOwner):b;
+      const assetId=project().sceneLibrary?.[root?.sceneInstance?.resourceId]?.projectAssetId;
+      if(assetId)items.splice(source?1:2,0,{label:'在资源库中定位',action:()=>api.onRevealSource(assetId)},
+        ...(!source&&api.onRelink?[{label:'重新关联场景…',disabled:!!b.locked,reason:'请先解锁实例。',action:()=>api.onRelink(id)}]:[]));
+    }
     if(extra.length)items.push({separator:true},...extra);
     return contextMenu({...position,label:(nodeClassName(b)||'节点')+' · '+b.name,items});
   }

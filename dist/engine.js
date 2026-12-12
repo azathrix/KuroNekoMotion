@@ -5,11 +5,11 @@
 
 import { remapSkin } from './skin-weights.js';
 import {evaluateEffects,drawEffect,validateEffects,emitterDefaults,trailDefaults} from './fx.js';
-import {assertEditableNode,assertEditableLayer,assertCanRetime,assertCanChangeLoop,isSceneInstance,validateSceneStructure,isSpatialNode,VALID_NODE_KINDS} from './scene-guards.js';
+import {assertEditableNode,assertEditableLayer,assertCanRetime,assertCanChangeLoop,hasLockedTiming,isSceneInstance,validateSceneStructure,isSpatialNode,VALID_NODE_KINDS} from './scene-guards.js';
 import {validateSceneCache} from './scene-cache.js';
 import {EASING_TYPES,validCurve,evaluateEasing} from './easing.js';
 import {validatePropertyAnimations} from './property-animation.js';
-import {validateClipTracks,applyClipTracksToPose,evaluateClipTrackEffects} from './clip-track.js';
+import {validateClipTracks,applyClipTracksToPose,evaluateClipTrackEffects,retimeClipTracks,rebuildTimedInstances} from './clip-track.js';
 import {validateAnimationTransitionMetadata} from './animation-blend.js';
 
 const DEG = Math.PI / 180;
@@ -535,6 +535,7 @@ export function renderCharacter(ctx, project, pose = {}, image = null, opts = {}
 export function applyEdit(project, edit) {
   if (!edit || typeof edit !== 'object') throw new Error('An edit object is required.');
   const out = clone(project);
+  let rebuildTiming=false;
   function perform(e) {
     const type = e.type || e.op;
     if (type === 'batch') { for (const item of e.edits || e.operations || []) perform(item); return; }
@@ -605,9 +606,17 @@ export function applyEdit(project, edit) {
       }
       case 'retime': case 'set_duration': {
         requireAnimation(); const old = animation.duration, duration = clamp(finite(e.duration, old * finite(e.factor, 1)), .05, 120);
-        if(duration!==old)assertCanRetime(out);
+        if(duration!==old){
+          assertCanRetime(out);
+          if(e.scaleKeys!==false&&hasLockedTiming(out,animation))throw Error('动作包含锁定轨道，请先解锁再变速。');
+          if(out.bones.some(isSceneInstance)){
+            if(validateSceneCache(out).length&&!rebuildTiming)throw Error('引用缓存已改变，请先重新同步。');
+            rebuildTiming=true;
+          }
+        }
         const factor = duration / old;
         if (e.scaleKeys !== false) {
+          if(duration!==old&&rebuildTiming)retimeClipTracks(out,animation,t=>t*factor);
           for (const keys of Object.values(animation.tracks)) for (const key of keys) key.time *= factor;
           for (const properties of Object.values(animation.propertyTracks||{})) for (const keys of Object.values(properties)) for (const key of keys) key.time *= factor;
           for (const event of animation.events || []) event.time *= factor;
@@ -626,7 +635,18 @@ export function applyEdit(project, edit) {
       }
       case 'set_asset': out.asset = { ...out.asset, ...(e.asset || e.values || { src: e.src }) }; break;
       case 'rename_animation': requireAnimation(); animation.name = String(e.name || animation.name); break;
-      case 'set_loop': requireAnimation(); if(animation.loop!==Boolean(e.loop))assertCanChangeLoop(out);animation.loop = Boolean(e.loop); break;
+      case 'set_loop': {
+        requireAnimation();
+        if(animation.loop!==Boolean(e.loop)){
+          assertCanChangeLoop(out);
+          if(out.bones.some(isSceneInstance)){
+            if(!rebuildTiming&&validateSceneCache(out).length)throw Error('引用缓存已改变，请先重新同步。');
+            rebuildTiming=true;
+          }
+          animation.loop=Boolean(e.loop);
+        }
+        break;
+      }
       case 'set_event': {
         requireAnimation(); const event = { time: clamp(finite(e.time), 0, animation.duration), name: String(e.name || 'event') };
         const index = (animation.events || []).findIndex(item => item.name === event.name && Math.abs(item.time - (e.oldTime ?? event.time)) < 1e-5);
@@ -674,6 +694,7 @@ export function applyEdit(project, edit) {
     }
   }
   perform(edit);
+  if(rebuildTiming)rebuildTimedInstances(out);
   const errors = validateProject(out);
   if (errors.length) throw new Error(errors.slice(0, 4).join('\n'));
   return out;

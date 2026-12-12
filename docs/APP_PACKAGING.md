@@ -1,10 +1,10 @@
-# PWA 与后续应用打包
+# 网页离线运行与 Windows 便携版
 
 ## 当前交付
 
-0.15 交付可独立运行的静态网页编辑器，以及 `dist/manifest.webmanifest`、`dist/sw.js` 和应用图标。角色、特效与场景共用一棵节点树，以及蒙皮、动作、外观和粒子工具。当前工作区支持停靠窗口、多选、层级拖放、图片绘制顺序、资源批量管理与同尺寸贴图重新导入。先在底部选择动作、点击「编辑动作」，再试摆并按 K 或「记录姿势」写入工程，也可开启自动关键帧。绑定从骨骼检查器进入，图片从附件卡片进入，外观在画布右上角管理。
+0.25.0 提供可独立运行的静态网页编辑器和 Windows x64 便携版。两者共用 `dist/` 下的编辑器。便携版通过 `app://atelier-motion` 载入本地文件，启动后先进入项目管理器。已有项目保存在本机用户数据中，复制 EXE 到另一台电脑时，请另外下载完整项目备份并在目标电脑导入。
 
-**当前没有构建原生安装包。** PWA 配置不代表已有 Windows EXE／MSI、macOS DMG、Android APK／AAB 或 iOS 应用；仓库也没有应用商店签名和自动更新产物。
+本地构建未签名。构建记录与校验值见[本地交接文档](LOCAL_HANDOFF.md)。
 
 ## 1. 浏览器运行
 
@@ -28,7 +28,7 @@ Windows Python Launcher 使用 `py -m http.server 3000 --directory dist`。
 
 支持网页应用安装的浏览器可能提供“安装应用”入口；以目标浏览器实际提示为准。Service Worker 一般需要 HTTPS 或本机 localhost 等安全上下文；`file://` 不属于支持的打开方式。官方说明见 [MDN：Making PWAs installable](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable)。
 
-当前 Service Worker 使用 `atelier-motion-v15` 缓存名，缓存编辑器模块（含资源库、停靠布局、试摆、多选、接地求解、原画拆层、缓动编辑与前后帧叠影）、随附角色与场景素材、三张角色状态图集和 Godot 播放端资源。示例的独立握剑手与互补前臂纹理内嵌在工程中。读取优先尝试网络，失败时回退缓存。只有资源已成功获取、Service Worker 注册与缓存完成后，才能依赖这些缓存离线使用。
+网页的 Service Worker 使用 `atelier-motion-v25` 缓存名，缓存编辑器模块、随附角色与场景素材和 Godot 播放端资源。读取优先尝试网络，失败时回退缓存。只有资源已成功获取、Service Worker 注册与缓存完成后，才能依赖这些缓存离线使用。桌面版直接从应用包读取这些文件。
 
 | 内容 | 离线范围 |
 | --- | --- |
@@ -43,11 +43,18 @@ Windows Python Launcher 使用 `py -m http.server 3000 --directory dist`。
 
 浏览器站点数据可能被清理，缓存不等于跨设备同步或工程备份。正式分发仍应针对目标浏览器检查图标尺寸、安装入口、更新与离线启动；不能仅凭 manifest 宣称所有平台已完成安装认证。
 
-## 3. 后续桌面路线：Tauri
+## 3. Windows x64 便携版
 
-可以把当前 `dist/` 放进 Tauri 容器，由系统 WebView 显示编辑器，原生层负责文件、目录、本地服务和凭据等平台能力。
+在 Windows 上从项目根目录运行以下命令。已有依赖时可跳过 `npm ci`。
 
-这是后续开发路线。当前没有 Tauri 配置、Rust 工程或桌面可执行文件。正式接入还需要目标平台工具链、窗口与权限配置、图标、签名、安装器和实际设备构建测试。
+```powershell
+npm ci
+npm run desktop:build
+```
+
+`desktop/electron/electron-builder.json` 配置 `release/Atelier-Motion-0.25.0-Portable.exe`。已有与锁定版本匹配的 Electron ZIP 时，可将完整路径放入 `$electronZip`，运行 `npm run desktop:build -- "--config.electronDist=$electronZip"`。
+
+`app-builder-lib` 26.18.0 中，`portable.unpackDirName` 设为 `true` 会让 `NsisTarget.js` 省略 `UNPACK_DIR_NAME`，从而让 `portable.nsi` 使用每次启动独有的 `$PLUGINSDIR`。该版本的选项说明与实际条件相反。升级打包依赖后，建议同时运行 `--smoke-launcher` 和 `--smoke-test` 复核两次启动能否各自解压。两种模式均使用隐藏窗口和临时用户数据，可通过 `--smoke-report=<绝对路径>` 分别保存结果。常规启动保留应用单实例行为。
 
 | 模块 | 保持的职责 |
 | --- | --- |
@@ -56,8 +63,6 @@ Windows Python Launcher 使用 `py -m http.server 3000 --directory dist`。
 | AI 控制器 | 请求协议、校验与候选；网络传输可交给适配层 |
 | 原生适配层 | 文件与目录、受控本地服务、平台凭据 |
 | Godot 播放端 | 消费导出数据，不依赖桌面编辑器 |
-
-官方资料：[Tauri 文档](https://v2.tauri.app/start/)。
 
 ## 4. 后续移动端路线：Capacitor
 
@@ -81,10 +86,10 @@ Windows Python Launcher 使用 `py -m http.server 3000 --directory dist`。
 | `request_model()` | 浏览器 fetch，受 CORS 约束 | 原生网络或受控本地服务 |
 | `store_credentials()` | 当前页面会话内存 | 平台凭据存储 |
 
-浏览器、桌面和移动端保持同一数据合同：version 2、`renderMode: "layers"`、唯一 group 根的 `preset.type` 声明。旧单图格式和无根声明的旧文件不再兼容。所有用途的 Godot 包统一使用 `asset.motion.json`；同一个播放器处理骨骼、蒙皮、粒子与换皮。没有为平台分别维护另一套资产模型。
+浏览器与桌面共用 version 2、`renderMode: "layers"` 和单根节点的 `preset.type` 声明。支持导出的 Godot 包统一使用 `asset.motion.json`，同一个播放器处理骨骼、蒙皮、粒子与换皮。
 
 ## 6. 打包与制作能力的关系
 
-0.15 继续完善手工编辑，加入保持与自定义贝塞尔缓动、前后帧叠影和通用粒子参数面板，并保留原画圈选拆层、编辑期两段 IK 接地烘焙、换皮与特效制作能力。粒子模板只初始化参数，发射时段按当前动作记录。AI 接口接入和生成质量留待后续验收，现有实验性入口保留。原生包装不会把远端能力变成离线模型，也不会消除图集错位和关节补绘错误。实时物理、动画混合和材质裂口仍需单独实现。
+桌面版和网页使用相同的导出能力检查。子场景 Clip、粒子与拖尾属性动画、动作部件切换可随可编辑工程保存。当前 Godot 播放器尚未接入这些功能，详情见[使用指南](USER_GUIDE.md)。
 
 优先检查一套分层角色在编辑器、便携源工程、部件导出和 Godot 播放端之间的一致性，再扩展原生分发。桌面或手机安装包改变运行与文件访问方式，不替代素材质量和动作检查。

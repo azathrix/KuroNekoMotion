@@ -3,9 +3,9 @@ import {nodeOf,newAsset} from './asset-model.js';
 import {transparent} from './sigil.js';
 import {slashDemo} from './fx-presets.js';
 import {importProjectFile,loadSceneNavigation,saveSourceDraft,loadSourceDraft,deleteSourceDraft,prepareWorkspace} from './io.js';
-import {addSceneResource,instantiateScene,updateSceneResource,setSceneBinding,makeSceneLocal,deleteSceneInstance,duplicateSceneInstance,openSceneResource,refreshSceneInstances} from './scene-model.js';
+import {addSceneResource,instantiateScene,updateSceneResource,setSceneBinding,setSceneAppearance,localClipLosses,makeSceneLocal,deleteSceneInstance,duplicateSceneInstance,openSceneResource,refreshSceneInstances} from './scene-model.js';
 import {sceneEditSignature,isActiveSource,sourceEditStatus,validateSourceDraft} from './scene-session.js';
-import {getClipTrackSegments,resolveSourceClip,removeClipTrackSegment,upgradeBindingToClipTrack} from './clip-track.js';
+import {getClipTrackSegments,resolveSourceClip,removeClipTrackSegment,upgradeBindingToClipTrack,defaultSourceClip} from './clip-track.js';
 const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const option=(id,label,current)=>`<option value="${esc(id)}" ${id===current?'selected':''}>${esc(label)}</option>`;
 const num=(id,label,value)=>`<label class="field"><span>${label}</span><input id="sc-${id}" aria-label="${label}" class="input" type="number" step="any" value="${Number(value.toFixed(4))}"></label>`;
@@ -60,9 +60,18 @@ export function createSceneDesk(api){
     const initialContext=captureContext(),initialTime=state.time,initialStage=state.stage;
     const a=animation(),b=instanceId?nodeOf(p,instanceId):null,prev=b?.sceneInstance?.bindings?.[a.id];
     const current=nodeOf(p,state.selected)||p.bones[0],parent=b?.parent||(current.instanceOwner?current.instanceOwner:current.id),base=nodeOf(p,parent)||p.bones[0];
-    const clip=prev?.sourceClip||r.scene.animations[0]?.id,at=prev?.at??(state.time>=a.duration?0:state.time),repeat=prev?.repeat??!!r.scene.animations[0]?.loop;
+    const initial=defaultSourceClip(r.scene,a);
+    const clip=prev?.sourceClip||initial?.id,at=prev?.at??(state.time>=a.duration?0:state.time),repeat=prev?.repeat??!!initial?.loop;
     const catalog=r.scene.appearances||{normal:{name:'常态'}},sourceAppearance=r.scene.appearance||'normal';
     const appearanceChoices=[['','跟随源预设 · '+(catalog[sourceAppearance]?.name||sourceAppearance)],...Object.entries(catalog).map(([id,value])=>[id,value.name||id])];
+    if(b&&!prev){
+      show('实例外观',pick('appearance','外观',appearanceChoices,b.sceneInstance.appearance??'')+
+        '<p class="help-text">在时间轴或检查器中编辑此实例的 Clip 片段。</p>',async host=>{
+        const next=structuredClone(p);
+        setSceneAppearance(next,b.id,field('appearance').value||null);
+        await loadChange(next,'修改实例外观',initialContext,host,b.id,initialTime,initialStage);
+      },'应用设置');return;
+    }
     const host=show(b?'预设实例设置':'实例化预设',`<div class="sc-instance-source">${icon('link',23)}<span><strong>${esc(r.name)}</strong><small>源版本 ${r.revision} · 当前动作 ${esc(a.name)}</small></span></div>
       ${b?'':pick('parent','父节点',p.bones.filter(n=>!n.instanceOwner).map(n=>[n.id,n.name]),parent)}
       ${pick('appearance','外观',appearanceChoices,b?.sceneInstance.appearance??'')}
@@ -76,7 +85,7 @@ export function createSceneDesk(api){
           const instance=nodeOf(next,b.id).sceneInstance;
           if(field('appearance').value)instance.appearance=field('appearance').value;else delete instance.appearance;
           setSceneBinding(next,b.id,a.id,field('enable').checked?{sourceClip:field('clip').value,at:field('at').valueAsNumber,repeat:field('repeat').checked}:null);
-        }else id=instantiateScene(next,resourceId,{parent:field('parent').value,clipId:a.id,sourceClip:field('clip').value,at:field('at').valueAsNumber,repeat:field('repeat').checked,x:field('x').valueAsNumber,y:field('y').valueAsNumber,scale:field('scale').valueAsNumber/100,appearance:field('appearance').value||undefined});
+        }else id=instantiateScene(next,resourceId,{useClipTrack:true,parent:field('parent').value,clipId:a.id,sourceClip:field('clip').value,at:field('at').valueAsNumber,repeat:field('repeat').checked,x:field('x').valueAsNumber,y:field('y').valueAsNumber,scale:field('scale').valueAsNumber/100,appearance:field('appearance').value||undefined});
         await loadChange(next,b?'修改实例设置':'实例化预设',context,host,id,b?initialTime:Math.min(a.duration,field('at').valueAsNumber+.52),b?initialStage:undefined);
       },b?'应用设置':'创建实例');
     if(!b)field('parent').onchange=()=>{const n=nodeOf(p,field('parent').value);field('x').value=n.x;field('y').value=n.y;};
@@ -114,7 +123,7 @@ export function createSceneDesk(api){
         :'<p class="help-text">当前父动作尚未编排此子场景的 Clip 片段。</p>'}
     </div>`;
     return `<section class="panel-section sc-instance-panel"><div class="sc-panel-heading">${icon('link',16)}<h3>预设实例</h3><span class="badge">版本 ${r.revision}</span></div><p class="sc-source-name">${esc(r.name)}</p>${projectAsset?.path?`<p class="sc-source-path">${esc(projectAsset.path)}</p>`:''}<div class="sc-override-list">${overrideChips}</div><p class="help-text">外观 ${esc(appearanceName)}</p>${clipBlock}
-      <div class="sc-instance-buttons">${btn('binding','设置外观与动作','play')+btn('open-source','编辑源预设','settings')+(api.openProjectSource?'':btn('replace-source','从文件更新源预设','upload'))+btn('duplicate','复制实例','copy')+btn('local','转为本地','layers')+btn('delete','删除实例','trash')}</div><p class="help-text">${instances(b.sceneInstance.resourceId).length} 个实例共享源预设。${api.openProjectSource?'源预设在标签页中保存后，引用自动更新并保留实例覆盖。':''}转为本地后可单独编辑子节点。</p></section>`;
+      <div class="sc-instance-buttons">${btn('binding',binding?'设置外观与动作':'设置外观','play')+btn('open-source','编辑源预设','settings')+(api.openProjectSource?'':btn('replace-source','从文件更新源预设','upload'))+btn('duplicate','复制实例','copy')+btn('local','转为本地','layers')+btn('delete','删除实例','trash')}</div><p class="help-text">${instances(b.sceneInstance.resourceId).length} 个实例共享源预设。${api.openProjectSource?'源预设在标签页中保存后，引用自动更新并保留实例覆盖。':''}转为本地后可单独编辑子节点。</p></section>`;
   }
   function bindPanel(host,b){
     const root=owner(b);if(!root)return;
@@ -139,7 +148,12 @@ export function createSceneDesk(api){
       try{const nid=duplicateSceneInstance(next,id);if(api.openProjectSource){if(!await recordNew(next,op,host,'复制预设实例'))return;}else await replaceProject(next,'复制预设实例',op);state.animation=clip;state.time=time;focus(nid);}
       catch(error){toast(error.message,true);}
     };
-    field('local').onclick=()=>{if(commit('预设实例转为本地节点',p=>makeSceneLocal(p,id))){focus(id);toast('引用已解除，节点现在可独立编辑。');}};
+    field('local').onclick=()=>{
+      const convert=()=>{if(commit('预设实例转为本地节点',p=>makeSceneLocal(p,id))){closeDialog();focus(id);toast('引用已解除，节点现在可独立编辑。');}};
+      const affected=localClipLosses(project(),id);
+      if(!affected.length)return convert();
+      show('转为本地节点',`<p>解除关联后，以下动作中的子场景事件、嵌套 Clip 或自定义片段编排将无法保留。</p><p class="help-text">${affected.map(esc).join('、')}</p>`,convert,'解除关联');
+    };
     field('delete').onclick=()=>{const parent=root.parent;if(commit('删除预设实例',p=>deleteSceneInstance(p,id)))focus(parent);};
   }
   function replaceSource(rid){

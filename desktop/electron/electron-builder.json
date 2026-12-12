@@ -25,6 +25,7 @@
     "artifactName": "Atelier-Motion-${version}-Portable.exe"
   },
   "portable": {
+    "unpackDirName": true,
     "artifactName": "Atelier-Motion-${version}-Portable.exe"
   }
 }

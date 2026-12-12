@@ -34,11 +34,15 @@ export function assertEditableLayer(project,layerOrId){
   return layer;
 }
 
+export function hasLockedTiming(project,clip){
+  return project.bones.some(n=>n.locked&&!n.instanceOwner&&(clip.tracks[n.id]?.length||clip.effects?.[n.id]?.length||
+    Object.values(clip.propertyTracks?.[n.id]||{}).some(keys=>keys.length)||clip.clipTracks?.[n.id]?.length||n.sceneInstance?.bindings?.[clip.id]));
+}
 export function assertCanRetime(project){
-  if(project.bones?.some(isSceneInstance))throw Error('当前预设含引用实例，暂不支持整体或区间变速。请打开源预设调整动作，或先解除引用；实例根节点的关键帧仍可编辑。');
+  if(project.bones?.some(n=>isSceneInstance(n)&&!n.sceneInstance.cache?.nodeMap))throw Error('实例缺少源节点映射，暂不支持整体或区间变速。请重新同步实例。');
 }
 export function assertCanChangeLoop(project){
-  if(project.bones?.some(isSceneInstance))throw Error('当前预设含引用实例，切换循环需要重新编译引用动作。请先解除引用，或保留当前循环设置。');
+  if(project.bones?.some(n=>isSceneInstance(n)&&!n.sceneInstance.cache?.nodeMap))throw Error('实例缺少源节点映射，切换循环需要重新编译引用动作。请重新同步实例。');
 }
 
 // This validates ownership and resource links only. Scene-model owns compiling

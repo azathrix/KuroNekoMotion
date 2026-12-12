@@ -359,7 +359,9 @@ test('project asset instantiation chooses the source clip defaults and source sa
   const hero = await app.controller.add(source); await app.controller.open(room);
   const instance = await app.controller.instantiate(hero,{parent:'root',x:81,y:125,appearance:'damaged',scale:.7}); assert.ok(instance);
   const root = app.scene().bones.find(node => node.id === instance), resourceId = root.sceneInstance.resourceId;
-  assert.deepEqual(root.sceneInstance.bindings.idle,{sourceClip:'strike',repeat:false,at:0}); assert.equal(app.changes.length, 1);
+  assert.deepEqual(root.sceneInstance.bindings,{});
+  const [segment]=app.scene().animations[0].clipTracks[instance];
+  assert.deepEqual([segment.sourceClip,segment.loop,segment.start,segment.mode],['strike',false,0,'sync']);assert.equal(app.changes.length, 1);
   await app.controller.save(); await app.controller.openSource(resourceId); assert.equal(app.controller.getActiveId(), hero);
   app.edit(value => { value.layers[0].width = 64; }); assert.equal(await app.controller.save(), true);
   await app.controller.open(room);

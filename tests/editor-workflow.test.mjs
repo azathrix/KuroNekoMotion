@@ -116,18 +116,19 @@ function uiHarness(t){
     html:()=>modalHtml,title:()=>modalTitle,closed:()=>closed,menu:()=>menu};
 }
 
-test('linked-scene ranges explain restrictions up front while range selection and local looping still work',t=>{
+test('linked-scene range controls distinguish sync and independent clips and keep preview non-destructive',t=>{
   const ui=uiHarness(t),before=structuredClone(ui.project);
   ui.control('editRange').onclick();
-  assert.match(ui.html(),/当前场景包含引用实例/);
-  assert.match(ui.html(),/循环预览/);
-  for(const id of ['rangeLen','rangeRate','applySpan'])assert.equal(ui.control(id).disabled,true,id);
+  assert.match(ui.html(),/同步片段.*独立片段/);
+  assert.match(ui.html(),/循环选区/);
+  for(const id of ['rangeLen','rangeRate'])assert.equal(ui.control(id).disabled,false,id);
   const set=(id,value)=>{ui.control(id).value=String(value);ui.control(id).oninput();};
   set('rangeStart',.25);set('rangeEnd',1.5);
   assert.equal(ui.control('setSpan').disabled,false);
   assert.equal(ui.control('applySpan').disabled,true);
   ui.control('rangeLen').value='.5';ui.control('rangeLen').oninput();
-  ui.control('applySpan').onclick();assert.equal(ui.writes.length,0,'disabled apply cannot dispatch a retime');
+  assert.equal(ui.control('applySpan').disabled,false);
+  assert.equal(ui.writes.length,0,'previewing the new duration must not edit the scene');
   ui.control('setSpan').onclick();
   assert.deepEqual(ui.timeline.selection(),{boneIds:[],active:true,start:.25,end:1.5});
   assert.deepEqual(ui.timeline.playRange(),{start:.25,end:1.5},'setting a range automatically enables range looping');
@@ -136,8 +137,7 @@ test('linked-scene ranges explain restrictions up front while range selection an
   assert.deepEqual(ui.timeline.playRange(),{start:.25,end:1.5},'a display filter must preserve the time selection');
   assert.match(ui.control('timelineTracks').innerHTML,/引用子轨道只读/);
   assert.deepEqual(ui.project,before);
-  ui.control('editRange').onclick();ui.control('rangeSource0').onclick();
-  assert.deepEqual(ui.sourceCalls,['hero']);
+  ui.control('editRange').onclick();assert.equal(ui.control('rangeRate').disabled,false);
 });
 
 test('node menu routes a reference child to source editing and keeps ordinary copy/delete out',t=>{

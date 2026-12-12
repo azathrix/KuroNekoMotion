@@ -92,11 +92,11 @@ test('v22 acceptance: Hero attack references gold_slash:slash_small & sparks wit
   workspace = addPreset(workspace, createSparksScene(), {assetId: 'sparks_asset', path: '特效/sparks.atelier.json', open: false});
 
   const heroDocId = workspace.activeDocumentId;
-  const slashAdded = instantiateProjectAsset(workspace, heroDocId, 'slash_asset', {parent: 'arm_r', x: 310, y: 256});
+  const slashAdded = instantiateProjectAsset(workspace, heroDocId, 'slash_asset', {parent: 'arm_r', x: 310, y: 256, useClipTrack: false});
   workspace = slashAdded.project;
   const slashInstId = slashAdded.instanceId;
 
-  const sparksAdded = instantiateProjectAsset(workspace, heroDocId, 'sparks_asset', {parent: 'arm_r', x: 320, y: 256});
+  const sparksAdded = instantiateProjectAsset(workspace, heroDocId, 'sparks_asset', {parent: 'arm_r', x: 320, y: 256, useClipTrack: false});
   workspace = sparksAdded.project;
   const sparksInstId = sparksAdded.instanceId;
 
