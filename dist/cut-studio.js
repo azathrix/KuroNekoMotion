@@ -1,6 +1,7 @@
 import {rasterLayer,splitLayerByMask} from './source-layers.js';
 import {icon} from './icons.js';
 import {flood,maskBounds,edge,segmentStroke,polygonMask,parsePart,partMessages} from './mask-tools.js';
+import {listRigParentNodes} from './skin-tools.js';
 const $=s=>document.getElementById(s), esc=s=>String(s??'').replace(/[&<>"']/g,k=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[k]));
 const cap=(x,a,b)=>Math.min(b,Math.max(a,x));
 const button=(id,ico,text,title=text)=>`<button type="button" id="${id}" class="mc-btn" aria-label="${esc(title)}" title="${esc(title)}">${ico?icon(ico,16):''}${text}</button>`;
@@ -21,7 +22,8 @@ export function openCutStudio({project,layerId,textureImages,modal,closeDialog,t
   if(n>20000000)throw Error('精细拆层每次最多处理 2000 万像素，请先用圈选缩小范围。');
   const pixels=base.getContext('2d').getImageData(0,0,w,h).data;
   const detail=tools.map(([id,ico,label,hint])=>button('mc-'+id,ico,label,label+' · '+hint)).join('');
-  const parents=project.bones.map(b=>`<option value="${esc(b.id)}" ${b.id===source.bone?'selected':''}>${esc(b.name)}</option>`).join('');
+  const parentCandidates=listRigParentNodes(project,{ownerId:source.bone});
+  const parents=parentCandidates.map(b=>`<option value="${esc(b.id)}" ${b.id===source.bone?'selected':''}>${esc(b.name)}</option>`).join('');
   modal('精细拆层',`<div class="mc-main" id="mcMain"><div class="mc-left">
   <div class="mc-toolbar">${detail}</div>
   <div class="mc-settings"><div id="mc-modes">${button('mc-replace','','替换')}${button('mc-add','','加选')}${button('mc-sub','','减选')}</div>
@@ -233,6 +235,7 @@ export function openCutStudio({project,layerId,textureImages,modal,closeDialog,t
     else mask=edge(mask,w,h,name==='grow');sync();
   };
   dialog.addEventListener('keydown',e=>{
+    if(e.key==='Escape'&&drag){e.preventDefault();e.stopPropagation();stage.onpointercancel();return;}
     if(e.key==='Escape'&&polygon){e.preventDefault();e.stopPropagation();cancelPolygon();return;}
     if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;
     const key=e.key.toLowerCase(),mod=e.ctrlKey||e.metaKey;

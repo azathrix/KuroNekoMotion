@@ -256,6 +256,7 @@ export function openEdgeRepair({project,layerId,textureImages,modal,closeDialog,
   get('undo').onclick=()=>history(false);get('redo').onclick=()=>history(true);
   get('clear').onclick=()=>{if(!drag){strokes.push({clear:true});future.length=0;replay();}};
   root.addEventListener('keydown',e=>{
+    if(e.key==='Escape'&&drag){e.preventDefault();e.stopPropagation();drag=null;replay();return;}
     if((e.ctrlKey||e.metaKey)&&['z','y'].includes(e.key.toLowerCase())){
       e.preventDefault();history(e.shiftKey||e.key.toLowerCase()==='y');
     }
@@ -313,7 +314,10 @@ export function openEdgeRepair({project,layerId,textureImages,modal,closeDialog,
     if(s&&e.type!=='pointercancel'){strokes.push(s);future.length=0;}
     replay();
   };
-  get('cancel').onclick=closeDialog;
+  get('cancel').onclick=()=>{
+    if(strokes.length&&typeof window!=='undefined'&&window.confirm&&!window.confirm('当前有未应用的补绘草稿，确定放弃并关闭吗？'))return;
+    closeDialog();
+  };
   get('apply').onclick=async()=>{
     if(busy||drag||!count)return;
     busy=true;status();

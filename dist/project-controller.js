@@ -281,12 +281,14 @@ export function createProjectController(api){
   }
   async function closeNow(id,discard=false){
     capture();const closingActive=id===active();project=closeDocument(project,id,{discard});
+    api.onDocumentClosed?.(id);
     ensureOpenDocument();
     if(!closingActive){render();}else await install(active());
     await persist();return true;
   }
   async function close(id=active()){
     capture();const doc=project?.documents[id];if(!doc)return true;
+    if(api.beforeCloseDocument&&!(await api.beforeCloseDocument(id)))return false;
     if(!doc.dirty)return perform(()=>closeNow(id));
     return new Promise(resolve=>{
       api.modal('保存对“'+doc.scene.name+'”的修改？','<p class="help-text">'+(doc.assetId?'保存会更新项目里的场景及其引用。放弃只撤销这个标签页尚未保存的修改。':'首次保存会选择名称与目录，再创建场景资源。放弃会关闭草稿，不留下资源。')+'</p>',
@@ -397,7 +399,9 @@ export function createProjectController(api){
     if(doc.assetId)return rename({kind:'asset',id:doc.assetId});
     prompt('重命名未保存场景',{name:doc.scene.name,label:'应用',includeFolder:false,description:'只修改草稿名称；首次保存时再选择资源目录。'},name=>perform(async()=>{
       capture();const document=project.documents[id];if(!document)throw Error('这个文档已经关闭。');
-      project=updateDocument(project,id,{scene:{...document.scene,name}});
+      const oldName=document.scene.name;
+      const nextBones=(document.scene.bones||[]).map(b=>(!b.parent&&b.name===oldName)?{...b,name}:b);
+      project=updateDocument(project,id,{scene:{...document.scene,name,bones:nextBones}});
       if(id===active())await install(id,{preserveView:true});await persist();render();return true;
     }));
   }

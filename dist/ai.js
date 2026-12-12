@@ -161,7 +161,7 @@ function endpoint(baseUrl) {
   return url.href;
 }
 
-export function createAIController({getProject, getAnimationId, getSelectedBone, getTimelineSelection, applyEdits, toast = () => {}, markDirty = () => {}}) {
+export function createAIController({getProject, getAnimationId, getSelectedBone, getTimelineSelection, applyEdits, toast = () => {}, markDirty = () => {}, onOpenSettings = null}) {
   // Credentials deliberately exist only in this closure. Never serialize them.
   let connection = {baseUrl:'https://api.openai.com/v1', model:'', apiKey:'', configured:false, verified:false};
   let panel = null, previewFrame = 0, lastPreviewAt = 0, previewTime = 0, previewPlaying = false;
@@ -308,23 +308,24 @@ export function createAIController({getProject, getAnimationId, getSelectedBone,
       <div class="ai-scope-info" aria-live="polite"><span>${escape(info)}</span>${detail}</div></section>`;
   }
 
-  function renderHTML() {
+  function renderHTML({includeInlineSettings = true} = {}) {
     const bone = currentBone(), animation = currentAnimation();
     const promptExample = bone?.kind==='emitter'?'减少一半发射数量，让火星飞得更快，末端变成暗红色。':bone?.kind==='trail'?'让刀光更窄一些，拖尾持续 0.18 秒，只在出手时出现。':{character:'挥剑前先蓄力，出手更快，收势时头发再轻轻摆动。',scene:'让前景树枝轻轻摆动，远处的光斑缓慢淡入淡出。',effect:'让选中的刀光先放大，再快速淡出，保持挂点位置。',generic:'让选中节点缓慢摆动，并在动作结束时回到起始位置。'}[typeOf(getProject())];
-    return `<div data-ai-controller>
-      <section class="ai-intro"><div class="ai-orb">${icon('sparkles')}</div><h2>让动作，<br>更接近你的想象。</h2><p>描述摆动、缩放与渐隐节奏，<br>在资产节点上继续创作。</p><div class="row between" style="margin-top:15px"><span data-ai-connection-state class="badge ${connection.verified ? 'sage' : ''}">${connection.verified ? '模型连接可用' : hasConnection() ? '接口已配置' : '尚未连接模型'}</span><button type="button" class="btn ghost small" data-ai-connection>连接设置</button></div></section>
-      <details data-ai-connection-details ${settingsOpen ? 'open' : ''} class="panel-section" style="padding-top:0"><summary class="muted" style="font-size:12px;cursor:pointer">模型连接</summary><div style="padding-top:12px">${settingsHTML()}</div></details>
+    return `<div data-ai-controller data-ai-inline-settings="${includeInlineSettings ? 'true' : 'false'}">
+      <section class="ai-intro"><div class="ai-orb">${icon('sparkles')}</div><h2>让动作，<br>更接近你的想象。</h2><p>描述摆动、缩放与渐隐节奏，<br>在场景节点上继续创作。</p><div class="row between" style="margin-top:15px"><span data-ai-connection-state class="badge ${connection.verified ? 'sage' : ''}">${connection.verified ? '模型连接可用' : hasConnection() ? '接口已配置' : '尚未连接模型'}</span><button type="button" class="btn ghost small" data-ai-connection>${includeInlineSettings ? '连接设置' : 'AI 设置…'}</button></div></section>
+      ${includeInlineSettings ? `<details data-ai-connection-details ${settingsOpen ? 'open' : ''} class="panel-section" style="padding-top:0"><summary class="muted" style="font-size:12px;cursor:pointer">模型连接</summary><div style="padding-top:12px">${settingsHTML()}</div></details>` : ''}
       ${scopeHTML(bone,animation)}
       <div class="prompt-box" style="margin-top:16px"><textarea class="prompt-input" name="ai-prompt" maxlength="3000" placeholder="${escape(promptExample)}" aria-label="动作修改要求">${escape(state.prompt)}</textarea><div class="row"><span class="shortcut">Ctrl / ⌘ Enter</span><button type="button" class="btn primary" data-ai-generate ${state.busy || !hasConnection() || !state.prompt.trim() ? 'disabled' : ''}>${state.busy ? '正在生成…' : '生成候选'}</button></div>${state.busy ? '<button type="button" class="btn ghost small" data-ai-cancel style="margin-top:7px">取消请求</button>' : ''}</div>
       <div class="ai-visual-choice"><label><input type="checkbox" data-ai-visual ${state.attachVisual ? 'checked' : ''}>附带动作画面与参考图</label><small>勾选后向所选接口发送当前动作的姿势对照、前 2 张参考图，需要模型支持图片输入。</small></div>
       ${state.error ? `<div role="alert" class="ai-message" style="margin:0 18px 16px;border-color:#744c43;color:#edbcad">${escape(state.error)}</div>` : ''}
       ${candidateHTML()}
-      <section class="panel-section"><h3 class="section-title">快捷调整 <span class="badge">本地 · 无需 AI</span></h3><button type="button" class="recipe-card" data-ai-recipe="sway"><strong>添加轻柔摆动</strong><small>在当前范围加入 5 个柔和关键帧</small></button><button type="button" class="recipe-card" data-ai-recipe="amplify"><strong>动作幅度增加 20%</strong><small>保留节奏，放大旋转和位移</small></button><button type="button" class="recipe-card" data-ai-recipe="settle"><strong>让收势回到起式</strong><small>最后一段渐缓，回到动作首帧</small></button><p class="muted" style="font-size:11px;line-height:1.8">快捷调整使用确定的本地计算。模型助手可调整关键帧、事件，以及已有粒子和拖尾的参数与发射时段。拆图与补画使用素材工作流。</p></section>
+      <section class="panel-section"><h3 class="section-title">快捷调整 <span class="badge">本地 · 无需 AI</span></h3><button type="button" class="recipe-card" data-ai-recipe="sway"><strong>添加轻柔摆动</strong><small>在当前范围加入 5 个柔和关键帧</small></button><button type="button" class="recipe-card" data-ai-recipe="amplify"><strong>动作幅度增加 20%</strong><small>保留节奏，放大旋转和位移</small></button><button type="button" class="recipe-card" data-ai-recipe="settle"><strong>让收势回到起式</strong><small>最后一段渐缓，回到动作首帧</small></button><p class="muted" style="font-size:11px;line-height:1.8">快捷调整使用确定的本地计算。模型助手可调整关键帧、事件，以及已有粒子和拖尾的参数与发射时段。</p></section>
     </div>`;
   }
 
   function refresh(replace = true) {
     if (!panel?.isConnected) return;
+    const inlineMode = panel.dataset?.aiInlineSettings !== 'false';
     if (!replace) {
       const generate = panel.querySelector('[data-ai-generate]');
       if (generate) generate.disabled = state.busy || !hasConnection() || !state.prompt.trim();
@@ -335,7 +336,7 @@ export function createAIController({getProject, getAnimationId, getSelectedBone,
     const host = panel.parentElement;
     if (!host) return;
     const scroll = host.scrollTop;
-    panel.outerHTML = renderHTML(); bind(host); host.scrollTop = scroll;
+    panel.outerHTML = renderHTML({includeInlineSettings: inlineMode}); bind(host); host.scrollTop = scroll;
   }
 
   function acceptProposal(before, animationId, scope, selectedBone, proposal, source, selection=null) {
@@ -518,8 +519,14 @@ set_duration is forbidden if locked nodes have tracks or effect windows. At most
     panel.querySelector('[data-ai-generate]').onclick=generate;
     panel.querySelector('[data-ai-visual]').onchange=event=>{state.attachVisual=event.target.checked;};
     panel.querySelector('[data-ai-cancel]')?.addEventListener('click',()=>activeRequest?.abort());
-    panel.querySelector('[data-ai-connection]').onclick=()=>{settingsOpen=!settingsOpen;const details=panel.querySelector('[data-ai-connection-details]');details.open=settingsOpen;};
-    panel.querySelector('[data-ai-connection-details]').ontoggle=event=>{settingsOpen=event.currentTarget.open;};
+    const connBtn=panel.querySelector('[data-ai-connection]'),connDetails=panel.querySelector('[data-ai-connection-details]');
+    if(connBtn){
+      connBtn.onclick=()=>{
+        if(!connDetails&&onOpenSettings){onOpenSettings();return;}
+        if(connDetails){settingsOpen=!settingsOpen;connDetails.open=settingsOpen;}
+      };
+    }
+    if(connDetails)connDetails.ontoggle=event=>{settingsOpen=event.currentTarget.open;};
     panel.querySelectorAll('[data-ai-scope]').forEach(button=>button.onclick=()=>{state.scope=button.dataset.aiScope;state.error='';refresh();});
     panel.querySelectorAll('[data-ai-recipe]').forEach(button=>button.onclick=()=>localRecipe(button.dataset.aiRecipe));
     panel.querySelector('[data-ai-discard]')?.addEventListener('click',()=>{state.candidate=null;previewPlaying=false;refresh();});

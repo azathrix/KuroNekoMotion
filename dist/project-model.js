@@ -412,12 +412,16 @@ export function createFolder(project, path) {
 
 export function renameAsset(project, assetId, {name, path} = {}) {
   const asset = requireAsset(project, assetId), next = shallowProject(project), assetName = named(name, asset.name);
+  const syncRootLabel = (scene, prevName, nextName) => {
+    const bones = (scene.bones || []).map(b => (!b.parent && b.name === prevName) ? {...b, name: nextName} : b);
+    return {...scene, name: nextName, bones};
+  };
   let assetPath = path;
   if (assetPath === undefined) assetPath = name === undefined ? asset.path : (parentPath(asset.path) ? parentPath(asset.path) + '/' : '') + defaultPath(assetName);
   assetPath = availablePath(next, assetPath, assetId);
-  next.assets[assetId] = {...asset, name:assetName, path:assetPath, revision:asset.revision + 1, scene:{...asset.scene, name:assetName}};
+  next.assets[assetId] = {...asset, name:assetName, path:assetPath, revision:asset.revision + 1, scene:syncRootLabel(asset.scene, asset.name, assetName)};
   const document = getDocumentForAsset(next, assetId);
-  if (document) next.documents[document.id] = {...document, scene:{...document.scene, name:assetName}};
+  if (document) next.documents[document.id] = {...document, scene:syncRootLabel(document.scene, asset.name, assetName)};
   return refreshProjectReferences(next);
 }
 

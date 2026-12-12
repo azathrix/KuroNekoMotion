@@ -1,6 +1,41 @@
 import {gradientSkin,makeSkin} from './skin-weights.js';
 import {samplePose,getLayerTriangles,getLayerVertices,getLayerMatrix} from './engine.js';
-import {isSpatialNode} from './scene-guards.js';
+import {isSpatialNode,isInstanceChild} from './scene-guards.js';
+
+/**
+ * Check whether a node is an explicitly compatible bone / deformation controller.
+ * Bone pickers exclude non-spatial Node, particle/trail emitters, read-only linked
+ * descendants, and arbitrary unrelated image/socket nodes.
+ */
+export function isBoneControllerNode(node,{ownerId=null,extraIds=null}={}){
+  if(!node||!isSpatialNode(node)||isInstanceChild(node))return false;
+  const kind=node.kind||'bone';
+  if(kind==='emitter'||kind==='trail')return false;
+  if(kind==='bone'||kind==='group')return true;
+  if(ownerId&&node.id===ownerId)return true;
+  if(extraIds&&extraIds.has(node.id))return true;
+  return false;
+}
+
+/** List compatible influence bones/controllers for a skinned sprite layer. */
+export function listSkinInfluenceNodes(project,layer=null){
+  const extraIds=new Set();
+  for(const vertex of layer?.skin?.weights||[])for(const entry of vertex||[])if(entry?.bone)extraIds.add(entry.bone);
+  const ownerId=layer?.bone||null;
+  return (project?.bones||[]).filter(node=>isBoneControllerNode(node,{ownerId,extraIds}));
+}
+
+/** List valid parent nodes for rig / cut-out bone parenting (no particles/trails or arbitrary unrelated sprites). */
+export function listRigParentNodes(project,{excludeIds=null,ownerId=null}={}){
+  const blocked=excludeIds instanceof Set?excludeIds:new Set(excludeIds||[]);
+  return (project?.bones||[]).filter(node=>{
+    if(!node||isInstanceChild(node)||blocked.has(node.id))return false;
+    const kind=node.kind||'bone';
+    if(kind==='emitter'||kind==='trail')return false;
+    if(kind==='bone'||kind==='group'||kind==='node')return true;
+    return Boolean(ownerId&&node.id===ownerId);
+  });
+}
 
 export function softParts(project){
   return project.layers.filter(l=>{
@@ -14,9 +49,9 @@ export function skinPreset(project,l){
   const bone=project.bones.find(b=>b.id===l.bone);
   if(!isSpatialNode(bone))throw Error('蒙皮附件需要绑定到 Node2D 或其派生节点。');
   const parent=project.bones.find(b=>b.id===bone.parent);
-  // Do not paint a logical Node, or jump across it to an unrelated spatial
-  // ancestor. An independent image starts rigid until a joint is chosen.
-  const anchor=isSpatialNode(parent)?parent.id:undefined;
+  // Do not paint a logical Node, particle/trail, or unrelated image node.
+  // An independent image starts rigid until a compatible joint controller is chosen.
+  const anchor=isBoneControllerNode(parent,{ownerId:l.bone})?parent.id:undefined;
   const angle=(l.rotation||0)*Math.PI/180,dx=bone.tipX-bone.x,dy=bone.tipY-bone.y;
   const X=dx*Math.cos(angle)+dy*Math.sin(angle),Y=dy*Math.cos(angle)-dx*Math.sin(angle);
   const axis=Math.abs(X)>Math.abs(Y)?(X>0?'right':'left'):(Y>0?'down':'up');

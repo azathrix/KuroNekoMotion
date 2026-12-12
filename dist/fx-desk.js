@@ -18,10 +18,10 @@ export function createFxDesk(api){
   const {project,state,animation,commit,refresh,modal,closeDialog,toast,stop,focus,fit,openLegacy,beginProjectLoad,replaceProject,onAnimateProperty}=api;
   const sections=new Set(['basic','emission','schedule']);
   const locked=b=>{if(b.locked)throw Error('请先解锁这个特效节点。');};
-  function edit(label,fn){
-    const panel=$('rightContent'),scroll=panel.scrollTop;
+  function edit(label,fn,hostEl){
+    const panel=hostEl||$('rightContent'),scroll=panel?.scrollTop||0;
     const ok=commit(label,fn);if(!ok)refresh();
-    panel.scrollTop=scroll;return ok;
+    if(panel)panel.scrollTop=scroll;return ok;
   }
   function panelHTML(b,a){
     if(!isFx(b))return '';
@@ -64,19 +64,22 @@ export function createFxDesk(api){
         api.bindNumeric(input,{label,min,max,step,apply});
       }else input.onchange=()=>edit(label,doc=>apply(doc,input.type==='number'?input.valueAsNumber:input.value));
     }
+    const find=id=>host?.querySelector?.('#'+id)||$(id);
     const changeWindow=(i,key,value)=>edit('调整特效时段',doc=>{
       locked(nodeOf(doc,b.id));const windows=doc.animations.find(v=>v.id===a.id).effects[b.id];
       windows[i][key]=value;windows.sort((l,r)=>l.start-r.start);
-    });
-    (a.effects?.[b.id]||[]).forEach((w,i)=>{for(const k of ['start','end','cutoff']){const input=$('fx-'+k+'-'+i);if(input)input.onchange=()=>changeWindow(i,k,input.valueAsNumber);}});
-    host.querySelectorAll('[data-fx-remove]').forEach(el=>el.onclick=()=>edit('删除特效时段',doc=>{locked(nodeOf(doc,b.id));doc.animations.find(v=>v.id===a.id).effects[b.id].splice(Number(el.dataset.fxRemove),1);}));
-    $('fxAddWindow').onclick=()=>edit('添加特效时段',doc=>{
+    },host);
+    (a.effects?.[b.id]||[]).forEach((w,i)=>{for(const k of ['start','end','cutoff']){const input=find('fx-'+k+'-'+i);if(input)input.onchange=()=>changeWindow(i,k,input.valueAsNumber);}});
+    host.querySelectorAll('[data-fx-remove]').forEach(el=>el.onclick=()=>edit('删除特效时段',doc=>{locked(nodeOf(doc,b.id));doc.animations.find(v=>v.id===a.id).effects[b.id].splice(Number(el.dataset.fxRemove),1);},host));
+    const addWinBtn=find('fxAddWindow');
+    if(addWinBtn)addWinBtn.onclick=()=>edit('添加特效时段',doc=>{
       locked(nodeOf(doc,b.id));const clip=doc.animations.find(v=>v.id===a.id),start=state.time>=clip.duration?0:state.time;
       const windows=((clip.effects??={})[b.id]??=[]);
       windows.push({start,end:Math.min(clip.duration,start+(b.kind==='trail'?.3:Math.max(.3,clip.duration*.5)))});
       windows.sort((l,r)=>l.start-r.start);
-    });
-    $('fxAskAi').onclick=()=>{state.right='ai';refresh();};
+    },host);
+    const askAiBtn=find('fxAskAi');
+    if(askAiBtn)askAiBtn.onclick=()=>{state.right='ai';refresh();};
     if(onAnimateProperty){
       host.querySelectorAll('[data-fx-animate]').forEach(button=>button.onclick=()=>onAnimateProperty(button.dataset.fxAnimate));
       host.querySelector('#fxOpenProperties')?.addEventListener('click',()=>onAnimateProperty(b.kind+'.'+(b.kind==='emitter'?'rate':'width')));

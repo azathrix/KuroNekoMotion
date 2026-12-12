@@ -88,19 +88,36 @@ export function assetDesk(api){
     $('timelineTracks').querySelector('.current')?.scrollIntoView({block:'nearest'});
   }
   function focus(id,stage=state.stage){focusSelection([id],id,stage);}
-  function tree(q){
+  function matchesTreeKind(p,node,kindFilter){
+    if(!kindFilter||kindFilter==='all')return true;
+    const k=node.kind||'bone';
+    if(kindFilter==='bone')return k==='bone';
+    if(kindFilter==='sprite')return k==='sprite'||Boolean(p.layers?.some(l=>l.bone===node.id&&!l.carrier));
+    if(kindFilter==='fx')return k==='emitter'||k==='trail';
+    return true;
+  }
+  function tree(q,kindFilter='all'){
     const p=project(),folded=folds.sync(p),selected=new Set(selectedIds());
     const list=$('treeList');
     list.setAttribute('aria-multiselectable','true');
-    list.innerHTML=orderedNodes(p,q,folded).map(({node:b,depth,folder,closed})=>{
+    let rows=orderedNodes(p,q,folded);
+    if(kindFilter&&kindFilter!=='all'){
+      const allowed=new Set();
+      for(const node of p.bones||[])if(matchesTreeKind(p,node,kindFilter)){
+        let cur=node;const seen=new Set();
+        while(cur&&!seen.has(cur.id)){seen.add(cur.id);allowed.add(cur.id);cur=cur.parent?nodeOf(p,cur.parent):null;}
+      }
+      rows=orderedNodes(p,q,new Set()).filter(item=>allowed.has(item.node.id));
+    }
+    list.innerHTML=rows.map(({node:b,depth,folder,closed})=>{
       const kind=b.kind||'bone',id=esc(b.id),typeLabel=nodeClassName(b);
-      return `<div role="treeitem" tabindex="${b.id===state.selected?'0':'-1'}" class="tree-row an-row ${selected.has(b.id)?'selected':''} ${b.id===state.selected?'primary-selection':''} ${b.sceneInstance?'sc-instance-row':''} ${b.instanceOwner?'sc-inherited-row':''}" data-bone="${id}" draggable="${!b.instanceOwner}" title="${esc(typeLabel)} · ${id} · 拖到节点改父级，或拖到资源库保存为场景" aria-selected="${selected.has(b.id)}" ${folder?`aria-expanded="${!closed}"`:''} style="padding-left:${Math.min(8,depth)*13+5}px">
+      return `<div role="treeitem" tabindex="${b.id===state.selected?'0':'-1'}" class="tree-row an-row ${selected.has(b.id)?'selected':''} ${b.id===state.selected?'primary-selection':''} ${b.sceneInstance?'sc-instance-row':''} ${b.instanceOwner?'sc-inherited-row':''}" data-bone="${id}" draggable="${!b.instanceOwner}" title="${esc(typeLabel)} · 拖到节点改父级，或拖到资源库保存为场景" aria-selected="${selected.has(b.id)}" ${folder?`aria-expanded="${!closed}"`:''} style="padding-left:${Math.min(8,depth)*13+5}px">
       ${folder?`<button class="an-fold ${closed?'closed':''}" data-fold="${id}" aria-label="${closed?'展开':'折叠'}${esc(b.name)}">${icon('chevron-down',13)}</button>`:'<i class="an-space"></i>'}<span class="an-ic an-${kind}">${icon(b.sceneInstance?'link':nodeIcons[kind],15)}</span>
       <span class="tree-name">${esc(b.name)}</span>
       <span class="tree-actions"><button class="icon-btn" data-visible="${id}" title="显示或隐藏控制点" aria-label="${b.visible===false?'显示':'隐藏'}${esc(b.name)}的控制点" ${b.instanceOwner?'disabled':''}>${icon(b.visible===false?'eye-off':'eye',13)}</button><button class="icon-btn an-node-menu" data-node-menu="${id}" title="节点操作" aria-label="节点操作 · ${esc(b.name)}" aria-haspopup="menu">${icon(b.instanceOwner?'link':'more',14)}</button></span></div>`;
-    }).join('')||'<div class="empty-state">未找到节点</div>';
+    }).join('')||'<div class="empty-state">未找到匹配节点</div>';
     list.querySelectorAll('[data-fold]').forEach(el=>el.onclick=e=>{
-      e.stopPropagation();folds.toggle(el.dataset.fold);tree(q);
+      e.stopPropagation();folds.toggle(el.dataset.fold);tree(q,kindFilter);
     });
     list.querySelectorAll('[data-node-menu]').forEach(el=>el.onclick=e=>{e.stopPropagation();const r=el.getBoundingClientRect();context(el.dataset.nodeMenu,{x:r.right,y:r.bottom});});
     bindTreeDrag(list);

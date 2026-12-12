@@ -8,8 +8,8 @@ import {createProjectController} from './project-controller.js';
 import {createProjectUI,PROJECT_ASSET_MIME} from './project-ui.js';
 import {nodeOpacity,sampleEffects} from './engine.js';
 import {openSkinStudio} from './skin-studio.js';
-import {layerUV,softParts} from './skin-tools.js';
-import {remapSkin} from './skin-weights.js';
+import {layerUV,softParts,listSkinInfluenceNodes,listRigParentNodes} from './skin-tools.js';
+import {remapSkin,paintSkin} from './skin-weights.js';
 import {openCutStudio} from './cut-studio.js';
 import {openQuickRig} from './quick-rig.js';
 import {openEdgeRepair} from './edge-repair.js';
@@ -49,7 +49,8 @@ import {createEditorCore} from './editor-core.js';
 import {createToolShelf} from './editor-workbench.js';
 import {registerWorkspacePanel} from './workspace-layout.js';
 import {createPropertyDesk} from './property-desk.js';
-import {createSkeletonDesk,createSkinDesk} from './specialist-desks.js';
+import {createSkeletonDesk,createSkinDesk,createImageCutDesk,createParticlesDesk} from './specialist-desks.js';
+import {createToolSessionStore} from './tool-session-store.js';
 import {createPropertyDemo} from './property-demo.js';
 import {godotExportDiagnostics} from './build-diagnostics.js';
 
@@ -58,7 +59,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;',
 const clone = x => structuredClone(x);
 const clamp = (n,a,b) => Math.min(b,Math.max(a,n));
 const num = n => Math.round(n*100)/100;
-const state = {autoKey:false,selectedIds:[],stage:'assets',tool:'move',tree:'bones',inspectLayer:false,right:'properties',animation:'idle',selected:'chest',selectedLayer:'torso',time:0,playing:false,speed:1,loop:true,zoom:1,panX:0,panY:0,bones:false,mesh:false,checker:false,timeline:'keys',cut:[],activePart:null,isolate:false,trajectory:false,cutting:false,dirty:false,revision:0};
+const state = {autoKey:false,selectedIds:[],stage:'assets',tool:'move',tree:'bones',treeKindFilter:'all',weightBrush:{boneId:null,mode:'add',radius:22,power:35},inspectLayer:false,right:'properties',animation:'idle',selected:'chest',selectedLayer:'torso',time:0,playing:false,speed:1,loop:true,zoom:1,panX:0,panY:0,bones:false,mesh:false,checker:false,timeline:'keys',cut:[],activePart:null,isolate:false,trajectory:false,cutting:false,dirty:false,revision:0};
 const posePreview=createPosePreview();
 const selectionGlow=createSelectionGlow();
 const onionSkin=createOnionSkin();
@@ -70,7 +71,8 @@ let projectLoadToken=0,imageLoadToken=0,workspaceBusy=null,recoveryIssue=null,wo
 let selectionViewKey=null;
 let inspectorFocus=null;
 let projectController=null,projectUI=null;
-let editorCore=null,toolShelf=null,propertyDesk=null,skeletonDesk=null,skinDesk=null,authoringSession=null;
+let editorCore=null,toolShelf=null,propertyDesk=null,skeletonDesk=null,skinDesk=null,cutDesk=null,particlesDesk=null,authoringSession=null;
+const toolSessionStore=createToolSessionStore();
 let numericScrubber=null,numericTransaction=null;
 const numericBindings=new WeakMap();
 const writer=createDocumentLock({onChange:()=>{if(workspaceReady)syncWorkspaceAccess();}});
@@ -197,7 +199,7 @@ function editCommands(edits,label='AI 调整',previousTime){
   try{const before=clone(project);let next=applyEdit(project,{type:'batch',edits});for(const id of new Set(edits.map(e=>e.animationId).filter(Boolean)))next=rebakeContacts(next,id);project=next;record(label,before,previousTime);toast('已应用，可随时撤销');return true;}
   catch(e){toast(e.message,true);return false;}
 }
-const ai=createAIController({getProject:()=>project,getAnimationId:()=>animation().id,getSelectedBone:()=>state.selected,getTimelineSelection:()=>timeline.selection(),applyEdits:editCommands,toast,markDirty:()=>{}});
+const ai=createAIController({getProject:()=>project,getAnimationId:()=>animation().id,getSelectedBone:()=>state.selected,getTimelineSelection:()=>timeline.selection(),applyEdits:editCommands,toast,markDirty:()=>{},onOpenSettings:()=>openAiSettingsPanel()});
 const workflow=createWorkflowController({getProject:()=>project,replaceProject,modal,closeModal:closeDialog,toast});
 async function replaceProject(next,label='打开分层角色',operation=beginProjectLoad()){
   if(projectController&&!projectController.ready&&recoveryIssue&&!operation.projectSwitch&&!operation.sceneNavigation){
@@ -292,12 +294,18 @@ function refresh(){
   tabs('#stageTabs [data-stage]','stage',state.stage);tabs('[data-tree]','tree',state.tree);tabs('[data-right]','right',state.right);
   tabs('[data-tool]','tool',state.tool);tabs('[data-timeline]','timeline',state.timeline);
   $('actionSelect').innerHTML=project.animations.map(a=>'<option value="'+esc(a.id)+'"'+(a.id===state.animation?' selected':'')+'>'+esc(a.name)+'</option>').join('');
-  renderTree();renderAssets();resourceBrowser.render();renderRight();renderAiPanel();renderTimeline();renderPhases();renderRevisionNotice();updateTransport();updateStatus();renderSaveStatus();renderPoseControls();renderEditingContext();draw();projectController?.render();
-  toolShelf?.render();propertyDesk?.render();skeletonDesk?.render();skinDesk?.render();
+  renderTree();renderAssets();resourceBrowser.render();renderRight();renderAiPanel();renderAiSettingsPanel();renderTimeline();renderPhases();renderRevisionNotice();updateTransport();updateStatus();renderSaveStatus();renderPoseControls();renderEditingContext();draw();projectController?.render();
+  toolShelf?.render();propertyDesk?.render();skeletonDesk?.render();skinDesk?.render();cutDesk?.render();particlesDesk?.render();
   if(selectionChanged)$('treeList').querySelector('.selected')?.scrollIntoView({block:'nearest'});
 }
 function renderTree(){
-  desk.tree($('layerSearch').value.toLowerCase());
+  const kindFilter=state.treeKindFilter||'all';
+  $('treeKindFilter')?.querySelectorAll?.('[data-tree-filter]')?.forEach(btn=>{
+    const active=btn.dataset.treeFilter===kindFilter;
+    btn.classList.toggle('active',active);
+    btn.setAttribute('aria-pressed',String(active));
+  });
+  desk.tree($('layerSearch').value.toLowerCase(),kindFilter);
 }
 function isAnimationPreview(){return ['animate','preview','states'].includes(state.stage);}
 function prepareTransformEdit(){
@@ -355,7 +363,7 @@ function renderSceneNodeProperties(){
   const area=$('rightContent'),b=bone(),kind=b.kind||'bone',preview=['preview','states'].includes(state.stage),readonly=!!b.locked||!!b.instanceOwner;
   if(!isSpatialNode(b)){
     const parent=project.bones.find(n=>n.id===b.parent);
-    area.innerHTML='<div class="scene-node-properties"><section class="panel-section"><div class="selected-heading"><span class="selection-icon">'+icon('layers',21)+'</span><div><h2>'+esc(b.name)+'</h2><div class="node-type-caption">Node · '+esc(b.id)+'</div></div>'+(b.locked?'<span class="badge">已锁定</span>':'')+'</div><div class="node-actions"><button class="btn secondary small" id="nodeDetails">节点设置</button><button class="btn secondary small" id="nodeChangeType"'+(readonly?' disabled':'')+'>更改类型</button><button class="btn secondary small" id="logicalAddChild">添加子节点</button></div><label class="field"><span>名称</span><input id="logicalNodeName" class="input" value="'+esc(b.name)+'"'+(readonly?' disabled':'')+'></label><p class="help-text">'+(parent?'父节点：'+esc(parent.name):'场景根节点')+' · '+project.bones.filter(n=>n.parent===b.id).length+' 个直接子节点</p><p class="help-text">基础 Node 负责组织层级，不包含二维变换。添加 Node2D 子节点或更改类型为 Node2D 后可进行二维变换。</p></section></div>';
+    area.innerHTML='<div class="scene-node-properties"><section class="panel-section"><div class="selected-heading" title="内部节点 ID：'+esc(b.id)+'"><span class="selection-icon">'+icon('layers',21)+'</span><div><h2>'+esc(b.name)+'</h2><div class="node-type-caption">Node</div></div>'+(b.locked?'<span class="badge">已锁定</span>':'')+'</div><div class="node-actions"><button class="btn secondary small" id="nodeDetails">节点设置</button><button class="btn secondary small" id="nodeChangeType"'+(readonly?' disabled':'')+'>更改类型</button><button class="btn secondary small" id="logicalAddChild">添加子节点</button></div><label class="field"><span>名称</span><input id="logicalNodeName" class="input" value="'+esc(b.name)+'"'+(readonly?' disabled':'')+'></label><p class="help-text">'+(parent?'父节点：'+esc(parent.name):'场景根节点')+' · '+project.bones.filter(n=>n.parent===b.id).length+' 个直接子节点</p><p class="help-text">基础 Node 负责组织层级，不包含二维变换。添加 Node2D 子节点或更改类型为 Node2D 后可进行二维变换。</p></section></div>';
     $('logicalNodeName').onchange=e=>commit('重命名节点',doc=>{const value=e.target.value.trim();if(value)doc.bones.find(n=>n.id===b.id).name=value;});
     $('nodeDetails').onclick=()=>desk.details();
     $('nodeChangeType').onclick=()=>desk.changeTypeDialog(b.id);
@@ -366,7 +374,7 @@ function renderSceneNodeProperties(){
   const moveError=sceneMoveError(b.id),positionReadonly=readonly||!!moveError,setup=getNodeLocalTransform(project,b.id,options);
   const positionHelp=moveError||(recording?'当前帧的局部变换。拖动标签可连续调节，松开记为一次修改。':preview?'显示基础值。修改会退出动画预览，并应用到全部动作。':'相对父节点的基础变换。拖动标签调值，Shift 精调，Esc 取消。');
   const className=nodeClassName(b);
-  area.innerHTML='<div class="scene-node-properties"><section class="panel-section"><div class="selected-heading"><span class="selection-icon">'+icon(nodeIcons[kind],21)+'</span><div><h2>'+esc(b.name)+'</h2><div class="node-type-caption">'+className+' · '+esc(b.id)+'</div></div>'+(b.locked?'<span class="badge">已锁定</span>':'')+'</div><div class="node-actions"><button class="btn secondary small" id="nodeDetails">节点设置</button>'+(!b.sceneInstance&&!b.instanceOwner?'<button class="btn secondary small" id="nodeChangeType"'+(readonly?' disabled':'')+'>更改类型</button>':'')+(kind==='bone'?'<button class="btn secondary small" id="editNodeBinding"'+(readonly?' disabled':'')+'>编辑绑定</button>':'<button class="btn secondary small" id="addNodeChild">添加子节点</button>')+'</div><p class="help-text">'+(parent?'父节点：'+esc(parent.name):'场景根节点')+'</p></section>'+
+  area.innerHTML='<div class="scene-node-properties"><section class="panel-section"><div class="selected-heading" title="内部节点 ID：'+esc(b.id)+'"><span class="selection-icon">'+icon(nodeIcons[kind],21)+'</span><div><h2>'+esc(b.name)+'</h2><div class="node-type-caption">'+className+'</div></div>'+(b.locked?'<span class="badge">已锁定</span>':'')+'</div><div class="node-actions"><button class="btn secondary small" id="nodeDetails">节点设置</button>'+(!b.sceneInstance&&!b.instanceOwner?'<button class="btn secondary small" id="nodeChangeType"'+(readonly?' disabled':'')+'>更改类型</button>':'')+(kind==='bone'?'<button class="btn secondary small" id="editNodeBinding"'+(readonly?' disabled':'')+'>编辑绑定</button>':'<button class="btn secondary small" id="addNodeChild">添加子节点</button>')+'</div><p class="help-text">'+(parent?'父节点：'+esc(parent.name):'场景根节点')+'</p></section>'+
     '<section class="panel-section node-transform-section" data-recording="'+recording+'"><h3 class="section-title">变换 <span class="badge">'+(recording?'● 录制 · '+state.time.toFixed(2)+' s':'基础值')+'</span></h3><div class="property-grid setup-transform-grid">'+field('位置 X','nodeSceneX',setup.x,.1)+field('位置 Y','nodeSceneY',setup.y,.1)+field('旋转 °','nodeSceneRotation',setup.rotation,.1)+field('缩放 X %','nodeSceneSx',setup.sx*100,.1)+field('缩放 Y %','nodeSceneSy',setup.sy*100,.1)+'</div><p class="help-text">'+esc(positionHelp)+'</p>'+(recording?'<div class="row"><button id="nodeTransformKey" class="btn secondary small">'+icon('key',14)+'记录变换 · K</button><button id="deleteKeyBtn" class="btn ghost small">删除当前帧</button></div>':'')+'</section>'+
     (own.length?'<section class="panel-section"><h3 class="section-title">图片附件 <span class="badge">'+own.length+'</span></h3><div class="node-image-list">'+own.map(l=>{const empty=project.textures?.[l.texture]?.placeholder;return '<button class="node-image-card" data-open-attachment="'+esc(l.id)+'"><canvas width="44" height="52" data-layer-preview="'+esc(l.id)+'"></canvas><span><strong>'+esc(l.name)+'</strong><small>'+(empty?'尚未指定贴图 · 点击设置':(l.skin?'柔性蒙皮':'刚性图片')+' · 点击编辑')+'</small></span>'+icon('arrow-right',14)+'</button>';}).join('')+'</div></section>':'')+
     (kind==='anchor'?'<section class="panel-section"><h3 class="section-title">连接位置</h3><p class="help-text">游戏端可用此节点 ID 读取挂点位置。</p></section>':'')+'</div>';
@@ -412,15 +420,22 @@ function renderAssets(){
   $('assetList').innerHTML=(project.asset?.src?'<button class="asset-card active" data-base-asset title="'+label+'"><span class="asset-thumb"><img src="'+esc(project.asset.src)+'" alt="'+label+'"></span><span>'+label+'</span><span class="asset-kind">'+project.canvas.width+' × '+project.canvas.height+'</span></button>':'')+
     refs.slice(0,3).map((r,i)=>'<button class="asset-card" data-reference="'+i+'"><span class="asset-thumb"><img src="'+esc(r.src)+'" alt="'+esc(r.name)+'"></span><span>'+esc(r.name)+'</span><span class="asset-kind">参考图</span></button>').join('');
 }
-let aiPanelSignature='';
+let aiPanelSignature='',aiSettingsRendered=false;
 function renderAiPanel(){
   const host=$('aiPanelBody');if(!host)return;
   const sig=JSON.stringify([documentKey(project),project.bones.length,project.animations.length,state.selected,state.animation]);
   if(sig===aiPanelSignature&&host.contains(document.activeElement))return;
   aiPanelSignature=sig;
-  host.innerHTML='<section class="pipeline-card"><div class="pipeline-card-title">'+icon('layers',19)+'<strong>从原画开始制作</strong><span class="badge">'+(isLayered()?project.layers.filter(l=>l.visible!==false).length+' 可见图层':'创作流程')+'</span></div><p>保留原画像素拆层，或选择图像模型重绘；每一步都能手工调整。</p><button class="btn primary full" id="pipelineCardBtn">'+icon('sparkles',16)+'原画拆层与图像工作流</button></section><div id="motionAiHost">'+ai.renderHTML()+'</div>';
+  host.innerHTML='<section class="pipeline-card"><div class="pipeline-card-title">'+icon('layers',19)+'<strong>从原画开始制作</strong><span class="badge">'+(isLayered()?project.layers.filter(l=>l.visible!==false).length+' 可见图层':'创作流程')+'</span></div><p>保留原画像素拆层，或选择图像模型重绘；每一步都能手工调整。</p><button class="btn primary full" id="pipelineCardBtn">'+icon('sparkles',16)+'原画拆层与图像工作流</button></section><div id="motionAiHost">'+ai.renderHTML({includeInlineSettings:false})+'</div>';
   ai.bind($('motionAiHost'));
   const cardBtn=host.querySelector('#pipelineCardBtn');if(cardBtn)cardBtn.onclick=creationDialog;
+}
+function renderAiSettingsPanel(){
+  const host=$('aiSettingsBody');if(!host||aiSettingsRendered&&host.contains(document.activeElement))return;
+  if(aiSettingsRendered&&host.firstElementChild)return;
+  aiSettingsRendered=true;
+  host.innerHTML='<section class="panel-section"><h3 class="section-title">动作模型 · 修改关键帧与特效</h3>'+ai.settingsHTML()+'</section><section class="panel-section"><details class="workflow-connection" open><summary>图像模型 · 拆层、补绘与外观</summary>'+workflow.settingsHTML()+'</details></section>';
+  ai.bindSettings(host);workflow.bindSettings(host);
 }
 function field(label,id,value,step=1){
   return '<label class="field"><span>'+label+'</span><input class="input" id="'+id+'" type="number" step="'+step+'" value="'+num(value)+'"></label>';
@@ -482,10 +497,10 @@ function renderRightContents(){
   if(isLayered()&&state.inspectLayer&&!layer()?.instanceOwner&&state.stage==='assets'){renderLayerProperties();addInspectorBack('返回节点 · '+bone().name,exitImageAttachment);return;}
   if(state.stage!=='rig'||(bone().kind||'bone')!=='bone'){renderSceneNodeProperties();return;}
   const b=bone();
-  area.innerHTML='<section class="panel-section"><div class="selected-heading"><span class="selection-icon">'+icon('bone',21)+'</span><div><h2>'+esc(b.name)+'</h2><span class="muted tiny">Bone2D · '+esc(b.id)+'</span></div></div><button class="btn secondary small" id="finishBinding">完成绑定</button></section><section class="panel-section"><h3 class="section-title">绑定位置</h3><p class="help-text">调整骨骼轴心与末端，所有动作共用。</p><div class="property-grid">'+field('起点 X','bindX',b.x)+field('起点 Y','bindY',b.y)+field('末端 X','tipX',b.tipX)+field('末端 Y','tipY',b.tipY)+'</div><label class="field"><span>父节点</span><select class="input" id="boneParent"></select></label><button class="btn secondary full" id="bindingSkin">编辑网格与蒙皮</button><button class="btn ghost full" id="bindingContacts">编辑脚底接触</button></section>';
+  area.innerHTML='<section class="panel-section"><div class="selected-heading" title="内部节点 ID：'+esc(b.id)+'"><span class="selection-icon">'+icon('bone',21)+'</span><div><h2>'+esc(b.name)+'</h2><span class="muted tiny">Bone2D</span></div></div><button class="btn secondary small" id="finishBinding">完成绑定</button></section><section class="panel-section"><h3 class="section-title">绑定位置</h3><p class="help-text">调整骨骼轴心与末端，所有动作共用。</p><div class="property-grid">'+field('起点 X','bindX',b.x)+field('起点 Y','bindY',b.y)+field('末端 X','tipX',b.tipX)+field('末端 Y','tipY',b.tipY)+'</div><label class="field"><span>父节点</span><select class="input" id="boneParent"></select></label><button class="btn secondary full" id="bindingSkin">编辑网格与蒙皮</button><button class="btn ghost full" id="bindingContacts">编辑脚底接触</button></section>';
   $('finishBinding').onclick=()=>setStage('assets');
   const blocked=subtree(project,b.id);
-  $('boneParent').innerHTML=project.bones.filter(n=>!n.instanceOwner&&!blocked.has(n.id)).map(n=>'<option value="'+esc(n.id)+'"'+(n.id===b.parent?' selected':'')+'>'+esc(n.name)+'</option>').join('');
+  $('boneParent').innerHTML=listRigParentNodes(project,{excludeIds:blocked,ownerId:b.parent}).map(n=>'<option value="'+esc(n.id)+'"'+(n.id===b.parent?' selected':'')+'>'+esc(n.name)+'</option>').join('');
   $('boneParent').disabled=!!b.locked||!!b.instanceOwner||!b.parent;
   $('boneParent').onchange=e=>commit('调整骨骼层级',doc=>{assertEditableNode(doc,b.id).parent=e.target.value;});
   for(const [id,key]of [['bindX','x'],['bindY','y'],['tipX','tipX'],['tipY','tipY']]){
@@ -511,8 +526,9 @@ function changeLayer(label,fn){
 function renderLayerProperties(){
   const l=layer();if(!l){$('rightContent').innerHTML='<div class="empty-state">请选择一个图层</div>';return;}
   const appearance=getLayerAppearance(project,l),linked=l.appearanceLinked!==false,override=l.textureOverrides?.[appearance.id]||'';
-  $('rightContent').innerHTML='<section class="panel-section"><div class="selected-heading"><span class="selection-icon">'+icon('layers',21)+'</span><div><h2>'+esc(l.name)+'</h2><span class="muted tiny">'+esc(l.id)+'</span></div><span class="badge">'+(l.locked?'已锁定':'独立图层')+'</span></div><div class="layer-preview-large"><canvas width="250" height="190" data-layer-preview="'+esc(l.id)+'" aria-label="当前图层贴图"></canvas></div><div class="row layer-shortcuts"><button id="isolateLayerBtn" class="btn secondary small">'+icon(state.isolate?'layers':'eye',14)+(state.isolate?'显示全部':'单独查看')+'</button><button id="replaceLayerBtn" class="btn secondary small">'+icon('upload',14)+'替换贴图</button></div></section>'+
-    '<section class="panel-section"><div class="mc-layer-actions"><button class="btn primary" id="layerStudio">'+icon('scissors',15)+'精细拆层</button><button class="btn secondary" id="layerRepair">关节补绘</button><button class="btn secondary" id="layerRig">快速绑定</button><button class="btn secondary" id="layerSkin">'+icon('mesh',15)+'柔性蒙皮'+(l.skin?' · '+l.skin.weights.length+' 顶点':'')+'</button></div><button id="cutSelectedLayerBtn" class="btn ghost full">'+icon('scissors',15)+'圈选拆出部件</button>'+(project.layers.some(x=>x.id===state.cutRemainderId&&x.visible!==false)?'<button id="continueSourceCutBtn" class="btn secondary full" style="margin-top:8px">继续拆剩余部分</button>':'')+'<p class="help-text">保留选区和余片的原像素与位置。隐藏区域需要另外补绘。</p><h3 class="section-title">绑定与遮挡</h3><label class="field"><span>图层名称</span><input id="layerName" class="input" value="'+esc(l.name)+'"></label><label class="field"><span>绑定骨骼</span><select id="layerBone" class="input">'+project.bones.filter(b=>!b.instanceOwner).map(b=>'<option value="'+b.id+'"'+(l.bone===b.id?' selected':'')+'>'+esc(b.name)+'</option>').join('')+'</select></label><div class="layer-order-actions"><button id="forwardLayerBtn" class="btn secondary small">前移一层</button><button id="backwardLayerBtn" class="btn secondary small">后移一层</button><button id="raiseLayerBtn" class="btn secondary small">置于最前</button><button id="lowerLayerBtn" class="btn secondary small">置于最后</button></div><p class="help-text">场景树右上角的“绘制顺序”可查看所有图片的遮挡关系。</p></section>'+
+  const validLayerBones=listSkinInfluenceNodes(project,l);
+  $('rightContent').innerHTML='<section class="panel-section"><div class="selected-heading" title="内部图层 ID：'+esc(l.id)+'"><span class="selection-icon">'+icon('layers',21)+'</span><div><h2>'+esc(l.name)+'</h2><span class="muted tiny">Sprite2D 贴图附件</span></div><span class="badge">'+(l.locked?'已锁定':'独立图层')+'</span></div><div class="layer-preview-large"><canvas width="250" height="190" data-layer-preview="'+esc(l.id)+'" aria-label="当前图层贴图"></canvas></div><div class="row layer-shortcuts"><button id="isolateLayerBtn" class="btn secondary small">'+icon(state.isolate?'layers':'eye',14)+(state.isolate?'显示全部':'单独查看')+'</button><button id="replaceLayerBtn" class="btn secondary small">'+icon('upload',14)+'替换贴图</button></div></section>'+
+    '<section class="panel-section"><div class="mc-layer-actions"><button class="btn primary" id="layerStudio">'+icon('scissors',15)+'精细拆层</button><button class="btn secondary" id="layerRepair">关节补绘</button><button class="btn secondary" id="layerRig">快速绑定</button><button class="btn secondary" id="layerSkin">'+icon('mesh',15)+'柔性蒙皮'+(l.skin?' · '+l.skin.weights.length+' 顶点':'')+'</button></div><button id="cutSelectedLayerBtn" class="btn ghost full">'+icon('scissors',15)+'圈选拆出部件</button>'+(project.layers.some(x=>x.id===state.cutRemainderId&&x.visible!==false)?'<button id="continueSourceCutBtn" class="btn secondary full" style="margin-top:8px">继续拆剩余部分</button>':'')+'<p class="help-text">保留选区和余片的原像素与位置。隐藏区域需要另外补绘。</p><h3 class="section-title">绑定与遮挡</h3><label class="field"><span>图层名称</span><input id="layerName" class="input" value="'+esc(l.name)+'"></label><label class="field"><span>绑定骨骼</span><select id="layerBone" class="input">'+validLayerBones.map(b=>'<option value="'+b.id+'"'+(l.bone===b.id?' selected':'')+'>'+esc(b.name)+'</option>').join('')+'</select></label><div class="layer-order-actions"><button id="forwardLayerBtn" class="btn secondary small">前移一层</button><button id="backwardLayerBtn" class="btn secondary small">后移一层</button><button id="raiseLayerBtn" class="btn secondary small">置于最前</button><button id="lowerLayerBtn" class="btn secondary small">置于最后</button></div><p class="help-text">场景树右上角的“绘制顺序”可查看所有图片的遮挡关系。</p></section>'+
     '<section class="panel-section"><h3 class="section-title">贴图位置 · 绑定姿势</h3><div class="property-grid">'+field('X','layerX',l.x)+field('Y','layerY',l.y)+field('宽度','layerWidth',l.width)+field('高度','layerHeight',l.height)+field('角度 °','layerRotation',l.rotation||0,.5)+field('不透明度 %','layerOpacity',(l.opacity??1)*100)+'</div><p class="help-text">可直接拖动当前图片。这里修改静态贴图位置，会影响该部件的所有动作。</p></section>'+
     '<section class="panel-section"><h3 class="section-title">当前状态的部件外观</h3><label class="field"><span>'+esc(appearance.catalog[appearance.id]?.name||appearance.id)+'</span><select id="layerAppearanceOverride" class="input"><option value="">'+(linked?'跟随整体外观':'使用独立贴图')+'</option>'+Object.entries(project.textures||{}).map(([id,t])=>'<option value="'+esc(id)+'"'+(override===id?' selected':'')+'>'+esc(project.appearances[id]?.name||t.name||id)+'</option>').join('')+'</select></label><p class="help-text">可以组合不同部位的战损程度，例如让衣摆重损、上衣保持完整。</p></section>'+
     '<section class="panel-section"><button id="importExtraLayerBtn" class="btn secondary full">'+icon('plus',16)+'导入新的独立图层</button><button id="layerExportBtn" class="btn ghost full">'+icon('download',16)+'导出全部部件 PNG</button></section>';
@@ -1053,7 +1069,24 @@ canvas.addEventListener('pointerdown',e=>{
     if(!near(last))state.cut.push(p);draw();return;
   }
   if(state.tool==='weights'){
-    if(state.stage!=='rig'||bone().locked||bone().instanceOwner||!canEdit()){toast('请在绑定模式编辑未锁定节点。',true);return;}
+    if(!canEdit()){toast('当前文档暂时不可编辑。',true);return;}
+    const target=layer()||project.layers.find(l=>l.bone===state.selected&&l.skin&&!l.carrier)||project.layers.find(l=>l.skin&&!l.carrier&&!l.locked&&!l.instanceOwner);
+    if(!target||!target.skin||target.locked||target.instanceOwner){toast('请先在蒙皮窗口中为目标图片启用柔性网格。',true);openSkinWorkspace();return;}
+    const validControllers=listSkinInfluenceNodes(project,target);
+    const preferredBone=state.weightBrush?.boneId&&validControllers.some(n=>n.id===state.weightBrush.boneId)?state.weightBrush.boneId
+      :(validControllers.some(n=>n.id===state.selected)?state.selected:target.bone);
+    const fallbackBone=preferredBone===target.bone?(validControllers.find(n=>n.id!==target.bone)?.id||target.bone):target.bone;
+    const poseSnap=pose();
+    const uv=layerUV(project,poseSnap,target,p);
+    drag={before:clone(project),projectRef:project,revision:state.revision,clipId:state.animation,time:state.time,stage:state.stage,start:p,changed:false,
+      kind:'weights',layerId:target.id,boneId:preferredBone,fallbackBone,poseSnap,prevUV:uv||null,shiftKey:e.shiftKey};
+    if(uv){
+      const liveLayer=project.layers.find(l=>l.id===target.id);
+      const rad=Math.max(2,Math.min(liveLayer.width,liveLayer.height)*clamp(Number(state.weightBrush?.radius)||22,3,80)/100);
+      liveLayer.skin=paintSkin(liveLayer.skin,{u:uv.u,v:uv.v,width:liveLayer.width,height:liveLayer.height,strength:clamp(Number(state.weightBrush?.power)||35,1,100)/100,radius:rad,bone:preferredBone,mode:e.shiftKey?'erase':(state.weightBrush?.mode||'add'),fallback:fallbackBone});
+      drag.changed=true;draw();
+    }
+    return;
   }
   timeline.clearKeys();const hit=sceneHit(p,{deep:e.altKey}),touched=hit?.layer,ids=selectedNodeIds();
   if(!hit){drag={kind:'box',start:p,current:p,previous:[...ids],additive:e.ctrlKey||e.metaKey||e.shiftKey,changed:false};draw();return;}
@@ -1120,6 +1153,28 @@ canvas.addEventListener('pointermove',e=>{
   if(drag.kind==='bind'){
     try{for(const before of drag.binds){const b=project.bones.find(n=>n.id===before.id),delta=(drag.tip?localAttachmentDelta:localSetupVector)(drag.before,drag.initial,b.id,dx,dy);if(drag.tip){b.tipX=num(before.tipX+delta.x);b.tipY=num(before.tipY+delta.y);}else{b.x=num(before.x+delta.x);b.y=num(before.y+delta.y);}}drag.changed=true;draw();}
     catch(error){cancelCanvasDrag();toast(error.message,true);}return;
+  }
+  if(drag.kind==='weights'){
+    try{
+      const liveLayer=project.layers.find(l=>l.id===drag.layerId);
+      if(!liveLayer?.skin){cancelCanvasDrag();return;}
+      const uv=layerUV(project,drag.poseSnap,liveLayer,p);
+      if(!uv)return;
+      const prev=drag.prevUV||uv;
+      const rad=Math.max(2,Math.min(liveLayer.width,liveLayer.height)*clamp(Number(state.weightBrush?.radius)||22,3,80)/100);
+      const dist=Math.hypot((uv.u-prev.u)*liveLayer.width,(uv.v-prev.v)*liveLayer.height);
+      const steps=clamp(Math.ceil(dist/(rad*.35)),1,32);
+      for(let i=1;i<=steps;i++){
+        liveLayer.skin=paintSkin(liveLayer.skin,{
+          u:prev.u+(uv.u-prev.u)*i/steps,v:prev.v+(uv.v-prev.v)*i/steps,
+          width:liveLayer.width,height:liveLayer.height,
+          strength:clamp(Number(state.weightBrush?.power)||35,1,100)/100,radius:rad,
+          bone:drag.boneId,mode:e.shiftKey?'erase':(state.weightBrush?.mode||'add'),fallback:drag.fallbackBone
+        });
+      }
+      drag.prevUV=uv;drag.changed=true;draw();
+    }catch(error){cancelCanvasDrag();toast(error.message,true);}
+    return;
   }
   if(drag.kind==='pose'){
     if(!canEditPose(state.stage)){cancelCanvasDrag();return;}
@@ -1211,8 +1266,46 @@ registerWorkspacePanel('tools',{element:'editorToolsPanel',title:'工具',icon:'
 registerWorkspacePanel('property-animation',{element:'propertyAnimationPanel',title:'属性动画',icon:'key',home:'right',defaultVisible:true,floatingSize:{width:430,height:600}});
 registerWorkspacePanel('skeleton',{element:'skeletonPanel',title:'骨骼',icon:'bone',home:'right',defaultVisible:false,floatingSize:{width:360,height:520}});
 registerWorkspacePanel('skin',{element:'skinPanel',title:'蒙皮',icon:'mesh',home:'right',defaultVisible:false,floatingSize:{width:390,height:560}});
-registerWorkspacePanel('ai',{element:'aiPanel',title:'AI 助手',icon:'sparkles',home:'right',defaultVisible:false,floatingSize:{width:360,height:540}});
-const workspace=setupWorkspace({fit,onPanelActivated:id=>{if(id==='property-animation'&&state.stage!=='animate'){ensureAnimationContext();state.playing=false;refresh();}}});
+registerWorkspacePanel('cut',{element:'cutPanel',title:'拆层',icon:'scissors',home:'right',defaultVisible:false,floatingSize:{width:560,height:560}});
+registerWorkspacePanel('particles',{element:'particlesPanel',title:'粒子',icon:'sparkles',home:'right',defaultVisible:false,floatingSize:{width:390,height:560}});
+registerWorkspacePanel('ai',{element:'aiPanel',title:'AI 对话',icon:'sparkles',home:'right',defaultVisible:false,floatingSize:{width:360,height:540}});
+registerWorkspacePanel('ai-settings',{element:'aiSettingsPanel',title:'AI 设置',icon:'settings',home:'right',defaultVisible:false,floatingSize:{width:360,height:460}});
+function promptPendingToolDraft({title,summary,onDiscard,onApply}){
+  stopForDialog();
+  modal(title,
+    '<p class="help-text">当前文档存在尚未写入工程的编辑草稿：<strong>'+esc(summary)+'</strong>。</p>'+
+    '<p class="help-text">可以选择应用草稿、放弃草稿，或留在此窗口继续编辑。</p>',
+    '<button type="button" class="btn ghost" id="draftPromptStay">继续编辑</button>'+
+    '<button type="button" class="btn secondary" id="draftPromptDiscard">放弃草稿</button>'+
+    (onApply?'<button type="button" class="btn primary" id="draftPromptApply">应用并继续</button>':''));
+  $('draftPromptStay').onclick=closeDialog;
+  $('draftPromptDiscard').onclick=()=>{closeDialog();onDiscard?.();};
+  if(onApply&&$('draftPromptApply'))$('draftPromptApply').onclick=()=>{closeDialog();void onApply();};
+}
+const workspace=setupWorkspace({
+  fit,
+  onPanelActivated:id=>{
+    if(id==='property-animation'&&state.stage!=='animate'){ensureAnimationContext();state.playing=false;refresh();}
+    else if(id==='ai')renderAiPanel();
+    else if(id==='ai-settings')renderAiSettingsPanel();
+  },
+  beforeClosePanel:(id,proceed)=>{
+    if(id!=='skin'&&id!=='cut')return true;
+    const docId=editorContext().documentId;
+    const pending=toolSessionStore.describePendingDraft({documentId:docId,panelId:id});
+    if(!pending.hasDraft)return true;
+    promptPendingToolDraft({
+      title:'关闭窗口前处理未应用草稿？',
+      summary:pending.summary,
+      onDiscard:()=>{toolSessionStore.discardDrafts({documentId:docId,panelId:id});refresh();proceed();},
+      onApply:async()=>{
+        const ok=id==='skin'?skinDesk?.applyDraft():await cutDesk?.applyDraft();
+        if(ok!==false)proceed();
+      }
+    });
+    return false;
+  }
+});
 function editorContext(){return{documentId:projectController?.getActiveDocumentId()||documentKey(project),project,revision:state.revision,stage:state.stage,mesh:state.mesh,tool:state.tool,brushRadius:state.brushRadius||95,selection:{nodeId:state.selected,layerId:state.selectedLayer,nodeIds:[...selectedNodeIds()]},animationId:animation().id,time:state.time};}
 editorCore=createEditorCore({getContext:editorContext,commit,onError:error=>toast(error.message,true)});
 function openPropertyAnimation(propertyId){
@@ -1234,9 +1327,27 @@ function openSkeletonWorkspace(){
   workspace.focusPanel('skeleton');
   skeletonDesk?.render();
 }
-function openSkinWorkspace(){
+function openSkinWorkspace(layerId){
+  if(layerId)state.selectedLayer=layerId;
   workspace.focusPanel('skin');
   skinDesk?.render();
+}
+function openCutWorkspace(subMode='cut',layerId=state.selectedLayer){
+  if(layerId)state.selectedLayer=layerId;
+  workspace.focusPanel('cut');
+  cutDesk?.setSubMode(subMode,layerId);
+}
+function openParticlesWorkspace(){
+  workspace.focusPanel('particles');
+  particlesDesk?.render();
+}
+function openAiChatPanel(){
+  workspace.focusPanel('ai');
+  renderAiPanel();
+}
+function openAiSettingsPanel(){
+  workspace.focusPanel('ai-settings');
+  renderAiSettingsPanel();
 }
 function showToolGuidanceModal(title,message,actionLabel,onAction){
   stopForDialog();
@@ -1252,21 +1363,23 @@ function ownToolDialog(session,open){
   try{open();}finally{owned=$('dialogRoot').firstElementChild;}
 }
 const hasRealEditableLayers=p=>p.renderMode==='layers'&&p.layers?.some(item=>!item.carrier&&!item.instanceOwner&&!item.locked&&!p.textures?.[item.texture]?.placeholder);
-editorCore.registerTool({id:'image.cut',title:'精细拆层',icon:'scissors',group:'图像与网格',description:'从现有图片提取独立部件',canRun:()=>canEdit(),run:(session,args)=>ownToolDialog(session,()=>openCutTool(session,args))});
-editorCore.registerTool({id:'image.repair',title:'关节补绘',icon:'brush',group:'图像与网格',description:'修补透明边缘与关节衔接',canRun:()=>canEdit(),run:(session,args)=>ownToolDialog(session,()=>openRepairTool(session,args))});
+editorCore.registerTool({id:'image.cut',title:'精细拆层',icon:'scissors',group:'图像与网格',description:'从现有图片框选或勾勒拆出独立部件',readOnly:true,run:(session,args)=>{openCutWorkspace('cut',args?.layerId);session.dispose('completed');}});
+editorCore.registerTool({id:'image.repair',title:'关节补绘',icon:'brush',group:'图像与网格',description:'修补透明边缘与关节旋转缺口',readOnly:true,run:(session,args)=>{openCutWorkspace('repair',args?.layerId);session.dispose('completed');}});
 editorCore.registerTool({id:'mesh.skin',title:'网格与蒙皮',icon:'mesh',group:'图像与网格',description:'划分变形网格并绘制骨骼权重',readOnly:true,run:session=>{openSkinWorkspace();session.dispose('completed');}});
 editorCore.registerTool({id:'skeleton.bind',title:'骨骼绑定',icon:'bone',group:'骨骼与动画',description:'查看与编辑关节起点、末端和绑定姿势',readOnly:true,run:session=>{openSkeletonWorkspace();session.dispose('completed');}});
 editorCore.registerTool({id:'skeleton.quick',title:'骨架与关节',icon:'link',group:'骨骼与动画',description:'调整骨骼父级、轴心与旋转范围',canRun:()=>canEdit(),run:session=>ownToolDialog(session,()=>openQuickRigTool(session))});
 editorCore.registerTool({id:'animation.timeline',title:'动画时间轴',icon:'curve',group:'骨骼与动画',description:'关键帧、曲线、事件与播放区间',readOnly:true,run:session=>{ensureAnimationContext();workspace.focusPanel('animation');refresh();session.dispose('completed');}});
 editorCore.registerTool({id:'animation.seeds',title:'动作起稿',icon:'play',group:'骨骼与动画',description:'基于骨骼映射创建可编辑动作',canRun:()=>canEdit(),run:session=>ownToolDialog(session,()=>openMotionSeedsTool(session))});
 editorCore.registerTool({id:'animation.properties',title:'属性动画',icon:'key',group:'粒子与参数',description:'发射速率、透明度和尺寸的关键帧',readOnly:true,run:session=>{openPropertyAnimation();session.dispose('completed');}});
-editorCore.registerTool({id:'particles.add',title:'粒子发射器与拖尾',icon:'sparkles',group:'粒子与参数',description:'添加粒子或光带节点，设置发射参数',canRun:()=>canEdit()&&isLayered(),disabledReason:'请先打开一个 2D 场景',run:session=>{fx.addDialog();session.dispose('completed');}});
-editorCore.registerTool({id:'ai.assistant',title:'AI 助手',icon:'sparkles',group:'辅助窗口',description:'动作生成与原画辅助工具',readOnly:true,run:session=>{workspace.focusPanel('ai');renderAiPanel();session.dispose('completed');}});
+editorCore.registerTool({id:'particles.desk',title:'粒子与拖尾工作台',icon:'sparkles',group:'粒子与参数',description:'管理粒子发射器、光带拖尾与发射时段',readOnly:true,run:session=>{openParticlesWorkspace();session.dispose('completed');}});
+editorCore.registerTool({id:'particles.add',title:'新建粒子 / 拖尾…',icon:'plus',group:'粒子与参数',description:'选择模板快速添加粒子或光带节点',canRun:()=>canEdit()&&isLayered(),disabledReason:'请先打开一个 2D 场景',run:session=>{fx.addDialog();session.dispose('completed');}});
+editorCore.registerTool({id:'ai.assistant',title:'AI 对话',icon:'sparkles',group:'辅助窗口',description:'动作生成与本地快捷调整窗口',readOnly:true,run:session=>{openAiChatPanel();session.dispose('completed');}});
+editorCore.registerTool({id:'ai.settings',title:'AI 设置',icon:'settings',group:'辅助窗口',description:'配置动作与图像模型 API 连接',readOnly:true,run:session=>{openAiSettingsPanel();session.dispose('completed');}});
 editorCore.registerTool({id:'example.properties',title:'打开属性动画示例',icon:'folder',group:'示例',description:'检查发射速率与透明度随时间变化',canRun:()=>canEdit(),run:async session=>{await projectController.add(createPropertyDemo(),{open:true});selectNode(project.selectedBone);openPropertyAnimation('emitter.rate');seek(.8);fit();session.dispose('completed');}});
 toolShelf=createToolShelf({host:$('editorToolsBody'),core:editorCore,getContext:editorContext,runTool:runEditorTool});
 propertyDesk=createPropertyDesk({host:$('propertyAnimationBody'),getContext:()=>({...editorContext(),selectedNodeId:state.selected}),commit:(label,change)=>editorCore.commit(label,change),seek,toast,refresh,canEdit});
 skeletonDesk=createSkeletonDesk({
-  host:$('skeletonBody'),getContext:editorContext,
+  host:$('skeletonBody'),getContext:editorContext,sessionStore:toolSessionStore,
   selectNode:id=>{selectNode(id);},
   createBone:createBoneUnderSelection,
   setBindMode:on=>{
@@ -1278,34 +1391,73 @@ skeletonDesk=createSkeletonDesk({
       setWriteTarget('rig');
     }else setWriteTarget('assets');
   },
-  commit,
+  commit,bindNumeric,
   openQuickRig:startQuickRig,
   openMotionSeeds:startMotionSeeds,
   openContacts,
+  focusViewport:()=>frameSelection(),
+  contextMenu:openContextMenu,
   toast,canEdit
 });
 skinDesk=createSkinDesk({
-  host:$('skinBody'),getContext:editorContext,
+  host:$('skinBody'),getContext:editorContext,sessionStore:toolSessionStore,
+  getTextureImages:()=>textureImages,
   selectLayer:layerId=>{
     const item=project.layers.find(l=>l.id===layerId);if(!item)return;
     selectNode(item.bone,item.id);
   },
+  selectNode:id=>selectNode(id),
   importSprite:()=>desk.nodeDialog('sprite'),
   createBone:createBoneUnderSelection,
   toggleWireframe:force=>{state.mesh=typeof force==='boolean'?force:!state.mesh;refresh();},
   toggleWeightBrush:(on,layerId,boneId)=>{
     if(!on){state.tool='move';refresh();return;}
     if(layerId)state.selectedLayer=layerId;
-    if(boneId&&project.bones.some(b=>b.id===boneId))state.selected=boneId;
+    if(boneId&&project.bones.some(b=>b.id===boneId)){state.weightBrush.boneId=boneId;}
     state.tool='weights';state.playing=false;state.mesh=true;refresh();
   },
-  setBrushRadius:val=>{state.brushRadius=val;skinDesk?.render();},
-  commit,
+  setBrushState:cfg=>{state.weightBrush={...state.weightBrush,...cfg};},
+  commit,bindNumeric,
   openSkinStudio:layerId=>openSkinStudioModal(layerId),
+  contextMenu:openContextMenu,
   toast,canEdit
 });
+cutDesk=createImageCutDesk({
+  host:$('cutBody'),getContext:editorContext,sessionStore:toolSessionStore,
+  getTextureImages:()=>textureImages,
+  selectLayer:layerId=>{
+    const item=project.layers.find(l=>l.id===layerId);if(!item)return;
+    selectNode(item.bone,item.id);
+  },
+  importSprite:()=>desk.nodeDialog('sprite'),
+  applyCutSplit:async result=>{
+    const origin=captureContext();
+    const ok=await insertLayers(result.project,'精细拆层',origin,$('cutPanel'),result);
+    if(ok)toast('已拆出「'+layer().name+'」');
+    return ok;
+  },
+  applyEdgeRepairResult:async(next,label)=>{
+    const origin=captureContext();
+    const ok=await insertLayers(next,label,origin,$('cutPanel'));
+    if(ok)toast('边缘补绘已应用，可随时撤销');
+    return ok;
+  },
+  toast,canEdit
+});
+particlesDesk=createParticlesDesk({
+  host:$('particlesBody'),getContext:editorContext,sessionStore:toolSessionStore,
+  fxDesk:fx,
+  selectNode:id=>selectNode(id),
+  addFxDialog:kind=>fx.addDialog(kind),
+  openPropertyAnimation,
+  focusViewport:()=>frameSelection(),
+  commit,
+  contextMenu:openContextMenu,
+  canEdit
+});
 $('toolsPanelBtn').onclick=()=>{workspace.focusPanel('tools');toolShelf.focus();};
-$('boneWorkspaceBtn').onclick=openSkeletonWorkspace;$('skinWorkspaceBtn').onclick=openSkinWorkspace;
+$('boneWorkspaceBtn').onclick=openSkeletonWorkspace;$('skinWorkspaceBtn').onclick=()=>openSkinWorkspace();
+$('cutWorkspaceBtn').onclick=()=>openCutWorkspace('cut');$('particlesWorkspaceBtn').onclick=openParticlesWorkspace;
 $('animationWorkspaceBtn').onclick=()=>runEditorTool('animation.timeline');$('propertyWorkspaceBtn').onclick=()=>openPropertyAnimation();
 const inspectorPresentation=createInspectorPresentation({root:$('rightContent')});
 inspectorFocus=createInspectorFocus({root:$('rightContent'),
@@ -1358,7 +1510,25 @@ async function installProjectSceneChange(next,label,selectedId){
 projectController=createProjectController({getScene:()=>project,getRevision:()=>state.revision,captureView:captureEditorView,captureHistory:()=>({past:[...history],future:[...future]}),
   activateScene:activateProjectDocument,installSceneChange:installProjectSceneChange,prepareScene:async scene=>(await prepareWorkspace(scene,[])).project,
   canRecover:()=>workspaceReady&&writer.writable&&!workspaceBusy&&!!recoveryIssue,
-  canEdit:()=>writer.writable&&!workspaceBusy&&!recoveryIssue&&!drag&&!trackDrag&&!numericScrubber?.active,onBusy:()=>{syncWorkspaceAccess();renderSaveStatus();propertyDesk?.render();toolShelf?.render();skeletonDesk?.render();skinDesk?.render();},onFailure:persistenceFailure,renderStatus:renderSaveStatus,toast,modal,closeDialog,stop:stopForDialog,
+  canEdit:()=>writer.writable&&!workspaceBusy&&!recoveryIssue&&!drag&&!trackDrag&&!numericScrubber?.active,onBusy:()=>{syncWorkspaceAccess();renderSaveStatus();propertyDesk?.render();toolShelf?.render();skeletonDesk?.render();skinDesk?.render();cutDesk?.render();particlesDesk?.render();},onFailure:persistenceFailure,renderStatus:renderSaveStatus,toast,modal,closeDialog,stop:stopForDialog,
+  beforeCloseDocument:docId=>{
+    const pending=toolSessionStore.describePendingDraft({documentId:docId});
+    if(!pending.hasDraft)return true;
+    return new Promise(resolve=>{
+      promptPendingToolDraft({
+        title:'关闭场景标签前处理未应用草稿？',
+        summary:pending.summary,
+        onDiscard:()=>{toolSessionStore.discardDrafts({documentId:docId});refresh();resolve(true);},
+        onApply:docId===editorContext().documentId?async()=>{
+          let ok=true;
+          if(pending.panelIds.includes('skin'))ok=skinDesk?.applyDraft()!==false;
+          if(ok&&pending.panelIds.includes('cut'))ok=(await cutDesk?.applyDraft())!==false;
+          resolve(ok);
+        }:null
+      });
+    });
+  },
+  onDocumentClosed:docId=>toolSessionStore.deleteDocument(docId),
   newPreset:(name,rootKind,opts={})=>newPreset(opts.type||'generic',name,opts.width||1024,opts.height||1024,transparent(),{rootKind,rootName:opts.rootName,rootOrigin:opts.rootOrigin}),getAnimation:animation,getSelectedIds:selectedNodeIds,
   getSelectedNode:()=>{const n=project.bones.find(n=>n.id===state.selected);return n?.instanceOwner||n?.id;},hasPoseDraft:()=>posePreview.has(poseContext()),download:downloadBlob});
 projectUI=createProjectUI({tabsHost:$('documentTabs'),resourcesHost:$('projectAssets'),getProject:projectController.getProject,getActiveScene:()=>project,getAssetItems:projectController.getAssetItems,
@@ -1616,6 +1786,9 @@ document.querySelectorAll('[data-tree]').forEach(el=>el.onclick=()=>{state.tree=
 document.querySelectorAll('[data-right]').forEach(el=>el.onclick=()=>{if(el.dataset.right==='ai'){workspace.focusPanel('ai');renderAiPanel();return;}state.right=el.dataset.right;refresh();});
 document.querySelectorAll('[data-timeline]').forEach(el=>el.onclick=()=>{state.timeline=el.dataset.timeline;refresh();});
 $('layerSearch').oninput=renderTree;
+document.querySelectorAll('#treeKindFilter [data-tree-filter]').forEach(btn=>{
+  btn.onclick=()=>{state.treeKindFilter=btn.dataset.treeFilter;renderTree();};
+});
 $('treeList').setAttribute('aria-multiselectable','true');
 $('treeList').onclick=e=>{
   if(Date.now()<(state.suppressTreeClickUntil||0))return;
@@ -1759,7 +1932,7 @@ $('treeList').ondblclick=e=>{
   else if(b.instanceOwner)scenes.openSource(scenes.owner(b).sceneInstance.resourceId);else desk.details();
 };
 $('uploadAssetBtn').onclick=()=>{state.importMode='reference';$('fileInput').click();};
-$('importBtn').onclick=importDialog;$('exportBtn').onclick=exportDialog;$('settingsBtn').onclick=settingsDialog;$('helpBtn').onclick=helpDialog;
+$('importBtn').onclick=importDialog;$('exportBtn').onclick=exportDialog;$('settingsBtn').onclick=openAiSettingsPanel;$('helpBtn').onclick=helpDialog;
 async function insertLayers(next,label,context,host,result=null,{preserveContext=false}={}){
   const errors=validateProject(next);if(errors.length)throw Error(errors[0]);
   const prepared=await prepareImages(next);
@@ -1835,10 +2008,11 @@ $('topCut').onclick=()=>startStudio();
 $('topRepair').onclick=startRepair;
 function openSkinStudioModal(layerId){
   if(!hasRealEditableLayers(project)){openSkinWorkspace();return;}
-  const spatialCount=project.bones.filter(isSpatialNode).length;
-  if(spatialCount<2){openSkinWorkspace();toast('请先在蒙皮或骨骼窗口中添加至少一个子骨骼节点。');return;}
-  stopForDialog();
   const selected=layerId||((layer()?.skin||softParts(project).includes(layer()))?state.selectedLayer:softParts(project)[0]?.id||state.selectedLayer);
+  const targetLayer=project.layers.find(l=>l.id===selected)||layer();
+  const controllerCount=listSkinInfluenceNodes(project,targetLayer).length;
+  if(controllerCount<2){openSkinWorkspace(selected);toast('请先在蒙皮或骨骼窗口中添加至少一个 Bone2D 子骨骼节点。');return;}
+  stopForDialog();
   try{openSkinStudio({project,textureImages,layerId:selected,animationId:animation().id,time:state.time,modal,closeDialog,toast,
     commit:(label,fn)=>editorCore.commit(label,fn),
     onReady:id=>{state.selectedLayer=id;state.selected=layer().bone;state.tree='bones';state.inspectLayer=true;state.right='properties';refresh();}

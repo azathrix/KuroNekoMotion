@@ -69,6 +69,8 @@
         <button id="toolsPanelBtn" class="btn ghost small" title="浏览所有编辑工具"><span data-icon="settings"></span>工具</button>
         <button id="boneWorkspaceBtn" class="btn ghost small" title="编辑骨骼绑定姿势"><span data-icon="bone"></span><span class="shortcut-text">骨骼</span></button>
         <button id="skinWorkspaceBtn" class="btn ghost small" title="编辑网格与蒙皮权重"><span data-icon="mesh"></span><span class="shortcut-text">蒙皮</span></button>
+        <button id="cutWorkspaceBtn" class="btn ghost small" title="拆层与边缘补绘"><span data-icon="scissors"></span><span class="shortcut-text">拆层</span></button>
+        <button id="particlesWorkspaceBtn" class="btn ghost small" title="粒子与刀光拖尾"><span data-icon="sparkles"></span><span class="shortcut-text">粒子</span></button>
         <button id="animationWorkspaceBtn" class="btn ghost small" title="打开动画时间轴"><span data-icon="curve"></span><span class="shortcut-text">动画</span></button>
         <button id="propertyWorkspaceBtn" class="btn ghost small" title="给节点参数制作属性动画"><span data-icon="key"></span>属性动画</button>
       </div>
@@ -86,6 +88,12 @@
       <aside id="leftPanel" class="side-panel left-panel" aria-label="场景层级">
         <div class="panel-heading scene-tree-toolbar"><h1>节点树</h1><button id="addPartBtn" class="btn secondary small" aria-label="添加节点" title="在当前选中节点下创建子节点"><span data-icon="plus"></span>添加节点</button><button id="instanceSceneBtn" class="icon-btn" aria-label="实例化场景" title="把已有场景放入当前节点树" data-icon="link"></button><button id="drawOrderBtn" class="icon-btn" aria-label="绘制顺序" title="查看图片的前后遮挡顺序" data-icon="layers"></button></div>
         <label class="search-box"><span data-icon="search"></span><input id="layerSearch" type="search" placeholder="搜索场景节点…" autocomplete="off" aria-label="搜索场景节点"></label>
+        <div id="treeKindFilter" class="tree-filter-bar" role="group" aria-label="按类型筛选节点">
+          <button type="button" class="tree-filter-btn active" data-tree-filter="all" aria-pressed="true">全部</button>
+          <button type="button" class="tree-filter-btn" data-tree-filter="bone" aria-pressed="false">骨骼</button>
+          <button type="button" class="tree-filter-btn" data-tree-filter="sprite" aria-pressed="false">图片</button>
+          <button type="button" class="tree-filter-btn" data-tree-filter="fx" aria-pressed="false">特效</button>
+        </div>
         <div id="treeList" class="tree-list" role="tree" aria-label="场景节点树"><div class="empty-state compact-empty">正在准备场景结构…</div></div>
       </aside>
 
@@ -126,7 +134,10 @@
     <section id="propertyAnimationPanel" class="property-animation-panel" aria-label="属性动画"><div id="propertyAnimationBody"></div></section>
     <section id="skeletonPanel" class="skeleton-panel" aria-label="骨骼"><div id="skeletonBody"></div></section>
     <section id="skinPanel" class="skin-panel" aria-label="蒙皮"><div id="skinBody"></div></section>
-    <section id="aiPanel" class="ai-panel" aria-label="AI 助手"><div id="aiPanelBody" class="ai-panel-body"></div></section>
+    <section id="cutPanel" class="cut-panel" aria-label="拆层"><div id="cutBody"></div></section>
+    <section id="particlesPanel" class="particles-panel" aria-label="粒子"><div id="particlesBody"></div></section>
+    <section id="aiPanel" class="ai-panel" aria-label="AI 对话"><div id="aiPanelBody" class="ai-panel-body"></div></section>
+    <section id="aiSettingsPanel" class="ai-settings-panel" aria-label="AI 设置"><div id="aiSettingsBody" class="ai-settings-body"></div></section>
 
     <section id="projectPanel" class="project-panel" aria-label="项目资源库">
       <div id="projectAssets" class="project-assets-host"></div>

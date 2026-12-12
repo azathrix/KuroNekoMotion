@@ -9,7 +9,7 @@ const zoneNames={left:'左侧',right:'右侧',project:'底部左侧',bottom:'底
 function loadLayout(){try{return normalizeWorkspace(JSON.parse(localStorage.getItem(storageKey)));}catch{return defaultWorkspace();}}
 function el(tag,className,parent){const node=document.createElement(tag);node.className=className;if(parent)parent.append(node);return node;}
 
-export function setupWorkspace({fit=()=>{},onPanelActivated=()=>{}}={}) {
+export function setupWorkspace({fit=()=>{},onPanelActivated=()=>{},beforeClosePanel=null}={}) {
   const app=$('app'),grid=app.querySelector('.editor-grid'),note=app.querySelector('.workspace-note');
   if(app.workspaceController)return app.workspaceController;
   app.classList.add('ws-docked');
@@ -56,7 +56,11 @@ export function setupWorkspace({fit=()=>{},onPanelActivated=()=>{}}={}) {
     if(focusPanel)(panels[id].querySelector('input[type="search"],select,button,[tabindex="0"]')||panels[id]).focus({preventScroll:true});
     onPanelActivated(id);
   }
-  function hidePanel(id){finishResize(true);finishFloatResize(true);cancelDock();if(maximized===id)maximized=null;install(closeWorkspacePanel(layout,id));}
+  function forceHidePanel(id){finishResize(true);finishFloatResize(true);cancelDock();if(maximized===id)maximized=null;install(closeWorkspacePanel(layout,id));}
+  function hidePanel(id,{force=false}={}){
+    if(!force&&typeof beforeClosePanel==='function'&&beforeClosePanel(id,()=>forceHidePanel(id))===false)return false;
+    forceHidePanel(id);return true;
+  }
   function setPreset(preset){finishResize(true);finishFloatResize(true);cancelDock();maximized=null;focus=false;app.classList.remove('ws-focused');install(defaultWorkspace(preset));}
   function dockPanel(id,zone=layout.lastZone[id]||workspacePanels[id]?.home,index=Infinity){
     finishFloatResize(true);cancelDock();maximized=null;focus=false;app.classList.remove('ws-focused');install(moveWorkspacePanel(layout,id,zone,index),{focusId:id});

@@ -1,8 +1,7 @@
 import {renderCharacter,samplePose,getLayerTextureId,getLayerVertices,getLayerTriangles,collectBounds} from './engine.js';
 import {makeSkin,resizeSkin,gradientSkin,paintSkin} from './skin-weights.js';
-import {softParts,initialSkin,skinPreset,scanFolds,setInfluence} from './skin-tools.js';
+import {softParts,initialSkin,skinPreset,scanFolds,setInfluence,listSkinInfluenceNodes} from './skin-tools.js';
 import {icon} from './icons.js';
-import {isSpatialNode} from './scene-guards.js';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clamp=(n,a,b)=>Math.max(a,Math.min(n,b));
 const option=(v,t)=>`<option value="${esc(v)}">${esc(t)}</option>`;
@@ -22,10 +21,10 @@ function surface(canvas){
 export function openSkinStudio({project,textureImages,layerId,animationId,time,modal,closeDialog,commit,onReady,toast}){
   const candidates=softParts(project),layers=project.layers.filter(l=>l.visible!==false&&!l.locked);
   if(!layers.length)throw Error('需要至少一个可见且未锁定的图层。');
-  const spatialNodes=project.bones.filter(isSpatialNode);
-  if(spatialNodes.length<2)throw Error('请先通过快速绑定或添加骨骼建立第二个二维控制节点；基础 Node 不能作为蒙皮影响。');
   const first=layers.find(l=>l.id===layerId)||candidates[0]||layers.find(l=>l.skin)||layers[0];
-  const bones=spatialNodes.map(b=>option(b.id,b.name||b.id)).join('');
+  let influenceNodes=listSkinInfluenceNodes(project,first);
+  if(influenceNodes.length<2)throw Error('请先添加 Bone2D 骨骼建立第二个控制节点；图片与粒子节点不能作为蒙皮骨骼控制器。');
+  const bones=influenceNodes.map(b=>option(b.id,b.name||b.id)).join('');
   modal('柔性蒙皮',`<div class="sk-bar">
       <div class="sk-group">${icon('layers',16)}${combo('layers','编辑图层','')}${btn('batch','自动蒙皮','mesh')}</div>
       <div class="sk-group">${btn('undo','撤销','undo')}${btn('redo','重做','redo')}</div>
@@ -116,7 +115,12 @@ export function openSkinStudio({project,textureImages,layerId,animationId,time,m
     picked=-1;$('exact').hidden=true;
     if(active!==l){
       const cfg=skinPreset(project,l);active=l;
-      $('bone').value=l.bone;$('anchor').value=cfg.anchor??spatialNodes.find(node=>node.id!==l.bone)?.id;$('axis').value=cfg.axis;
+      influenceNodes=listSkinInfluenceNodes(project,{...l,skin:current(l)||l.skin});
+      const opts=influenceNodes.map(b=>option(b.id,b.name||b.id)).join('');
+      $('bone').innerHTML=opts;$('anchor').innerHTML=opts;
+      $('bone').value=influenceNodes.some(b=>b.id===l.bone)?l.bone:(influenceNodes[0]?.id||'');
+      $('anchor').value=cfg.anchor&&influenceNodes.some(b=>b.id===cfg.anchor)?cfg.anchor:(influenceNodes.find(node=>node.id!==l.bone)?.id||$('bone').value);
+      $('axis').value=cfg.axis;
       for(const o of $('anchor').options)o.disabled=o.value===l.bone;
       $('moving').textContent=project.bones.find(b=>b.id===l.bone)?.name||l.bone;
       $('start').value=cfg.start*100;$('end').value=cfg.end*100;
@@ -285,7 +289,7 @@ export function openSkinStudio({project,textureImages,layerId,animationId,time,m
     }
     if(picked!==-1)pick(-1);
     if(rigid){rigid=false;updateControls();}
-    stroke={value:skin,id:e.pointerId};dab(cursor,e.shiftKey);
+    stroke={value:skin?structuredClone(skin):null,id:e.pointerId};dab(cursor,e.shiftKey);
   };
   canvas.onpointermove=e=>{
     cursor=point(e);
@@ -385,8 +389,12 @@ export function openSkinStudio({project,textureImages,layerId,animationId,time,m
       closeDialog();onReady(active.id);toast('已更新 '+draft.size+' 个图层的权重，关键帧保持不变');
     }
   };
-  $('cancel').onclick=closeDialog;
+  $('cancel').onclick=()=>{
+    if(draft.size&&typeof window!=='undefined'&&window.confirm&&!window.confirm('当前有未应用的蒙皮权重草稿，确定放弃并关闭吗？'))return;
+    closeDialog();
+  };
   root.onkeydown=e=>{
+    if(e.key==='Escape'&&stroke){e.preventDefault();e.stopPropagation();skin=stroke.value;stroke=null;drawMap();drawResult();return;}
     if((e.ctrlKey||e.metaKey)&&['z','y'].includes(e.key.toLowerCase())){e.preventDefault();history(e.key.toLowerCase()==='z'&&!e.shiftKey);}
     if(e.code==='Space'&&!/BUTTON|SELECT|INPUT/.test(e.target.tagName)){e.preventDefault();play(!playing);}
   };
