@@ -60,22 +60,60 @@ export function validateEffects(project){
   return errors;
 }
 
+function particleAt({id,node,matrix,x,y,vx,vy,initial,cfg,from,to,inherited},age){
+  if(age>=cfg.life-EPS)return null;
+  const xy=point(matrix,x+vx*age+.5*initial.gravityX*age*age,y+vy*age+.5*initial.gravityY*age*age);
+  const u=age/cfg.life,alpha=cfg.opacity*(1-u)*(1-u)*inherited,size=lerp(initial.size,initial.endSize,u);
+  if(alpha<=0||size<=0)return null;
+  const rotation=cfg.shape==='spark'?Math.atan2(vy+initial.gravityY*age,vx+initial.gravityX*age):0,c=Math.cos(rotation),s=Math.sin(rotation);
+  const a=matrix[0]*c+matrix[2]*s,b=matrix[1]*c+matrix[3]*s,c2=-matrix[0]*s+matrix[2]*c,d=-matrix[1]*s+matrix[3]*c;
+  return {node,id,age,x:xy.x,y:xy.y,a,b,c:c2,d,size,color:rgba(from,to,u,alpha),shape:cfg.shape,blend:cfg.blend,z:cfg.z};
+}
+
+function particleBounds({x,y,size,a,b,c,d,shape},bound){
+  if(shape==='spark'){
+    for(const [dx,dy] of [[-size/2,0],[0,-size*.12],[size/2,0],[0,size*.12]])bound(x+a*dx+c*dy,y+b*dx+d*dy);
+  }else{
+    const rx=size/2*Math.hypot(a,c),ry=size/2*Math.hypot(b,d);
+    bound(x-rx,y-ry);bound(x+rx,y+ry);
+  }
+}
+
+function ribbonAt(node,id,cfg,points,bound){
+  if(points.length<2||points.every(p=>p.width<=0||p.color[3]<=0))return null;
+  const sides=[];
+  for(let i=0;i<points.length;i++){
+    const p=points[i],left=points[Math.max(0,i-1)],right=points[Math.min(points.length-1,i+1)];
+    let dx=right.x-left.x,dy=right.y-left.y,len=Math.hypot(dx,dy);
+    if(len<1e-6){const next=i+1<points.length?points[i+1]:points[i-1];dx=next.x-p.x;dy=next.y-p.y;len=Math.hypot(dx,dy);}
+    const nx=-dy/len*p.width/2,ny=dx/len*p.width/2;
+    sides.push([{x:p.x+nx,y:p.y+ny},{x:p.x-nx,y:p.y-ny}]);
+  }
+  const quads=[];
+  for(let i=1;i<points.length;i++){
+    const q={points:[sides[i-1][0],sides[i-1][1],sides[i][1],sides[i][0]],colors:[points[i-1].color,points[i-1].color,points[i].color,points[i].color]};
+    for(const p of q.points)bound(p.x,p.y);
+    quads.push(q);
+  }
+  return {node,id,blend:cfg.blend,z:cfg.z,points,quads};
+}
+
 // evaluate(time) -> {matrices: {[nodeId]: affine6}, opacity:{[nodeId]:number}}
-export function evaluateEffects(project,animation,time,evaluate){
+export function evaluateEffects(project,animation,time,evaluate,playback=null,source=null,budget={particles:0,points:0}){
   const frame={time,particles:[],ribbons:[],bounds:null,truncated:false};
   if(!animation||!project.bones?.length)return frame;
   const poses=new Map(),at=t=>{
     if(!poses.has(t))poses.set(t,evaluate(t));
     return poses.get(t);
-  },current=at(time);
-  let totalPoints=0,totalParticles=0;
+  };
   let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
   const bound=(x,y)=>{minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);};
   for(const node of project.bones){
     if(!['emitter','trail'].includes(node.kind))continue;
     const windows=animation.effects?.[node.id];
     if(!windows?.length)continue;
-    const inherited=current.opacity[node.id]??1;
+    const capture=playback?.track(node.id,source);
+    const current=at(time),inherited=current.opacity[node.id]??1;
     if(inherited<=0)continue;
     const properties=animation.propertyTracks?.[node.id]?createPropertySampler(animation,node):null;
     const baseConfig={...(node.kind==='emitter'?emitterDefaults:trailDefaults),...node[node.kind]};
@@ -87,11 +125,11 @@ export function evaluateEffects(project,animation,time,evaluate){
       const w=windows[wi],cutoff=w.cutoff??animation.duration;
       if(time<w.start-EPS||time>=cutoff-EPS)continue;
       if(node.kind==='emitter'){
-        const capacity=()=>Math.max(0,Math.min(effectLimits.particlesPerNode-nodeParticles,effectLimits.particles-totalParticles));
+        const capacity=()=>Math.max(0,Math.min(effectLimits.particlesPerNode-nodeParticles,effectLimits.particles-budget.particles));
         const emit=(kind,n,birth)=>{
           // Charge attempted samples as well as visible results. Zero-sized
           // births must not bypass the work limit in overlapping windows.
-          nodeParticles++;totalParticles++;
+          nodeParticles++;budget.particles++;
           // Schedule copying changes the order of decimal additions. Treat a
           // nanosecond-wide clock boundary consistently on both runtimes.
           const rawAge=time-birth,age=Math.max(0,rawAge);
@@ -106,19 +144,12 @@ export function evaluateEffects(project,animation,time,evaluate){
           const vx=Math.cos(angle)*speed,vy=Math.sin(angle)*speed;
           const matrix=(cfg.space==='local'?current:at(birth)).matrices[node.id];
           if(!matrix)return;
-          const xy=point(matrix,node.x+Math.cos(disk)*radius+vx*age+.5*initialCfg.gravityX*age*age,node.y+Math.sin(disk)*radius+vy*age+.5*initialCfg.gravityY*age*age);
-          const u=age/cfg.life,alpha=cfg.opacity*(1-u)*(1-u)*inherited,size=lerp(initialCfg.size,initialCfg.endSize,u);
-          if(alpha<=0||size<=0)return;
-          const rotation=cfg.shape==='spark'?Math.atan2(vy+initialCfg.gravityY*age,vx+initialCfg.gravityX*age):0,c=Math.cos(rotation),s=Math.sin(rotation);
-          const a=matrix[0]*c+matrix[2]*s,b=matrix[1]*c+matrix[3]*s,c2=-matrix[0]*s+matrix[2]*c,d=-matrix[1]*s+matrix[3]*c;
-          const p={node:node.id,id:`${node.id}:${wi}:${kind}:${n}`,age,x:xy.x,y:xy.y,a,b,c:c2,d,size,color:rgba(from,to,u,alpha),shape:cfg.shape,blend:cfg.blend,z:cfg.z};
+          const data={node:node.id,id:`${node.id}:${wi}:${kind}:${n}`,matrix,x:node.x+Math.cos(disk)*radius,y:node.y+Math.sin(disk)*radius,vx,vy,initial:initialCfg,cfg,from,to,inherited};
+          const p=particleAt(data,age);
+          if(!p)return;
           frame.particles.push(p);
-          if(cfg.shape==='spark'){
-            for(const [x,y] of [[-size/2,0],[0,-size*.12],[size/2,0],[0,size*.12]])bound(xy.x+a*x+c2*y,xy.y+b*x+d*y);
-          }else{
-            const rx=size/2*Math.hypot(a,c2),ry=size/2*Math.hypot(b,d);
-            bound(xy.x-rx,xy.y-ry);bound(xy.x+rx,xy.y+ry);
-          }
+          particleBounds(p,bound);
+          capture?.push({data,age,remaining:Math.min(cfg.life-age,(w.cutoff??Infinity)-time)});
         };
         if(time-w.start<cfg.life-EPS){
           const count=Math.min(cfg.burst,capacity());
@@ -139,11 +170,11 @@ export function evaluateEffects(project,animation,time,evaluate){
       }else{
         const start=Math.max(w.start,time-cfg.life),end=Math.min(w.end,time);
         if(end-start<=EPS)continue;
-        const available=Math.min(effectLimits.pointsPerNode-nodePoints,effectLimits.points-totalPoints);
+        const available=Math.min(effectLimits.pointsPerNode-nodePoints,effectLimits.points-budget.points);
         if(available<cfg.samples){frame.truncated=true;continue;}
         // Stationary trails collapse to no geometry, but still cost sampling.
-        nodePoints+=cfg.samples;totalPoints+=cfg.samples;
-        const points=[];
+        nodePoints+=cfg.samples;budget.points+=cfg.samples;
+        const points=[],history=capture?[]:null;
         for(let i=0;i<cfg.samples;i++){
           const t=lerp(start,end,i/(cfg.samples-1)),m=at(t).matrices[node.id];
           if(!m)continue;
@@ -151,33 +182,90 @@ export function evaluateEffects(project,animation,time,evaluate){
           const base=cfg.point==='tip'?{x:node.tipX,y:node.tipY}:node;
           const p=point(m,base.x+initialCfg.offsetX,base.y+initialCfg.offsetY),u=clamp((time-t)/cfg.life,0,1);
           const alpha=cfg.opacity*(1-u)*(1-u)*inherited;
-          const width=lerp(initialCfg.width,initialCfg.endWidth,u)*Math.sqrt(Math.abs(m[0]*m[3]-m[1]*m[2]));
+          const scale=Math.sqrt(Math.abs(m[0]*m[3]-m[1]*m[2]));
+          const width=lerp(initialCfg.width,initialCfg.endWidth,u)*scale;
           const next={...p,width,color:rgba(from,to,u,alpha)};
           const old=points.at(-1);
-          if(old&&Math.hypot(old.x-p.x,old.y-p.y)<1e-6){points[points.length-1]=next;continue;}
+          if(old&&Math.hypot(old.x-p.x,old.y-p.y)<1e-6){points.pop();history?.pop();}
           points.push(next);
+          history?.push({...p,age:time-t,width:initialCfg.width*scale,endWidth:initialCfg.endWidth*scale});
         }
-        if(points.length<2||points.every(p=>p.width<=0||p.color[3]<=0))continue;
-        const sides=[];
-        for(let i=0;i<points.length;i++){
-          const p=points[i],left=points[Math.max(0,i-1)],right=points[Math.min(points.length-1,i+1)];
-          let dx=right.x-left.x,dy=right.y-left.y,len=Math.hypot(dx,dy);
-          if(len<1e-6){const next=i+1<points.length?points[i+1]:points[i-1];dx=next.x-p.x;dy=next.y-p.y;len=Math.hypot(dx,dy);}
-          const nx=-dy/len*p.width/2,ny=dx/len*p.width/2;
-          sides.push([{x:p.x+nx,y:p.y+ny},{x:p.x-nx,y:p.y-ny}]);
-        }
-        const quads=[];
-        for(let i=1;i<points.length;i++){
-          const q={points:[sides[i-1][0],sides[i-1][1],sides[i][1],sides[i][0]],colors:[points[i-1].color,points[i-1].color,points[i].color,points[i].color]};
-          for(const p of q.points)bound(p.x,p.y);
-          quads.push(q);
-        }
-        frame.ribbons.push({node:node.id,id:`${node.id}:${wi}`,blend:cfg.blend,z:cfg.z,points,quads});
+        const ribbon=ribbonAt(node.id,`${node.id}:${wi}`,cfg,points,bound);
+        if(!ribbon)continue;
+        frame.ribbons.push(ribbon);
+        capture?.push({data:{node:node.id,id:ribbon.id,cfg,from,to,inherited},history,remaining:Math.min(cfg.life-history.at(-1).age,(w.cutoff??Infinity)-time)});
       }
     }
   }
   if(minX!==Infinity)frame.bounds={x:minX,y:minY,width:maxX-minX,height:maxY-minY,minX,minY,maxX,maxY};
   return frame;
+}
+
+// A live preview owns only the most recent visible births and path samples.
+// Stopping seals their transforms. No old clip, texture or scene is retained.
+export function createEffectPlayback(){
+  let active=new Map(),next=new Map(),tails=[],clock=0,wall=0,serial=0,stopped=false;
+  const elapsed=item=>((item.independent?wall:clock)-item.at)*item.rate;
+  function retire(group){
+    const prefix=`tail${++serial}/`;
+    for(const item of group.items)tails.push({...item,prefix,at:group.at,independent:group.independent,rate:group.rate});
+  }
+  function stop(){
+    for(const group of active.values())retire(group);
+    active.clear();next.clear();stopped=true;
+  }
+  function interrupt(){stop();stopped=false;}
+  function clear(){active.clear();next.clear();tails=[];clock=wall=0;stopped=false;}
+  function advance(dt,realDt=dt){
+    if(Number.isFinite(dt)&&dt>0)clock+=dt;
+    if(Number.isFinite(realDt)&&realDt>0)wall+=realDt;
+    tails=tails.filter(t=>elapsed(t)<t.remaining-EPS);
+  }
+  function track(node,source){
+    const {owner='',independent=false,rate=1}=source||{};
+    const group={owner,independent,rate,at:independent?wall:clock,items:[]};
+    next.set(node,group);
+    return group.items;
+  }
+  function finish(frame){
+    for(const [node,group] of active)if(next.get(node)?.owner!==group.owner)retire(group);
+    active=next;next=new Map();
+    if(!tails.length)return frame;
+    const bounds=frame.bounds,counts=new Map();
+    let minX=bounds?.minX??Infinity,minY=bounds?.minY??Infinity,maxX=bounds?.maxX??-Infinity,maxY=bounds?.maxY??-Infinity;
+    const bound=(x,y)=>{minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);};
+    let points=0;
+    for(const p of frame.particles)counts.set(p.node,(counts.get(p.node)||0)+1);
+    for(const r of frame.ribbons){counts.set(r.node,(counts.get(r.node)||0)+r.points.length);points+=r.points.length;}
+    // New emissions have priority. Discard excess retired items permanently
+    // so they cannot reappear when a rendering budget frees up later.
+    const kept=[];
+    for(let i=tails.length-1;i>=0;i--){
+      const item=tails[i],{data,history,prefix}=item,dt=elapsed(item);
+      if(dt>=item.remaining-EPS)continue;
+      const {node,cfg,from,to,inherited}=data,n=counts.get(node)||0;
+      if(history){
+        if(n+history.length>effectLimits.pointsPerNode||points+history.length>effectLimits.points){frame.truncated=true;continue;}
+        const path=history.map(p=>{
+          const u=clamp((p.age+dt)/cfg.life,0,1);
+          return {x:p.x,y:p.y,width:lerp(p.width,p.endWidth,u),color:rgba(from,to,u,cfg.opacity*(1-u)*(1-u)*inherited)};
+        });
+        const ribbon=ribbonAt(node,prefix+data.id,cfg,path,bound);
+        if(!ribbon)continue;
+        frame.ribbons.push(ribbon);points+=path.length;counts.set(node,n+path.length);
+      }else{
+        if(n>=effectLimits.particlesPerNode||frame.particles.length>=effectLimits.particles){frame.truncated=true;continue;}
+        const p=particleAt(data,item.age+dt);
+        if(!p)continue;
+        p.id=prefix+p.id;frame.particles.push(p);counts.set(node,n+1);particleBounds(p,bound);
+      }
+      kept.push(item);
+    }
+    tails=kept.reverse();
+    if(minX!==Infinity)frame.bounds={minX,minY,maxX,maxY,x:minX,y:minY,width:maxX-minX,height:maxY-minY};
+    return frame;
+  }
+  return {track,finish,stop,interrupt,clear,advance,get stopped(){return stopped;},get draining(){return tails.length>0;}};
 }
 
 const css=(c,a=c[3])=>`rgba(${Math.round(c[0]*255)},${Math.round(c[1]*255)},${Math.round(c[2]*255)},${a})`;

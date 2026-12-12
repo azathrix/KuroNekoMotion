@@ -1,4 +1,14 @@
-# Particle and ribbon contract · 0.15
+# Particle and ribbon contract
+
+## Live editor playback in v0.24
+
+Each editor canvas owns a `createPreviewPlayback()` transport. The render options supplied by that transport carry the Clip clocks and live effects for this canvas. `samplePose` and `sampleEffects` without these options remain deterministic at authored time. No live data is written to a preset.
+
+- A forward step visits the interval `(previous, current]`. A fresh start or loop also owns its first marker. The ending marker of a cycle precedes the starting marker of the next one. Same-name markers retain their own array indices. A replacement action cancels pending callbacks from the previous run, even when a listener initiates the switch. Pause retains the clocks. Seeking clears them and emits nothing.
+- `#stageCanvas` and `#scene-canvas` dispatch `atelier:animation-event` locally. Listen on the corresponding canvas. Event detail contains `ownerId`, `run`, root `cycle`, `path`, `animationId`, `index`, `name`, and local `time` in seconds. Each entry in `path` contains `instanceId`, `segmentId` and the child `cycle`. The editor previews markers only. Gameplay responses belong to the consumer.
+- Synchronized blocks advance with parent time. Independent blocks start when their parent crosses the trigger and then advance in real seconds, scaled by their own speed. A later block takes over the instance. A held block retains its ending pose and stops producing effects. Fixed bindings can contain linked descendants without duplicating cached schedules.
+- Live interruption freezes the last rendered path and the emitter basis of surviving particles. The outgoing particles continue moving under their sampled velocity and gravity. Points and particles age on their original clock, bounded by lifetime and authored explicit cutoff. Incoming paths start separately. Transition history uses final blended poses at the sample times, including samples taken before a blend completed.
+- `createEffectPlayback().stop()` ends emission and retains the surviving samples. `advance()` ages them. `interrupt()` also enables the incoming action. `clear()` releases active and retired samples immediately. Seeking, changing documents, looping the preview and closing the preview discard live history. Static seeks and exports continue using the authored windows below.
 
 This contract applies inside a canonical layered version 2 preset with an explicit group root and root.preset.type. Legacy documents are not migrated. See [the preset model](PRESET_MODEL.md) for the document contract. Godot remains a consumer. A particle or ribbon is one node in the existing hierarchy, with the same transform and opacity tracks as any other node. The editor never controls gameplay targets, collision, damage, or movement of the asset instance in the game.
 

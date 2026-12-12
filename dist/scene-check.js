@@ -1,6 +1,7 @@
 import {samplePose, collectBounds, renderCharacter, getLayerTextureId} from './engine.js';
 import {sampleSparsePose, buildTransitionRenderPlan, renderTransitionPlan, applyLayerSwapsToProject} from './animation-blend.js';
 import {icon} from './icons.js';
+import {createPreviewPlayback} from './playback.js';
 
 const W=1920, H=1080;
 const clamp=(n,lo,hi)=>Math.min(Math.max(n,lo),hi);
@@ -32,20 +33,25 @@ export function paintScene(ctx,project,assets,frame){
   const scale=anchor.baseScale*zoom/100;
   ctx.translate(x,y);ctx.scale(flip?-scale:scale,scale);ctx.translate(-anchor.originX,-anchor.originY);
   let result;
-  if(transition&&transition.progress<1){
+  const options={textureImages:assets.textureImages,appearanceImages:assets.appearances,fallback:false,...frame.playback?.renderOptions};
+  const livePlan=frame.playback?.plan(appearance);
+  if(livePlan){
+    result=renderTransitionPlan(ctx,livePlan,assets.image,options);
+  }else if(transition&&transition.progress<1){
     const sFrom=sampleSparsePose(project,transition.fromAnimationId,transition.fromTime,{appearance:transition.fromAppearance});
     const sTo=sampleSparsePose(project,animationId,time,{appearance});
     const plan=buildTransitionRenderPlan(project,sFrom,project,sTo,transition.progress,{
       mode:transition.mode||'crossfade',
       attachmentMode:transition.attachmentMode||'crossfade',
-      inertialSnapshot:transition.snapshotPose||null
+      inertialSnapshot:transition.snapshotPose||null,duration:transition.duration
     });
-    result=renderTransitionPlan(ctx,plan,assets.image,{textureImages:assets.textureImages,appearanceImages:assets.appearances,fallback:false});
+    result=renderTransitionPlan(ctx,plan,assets.image,options);
   }else{
     const targetClip=project.animations?.find(a=>a.id===animationId);
     const activeProj=applyLayerSwapsToProject(project,appearance||targetClip?.appearance,targetClip?.layerSwaps);
-    result=renderCharacter(ctx,activeProj,samplePose(project,animationId,time),assets.image,
-      {appearance:activeProj.appearance,textureImages:assets.textureImages,appearanceImages:assets.appearances,fallback:false,animationId,time});
+    const sampled=targetClip?.loop&&time===targetClip.duration?{...targetClip,loop:false}:targetClip;
+    result=renderCharacter(ctx,activeProj,samplePose(project,sampled,time,options),assets.image,
+      {...options,appearance:activeProj.appearance,animationId:sampled,time});
   }
   ctx.restore();
   return result;
@@ -95,7 +101,14 @@ export function openSceneCheck({project,animationId,time,image,textureImages,app
   const canvas=get('canvas'),ctx=canvas.getContext('2d');
   let playing=false,repeat=true,prev=0,raf=0,drag=null,bgRevision=0,bgLoading=false,local=null,active='dark';
   const hint='拖动画布调整站位，滚轮缩放角色';
-  let skinMessage='';
+  let skinMessage='',eventMessage='';
+  const playback=createPreviewPlayback({ownerId:'scene',onEvent:detail=>{
+    frame.time=playback.time;
+    eventMessage=`事件 · ${detail.name} · ${detail.time.toFixed(3)} s`;
+    canvas.dispatchEvent(new CustomEvent('atelier:animation-event',{detail}));
+  }});
+  frame.playback=playback;
+  playback.seek(project,clip,frame.time);
   function skinNotice(){
     const state=frame.appearance, normal=state==='normal';
     const override=project.renderMode==='layers'
@@ -108,7 +121,7 @@ export function openSceneCheck({project,animationId,time,image,textureImages,app
     const result=paintScene(ctx,project,assets,frame);
     get('seek').value=frame.time;
     get('time').textContent=frame.time.toFixed(2)+' / '+clip.duration.toFixed(2)+' s';
-    get('message').textContent=bgLoading?'正在读取背景图…':!result.ready?'请检查可见图层及贴图是否已加载':skinMessage||hint;
+    get('message').textContent=bgLoading?'正在读取背景图…':!result.ready?'请检查可见图层及贴图是否已加载':skinMessage||eventMessage||hint;
     get('png').disabled=bgLoading||!result.ready;
   }
   function placement(){
@@ -120,7 +133,7 @@ export function openSceneCheck({project,animationId,time,image,textureImages,app
   function play(run){
     cancelAnimationFrame(raf);
     playing=run;
-    if(run && frame.time>=clip.duration)frame.time=0;
+    if(run && frame.time>=clip.duration){frame.time=0;eventMessage='';playback.seek(project,clip,0);}
     get('play').innerHTML=icon(run?'pause':'play',15)+(run?'暂停':'播放');
     if(run){
       prev=performance.now();
@@ -129,55 +142,36 @@ export function openSceneCheck({project,animationId,time,image,textureImages,app
     render();
   }
   function tick(now){
-    if(!canvas.isConnected || !playing)return;
+    if(!canvas.isConnected){playback.clear();return;}
+    if(!playing)return;
     const dt=Math.min(.1,Math.max(0,(now-prev)/1000));
     prev=now;
     const speed=Number(get('speed').value);
-    frame.time+=dt*speed;
-    if(frame.transition){
-      frame.transition.elapsed+=dt*speed;
-      frame.transition.progress=clamp(frame.transition.elapsed/Math.max(.01,frame.transition.duration),0,1);
-      if(frame.transition.progress>=1)frame.transition=null;
-    }
-    if(frame.time>=clip.duration){
-      if(repeat)frame.time%=clip.duration;
-      else {frame.time=clip.duration;play(false);return;}
-    }
+    const next=playback.advance(dt,{speed,loop:repeat});
+    if(next.interrupted||!playing||!canvas.isConnected||playback.time!==next.time)return;
+    frame.time=next.time;
+    if(!next.playing){play(false);return;}
     render();raf=requestAnimationFrame(tick);
   }
   get('play').onclick=()=>play(!playing);
-  get('home').onclick=()=>{frame.time=0;play(false);};
-  get('seek').oninput=e=>{frame.time=e.target.valueAsNumber;play(false);};
+  function seek(at){eventMessage='';frame.time=at;playback.seek(project,clip,at);play(false);}
+  get('home').onclick=()=>seek(0);
+  get('seek').oninput=e=>seek(e.target.valueAsNumber);
   get('repeat').onclick=e=>{repeat=!repeat;e.currentTarget.setAttribute('aria-pressed',String(repeat));};
   get('clip').onchange=e=>{
-    const prevClipId=clip.id,prevTime=frame.time,prevApp=frame.appearance;
+    const prevClipId=clip.id,prevApp=frame.appearance;
     const blendOpt=get('blend')?.value||'0';
     clip=actions.find(a=>a.id===e.target.value);
     if(clip.appearance&&project.appearances?.[clip.appearance]){
       frame.appearance=clip.appearance;
       get('skin').value=clip.appearance;
     }
-    if(blendOpt!=='0'&&prevClipId!==clip.id){
-      const isInertial=blendOpt==='inertial';
-      const dur=isInertial?.22:Number(blendOpt)||.2;
-      frame.transition={
-        fromAnimationId:prevClipId,
-        fromTime:prevTime,
-        fromAppearance:prevApp,
-        mode:isInertial?'inertial':'crossfade',
-        attachmentMode:'crossfade',
-        duration:dur,
-        elapsed:0,
-        progress:0,
-        snapshotPose:isInertial?samplePose(project,prevClipId,prevTime):null
-      };
-      frame.animationId=clip.id;frame.time=0;get('seek').max=clip.duration;
-      play(true);
-      return;
-    }
-    frame.transition=null;
+    const blend=blendOpt!=='0'&&prevClipId!==clip.id;
+    playback.switchTo(clip,{fromAppearance:prevApp,attachmentMode:'crossfade',
+      mode:blendOpt==='inertial'?'inertial':'crossfade',duration:blend?(blendOpt==='inertial'?.22:Number(blendOpt)):0});
+    eventMessage='';skinNotice();
     frame.animationId=clip.id;frame.time=0;get('seek').max=clip.duration;
-    play(playing);
+    play(playing||blend);
   };
   get('skin').onchange=e=>{frame.appearance=e.target.value;skinNotice();render();};
   get('flip').onchange=e=>{frame.flip=e.target.checked;render();};
@@ -247,7 +241,7 @@ export function openSceneCheck({project,animationId,time,image,textureImages,app
     input.onchange=()=>{if(input.files[0]&&canvas.isConnected)background('local',input.files[0]);};
     input.click();
   };
-  get('back').onclick=()=>{cancelAnimationFrame(raf);closeDialog();};
+  get('back').onclick=closeDialog;
   get('png').onclick=()=>{
     play(false);
     const file=('scene_'+clip.id+'_'+frame.appearance+'_'+frame.time.toFixed(3)).replace(/[^A-Za-z0-9._-]/g,'_')+'.png';
@@ -264,4 +258,5 @@ export function openSceneCheck({project,animationId,time,image,textureImages,app
   get('seek').max=clip.duration;
   get('contain').disabled=true;
   skinNotice();placement();play(false);
+  return ()=>{playing=false;cancelAnimationFrame(raf);playback.clear();};
 }

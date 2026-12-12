@@ -100,7 +100,7 @@ export function samplePose(project, animationId, time = 0, options = null) {
   const t = animation?.loop ? mod(finite(time), duration) : clamp(finite(time), 0, duration);
   const basePose = Object.fromEntries((project.bones || []).filter(isSpatialNode).map(b => [b.id,
     sampleTrack(animation?.tracks?.[b.id], t, duration, Boolean(animation?.loop))]));
-  if (animation?.clipTracks) {
+  if (animation?.clipTracks || project.sceneLibrary) {
     applyClipTracksToPose(project, animation, t, basePose, {
       samplePoseFn: samplePose,
       runtime: options?.clipRuntime || null
@@ -179,32 +179,31 @@ export function sampleEffects(project,animationId,time=0,options=null){
   const animation=typeof animationId==='object'?animationId:project.animations?.find(a=>a.id===animationId);
   const duration=Math.max(EPS,finite(animation?.duration,1));
   const t=animation?.loop?mod(finite(time),duration):clamp(finite(time),0,duration);
-  const baseFrame=evaluateEffects(project,animation,t,at=>{
-    const opacity=Object.create(null),matrices=computeBoneMatrices(project,samplePose(project,animation,at,options),opacity);
-    return {matrices,opacity};
-  });
-  if(!animation?.clipTracks)return baseFrame;
-  const clipFx=evaluateClipTrackEffects(project,animation,t,{
-    samplePoseFn:samplePose,
-    computeBoneMatricesFn:computeBoneMatrices,
-    evaluateEffectsFn:evaluateEffects,
-    runtime:options?.clipRuntime||null
-  });
-  if(!clipFx.particles.length&&!clipFx.ribbons.length&&!clipFx.truncated)return baseFrame;
-  const particles=[...baseFrame.particles,...clipFx.particles];
-  const ribbons=[...baseFrame.ribbons,...clipFx.ribbons];
-  let bounds=baseFrame.bounds;
-  if(clipFx.bounds){
-    if(!bounds)bounds=clipFx.bounds;
-    else{
-      const minX=Math.min(bounds.minX??bounds.x,clipFx.bounds.minX??clipFx.bounds.x);
-      const minY=Math.min(bounds.minY??bounds.y,clipFx.bounds.minY??clipFx.bounds.y);
-      const maxX=Math.max(bounds.maxX,clipFx.bounds.maxX);
-      const maxY=Math.max(bounds.maxY,clipFx.bounds.maxY);
-      bounds={minX,minY,maxX,maxY,x:minX,y:minY,width:maxX-minX,height:maxY-minY};
+  const playback=options?.effectPlayback,poses=new Map(),budget={points:0,particles:0};
+  if(playback?.stopped)return playback.finish({time:t,particles:[],ribbons:[],bounds:null,truncated:false});
+  const evaluateAt=at=>{
+    if(!poses.has(at)){
+      const pose=options?.effectPoseAt?.(at)??samplePose(project,animation,at,options);
+      const opacity=Object.create(null),matrices=computeBoneMatrices(project,pose,opacity);
+      poses.set(at,{matrices,opacity});
+    }
+    return poses.get(at);
+  };
+  const evaluateEffectsFn=(...args)=>evaluateEffects(...args,budget);
+  const frame=evaluateEffectsFn(project,animation,t,evaluateAt,playback,null);
+  if(animation?.clipTracks||project.sceneLibrary){
+    const children=evaluateClipTrackEffects(project,animation,t,{evaluateAt,evaluateEffectsFn,playback,runtime:options?.clipRuntime});
+    for(const child of children){
+      frame.particles.push(...child.particles);frame.ribbons.push(...child.ribbons);
+      frame.truncated||=child.truncated;
+      const a=frame.bounds,b=child.bounds;
+      if(!b)continue;
+      if(!a){frame.bounds=b;continue;}
+      const minX=Math.min(a.minX,b.minX),minY=Math.min(a.minY,b.minY),maxX=Math.max(a.maxX,b.maxX),maxY=Math.max(a.maxY,b.maxY);
+      frame.bounds={minX,minY,maxX,maxY,x:minX,y:minY,width:maxX-minX,height:maxY-minY};
     }
   }
-  return {time:t,particles,ribbons,bounds,truncated:Boolean(baseFrame.truncated||clipFx.truncated)};
+  return playback?playback.finish(frame):frame;
 }
 
 export function getBoneWorld(project, pose, id) {

@@ -39,7 +39,7 @@ import {getGizmo,hitGizmo,drawGizmo,gizmoGesture} from './transform-gizmo.js';
 import {createNumericScrubber,resolveNumericLabel} from './numeric-scrub.js';
 import {getNodeLocalTransform,setNodeLocalTransform,sampleEditorPose} from './node-transform.js';
 import {assertCanTransformNodes,getNodeSetupTransform,setNodeSetupTransform,transformSceneNodes} from './scene-authoring.js';
-import {playbackStart,advancePlayback} from './playback.js';
+import {playbackStart,createPreviewPlayback} from './playback.js';
 import {assertEditableNode,assertEditableLayer} from './scene-guards.js';
 import {initResourceBrowser} from './resource-browser.js';
 import {addTextureResource,placeTextureResource,findResource,RESOURCE_MIME,replaceTextureResource,MAX_RESOURCE_PLACEMENT} from './resource-model.js';
@@ -51,7 +51,6 @@ import {registerWorkspacePanel} from './workspace-layout.js';
 import {createPropertyDesk} from './property-desk.js';
 import {createSkeletonDesk,createSkinDesk,createImageCutDesk,createParticlesDesk,createTransitionDesk} from './specialist-desks.js';
 import {createToolSessionStore} from './tool-session-store.js';
-import {createClipPlaybackRuntime} from './clip-track.js';
 import {sampleSparsePose,blendSparsePoses,applyAdditivePose,buildTransitionRenderPlan,renderTransitionPlan,applyLayerSwapsToProject} from './animation-blend.js';
 import {createPropertyDemo} from './property-demo.js';
 import {godotExportDiagnostics} from './build-diagnostics.js';
@@ -75,23 +74,6 @@ let inspectorFocus=null;
 let projectController=null,projectUI=null;
 let editorCore=null,toolShelf=null,propertyDesk=null,skeletonDesk=null,skinDesk=null,cutDesk=null,particlesDesk=null,transitionDesk=null,authoringSession=null;
 const toolSessionStore=createToolSessionStore();
-state.clipRuntime=createClipPlaybackRuntime();
-state.transitionRuntime={
-  live:null, // { fromClipId, toClipId, fromTime, toTime, elapsed, duration, mode, attachmentMode, unauthoredPolicy, fromAppearance, toAppearance, maskRootBoneId, snapshotPose }
-  step(dt){
-    if(!this.live)return false;
-    this.live.elapsed+=dt;
-    this.live.toTime+=dt;
-    if(this.live.duration<=0||this.live.elapsed>=this.live.duration){
-      const finishedTo=this.live.toClipId;
-      this.live=null;
-      if(project.animations.some(a=>a.id===finishedTo))state.animation=finishedTo;
-      return true;
-    }
-    return true;
-  },
-  clear(){this.live=null;}
-};
 let numericScrubber=null,numericTransaction=null;
 const numericBindings=new WeakMap();
 const writer=createDocumentLock({onChange:()=>{if(workspaceReady)syncWorkspaceAccess();}});
@@ -104,12 +86,23 @@ function contextIsCurrent(context){
 }
 function beginProjectLoad(){return{...captureContext(),token:++projectLoadToken};}
 const canvas = $('stageCanvas'), ctx = canvas.getContext('2d');
+const preview=createPreviewPlayback({ownerId:'timeline',onEvent:detail=>{
+  // A listener may pause and redraw synchronously. Keep the editor cursor at
+  // the frame being delivered so refresh() cannot seek back over this marker.
+  state.time=preview.time;
+  canvas.dispatchEvent(new CustomEvent('atelier:animation-event',{detail}));
+}});
+state.playback=preview;
 const animation = () => project.animations.find(a=>a.id===state.animation) || project.animations[0];
 const bone = () => project.bones.find(b=>b.id===state.selected) || project.bones[0];
 const isLayered = () => project.renderMode==='layers' && Array.isArray(project.layers);
 const layer = () => (project.layers||[]).find(l=>l.id===state.selectedLayer);
 const poseContext=()=>({project,revision:state.revision,animationId:animation().id,time:state.time,stage:state.stage});
-const pose = () => state.stage==='rig'||state.stage==='assets' ? getSceneBindPose(project) : posePreview.apply(poseContext(),sampleEditorPose(project,animation().id,state.time,{clipRuntime:state.playing?state.clipRuntime:null}));
+function pose(){
+  if(state.stage==='rig'||state.stage==='assets')return getSceneBindPose(project);
+  state.playback?.sync(project,animation(),state.time);
+  return posePreview.apply(poseContext(),sampleEditorPose(project,animation().id,state.time,state.playback?.renderOptions));
+}
 const selectedNodeIds=()=>syncNodeSelection(project,state);
 function hasAutomaticContact(id){
   const a=animation();if(a.contactConstraintsEnabled===false)return false;
@@ -127,6 +120,7 @@ function record(label,before=clone(project),previousTime,navigation=scenes.captu
   markChanged();
 }
 function markChanged(){
+  state.playback?.clear();
   state.dirty=true;state.revision++;projectController?.capture();renderSaveStatus();
   clearTimeout(saveTimer);saveTimer=setTimeout(autoSave,700);refresh();
 }
@@ -304,6 +298,8 @@ function refresh(){
   $('sceneCheckBtn').hidden=typeOf(project)!=='character';
   $('trajectoryToggle').hidden=!project.bones.some(b=>b.id==='sword');
   state.time=clamp(state.time,0,animation().duration);state.loop=state.previewLoop??animation().loop;timeline.prepare();$('app').dataset.stage=state.stage;
+  state.transitionSession=toolSessionStore.getSession(projectController?.getActiveDocumentId()||documentKey(project),'transition');
+  preview.sync(project,animation(),state.time);
   const selectionKey=documentKey(project)+'|'+state.selected;
   const selectionChanged=selectionViewKey!==selectionKey;
   if(selectionChanged){desk.reveal(state.selected);selectionViewKey=selectionKey;}
@@ -827,7 +823,7 @@ function draw(){
   if(state.checker){for(let y=0;y<v.h;y+=20)for(let x=0;x<v.w;x+=20){ctx.fillStyle=((x+y)/20)%2?'#39383e':'#323137';ctx.fillRect(x,y,20,20);}}
   ctx.save();ctx.translate(v.ox,v.oy);ctx.scale(state.zoom,state.zoom);
   if(!state.checker&&typeOf(project)==='character'){const radius=project.canvas.width*.25;ctx.save();ctx.translate(project.canvas.width*.5,(project.rig?.groundY??project.canvas.height*.94)+5);ctx.scale(1,.12);const shadow=ctx.createRadialGradient(0,0,3,0,0,radius);shadow.addColorStop(0,'#00000066');shadow.addColorStop(1,'#00000000');ctx.fillStyle=shadow;ctx.fillRect(-radius,-radius,radius*2,radius*2);ctx.restore();}
-  const current=pose();
+  let current=pose();
   const onionAllowed=['animate','preview'].includes(state.stage),onionVisible=state.onionEnabled&&onionAllowed&&!state.playing;
   if(onionVisible)onionSkin.draw(ctx,{project,animationId:animation().id,time:state.time,textureImages,revision:state.revision,fps:1/timeline.step(),...state.onion});
   if($('onionToggle')){$('onionToggle').disabled=!onionAllowed;$('onionToggle').classList.toggle('active',!!state.onionEnabled);$('onionToggle').setAttribute('aria-pressed',String(!!state.onionEnabled));$('onionSettingsBtn').disabled=!onionAllowed;}
@@ -848,42 +844,42 @@ function draw(){
   if(!state.isolate&&['animate','preview','states'].includes(state.stage)&&(activeAnim.appearance||activeAnim.layerSwaps)){
     drawProject=applyLayerSwapsToProject(drawProject,activeAnim.appearance,activeAnim.layerSwaps);
   }
-  const effectsClip=state.stage==='assets'?{...activeAnim,tracks:Object.fromEntries(Object.entries(getSceneBindPose(project)).map(([id,value])=>[id,[{time:0,...value}]])),propertyTracks:{}}:activeAnim.id;
+  const effectsClip=state.stage==='assets'?{...activeAnim,tracks:Object.fromEntries(Object.entries(getSceneBindPose(project)).map(([id,value])=>[id,[{time:0,...value}]])),propertyTracks:{}}:activeAnim.loop&&state.time===activeAnim.duration?{...activeAnim,loop:false}:activeAnim;
   const effectsTime=state.stage==='assets'?(state.time||Math.min(.35,activeAnim.duration/2)):state.time;
-  let renderPose=current;
-  const trSession=toolSessionStore.getSession(projectController?.getActiveDocumentId()||documentKey(project),'transition');
-  if(!state.isolate&&['animate','preview'].includes(state.stage)&&trSession?.overlayEnabled&&trSession.overlayClipId){
-    const baseSparse=sampleSparsePose(project,activeAnim.id,state.time,{clipRuntime:state.playing?state.clipRuntime:null});
-    baseSparse.pose={...baseSparse.pose,...current};
+  const live=!state.isolate&&onionAllowed;
+  const options={appearanceImages:appearances,textureImages,wireframe:state.mesh,wireWidth:.7/state.zoom,wireColor:'#c8afe850',effects:!state.isolate&&state.stage!=='rig',...(live?preview.renderOptions:{})};
+  const trSession=state.transitionSession;
+  let plan=live&&preview.plan();
+  if(live&&trSession?.previewActive){
+    const cfg=trSession,progress=clamp(cfg.scrubProgress,0,1);
+    const sFrom=sampleSparsePose(project,cfg.fromClipId,state.time,{appearance:cfg.fromAppearance});
+    const sTo=sampleSparsePose(project,cfg.toClipId,progress*cfg.duration,{appearance:cfg.toAppearance});
+    plan=buildTransitionRenderPlan(project,sFrom,project,sTo,progress,{...cfg,
+      mask:cfg.maskRootBoneId?{rootBoneId:cfg.maskRootBoneId}:null,inertialSnapshot:sFrom.pose});
+  }
+  if(live&&!plan&&trSession?.overlayEnabled&&trSession.overlayClipId){
     const maskSpec=trSession.maskRootBoneId?{rootBoneId:trSession.maskRootBoneId}:null;
     const ovClip=project.animations.find(a=>a.id===trSession.overlayClipId);
     if(ovClip){
-      const ovTime=ovClip.loop?(state.time%Math.max(.01,ovClip.duration)):Math.min(state.time,ovClip.duration);
-      const ovSparse=sampleSparsePose(project,ovClip.id,ovTime,{mask:maskSpec});
       const w=(trSession.overlayWeight??100)/100;
-      renderPose=trSession.overlayMode==='additive'
-        ?applyAdditivePose(project,baseSparse,ovSparse,{weight:w,mask:maskSpec,referenceSample:sampleSparsePose(project,ovClip.id,0)}).pose
-        :blendSparsePoses(project,baseSparse,ovSparse,clamp(w,0,1),{mask:maskSpec,unauthoredPolicy:'preserve'}).pose;
+      const referenceSample=sampleSparsePose(project,ovClip,0),base=current;
+      options.effectPoseAt=at=>{
+        const baseSparse=sampleSparsePose(project,activeAnim,at,options);
+        if(at===state.time)baseSparse.pose=base;
+        const ovSparse=sampleSparsePose(project,ovClip,at,{mask:maskSpec});
+        return trSession.overlayMode==='additive'
+          ?applyAdditivePose(project,baseSparse,ovSparse,{weight:w,mask:maskSpec,referenceSample}).pose
+          :blendSparsePoses(project,baseSparse,ovSparse,clamp(w,0,1),{mask:maskSpec,unauthoredPolicy:'preserve'}).pose;
+      };
+      current=options.effectPoseAt(state.time);
     }
   }
   let result;
-  const liveTr=state.transitionRuntime?.live;
-  if(!state.isolate&&['animate','preview'].includes(state.stage)&&(liveTr||trSession?.previewActive)){
-    const cfg=liveTr||trSession;
-    const progress=liveTr?clamp(liveTr.elapsed/Math.max(.01,liveTr.duration),0,1):clamp(trSession.scrubProgress,0,1);
-    const sFrom=sampleSparsePose(project,cfg.fromClipId,liveTr?liveTr.fromTime:state.time,{appearance:cfg.fromAppearance||null});
-    const sTo=sampleSparsePose(project,cfg.toClipId,liveTr?liveTr.toTime:0,{appearance:cfg.toAppearance||null});
-    const plan=buildTransitionRenderPlan(project,sFrom,project,sTo,progress,{
-      mode:cfg.mode||'crossfade',
-      attachmentMode:cfg.attachmentMode||'crossfade',
-      unauthoredPolicy:cfg.unauthoredPolicy||'preserve',
-      mask:cfg.maskRootBoneId?{rootBoneId:cfg.maskRootBoneId}:null,
-      inertialSnapshot:liveTr?.snapshotPose||null
-    });
-    renderPose=plan.blendedPose;
-    result=renderTransitionPlan(ctx,plan,image,{appearanceImages:appearances,textureImages,wireframe:state.mesh,wireWidth:.7/state.zoom,wireColor:'#c8afe850',effects:state.stage!=='rig'});
+  if(plan){
+    current=plan.blendedPose;
+    result=renderTransitionPlan(ctx,plan,image,options);
   }else{
-    result=renderCharacter(ctx,drawProject,renderPose,image,{appearance:drawProject.appearance,appearanceImages:appearances,textureImages,wireframe:state.mesh,wireWidth:.7/state.zoom,wireColor:'#c8afe850',animationId:effectsClip,time:effectsTime,effects:!state.isolate&&state.stage!=='rig',clipRuntime:state.playing?state.clipRuntime:null});
+    result=renderCharacter(ctx,drawProject,current,image,{...options,appearance:drawProject.appearance,animationId:effectsClip,time:effectsTime});
   }
   fx.updateStats(result.effects);
   if(state.bones||state.stage==='rig'){
@@ -1055,7 +1051,8 @@ function seek(t){
   const target=state.autoKey?'animate':'preview',changed=state.stage!==target;
   state.stage=target;state.inspectLayer=false;state.isolate=false;state.cut=[];
   if(!['select','move','rotate','scale','pan'].includes(state.tool))state.tool='move';
-  state.time=clamp(t,0,animation().duration);state.playing=false;state.clipRuntime?.seek?.();state.transitionRuntime?.clear?.();
+  state.time=clamp(t,0,animation().duration);state.playing=false;state.playback?.seek(project,animation(),state.time);
+  if(state.transitionSession)state.transitionSession.previewActive=false;
   if(changed)refresh();else{updateTransport();draw();updateTimelinePosition();updateTransformInputs();}
 }
 function updateTransformInputs(){
@@ -1301,7 +1298,11 @@ const legacyScenes=createSceneDesk({project:()=>project,state,animation,modal,cl
   focus:id=>desk.focus(id),fit,stop:stopForDialog,captureContext,beginProjectLoad,replaceProject,
   openProjectSource:id=>projectController.openSource(id),
   getProjectAsset:id=>projectController?.getProject?.()?.assets?.[id]||null,
-  openClipDialog:(instanceId,segId)=>{workspace.focusPanel('animation');timeline.openClipDialog(instanceId,segId);},
+  openClipDialog:(instanceId,segId)=>{
+    workspace.focusPanel('animation');
+    $('timelineTracks').focus({preventScroll:true});
+    timeline.openClipDialog(instanceId,segId);
+  },
   captureHistory:()=>({past:[...history],future:[...future]}),
   recordNew:(next,context,host,label)=>insertLayers(next,label,context,host,null,{preserveContext:true})});
 const scenes={...legacyScenes,openSource:id=>projectController?.ready?projectController.openSource(id):legacyScenes.openSource(id)};
@@ -1512,7 +1513,7 @@ transitionDesk=createTransitionDesk({
     if(opts.scrubbing){
       if(!['animate','preview'].includes(state.stage))state.stage='preview';
       state.playing=false;
-      state.transitionRuntime.clear();
+      preview.seek(project,animation(),state.time);
     }else{
       session.previewActive=false;
     }
@@ -1521,31 +1522,12 @@ transitionDesk=createTransitionDesk({
   onTriggerTransition:session=>{
     if(!['animate','preview'].includes(state.stage))state.stage='preview';
     session.previewActive=false;
-    const fromTime=state.time;
-    if(session.mode==='direct'||session.duration<=0){
-      state.animation=session.toClipId;
-      state.time=0;
-      state.playing=true;
-      refresh();
-      return;
-    }
-    state.transitionRuntime.live={
-      fromClipId:session.fromClipId,
-      toClipId:session.toClipId,
-      fromTime,
-      toTime:0,
-      elapsed:0,
-      duration:session.duration,
-      mode:session.mode,
-      attachmentMode:session.attachmentMode,
-      unauthoredPolicy:session.unauthoredPolicy,
-      fromAppearance:session.fromAppearance,
-      toAppearance:session.toAppearance,
-      maskRootBoneId:session.maskRootBoneId,
-      snapshotPose:session.mode==='inertial'?samplePose(project,session.fromClipId,fromTime):null
-    };
-    state.playing=false;
-    draw();
+    const target=project.animations.find(a=>a.id===session.toClipId);
+    if(!target)return;
+    preview.sync(project,animation(),state.time);
+    preview.switchTo(target,session);
+    state.animation=target.id;state.time=0;state.previewLoop=null;
+    state.playing=true;state.isolate=false;timeline.reset();refresh();
   },
   commit,
   canEdit
@@ -1744,10 +1726,11 @@ function revealResourceUsage(usage){
   }else if(usage.kind==='source')return scenes.openSource(usage.sourceId);
 }
 
-let lastFocus=null;
-function closeDialog(){if(workspaceBusy)return;const session=authoringSession;authoringSession=null;session?.dispose('closed');workflow.notifyClosed();$('dialogRoot').innerHTML='';lastFocus?.focus?.();}
+let lastFocus=null,disposeScenePreview=null;
+function closeDialog(){if(workspaceBusy)return;disposeScenePreview?.();disposeScenePreview=null;const session=authoringSession;authoringSession=null;session?.dispose('closed');workflow.notifyClosed();$('dialogRoot').innerHTML='';lastFocus?.focus?.();}
 function modal(title,body,footer=''){
   if(workspaceBusy)return;
+  disposeScenePreview?.();disposeScenePreview=null;
   closeContextMenu({restoreFocus:false});
   lastFocus=document.activeElement;
   $('dialogRoot').innerHTML='<div class="modal-backdrop"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="dialogTitle"><header class="modal-header"><h2 id="dialogTitle">'+esc(title)+'</h2><button class="icon-btn" id="closeDialogBtn" aria-label="关闭">'+icon('x')+'</button></header><div class="modal-body">'+body+'</div>'+(footer?'<footer class="modal-footer">'+footer+'</footer>':'')+'</section></div>';
@@ -2125,7 +2108,7 @@ $('topRig').onclick=startQuickRig;
 $('topSeeds').onclick=startMotionSeeds;
 function stopForDialog(){state.playing=false;updateTransport();}
 $('sceneCheckBtn').onclick=()=>{
-  stopForDialog();openSceneCheck({project,animationId:animation().id,time:state.time,image,textureImages,appearances,modal,closeDialog,toast});
+  stopForDialog();disposeScenePreview=openSceneCheck({project,animationId:animation().id,time:state.time,image,textureImages,appearances,modal,closeDialog,toast});
 };
 function openProjectShelf(){
   stopForDialog();
@@ -2170,10 +2153,16 @@ $('newAnimationBtn').onclick=newAnimationDialog;$('addKeyBtn').onclick=()=>setKe
 $('enterAnimateBtn').onclick=()=>setStage(isAnimationPreview()?'assets':'preview');
 $('recordPreviewBtn').onclick=()=>setKey();$('discardPreviewBtn').onclick=()=>{discardPosePreview(false);refresh();};
 $('autoKeyBtn').onclick=()=>{if(state.stage==='rig')return;numericScrubber?.cancel('record-change');state.autoKey=!state.autoKey;state.stage=state.autoKey?'animate':'preview';state.playing=false;state.inspectLayer=false;refresh();toast(state.autoKey?'录制已开启：变换会写入当前帧。':'录制已关闭：普通变换修改基础值。');};
-$('actionSelect').onchange=e=>{discardPosePreview();state.animation=e.target.value;state.time=0;state.playing=false;state.previewLoop=null;state.loop=animation().loop;state.inspectLayer=false;state.isolate=false;state.tool='move';state.cut=[];state.stage=state.autoKey?'animate':'preview';refresh();};
+$('actionSelect').onchange=e=>{
+  discardPosePreview();if(state.transitionSession)state.transitionSession.previewActive=false;
+  state.animation=e.target.value;state.time=0;state.previewLoop=null;state.loop=animation().loop;
+  if(state.playing)state.playback?.switchTo(animation());else state.playback?.seek(project,animation(),0);
+  state.inspectLayer=false;state.isolate=false;state.tool='move';state.cut=[];state.stage=state.autoKey?'animate':'preview';refresh();
+};
 $('speedSelect').onchange=e=>{state.speed=Number(e.target.value);};
 function togglePlay(){
   discardPosePreview();
+  if(state.transitionSession)state.transitionSession.previewActive=false;
   const range=timeline.playRange();
   if(state.stage==='rig')state.autoKey=false;
   state.stage=state.autoKey?'animate':'preview';state.inspectLayer=false;state.isolate=false;
@@ -2290,17 +2279,13 @@ $('projectAssets').addEventListener('drop',event=>{
 new ResizeObserver(()=>draw()).observe($('canvasWrap'));
 function tick(now){
   const dt=lastFrame?Math.min((now-lastFrame)/1000,.08):0;lastFrame=now;
-  if(state.transitionRuntime?.live){
-    state.transitionRuntime.step(dt*state.speed);
-    draw();
-    if(!state.transitionRuntime.live)refresh();
-  }
   if(state.playing){
-    const prevTime=state.time;
-    const next=advancePlayback(state.time,dt*state.speed,{duration:animation().duration,loop:state.loop,range:timeline.playRange()});
-    state.clipRuntime?.step?.(project,animation(),prevTime,next.time,dt);
-    state.time=next.time;state.playing=next.playing;
-    if(!state.playing){state.clipRuntime?.reset?.();updateTimelinePosition();draw();renderRight();}
+    preview.sync(project,animation(),state.time);
+    const next=preview.advance(dt,{speed:state.speed,loop:state.loop,range:timeline.playRange()});
+    if(state.playing&&!next.interrupted&&preview.time===next.time){
+      state.time=next.time;state.playing=next.playing;
+      if(!state.playing){updateTransport();updateTimelinePosition();draw();renderRight();}
+    }
   }
   if(now-lastDraw>30){if(state.playing)draw();lastDraw=now;}
   if(state.playing&&now-lastTimeline>35){updateTimelinePosition();lastTimeline=now;}requestAnimationFrame(tick);

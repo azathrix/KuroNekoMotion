@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {selectionGeometry,drawSelectionOverlay} from '../dist/selection-overlay.js';
 import {createLegacyProject} from './fixtures/legacy-project.mjs';
-import {playbackStart,advancePlayback} from '../dist/playback.js';
+import {playbackStart,advancePlayback,createPreviewPlayback} from '../dist/playback.js';
 import {contextMenuPosition} from '../dist/context-menu.js';
 
 const skeleton=()=>({version:2,renderMode:'layers',canvas:{width:100,height:100},bones:[
@@ -56,12 +56,14 @@ test('selection loop starts inside its range and survives many wraps regardless 
 test('actual app playback tick enforces selected bounds after seeking outside the range',async()=>{
   const source=await readFile(new URL('../dist/app.js',import.meta.url),'utf8');
   const start=source.indexOf('function tick(now)'),end=source.indexOf('async function init()',start);
-  const make=new Function('advancePlayback',`let lastFrame=0,lastDraw=0,lastTimeline=0;const state={time:2,playing:true,speed:1,loop:false};
-    const animation=()=>({duration:3}),timeline={playRange:()=>({start:.25,end:.6})};
+  const make=new Function('preview',`let lastFrame=0,lastDraw=0,lastTimeline=0;const state={time:2,playing:true,speed:1,loop:false};
+    const project={animations:[{id:'range',duration:3,events:[{time:.35,name:'inside'},{time:1,name:'outside'}]}]};
+    const animation=()=>project.animations[0],timeline={playRange:()=>({start:.25,end:.6})};
     const draw=()=>{},updateTimelinePosition=()=>{},renderRight=()=>{},requestAnimationFrame=()=>{};
     ${source.slice(start,end)};return {tick,state};`);
-  const app=make(advancePlayback);
+  const events=[],app=make(createPreviewPlayback({onEvent:event=>events.push(event.name)}));
   for(let frame=0;frame<200;frame++){app.tick(frame*40);assert.ok(app.state.time>=.25&&app.state.time<.6);}
+  assert.deepEqual(events,Array(23).fill('inside'));
 });
 
 test('context menus fit both lower and right viewport boundaries',()=>{

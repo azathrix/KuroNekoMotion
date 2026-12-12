@@ -5,6 +5,7 @@
 
 import {samplePose, computeBoneMatrices, renderCharacter, getLayerTextureId} from './engine.js';
 import {isSpatialNode} from './scene-guards.js';
+import {playbackTracks} from './clip-track.js';
 
 const EPS = 1e-8;
 const POSE_CHANNELS = Object.freeze(['rotation', 'x', 'y', 'sx', 'sy', 'opacity']);
@@ -112,8 +113,9 @@ export function getAuthoredChannelsMap(project, animation, mask = null) {
   }
 
   // Child instances driven by `clipTracks` own their derived placement & child nodes while active
-  if (animation.clipTracks) {
-    for (const instanceId of Object.keys(animation.clipTracks)) {
+  const tracks = playbackTracks(project, animation);
+  if (tracks) {
+    for (const instanceId of Object.keys(tracks)) {
       for (const node of project.bones || []) {
         if (node.instanceOwner === instanceId && isSpatialNode(node)) {
           if (!resolvedMask || resolvedMask.bones.has(node.id)) {
@@ -469,7 +471,29 @@ export function evaluateInertialPose(project, snapshotPose, targetSample, progre
  * - `'crossfade'`: shared layers render once on the blended skeleton; swapped layers
  *   each evaluate with their own valid pose/mesh and dual-image crossfade `(1 - w)` / `w`.
  */
-export function buildTransitionRenderPlan(projectFrom, sampleFrom, projectTo, sampleTo, rawWeight, {
+export function buildTransitionRenderPlan(projectFrom, sampleFrom, projectTo, sampleTo, rawWeight, options = {}) {
+  const plan = transitionPasses(projectFrom, sampleFrom, projectTo, sampleTo, rawWeight, options);
+  // Attachment choice never transfers event or emitter ownership back to the
+  // outgoing clip. Sample every birth/path point on the final skeleton at
+  // that instant, even just after a blend has completed.
+  plan.effectAnimationId = sampleTo.animationId;
+  plan.effectTime = sampleTo.time;
+  plan.effectPoseAt = time => {
+    if (Math.abs(time - sampleTo.time) < EPS) return plan.blendedPose;
+    const progress = options.duration > 0 ? time / options.duration : rawWeight;
+    const target = sampleSparsePose(projectTo, sampleTo.animationId, time, {clipRuntime:options.clipRuntime,appearance:sampleTo.appearance});
+    if (progress >= 1 || options.mode === 'direct') return target.pose;
+    if (options.attachmentMode === 'discrete' && plan.compatibility.incompatibleMeshes.length) {
+      return transitionPasses(projectFrom,sampleFrom,projectTo,target,progress,options).blendedPose;
+    }
+    return options.mode === 'inertial' && options.inertialSnapshot
+      ? evaluateInertialPose(projectTo,options.inertialSnapshot,target,progress).pose
+      : blendSparsePoses(projectTo,sampleFrom,target,progress,options).pose;
+  };
+  return plan;
+}
+
+function transitionPasses(projectFrom, sampleFrom, projectTo, sampleTo, rawWeight, {
   mode = 'crossfade',
   attachmentMode = 'discrete',
   swapThreshold = 0.5,
@@ -635,8 +659,9 @@ export function renderTransitionPlan(ctx, plan, image, renderOpts = {}) {
       ...renderOpts,
       appearance: pass.project.appearance,
       opacity: (renderOpts.opacity ?? 1) * (pass.opacity ?? 1),
-      animationId: pass.effects === false ? undefined : pass.animationId,
-      time: pass.time,
+      animationId: pass.effects === false ? undefined : plan.effectAnimationId ?? pass.animationId,
+      time: plan.effectTime ?? pass.time,
+      effectPoseAt: plan.effectPoseAt ?? renderOpts.effectPoseAt,
       effects: pass.effects === false ? false : renderOpts.effects,
       drawBones: i === plan.passes.length - 1 ? renderOpts.drawBones : false
     });

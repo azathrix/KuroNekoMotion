@@ -126,6 +126,10 @@ function buildInstance(project,root,source,bindPose,sourceBindPose={}){
   const work=bindings.length?bindings:[[fallback.id,{sourceClip:source.animations[0].id,at:0,repeat:false}]];
   const base=clone(project),baseNodes=new Set(base.bones.map(n=>n.id)),baseLayers=new Set(base.layers.map(l=>l.id)),baseTextures=new Set(Object.keys(base.textures));
   const renderSource=plain(source);renderSource.appearance=appearance;
+  // insertEffect only needs the expanded geometry and ordinary tracks. This
+  // temporary copy no longer has instance roots. Linked tracks stay on the
+  // library definition and are evaluated recursively at playback time.
+  for(const clip of renderSource.animations)delete clip.clipTracks;
   let result,generated,placementId,sourceNodeIds;
   for(const [clipId,options] of work){
     const stage=clone(base);

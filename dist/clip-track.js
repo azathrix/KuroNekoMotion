@@ -171,6 +171,34 @@ export function getClipTrackSegments(animation, instanceId) {
   return Array.isArray(list) ? list : [];
 }
 
+// A resource dropped into a scene initially has a fixed binding. Its ordinary
+// keys and schedules already exist in the cache, but nested linked tracks and
+// source events do not. Traverse those through a transient sync segment.
+export function playbackTracks(project, animation, includeEvents = false) {
+  const library = project?.sceneLibrary;
+  let tracks = animation?.clipTracks;
+  if (!library || !animation) return tracks;
+  function needsPlayback(source, clipId, depth) {
+    const clip = source?.animations?.find(a => a.id === clipId);
+    if (!clip || depth > 8) return false;
+    if (clip.clipTracks || (includeEvents && clip.events?.length)) return true;
+    return source.bones.some(node => {
+      const ref = node.sceneInstance, binding = ref?.bindings?.[clip.id];
+      return binding && needsPlayback(library[ref.resourceId]?.scene, binding.sourceClip, depth + 1);
+    });
+  }
+  for (const node of project.bones || []) {
+    const ref = node.sceneInstance, binding = ref?.bindings?.[animation.id];
+    if (!binding || node.instanceOwner || tracks?.[node.id]) continue;
+    if (!needsPlayback(library[ref.resourceId]?.scene, binding.sourceClip, 1)) continue;
+    if (tracks === animation.clipTracks) tracks = {...tracks};
+    const start = binding.at || 0;
+    tracks[node.id] = [{id:'binding', fixed:true, mode:'sync', sourceClip:binding.sourceClip,
+      start, duration:animation.duration - start, speed:1, loop:binding.repeat, stopMode:'hide'}];
+  }
+  return tracks;
+}
+
 /** Reconcile sourceClip / sourceClipName after a child scene is edited, renamed, or relinked. */
 export function reconcileClipTracksWithLibrary(project) {
   if (!project?.animations || !project?.sceneLibrary) return project;
@@ -208,50 +236,15 @@ export function evaluateClipSegmentElapsed(segment, childClip, elapsed) {
   const D = Math.max(EPS, Number(childClip.duration) || 1);
   const speed = Number.isFinite(segment.speed) ? segment.speed : 1;
   const offset = clamp(Number(segment.offset) || 0, 0, Math.max(0, D - EPS));
-  const withinWindow = e < segment.duration - EPS;
-
-  if (!withinWindow) {
-    if (segment.stopMode === 'hold') {
-      const endRaw = offset + segment.duration * speed;
-      const heldTime = segment.loop ? (endRaw % D) : Math.min(D, endRaw);
-      return {active: false, visible: true, childTime: heldTime, alpha: 1, cycle: 0, finished: true};
-    }
-    return {active: false, visible: false, childTime: 0, alpha: 0, cycle: 0, finished: true};
-  }
-
-  const progressed = e * speed;
-  const raw = offset + progressed;
-  let childTime = 0;
-  let cycle = 0;
-  let finished = false;
-
-  if (!segment.loop) {
-    if (raw >= D - EPS) {
-      if (segment.stopMode === 'hold') {
-        childTime = D;
-        finished = true;
-      } else {
-        return {active: false, visible: false, childTime: D, alpha: 0, cycle: 0, finished: true};
-      }
-    } else {
-      childTime = raw;
-    }
-  } else {
-    const completedCycles = Math.floor(progressed / D);
-    const maxReps = Number.isInteger(segment.repetitions) && segment.repetitions > 0 ? segment.repetitions : Infinity;
-    if (completedCycles >= maxReps) {
-      if (segment.stopMode === 'hold') {
-        const endRaw = offset + maxReps * D;
-        childTime = endRaw % D || D;
-        cycle = maxReps - 1;
-        finished = true;
-      } else {
-        return {active: false, visible: false, childTime: D, alpha: 0, cycle: maxReps, finished: true};
-      }
-    } else {
-      cycle = Math.floor(raw / D);
-      childTime = raw % D;
-    }
+  const limit = segmentLimit(segment, childClip);
+  const finished = e >= limit - EPS;
+  const raw = offset + (finished ? limit : e) * speed;
+  // At an exact boundary a held pose belongs to the cycle that ended.
+  // A continuing loop instead owns the first frame of the next cycle.
+  const cycle = segment.loop ? Math.max(0, Math.floor((raw + (finished ? -EPS : EPS)) / D)) : 0;
+  const childTime = clamp(raw - cycle * D, 0, D);
+  if (finished && segment.stopMode !== 'hold') {
+    return {active:false, visible:false, childTime, alpha:0, cycle, finished:true};
   }
 
   let alpha = 1;
@@ -279,70 +272,149 @@ export function evaluateClipSegmentElapsed(segment, childClip, elapsed) {
  * so two instances of the same effect can trigger at different times or run
  * independently of the parent timeline.
  */
-export function createClipPlaybackRuntime() {
-  const states = new Map(); // instanceId -> { segmentId, localElapsed, active, seedSalt }
-  let saltCounter = 1;
+function clockScope() {
+  const states = new Map();
+  return {
+    states,
+    child: id => states.get(id)?.scope || null,
+    getInstanceState(id, time) {
+      const state = states.get(id);
+      if (!state?.independent) return null;
+      if (time === undefined || time >= state.parentTime - EPS) return state;
+      if (time < state.history[0].parentTime - EPS) return null;
+      return {...state, localElapsed: clockAt(state, time, 'parentTime', 'localElapsed')};
+    }
+  };
+}
 
-  function reset() {
-    states.clear();
-  }
-
-  function seek() {
-    // Manual timeline scrubbing clears live independent clocks so scrubbing
-    // always reproduces deterministic frames at any requested time.
-    states.clear();
-  }
-
-  function getInstanceState(instanceId) {
-    return states.get(instanceId) || null;
-  }
-
-  function step(project, animation, prevTime, nextTime, realDt) {
-    if (!project || !animation?.clipTracks || !(realDt >= 0)) return;
-    const wrapped = nextTime < prevTime - EPS;
-
-    for (const [instanceId, segments] of Object.entries(animation.clipTracks)) {
-      if (!Array.isArray(segments) || !segments.length) continue;
-      const indSegments = segments.filter(s => s.mode === 'independent').sort((a, b) => a.start - b.start);
-      if (!indSegments.length) {
-        states.delete(instanceId);
-        continue;
-      }
-
-      // Did playhead cross any independent segment trigger in (prevTime, nextTime]?
-      let triggered = null;
-      for (const seg of indSegments) {
-        const crossedNormal = !wrapped && prevTime < seg.start - EPS && nextTime >= seg.start - EPS;
-        const crossedAtZero = prevTime <= EPS && seg.start <= EPS && !states.has(instanceId);
-        const crossedWrap = wrapped && (prevTime < seg.start - EPS || nextTime >= seg.start - EPS);
-        if (crossedNormal || crossedAtZero || crossedWrap) {
-          triggered = seg;
-        }
-      }
-
-      const current = states.get(instanceId);
-      if (triggered && (!current || current.segmentId !== triggered.id || wrapped)) {
-        const overshoot = wrapped
-          ? (nextTime >= triggered.start ? nextTime - triggered.start : 0)
-          : Math.max(0, nextTime - triggered.start);
-        states.set(instanceId, {
-          segmentId: triggered.id,
-          localElapsed: overshoot,
-          active: true,
-          seedSalt: saltCounter++
-        });
-      } else if (current?.active) {
-        current.localElapsed += realDt;
-      }
+// Keep just the changes in playback rate. Historical particle births and
+// ribbon points need both directions of this mapping after a speed change.
+function clockAt(state, time, from, to) {
+  const points = state.history;
+  for (let i = points.length - 1; i > 0; i--) {
+    const a = points[i - 1], b = points[i];
+    if (time >= a[from] - EPS && b[from] > a[from]) {
+      return a[to] + (time - a[from]) * (b[to] - a[to]) / (b[from] - a[from]);
     }
   }
+  return points[0][to] + time - points[0][from];
+}
 
-  return {
-    reset,
-    seek,
-    step,
-    getInstanceState
-  };
+function recordClock(state, parentTime, localElapsed) {
+  const points = state.history, a = points.at(-2), b = points.at(-1);
+  if (a && Math.abs((b.parentTime - a.parentTime) * (localElapsed - b.localElapsed) -
+      (b.localElapsed - a.localElapsed) * (parentTime - b.parentTime)) < 1e-12) points.pop();
+  points.push({parentTime, localElapsed});
+  state.parentTime = parentTime;
+  state.localElapsed = localElapsed;
+}
+
+function segmentLimit(seg, clip) {
+  const span = seg.loop ? (seg.repetitions || Infinity) * clip.duration : clip.duration - (seg.offset || 0);
+  return Math.min(seg.duration, span / (seg.speed || 1));
+}
+
+export function createClipPlaybackRuntime({onEvent, ownerId = 'preview'} = {}) {
+  const root = clockScope();
+  let scene, clip, cursor, generation = 0, cycle = 0, serial = 0, seeking = false;
+  function reset() {
+    generation++;
+    scene = clip = cursor = undefined;
+    cycle = 0;
+    seeking = false;
+    root.states.clear();
+  }
+  function seek() { reset(); seeking = true; }
+  function matches(project, animation, time) {
+    return project === scene && animation === clip && Math.abs(cursor - time) <= EPS;
+  }
+
+  // Intervals are open on the left. Only a fresh play or loop owns the
+  // starting marker. A seek seeds clocks silently at its destination.
+  function step(project, animation, prevTime, nextTime, realDt, {distance, range} = {}) {
+    if (!project || !animation || ![prevTime,nextTime,realDt].every(Number.isFinite) || realDt < 0) return [];
+    if (scene && (scene !== project || clip !== animation)) reset();
+    if (cursor !== undefined && !matches(project, animation, prevTime)) return [];
+    const start = range?.start ?? 0, end = range?.end ?? animation.duration;
+    const span = end - start;
+    if (!(span > EPS)) return [];
+    const delta = Number.isFinite(distance) ? distance : nextTime - prevTime + (nextTime < prevTime - EPS ? span : 0);
+    if (delta === 0 && realDt === 0) return [];
+    const fresh = cursor === undefined && (!seeking || range != null) && Math.abs(prevTime - start) <= EPS;
+    scene = project; clip = animation; cursor = nextTime; seeking = false;
+    const run = generation, pending = [];
+    let budget = 16384;
+
+    function visit(scope, source, anim, from, to, wallFrom, wallTo, enter, path, ending) {
+      if (--budget < 0) return;
+      const wallAt = t => to > from ? wallFrom + (wallTo - wallFrom) * clamp((t - from) / (to - from), 0, 1) : wallFrom;
+      for (const [index,event] of (anim.events || []).entries()) {
+        if (event.time > to + EPS || (enter ? event.time < from - EPS : event.time <= from + EPS)) continue;
+        pending.push({at:wallAt(event.time), detail:{ownerId, run, cycle, path, animationId:anim.id, index, name:event.name, time:event.time}});
+      }
+      for (const [id, segments] of Object.entries(playbackTracks(source,anim,true) || {})) {
+        const child = instanceSource(source, id);
+        if (!child || !segments.length) continue;
+        const sorted = [...segments].sort((a,b) => a.start - b.start);
+        // A new block takes ownership even if the previous clock was slower
+        // or its final pose was held. No events from an obscured block.
+        for (let i = 0; i < sorted.length; i++) {
+          const seg = sorted[i], next = sorted[i+1]?.start ?? Infinity;
+          if (seg.start > to + EPS || next <= from + EPS || next <= seg.start + EPS) continue;
+          const target = resolveSourceClip(child, seg);
+          if (!target) continue;
+          const a = Math.max(from, seg.start), b = Math.min(to, next);
+          const wa = wallAt(a), wb = b===to ? wallTo : wallAt(b);
+          let state = scope.states.get(id);
+          const initial = state?.segmentId !== seg.id;
+          if (initial) {
+            const elapsed = Math.max(0, a - seg.start);
+            state = {segmentId:seg.id, independent:seg.mode === 'independent', scope:clockScope(),
+              parentTime:a, localElapsed:elapsed, history:[{parentTime:a, localElapsed:elapsed}], seedSalt:++serial};
+            scope.states.set(id, state);
+          }
+          const before = state.localElapsed, limit = segmentLimit(seg,target);
+          const after = before + Math.max(0, state.independent ? wb - wa : b - a);
+          recordClock(state,b,after);
+          state.active = after < limit - EPS;
+          if (before >= limit - EPS) continue;
+          const speed = seg.speed || 1, offset = seg.offset || 0, d = target.duration;
+          const first = offset + before * speed, last = offset + Math.min(after,limit) * speed;
+          const interrupted = ending || next <= to + EPS || !state.active;
+          const wall = t => after > before ? wa + (wb - wa) * (t - first) / ((after - before) * speed) : wa;
+          let localCycle = Math.floor((first + EPS) / d), pos = first;
+          let entering = initial && (enter || seg.start > from + EPS) && before < EPS;
+          while (budget > 0) {
+            const boundary = (localCycle + 1) * d, stop = Math.min(last,boundary);
+            const route = [...path, {instanceId:id, segmentId:seg.id, cycle:localCycle}];
+            const final = stop >= last - EPS;
+            visit(state.scope,child,target,Math.max(0,pos-localCycle*d),stop-localCycle*d,wall(pos),wall(stop),entering,route,!final || interrupted);
+            if (!seg.loop || last < boundary - EPS || (final && interrupted)) break;
+            localCycle++; pos = boundary; entering = true;
+            state.scope.states.clear();
+          }
+        }
+      }
+    }
+
+    const wraps = Math.max(0, Math.round((prevTime + delta - nextTime) / span));
+    let from = prevTime, elapsed = 0;
+    for (let i = 0; i <= wraps && budget > 0; i++) {
+      if (i) { root.states.clear(); cycle++; from = start; }
+      const to = i === wraps ? nextTime : end;
+      const wall = i === wraps ? realDt : elapsed + realDt * (to - from) / delta;
+      visit(root,project,animation,from,to,elapsed,wall,fresh || i > 0,[],i < wraps || to >= end - EPS);
+      elapsed = wall;
+    }
+    const delivered = [];
+    for (const {detail} of pending.sort((a,b) => a.at - b.at)) {
+      if (generation !== run) break; // interrupted or replayed by a listener
+      delivered.push(detail);
+      onEvent?.(detail);
+    }
+    return delivered;
+  }
+  return {reset,seek,step,matches,child:root.child,getInstanceState:root.getInstanceState};
 }
 
 /** Resolve which segment and elapsed time applies to `instanceId` at `parentTime`. */
@@ -351,32 +423,20 @@ export function resolveInstanceClipState(segments, sourceScene, parentTime, {ins
   const sorted = [...segments].sort((a, b) => a.start - b.start);
 
   // Check active independent runtime clock first if live playback is ticking
-  const rtState = runtime?.getInstanceState?.(instanceId);
+  const rtState = runtime?.getInstanceState?.(instanceId, parentTime);
   if (rtState) {
     const seg = sorted.find(s => s.id === rtState.segmentId && s.mode === 'independent');
     if (seg) {
       const childClip = resolveSourceClip(sourceScene, seg);
       if (childClip) {
         const evalState = evaluateClipSegmentElapsed(seg, childClip, rtState.localElapsed);
-        if (evalState.visible) {
-          return {segment: seg, childClip, elapsed: rtState.localElapsed, independentLive: true, ...evalState};
-        }
+        return {segment: seg, childClip, elapsed: rtState.localElapsed, independentLive: true, ...evalState};
       }
     }
   }
 
   // Deterministic evaluation at parentTime (used by 'sync' mode and timeline scrubbing)
-  let activeMatch = null;
-  let holdMatch = null;
-  for (const seg of sorted) {
-    if (parentTime >= seg.start - EPS && parentTime < seg.start + seg.duration - EPS) {
-      activeMatch = seg;
-    } else if (parentTime >= seg.start + seg.duration - EPS && seg.stopMode === 'hold') {
-      holdMatch = seg;
-    }
-  }
-
-  const chosen = activeMatch || holdMatch;
+  const chosen = sorted.findLast(seg => parentTime >= seg.start - EPS);
   if (!chosen) return {visible: false, active: false, childTime: 0, alpha: 0};
   const childClip = resolveSourceClip(sourceScene, chosen);
   if (!childClip) return {visible: false, active: false, childTime: 0, alpha: 0};
@@ -403,6 +463,11 @@ function getCompiledSourceForSampling(sourceScene, sharedLibrary, buildSubScene)
 }
 
 let subSceneCompiler = null;
+function instanceSource(project, id) {
+  const root = project.bones?.find(n => n.id === id && n.sceneInstance && !n.instanceOwner);
+  const raw = project.sceneLibrary?.[root?.sceneInstance.resourceId]?.scene;
+  return raw && getCompiledSourceForSampling(raw, project.sceneLibrary, subSceneCompiler);
+}
 export function registerSubSceneCompiler(fn) {
   subSceneCompiler = fn;
 }
@@ -435,13 +500,13 @@ function resolveInstanceMapping(project, root, compiledSource) {
  * Zero baked keyframes are required in `animation.tracks`.
  */
 export function applyClipTracksToPose(project, animation, parentTime, basePose, {samplePoseFn, runtime = null} = {}) {
-  if (!animation?.clipTracks || !project?.bones || !samplePoseFn) return basePose;
-  for (const [instanceId, segments] of Object.entries(animation.clipTracks)) {
+  const tracks = playbackTracks(project, animation);
+  if (!tracks || !project?.bones || !samplePoseFn) return basePose;
+  for (const [instanceId, segments] of Object.entries(tracks)) {
     const root = project.bones.find(n => n.id === instanceId && n.sceneInstance && !n.instanceOwner);
     if (!root) continue;
-    const rawSource = project.sceneLibrary?.[root.sceneInstance.resourceId]?.scene;
-    if (!rawSource) continue;
-    const compiledSource = getCompiledSourceForSampling(rawSource, project.sceneLibrary, subSceneCompiler);
+    const compiledSource = instanceSource(project, instanceId);
+    if (!compiledSource) continue;
     const mapping = resolveInstanceMapping(project, root, compiledSource);
     if (!mapping) continue;
     const placement = project.bones.find(n => n.id === mapping.placementId);
@@ -462,10 +527,14 @@ export function applyClipTracksToPose(project, animation, parentTime, basePose, 
       continue;
     }
 
-    basePose[placement.id] = {...placeBase, opacity: resolved.alpha};
-    const childPose = samplePoseFn(compiledSource, resolved.childClip.id, resolved.childTime, {runtime: null});
+    if (!resolved.segment.fixed) basePose[placement.id] = {...placeBase, opacity: resolved.alpha};
+    const child = resolved.childClip;
+    const sample = child.loop && resolved.childTime === child.duration ? {...child,loop:false} : child;
+    const childPose = samplePoseFn(compiledSource, sample, resolved.childTime, {clipRuntime: runtime?.child(instanceId)});
     const srcRoot = (compiledSource.bones || []).find(n => !n.parent);
+    const nested = resolved.segment.fixed ? new Set(compiledSource.bones.filter(n=>n.instanceOwner).map(n=>n.id)) : null;
     for (const [srcId, poseVal] of Object.entries(childPose)) {
+      if (nested && !nested.has(srcId)) continue;
       if (srcRoot?.kind === 'node' && srcId === srcRoot.id) continue;
       const derivedId = mapping.nodeMap[srcId];
       if (derivedId && derivedId !== placement.id) {
@@ -481,148 +550,46 @@ export function applyClipTracksToPose(project, animation, parentTime, basePose, 
  * Uses the real combined parent + child world transform history without baking windows into parent.
  */
 export function evaluateClipTrackEffects(project, animation, parentTime, {
-  samplePoseFn, computeBoneMatricesFn, evaluateEffectsFn, runtime = null
+  evaluateAt, evaluateEffectsFn, runtime = null, playback = null
 } = {}) {
-  const combined = {particles: [], ribbons: [], bounds: null, truncated: false};
-  if (!animation?.clipTracks || !project?.bones || !samplePoseFn || !computeBoneMatricesFn || !evaluateEffectsFn) {
-    return combined;
-  }
-
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  const includeBounds = b => {
-    if (!b) return;
-    minX = Math.min(minX, b.minX ?? b.x);
-    minY = Math.min(minY, b.minY ?? b.y);
-    maxX = Math.max(maxX, b.maxX);
-    maxY = Math.max(maxY, b.maxY);
-  };
-
-  function collectForInstance(targetProject, targetAnim, instanceId, segments, atParentTime, evaluateParentAt) {
-    const root = targetProject.bones.find(n => n.id === instanceId && n.sceneInstance && !n.instanceOwner);
-    if (!root) return;
-    const rawSource = targetProject.sceneLibrary?.[root.sceneInstance.resourceId]?.scene;
-    if (!rawSource) return;
-    const compiledSource = getCompiledSourceForSampling(rawSource, targetProject.sceneLibrary, subSceneCompiler);
-    const mapping = resolveInstanceMapping(targetProject, root, compiledSource);
-    if (!mapping) return;
-
-    const resolved = resolveInstanceClipState(segments, compiledSource, atParentTime, {instanceId, runtime});
-    if (!resolved || !resolved.visible) return;
-
-    const {segment, childClip, childTime, elapsed} = resolved;
-    const speed = segment.speed || 1;
-    const offset = segment.offset || 0;
-    const D = Math.max(EPS, Number(childClip.duration) || 1);
-
-    // Build ephemeral mapped effects & propertyTracks for derived effect nodes in targetProject
-    const mappedEffects = Object.create(null);
-    const mappedProps = Object.create(null);
-    let hasAnyFx = false;
-
-    for (const [srcNodeId, windows] of Object.entries(childClip.effects || {})) {
-      const derivedId = mapping.nodeMap[srcNodeId];
-      if (!derivedId || !Array.isArray(windows) || !windows.length) continue;
-      // If segment finished and is holding pose, stop spawning new particles after end
-      mappedEffects[derivedId] = windows;
-      hasAnyFx = true;
-    }
-    for (const [srcNodeId, propMap] of Object.entries(childClip.propertyTracks || {})) {
-      const derivedId = mapping.nodeMap[srcNodeId];
-      if (derivedId && isObj(propMap)) mappedProps[derivedId] = propMap;
-    }
-
-    if (hasAnyFx) {
-      const virtualAnim = {
-        id: childClip.id,
-        duration: D,
-        loop: Boolean(childClip.loop),
-        effects: mappedEffects,
-        ...(Object.keys(mappedProps).length ? {propertyTracks: mappedProps} : {})
+  const frames = [];
+  function collect(source, anim, time, scope, mapNode, parentAt, path, timing) {
+    for (const [instanceId, segments] of Object.entries(playbackTracks(source,anim) || {})) {
+      const child = instanceSource(source, instanceId);
+      if (!child) continue;
+      const root = source.bones.find(n => n.id === instanceId);
+      const mapping = resolveInstanceMapping(source, root, child);
+      const resolved = resolveInstanceClipState(segments, child, time, {instanceId, runtime:scope});
+      if (!mapping || !resolved?.visible || !resolved.active) continue;
+      const {segment, childClip, childTime, elapsed} = resolved;
+      const clock = scope?.getInstanceState(instanceId, time);
+      const childAt = t => {
+        const local = Math.max(0, elapsed - (childTime - t) / (segment.speed || 1));
+        const parent = clock ? clockAt(clock, local, 'localElapsed', 'parentTime') : segment.start + local;
+        return parentAt(clamp(parent, segment.start, time));
       };
-
-      // Map any historical child time `cTime` (e.g. particle birth or trail sample) back to parent time
-      const currentCycleStartElapsed = segment.loop
-        ? Math.max(0, elapsed - ((childTime - offset + D) % D) / speed)
-        : 0;
-      const parentTimeForChildTime = cTime => {
-        if (resolved.independentLive) {
-          const deltaChild = childTime - cTime;
-          return clamp(atParentTime - deltaChild / speed, 0, targetAnim.duration);
+      // Compose through the actual instance mappings, including repeated
+      // source IDs at different depths, all the way to the outer canvas.
+      const mapped = id => mapNode(mapping.nodeMap[id]);
+      const owner = [...path, segment.id];
+      const independent = segment.mode === 'independent';
+      const childTiming = {owner:JSON.stringify(owner),independent:independent || timing.independent,
+        rate:(independent ? 1 : timing.rate) * (segment.speed || 1)};
+      if (childClip.effects && !segment.fixed) {
+        const effects = Object.create(null), propertyTracks = Object.create(null);
+        for (const [id, windows] of Object.entries(childClip.effects)) {
+          const node = mapped(id);
+          if (!node) continue;
+          effects[node] = windows;
+          if (childClip.propertyTracks?.[id]) propertyTracks[node] = childClip.propertyTracks[id];
         }
-        const localEl = segment.loop
-          ? currentCycleStartElapsed + Math.max(0, cTime - 0) / speed
-          : Math.max(0, (cTime - offset) / speed);
-        return clamp(segment.start + localEl, 0, targetAnim.duration);
-      };
-
-      const fxFrame = evaluateEffectsFn(targetProject, virtualAnim, childTime, cTime => {
-        const pTime = Math.abs(cTime - childTime) < 1e-7 ? atParentTime : parentTimeForChildTime(cTime);
-        return evaluateParentAt(pTime, cTime);
-      });
-
-      if (fxFrame.particles.length) combined.particles.push(...fxFrame.particles);
-      if (fxFrame.ribbons.length) combined.ribbons.push(...fxFrame.ribbons);
-      if (fxFrame.truncated) combined.truncated = true;
-      includeBounds(fxFrame.bounds);
-    }
-
-    // Recursively evaluate nested Clip tracks inside compiledSource if childClip itself has clipTracks!
-    if (childClip.clipTracks) {
-      for (const [nestedInstId, nestedSegs] of Object.entries(childClip.clipTracks)) {
-        // Nested child effects map through compiledSource's derived nodes -> targetProject's derived nodes
-        const nestedRoot = compiledSource.bones.find(n => n.id === nestedInstId && n.sceneInstance);
-        if (!nestedRoot) continue;
-        const nestedSource = compiledSource.sceneLibrary?.[nestedRoot.sceneInstance.resourceId]?.scene;
-        if (!nestedSource) continue;
-        const nestedCompiled = getCompiledSourceForSampling(nestedSource, compiledSource.sceneLibrary, subSceneCompiler);
-        const nestedMapping = resolveInstanceMapping(compiledSource, nestedRoot, nestedCompiled);
-        if (!nestedMapping) continue;
-        // Compose nodeMap: nestedSourceNode -> compiledSourceNode -> targetProjectNode
-        const composedMap = Object.create(null);
-        for (const [leafId, midId] of Object.entries(nestedMapping.nodeMap)) {
-          if (mapping.nodeMap[midId]) composedMap[leafId] = mapping.nodeMap[midId];
-        }
-        const proxyRoot = {
-          ...nestedRoot,
-          id: mapping.nodeMap[nestedInstId] || nestedInstId,
-          sceneInstance: {
-            ...nestedRoot.sceneInstance,
-            cache: {placementId: mapping.nodeMap[nestedMapping.placementId], nodeMap: composedMap}
-          }
-        };
-        const proxyProject = {
-          ...targetProject,
-          bones: [...targetProject.bones, proxyRoot],
-          sceneLibrary: {...targetProject.sceneLibrary, ...compiledSource.sceneLibrary}
-        };
-        collectForInstance(proxyProject, childClip, proxyRoot.id, nestedSegs, childTime, pTime => {
-          const outerParentTime = clamp(segment.start + Math.max(0, (pTime - offset) / speed), 0, targetAnim.duration);
-          return evaluateParentAt(outerParentTime);
-        });
+        frames.push(evaluateEffectsFn(project, {...childClip,effects,propertyTracks}, childTime, childAt, playback, childTiming));
       }
+      if (childClip.clipTracks || child.sceneLibrary) collect(child, childClip, childTime, scope?.child(instanceId), mapped, childAt, owner, childTiming);
     }
   }
-
-  const matrixCache = new Map();
-  const evaluateParentAt = pTime => {
-    const key = +pTime.toFixed(6);
-    if (matrixCache.has(key)) return matrixCache.get(key);
-    const pose = samplePoseFn(project, animation, pTime, {clipRuntime: runtime});
-    const opacity = Object.create(null);
-    const matrices = computeBoneMatricesFn(project, pose, opacity);
-    const entry = {matrices, opacity};
-    matrixCache.set(key, entry);
-    return entry;
-  };
-
-  for (const [instanceId, segments] of Object.entries(animation.clipTracks)) {
-    collectForInstance(project, animation, instanceId, segments, parentTime, evaluateParentAt);
-  }
-
-  if (Number.isFinite(minX)) {
-    combined.bounds = {minX, minY, maxX, maxY, x: minX, y: minY, width: maxX - minX, height: maxY - minY};
-  }
-  return combined;
+  collect(project,animation,parentTime,runtime,id=>id,evaluateAt,[],{independent:false,rate:1});
+  return frames;
 }
 
 /** Authoring helpers: add, update, remove, duplicate, relink, or upgrade Clip track segments. */

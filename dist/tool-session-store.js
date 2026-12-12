@@ -117,12 +117,7 @@ export function createToolSessionStore() {
     const key = String(documentId || 'default');
     let record = byDoc.get(key);
     if (!record) {
-      record = {
-        skeleton: createSkeletonSession(),
-        skin: createSkinSession(),
-        cut: createCutSession(),
-        particles: createParticlesSession()
-      };
+      record = Object.fromEntries(Object.entries(factories).map(([id, create]) => [id, create()]));
       byDoc.set(key, record);
     }
     return record;
