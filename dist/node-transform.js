@@ -11,12 +11,12 @@ function context(project,id){
   return {node,origin:isSpatialNode(parent)?parent:{x:0,y:0}};
 }
 /** Shared editor sampling for the viewport and transform inspector. */
-export function sampleEditorPose(project,animationId,time=0){
+export function sampleEditorPose(project,animationId,time=0,options=null){
   const animation=typeof animationId==='object'?animationId:project.animations?.find(item=>item.id===animationId);
   // The end handle edits the authored final frame, while runtime playback is
   // still free to wrap duration back to zero for a looping clip.
   const sampled=animation?.loop&&time===animation.duration?{...animation,loop:false}:animation;
-  return samplePose(project,sampled,time);
+  return samplePose(project,sampled,time,options);
 }
 export function getNodeLocalTransform(project,id,{recording=false,animationId,time=0}={}){
   const {node,origin}=context(project,id),setup=getNodeSetupTransform(project,id);

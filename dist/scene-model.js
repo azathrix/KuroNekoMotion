@@ -2,6 +2,7 @@ import {addNode,fresh,insertEffect,nodeOf,subtree} from './asset-model.js';
 import {validateProject} from './engine.js';
 import {sealSceneCache,validateSceneCache} from './scene-cache.js';
 import {assertEditableNode} from './scene-guards.js';
+import {reconcileClipTracksWithLibrary,registerSubSceneCompiler,addClipTrackSegment} from './clip-track.js';
 
 const clone=value=>structuredClone(value),own=(o,k)=>Object.hasOwn(o||{},k);
 const object=v=>v&&typeof v==='object'&&!Array.isArray(v);
@@ -118,7 +119,9 @@ function checkBindings(project,root,source){
 function buildInstance(project,root,source,bindPose,sourceBindPose={}){
   const appearance=checkBindings(project,root,source);
   root.sceneInstance.z??=nextDepth(project);
-  const bindings=Object.entries(root.sceneInstance.bindings),fallback=project.animations[0];
+  const clipTrackAnimIds=new Set((project.animations||[]).filter(a=>Boolean(a.clipTracks?.[root.id])).map(a=>a.id));
+  const bindings=Object.entries(root.sceneInstance.bindings).filter(([clipId])=>!clipTrackAnimIds.has(clipId));
+  const fallback=project.animations[0];
   check(fallback&&source.animations.length,'引用预设和主预设都需要至少一个动作。');
   const work=bindings.length?bindings:[[fallback.id,{sourceClip:source.animations[0].id,at:0,repeat:false}]];
   const base=clone(project),baseNodes=new Set(base.bones.map(n=>n.id)),baseLayers=new Set(base.layers.map(l=>l.id)),baseTextures=new Set(Object.keys(base.textures));
@@ -139,6 +142,18 @@ function buildInstance(project,root,source,bindPose,sourceBindPose={}){
         if(from.effects?.[id])(to.effects??={})[id]=clone(from.effects[id]);else if(to.effects)delete to.effects[id];
         if(from.propertyTracks?.[id])(to.propertyTracks??={})[id]=clone(from.propertyTracks[id]);else if(to.propertyTracks)delete to.propertyTracks[id];
       }
+    }
+  }
+  // Never bake or copy child keyframes/windows into parent animations that use Clip tracks!
+  if(clipTrackAnimIds.size){
+    for(const a of result.animations)if(clipTrackAnimIds.has(a.id)){
+      for(const id of generated){
+        if(a.tracks)delete a.tracks[id];
+        if(a.effects)delete a.effects[id];
+        if(a.propertyTracks)delete a.propertyTracks[id];
+      }
+      if(a.effects&&!Object.keys(a.effects).length)delete a.effects;
+      if(a.propertyTracks&&!Object.keys(a.propertyTracks).length)delete a.propertyTracks;
     }
   }
   // Keep an instance in its original depth band when its source gains layers.
@@ -167,34 +182,45 @@ function buildInstance(project,root,source,bindPose,sourceBindPose={}){
   for(const [id,texture] of Object.entries(result.textures))if(!baseTextures.has(id))texture.instanceOwner=root.id;
   check(result.bones.length<=LIMITS.nodes,'引用展开后超过 2500 个节点，请减少实例或简化源预设。');
   replace(project,result);
+  return {placementId,nodeMap:sourceNodeIds};
 }
 function rebuild(project){
   const lib=library(project);check(Object.keys(lib).length<=LIMITS.resources,'一个工程最多保存 32 份源预设。');
   clearDerived(project);
-  const memo=new Map(),sourceBindPoses=new Map(),bindPose={};
+  reconcileClipTracksWithLibrary(project);
+  const memo=new Map(),sourceBindPoses=new Map(),bindPose={},cacheMeta=new Map();
   function expand(id,stack=[]){
     check(!stack.includes(id),'场景存在循环引用：'+[...stack,id].join(' / '));
     check(stack.length<LIMITS.depth,'场景嵌套最多支持 8 层。');
     if(memo.has(id))return memo.get(id);
     const item=resource(project,id),doc=definition(item.scene);doc.sceneLibrary=lib;doc.sceneLibraryId=project.sceneLibraryId;
     check(typeof item.name==='string'&&Number.isInteger(item.revision)&&item.revision>=1,'场景资源的名称或版本号无效。');
-    const ids=refs(doc).map(n=>n.id),rest={};
-    for(const rootId of ids){const root=nodeOf(doc,rootId),resourceId=root.sceneInstance.resourceId,source=expand(resourceId,[...stack,id]);buildInstance(doc,root,source,rest,sourceBindPoses.get(resourceId));}
-    for(const root of refs(doc))sealSceneCache(doc,root);
+    const ids=refs(doc).map(n=>n.id),rest={},innerMeta=new Map();
+    for(const rootId of ids){const root=nodeOf(doc,rootId),resourceId=root.sceneInstance.resourceId,source=expand(resourceId,[...stack,id]);innerMeta.set(rootId,buildInstance(doc,root,source,rest,sourceBindPoses.get(resourceId)));}
+    for(const root of refs(doc))sealSceneCache(doc,root,innerMeta.get(root.id));
     const errors=validateProject(doc);check(!errors.length,'源预设无效：'+errors.slice(0,3).join('；'));
     const flat=plain(doc);memo.set(id,flat);sourceBindPoses.set(id,rest);return flat;
   }
   // Validate every definition, including currently unused library entries.
   for(const id of Object.keys(lib))expand(id);
   for(const id of refs(project).map(n=>n.id)){
-    const root=nodeOf(project,id),resourceId=root.sceneInstance.resourceId,source=expand(resourceId);buildInstance(project,root,source,bindPose,sourceBindPoses.get(resourceId));
+    const root=nodeOf(project,id),resourceId=root.sceneInstance.resourceId,source=expand(resourceId);
+    cacheMeta.set(id,buildInstance(project,root,source,bindPose,sourceBindPoses.get(resourceId)));
   }
-  for(const root of refs(project))sealSceneCache(project,root);
+  for(const root of refs(project))sealSceneCache(project,root,cacheMeta.get(root.id));
   cleanupTextures(project);
   const errors=validateProject(project);check(!errors.length,'场景实例未通过校验：'+errors.slice(0,3).join('；'));
   rememberBindPose(project,bindPose);
   return project;
 }
+
+registerSubSceneCompiler((sourceScene,sharedLibrary)=>{
+  if(!refs(sourceScene).length)return sourceScene;
+  const doc=definition(sourceScene);
+  doc.sceneLibrary=clone(sharedLibrary||{});
+  doc.sceneLibraryId='subscene_eval';
+  return rebuild(doc);
+});
 
 /** Static editor view: instance placement only, with every authored bone at rest. */
 export function getSceneBindPose(project){
@@ -244,15 +270,62 @@ export function addSceneResource(project,source,{id,name}={}){
     lib[key]={name:String(name||doc.name||'未命名预设'),revision:1,scene:doc};return key;
   });
 }
-export function instantiateScene(project,resourceId,{parent,clipId,sourceClip,at=0,repeat,x,y,scale=1,appearance}={}){
+export function instantiateScene(project,resourceId,{parent,clipId,sourceClip,at=0,repeat,x,y,scale=1,appearance,useClipTrack=false,clipTrack=null}={}){
   return atomic(project,p=>{
     const item=resource(p,resourceId),rootParent=nodeOf(p,parent||p.bones.find(n=>!n.parent)?.id);check(rootParent,'找不到实例的父节点。');assertEditableNode(p,rootParent);
     const px=x??rootParent.x??p.canvas.width/2,py=y??rootParent.y??p.canvas.height/2;
     check(Number.isFinite(px)&&Number.isFinite(py),'实例位置需要是有限坐标。');
     const root=addNode(p,'group',rootParent.id,item.name+' · 实例','',px,py);
     const targetId=clipId||p.animations[0]?.id;
-    root.sceneInstance={resourceId,scale,z:nextDepth(p),bindings:{[targetId]:binding(item.scene,targetId,{sourceClip,at,repeat})}};
-    if(appearance!==undefined)root.sceneInstance.appearance=appearance;
+    if(useClipTrack||clipTrack){
+      root.sceneInstance={resourceId,scale,z:nextDepth(p),bindings:{}};
+      if(appearance!==undefined)root.sceneInstance.appearance=appearance;
+      addClipTrackSegment(p,targetId,root.id,{
+        sourceClip:clipTrack?.sourceClip??sourceClip??item.scene.animations[0]?.id,
+        start:clipTrack?.start??at,
+        offset:clipTrack?.offset??0,
+        ...(clipTrack?.duration!==undefined?{duration:clipTrack.duration}:{}),
+        speed:clipTrack?.speed??1,
+        loop:clipTrack?.loop??(repeat??Boolean(item.scene.animations[0]?.loop)),
+        repetitions:clipTrack?.repetitions??0,
+        fadeIn:clipTrack?.fadeIn??0,
+        fadeOut:clipTrack?.fadeOut??0,
+        stopMode:clipTrack?.stopMode??'hide',
+        mode:clipTrack?.mode??'sync'
+      });
+    }else{
+      root.sceneInstance={resourceId,scale,z:nextDepth(p),bindings:{[targetId]:binding(item.scene,targetId,{sourceClip,at,repeat})}};
+      if(appearance!==undefined)root.sceneInstance.appearance=appearance;
+    }
+    return root.id;
+  });
+}
+export function relinkSceneInstance(project,instanceId,newResourceId){
+  return atomic(project,p=>{
+    const root=editableInstance(p,instanceId);
+    const item=resource(p,newResourceId);
+    root.sceneInstance.resourceId=newResourceId;
+    const cat=item.scene.appearances||{normal:{name:'常态'}};
+    if(root.sceneInstance.appearance&&!own(cat,root.sceneInstance.appearance)){
+      delete root.sceneInstance.appearance;
+    }
+    for(const [cid,b] of Object.entries(root.sceneInstance.bindings||{})){
+      if(!item.scene.animations.some(a=>a.id===b.sourceClip)){
+        root.sceneInstance.bindings[cid]={...b,sourceClip:item.scene.animations[0].id};
+      }
+    }
+    for(const a of p.animations||[]){
+      const segs=a.clipTracks?.[instanceId];
+      if(!Array.isArray(segs))continue;
+      for(const seg of segs){
+        const byId=item.scene.animations.find(c=>c.id===seg.sourceClip);
+        const byName=item.scene.animations.find(c=>c.name===seg.sourceClipName);
+        const target=byId||byName||item.scene.animations[0];
+        seg.sourceClip=target.id;
+        seg.sourceClipName=target.name;
+        if(seg.offset>=target.duration)seg.offset=0;
+      }
+    }
     return root.id;
   });
 }
@@ -285,6 +358,7 @@ export function makeSceneLocal(project,instanceId){
       item.locked=!!item.sceneSourceLocked;if('tipX' in item)item.visible=true;delete item.instanceOwner;delete item.sceneSourceLocked;
     }
     for(const texture of Object.values(p.textures))if(texture.instanceOwner===instanceId)delete texture.instanceOwner;
+    for(const a of p.animations||[])if(a.clipTracks){delete a.clipTracks[instanceId];if(!Object.keys(a.clipTracks).length)delete a.clipTracks;}
     delete root.sceneInstance;return root.id;
   });
 }
@@ -296,7 +370,15 @@ export function deleteSceneInstance(project,instanceId){
     check(!p.animations.some(a=>a.contactConstraints?.some(c=>ids.has(c.bone)))&&!Object.values(p.rig?.chains||{}).some(c=>[c.upper,c.lower,c.end].some(id=>ids.has(id))),'实例节点已被接地约束引用，请先移除对应约束。');
     check(!p.layers.some(l=>!ids.has(l.bone)&&l.skin?.weights.some(row=>row.some(w=>ids.has(w.bone)))),'其他图层仍在引用这个实例的蒙皮权重。');
     p.bones=p.bones.filter(n=>!ids.has(n.id));p.layers=p.layers.filter(l=>!ids.has(l.bone));
-    for(const a of p.animations)for(const id of ids){if(a.tracks)delete a.tracks[id];if(a.effects)delete a.effects[id];if(a.propertyTracks)delete a.propertyTracks[id];}
+    for(const a of p.animations){
+      for(const id of ids){
+        if(a.tracks)delete a.tracks[id];
+        if(a.effects)delete a.effects[id];
+        if(a.propertyTracks)delete a.propertyTracks[id];
+        if(a.clipTracks)delete a.clipTracks[id];
+      }
+      if(a.clipTracks&&!Object.keys(a.clipTracks).length)delete a.clipTracks;
+    }
     if(ids.has(p.selectedBone))p.selectedBone=root.parent;
     if(!p.layers.some(l=>l.id===p.selectedLayer))delete p.selectedLayer;
     cleanupTextures(p);return root.parent;
@@ -309,6 +391,7 @@ export function duplicateSceneInstance(project,instanceId){
     for(const a of p.animations){
       if(a.tracks?.[source.id])a.tracks[node.id]=clone(a.tracks[source.id]);
       if(a.propertyTracks?.[source.id])a.propertyTracks[node.id]=clone(a.propertyTracks[source.id]);
+      if(a.clipTracks?.[source.id])(a.clipTracks??={})[node.id]=clone(a.clipTracks[source.id]);
     }return node.id;
   });
 }

@@ -4,6 +4,8 @@ import {icon} from './icons.js';
 import {isInstanceChild,isSceneInstance,isSpatialNode} from './scene-guards.js';
 import {openContextMenu,closeContextMenu} from './context-menu.js';
 import {openEasingEditor,easingNames} from './easing-ui.js';
+import {getClipTrackSegments,resolveSourceClip,addClipTrackSegment,updateClipTrackSegment,removeClipTrackSegment,upgradeBindingToClipTrack} from './clip-track.js';
+import {refreshSceneInstances} from './scene-model.js';
 
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[<>&"']/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'}[c]));
@@ -184,14 +186,35 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
         path=`<svg class="t-curve" viewBox="0 0 120 100" preserveAspectRatio="none"><polyline points="${points.map(p=>p.time/d*120+','+top(p.value)).join(' ')}" fill="none" stroke="currentColor" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>`;
       }
       const windows=(a.effects?.[id]||[]).map(w=>`<i class="fx-emission ${b.kind==='trail'?'trail':''}" style="left:${pct(w.start)}%;width:${pct(w.end-w.start)}%" title="特效生成 ${sec(w.start)} – ${sec(w.end)} s"></i>`).join('');
+      let clipBars='';
+      if(isSceneInstance(b)){
+        const resEntry=doc.sceneLibrary?.[b.sceneInstance.resourceId],srcName=resEntry?.name||resEntry?.scene?.name||b.name;
+        const segs=getClipTrackSegments(a,id);
+        if(segs.length){
+          clipBars=segs.map(seg=>{
+            const cClip=resolveSourceClip(resEntry?.scene,seg);
+            const cName=cClip?.name||seg.sourceClipName||seg.sourceClip;
+            const visWidth=Math.max(.6,pct(Math.min(d-seg.start,seg.duration)));
+            const badges=[];
+            if(Math.abs((seg.speed||1)-1)>1e-3)badges.push(`${+seg.speed.toFixed(2)}×`);
+            if(seg.loop)badges.push(seg.repetitions>0?`×${seg.repetitions}`:'↻');
+            if(seg.mode==='independent')badges.push('独立');
+            return `<div class="t-clip-block ${seg.mode==='independent'?'is-independent':''}" data-clip-seg="${esc(seg.id)}" style="left:${pct(seg.start)}%;width:${visWidth}%" title="${esc(srcName)}:${esc(cName)} · ${sec(seg.start)}s 起 · 时长 ${sec(seg.duration)}s · 偏移 ${sec(seg.offset||0)}s · ${seg.speed||1}×（拖动移动，拖右侧调时长，双击编辑）"><span class="t-clip-label">${icon('link',11)}<b>${esc(srcName)}:${esc(cName)}</b>${badges.map(x=>`<small>${esc(x)}</small>`).join('')}</span><i class="t-clip-resize" data-clip-resize="${esc(seg.id)}" title="拖动调整 Clip 持续时长"></i></div>`;
+          }).join('');
+        }else if(b.sceneInstance.bindings?.[a.id]){
+          const bind=b.sceneInstance.bindings[a.id],cClip=resEntry?.scene?.animations?.find(c=>c.id===bind.sourceClip);
+          const span=bind.repeat?Math.max(.05,d-bind.at):Math.min(cClip?.duration||1,Math.max(.05,d-bind.at));
+          clipBars=`<div class="t-clip-block is-legacy-binding" data-clip-upgrade="${esc(id)}" style="left:${pct(bind.at)}%;width:${Math.max(.6,pct(span))}%" title="当前使用固定绑定 · 双击或右键升级为可调子场景 Clip 轨道"><span class="t-clip-label">${icon('link',11)}<b>${esc(srcName)}:${esc(cClip?.name||bind.sourceClip)}</b><small>绑定</small></span></div>`;
+        }
+      }
       const dots=keys.map((k,i)=>{
         const picked=selected.some(r=>match(r,ref(id,k.time)));
         if(locked&&!curve&&keys.length>60&&i!==keys.length-1&&i%Math.max(1,Math.round(keys.length/(70*zoom))))return '';
         return `<button class="t-key ${picked?'picked':''} ${locked?'frozen':''}" style="left:${pct(k.time)}%;top:${top(curveValue(k,channel))}%" data-ki="${i}" data-easing="${k.easing||'linear'}" title="${esc(b.name)} · ${sec(k.time)} s · ${formatCurveValue(curveValue(k,channel),channel)} · ${easingNames[k.easing||'linear']}" aria-label="${esc(b.name)} ${sec(k.time)} 秒 ${channelNames[channel]} ${formatCurveValue(curveValue(k,channel),channel)}" aria-pressed="${picked}" ${locked?'disabled':''}></button>`;
       }).join('');
-      content+=`<div class="t-row ${active?'current':''} ${names.has(id)?'marked':''} ${curve?'graph':''}">
-      <button class="t-name" data-track="${esc(id)}" aria-pressed="${names.has(id)}" title="${esc(b.name)} · ${b.instanceOwner?'引用子轨道只读，请进入源场景编辑':'Ctrl 多选轨道 · Shift 连选'}">${icon(b.instanceOwner?'link':b.locked?'lock':locked?'link':trackIcons[b.kind||'bone'],14)}<span>${esc(b.name)}</span><small>${b.instanceOwner?'只读':locked&&!b.locked?'IK':keys.length||'·'}</small></button>
-      <div class="t-lane" data-bid="${esc(id)}"${domain}>${shade}${windows}${path}${dots}${line}</div></div>`;
+      content+=`<div class="t-row ${active?'current':''} ${names.has(id)?'marked':''} ${curve?'graph':''} ${isSceneInstance(b)?'is-instance-track':''}">
+      <button class="t-name" data-track="${esc(id)}" aria-pressed="${names.has(id)}" title="${esc(b.name)} · ${b.instanceOwner?'引用子轨道只读，请进入源场景编辑':isSceneInstance(b)?'子场景实例轨道 · 右键管理子动作 Clip':'Ctrl 多选轨道 · Shift 连选'}">${icon(b.instanceOwner||isSceneInstance(b)?'link':b.locked?'lock':locked?'link':trackIcons[b.kind||'bone'],14)}<span>${esc(b.name)}</span><small>${b.instanceOwner?'只读':isSceneInstance(b)&&a.clipTracks?.[id]?.length?'Clip×'+a.clipTracks[id].length:locked&&!b.locked?'IK':keys.length||'·'}</small></button>
+      <div class="t-lane" data-bid="${esc(id)}"${domain}>${shade}${windows}${clipBars}${path}${dots}${line}</div></div>`;
     }
     host.innerHTML=content+(visible.length?'':`<p class="t-empty">${trackView==='editable'&&state.selected&&isInstanceChild(doc.bones.find(n=>n.id===state.selected))?'所选节点属于引用场景。切换“选中分支”或“全部轨道”可只读查看。':'当前范围没有匹配的轨道。可清空搜索或切换显示范围。'}</p>`)+'</div>';
     host.scrollTop=startScroll;host.scrollLeft=leftScroll;
@@ -399,6 +422,106 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
       })){closeDialog();seek(time);refresh();}
     };
   }
+  function openClipDialog(instanceId,segmentId=null,defaultStart=null){
+    if(!requireEditing())return;
+    halt();
+    const doc=project(),a=clip(),root=doc.bones.find(n=>n.id===instanceId&&isSceneInstance(n));
+    if(!root)return;
+    const resEntry=doc.sceneLibrary?.[root.sceneInstance.resourceId],srcScene=resEntry?.scene;
+    if(!srcScene?.animations?.length){toast('源场景没有可引用的动作。',true);return;}
+    const existing=segmentId?getClipTrackSegments(a,instanceId).find(s=>s.id===segmentId):null;
+    const firstClip=resolveSourceClip(srcScene,existing)||srcScene.animations[0];
+    const startVal=existing?existing.start:cap(defaultStart??(state.time>=a.duration-.01?0:state.time),0,Math.max(0,a.duration-.02));
+    const offsetVal=existing?existing.offset:0;
+    const speedVal=existing?existing.speed:1;
+    const durVal=existing?existing.duration:Math.min(Math.max(.05,(firstClip.duration-offsetVal)/speedVal),Math.max(.05,a.duration-startVal));
+    const loopVal=existing?existing.loop:Boolean(firstClip.loop);
+    const repsVal=existing?existing.repetitions:0;
+    const fadeInVal=existing?existing.fadeIn:0;
+    const fadeOutVal=existing?existing.fadeOut:0;
+    const stopVal=existing?existing.stopMode:'hide';
+    const modeVal=existing?existing.mode:'sync';
+
+    modal(existing?'编辑子场景 Clip 片段':'添加子场景 Clip 片段',`
+      <div class="timing-summary"><b>${esc(resEntry.name||srcScene.name)}</b><span>父动作：${esc(a.name)}（${sec(a.duration)} s）</span></div>
+      <label class="field"><span>引用子动作</span>
+        <select class="input" id="ctSourceClip">${srcScene.animations.map(c=>`<option value="${esc(c.id)}" ${c.id===firstClip.id?'selected':''}>${esc(c.name)}（${sec(c.duration)} s${c.loop?' · 循环':''}）</option>`).join('')}</select>
+      </label>
+      <div class="t-pair">
+        <label class="field"><span>起始时间 (s)</span><input class="input" id="ctStart" type="number" step="0.01" min="0" max="${Math.max(0,a.duration-.001)}" value="${sec(startVal)}"></label>
+        <label class="field"><span>持续时长 (s)</span><input class="input" id="ctDuration" type="number" step="0.01" min="0.01" max="300" value="${sec(durVal)}"></label>
+      </div>
+      <div class="t-pair">
+        <label class="field"><span>子动作内部偏移 (s)</span><input class="input" id="ctOffset" type="number" step="0.01" min="0" value="${sec(offsetVal)}"></label>
+        <label class="field"><span>播放倍速 (×)</span><input class="input" id="ctSpeed" type="number" step="0.05" min="0.05" max="20" value="${sec(speedVal)}"></label>
+      </div>
+      <div class="t-pair">
+        <label class="field"><span>时钟模式</span>
+          <select class="input" id="ctMode">
+            <option value="sync" ${modeVal==='sync'?'selected':''}>同步父时间轴 (Sync)</option>
+            <option value="independent" ${modeVal==='independent'?'selected':''}>独立实例时钟 (Independent)</option>
+          </select>
+        </label>
+        <label class="field"><span>结束行为</span>
+          <select class="input" id="ctStopMode">
+            <option value="hide" ${stopVal==='hide'?'selected':''}>结束后隐藏</option>
+            <option value="hold" ${stopVal==='hold'?'selected':''}>保持末帧姿势</option>
+          </select>
+        </label>
+      </div>
+      <div class="t-pair">
+        <label class="field"><span>淡入时长 (s)</span><input class="input" id="ctFadeIn" type="number" step="0.01" min="0" value="${sec(fadeInVal)}"></label>
+        <label class="field"><span>淡出时长 (s)</span><input class="input" id="ctFadeOut" type="number" step="0.01" min="0" value="${sec(fadeOutVal)}"></label>
+      </div>
+      <div class="t-pair" style="align-items:end">
+        <label class="sc-tick" style="margin:0"><input id="ctLoop" type="checkbox" ${loopVal?'checked':''}> 循环播放子动作</label>
+        <label class="field"><span>循环次数 (0=不限)</span><input class="input" id="ctReps" type="number" step="1" min="0" max="500" value="${repsVal}" ${loopVal?'':'disabled'}></label>
+      </div>
+      <p class="help-text">Clip 轨道以链接方式引用子场景动作，不会将子关键帧烘焙复制到父动作中；修改源场景后自动同步更新。</p>
+    `,
+    (existing?'<button class="btn ghost" id="ctDelete">删除片段</button>':'')+
+    (editSource?`<button class="btn secondary" id="ctOpenSource">编辑源场景</button>`:'')+
+    '<button class="btn ghost" id="ctCancel">取消</button><button class="btn primary" id="ctSave">'+(existing?'保存设置':'添加片段')+'</button>');
+
+    $('ctLoop').onchange=e=>{$('ctReps').disabled=!e.target.checked;};
+    $('ctSourceClip').onchange=e=>{
+      const chosen=srcScene.animations.find(c=>c.id===e.target.value);
+      if(chosen&&!existing){
+        const spd=$('ctSpeed').valueAsNumber||1,off=$('ctOffset').valueAsNumber||0,st=$('ctStart').valueAsNumber||0;
+        $('ctDuration').value=sec(Math.min(Math.max(.05,(chosen.duration-off)/spd),Math.max(.05,a.duration-st)));
+        $('ctLoop').checked=Boolean(chosen.loop);$('ctReps').disabled=!chosen.loop;
+      }
+    };
+    $('ctCancel').onclick=closeDialog;
+    if($('ctOpenSource'))$('ctOpenSource').onclick=()=>{closeDialog();editSource(root.sceneInstance.resourceId);};
+    if(existing&&$('ctDelete'))$('ctDelete').onclick=()=>{
+      if(commitEditing('删除子场景 Clip 片段',p=>{removeClipTrackSegment(p,a.id,instanceId,existing.id,{rebuildFn:refreshSceneInstances});})){
+        closeDialog();refresh();
+      }
+    };
+    $('ctSave').onclick=()=>{
+      const payload={
+        sourceClip:$('ctSourceClip').value,
+        start:$('ctStart').valueAsNumber,
+        duration:$('ctDuration').valueAsNumber,
+        offset:$('ctOffset').valueAsNumber,
+        speed:$('ctSpeed').valueAsNumber,
+        mode:$('ctMode').value,
+        stopMode:$('ctStopMode').value,
+        fadeIn:$('ctFadeIn').valueAsNumber,
+        fadeOut:$('ctFadeOut').valueAsNumber,
+        loop:$('ctLoop').checked,
+        repetitions:$('ctLoop').checked?Math.max(0,Math.round($('ctReps').valueAsNumber||0)):0
+      };
+      try{
+        const ok=commitEditing(existing?'修改子场景 Clip 片段':'添加子场景 Clip 片段',p=>{
+          if(existing)updateClipTrackSegment(p,a.id,instanceId,existing.id,payload);
+          else addClipTrackSegment(p,a.id,instanceId,payload,{rebuildFn:refreshSceneInstances});
+        });
+        if(ok){closeDialog();seek(payload.start);refresh();}
+      }catch(err){toast(err.message,true);}
+    };
+  }
   function toTime(x,r){
     const d=clip().duration,t=cap((x-r.left)/r.width,0,1)*d;
     return snap&&t>0&&t<d?cap(Math.round(t*fps)/fps,0,d):t;
@@ -478,6 +601,24 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
         {label:'插值 · 保持',disabled:!editable()||!hasKeys,reason:writeReason,action:()=>apply({type:'ease',keys:refs,easing:'step'},'修改关键帧插值',chooseKeys)},
         {label:'自定义缓动…',disabled:!editable()||!hasKeys,reason:writeReason,action:()=>configureEasing(refs)}
       ];
+      if(isSceneInstance(node)){
+        const clipSegEl=e.target.closest?.('[data-clip-seg]');
+        const segId=clipSegEl?.dataset?.clipSeg||null;
+        const resource=node.sceneInstance?.resourceId;
+        const clipItems=[
+          {label:'在此处添加子场景 Clip…',disabled:!editable()||node.locked,action:()=>openClipDialog(id,null,time)}
+        ];
+        if(segId){
+          clipItems.push(
+            {label:'编辑此 Clip 片段…',disabled:!editable()||node.locked,action:()=>openClipDialog(id,segId)},
+            {label:'删除此 Clip 片段',disabled:!editable()||node.locked,danger:true,action:()=>commitEditing('删除子场景 Clip 片段',p=>{removeClipTrackSegment(p,clip().id,id,segId,{rebuildFn:refreshSceneInstances});})}
+          );
+        }else if(node.sceneInstance.bindings?.[clip().id]&&!clip().clipTracks?.[id]?.length){
+          clipItems.push({label:'升级为灵活 Clip 轨道',disabled:!editable()||node.locked,action:()=>commitEditing('升级为子场景 Clip 轨道',p=>{upgradeBindingToClipTrack(p,clip().id,id,{rebuildFn:refreshSceneInstances});})});
+        }
+        if(resource&&editSource)clipItems.push({label:'进入源场景编辑动作',action:()=>editSource(resource)});
+        items=[...clipItems,{separator:true},...items];
+      }
       if(isInstanceChild(node)&&editSource){
         const resource=project().bones.find(b=>b.id===node.instanceOwner)?.sceneInstance?.resourceId;
         if(resource)items.push({separator:true},{label:'进入源场景编辑',action:()=>editSource(resource)});
@@ -498,11 +639,25 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     e.preventDefault();closeContextMenu();halt();host.focus?.({preventScroll:true});const r=track.getBoundingClientRect(),x=e.clientX,y=e.clientY;
     const ctrl=e.ctrlKey||e.metaKey||e.shiftKey;
     const key=e.target.closest('[data-ki]'),id=track.dataset.bid,mark=e.target.closest('[data-marker]'),edge=e.target.closest('[data-range-edge]'),head=e.target.closest('[data-playhead]');
+    const clipResize=e.target.closest?.('[data-clip-resize]'),clipSeg=e.target.closest?.('[data-clip-seg]');
     const g={r,x,y,track,revision:state.revision,clip:clip().id};
     if(head){gesture({...g,kind:'scrub'});seek(at(e,r));return;}
     if(edge&&range){gesture({...g,kind:'edge',edge:edge.dataset.rangeEdge,previous:{...range},previousLoop:loopRange});return;}
     if(mark&&!editable()){seek(clip().events[+mark.dataset.marker]?.time||0);return;}
     if(mark){gesture({...g,kind:'event',mark,index:+mark.dataset.marker});return;}
+    if((clipResize||clipSeg)&&id&&!key){
+      const segId=clipResize?.dataset.clipResize||clipSeg?.dataset.clipSeg;
+      const seg=getClipTrackSegments(clip(),id).find(s=>s.id===segId);
+      const blockEl=clipSeg||clipResize?.closest?.('[data-clip-seg]');
+      selectBone(id);
+      if(!seg||!editable()||guarded(id)){if(seg)seek(seg.start);refresh();return;}
+      if(clipResize){
+        gesture({...g,kind:'clip-resize',id,segId,origStart:seg.start,origDuration:seg.duration,nextDuration:seg.duration,el:blockEl});
+      }else{
+        gesture({...g,kind:'clip-move',id,segId,origStart:seg.start,origDuration:seg.duration,nextStart:seg.start,el:blockEl});
+      }
+      return;
+    }
     if(key){
       if(guarded(id))return;
       const k=clip().tracks[id][+key.dataset.ki],item=ref(id,k.time);
@@ -525,6 +680,10 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     if(e.button!==undefined&&e.button!==0)return;
     if(e.target.closest('[data-ki]'))return;
     if(!requireEditing())return;
+    const clipSeg=e.target.closest?.('[data-clip-seg]');
+    if(clipSeg){const lane=clipSeg.closest('[data-bid]');if(lane)openClipDialog(lane.dataset.bid,clipSeg.dataset.clipSeg);return;}
+    const clipUpg=e.target.closest?.('[data-clip-upgrade]');
+    if(clipUpg){const id=clipUpg.dataset.clipUpgrade;commitEditing('升级为子场景 Clip 轨道',p=>{upgradeBindingToClipTrack(p,clip().id,id,{rebuildFn:refreshSceneInstances});});return;}
     const lane=e.target.closest('[data-bid]');if(lane)recordAt(lane.dataset.bid,at(e,lane.getBoundingClientRect()));
   });
   function moving(e){
@@ -537,6 +696,20 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     if(!g.changed&&Math.hypot(dx,dy)<3)return;
     g.changed=true;
     if(g.kind==='event'){g.time=t;g.mark.style.left=t/d*100+'%';seek(t);return;}
+    if(g.kind==='clip-move'){
+      const raw=g.origStart+dx/g.r.width*d;
+      const snapped=snap?Math.round(raw*fps)/fps:raw;
+      g.nextStart=cap(snapped,0,Math.max(0,d-.01));
+      if(g.el){g.el.style.left=(g.nextStart/d*100)+'%';g.el.style.width=(Math.min(d-g.nextStart,g.origDuration)/d*100)+'%';}
+      seek(g.nextStart);return;
+    }
+    if(g.kind==='clip-resize'){
+      const raw=g.origDuration+dx/g.r.width*d;
+      const snapped=snap?Math.max(1/fps,Math.round(raw*fps)/fps):raw;
+      g.nextDuration=cap(snapped,.02,300);
+      if(g.el)g.el.style.width=(Math.min(d-g.origStart,g.nextDuration)/d*100)+'%';
+      seek(Math.min(d,g.origStart+g.nextDuration));return;
+    }
     if(g.kind==='span'){
       if(!setRange(Math.min(g.start,t),Math.max(g.start,t)))return;
       paintRange();seek(t);return;
@@ -581,7 +754,19 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
   function finish(cancel){
     if(!drag)return;const g=drag;gesture(null);g.box?.remove();
     if(cancel||g.clip!==clip().id||g.revision!==state.revision){if(g.kind==='span'||g.kind==='edge'){range=g.previous;loopRange=g.previousLoop;}refresh();return;}
-    if((g.kind==='key'||g.kind==='event')&&!editable()){refresh();return;}
+    if((g.kind==='key'||g.kind==='event'||g.kind==='clip-move'||g.kind==='clip-resize')&&!editable()){refresh();return;}
+    if(g.kind==='clip-move'){
+      if(g.changed&&Math.abs(g.nextStart-g.origStart)>1e-5){
+        commitEditing('移动子场景 Clip 起点',p=>{updateClipTrackSegment(p,g.clip,g.id,g.segId,{start:g.nextStart});});
+      }
+      refresh();return;
+    }
+    if(g.kind==='clip-resize'){
+      if(g.changed&&Math.abs(g.nextDuration-g.origDuration)>1e-5){
+        commitEditing('调整子场景 Clip 时长',p=>{updateClipTrackSegment(p,g.clip,g.id,g.segId,{duration:g.nextDuration});});
+      }
+      refresh();return;
+    }
     if(g.kind==='event'){
       if(!g.changed){marker('events',g.index);return;}
       commitEditing('移动游戏事件',p=>{const list=p.animations.find(a=>a.id===g.clip).events;list[g.index].time=g.time;list.sort((x,y)=>x.time-y.time);});return;
@@ -610,6 +795,6 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     if((k==='delete'||k==='backspace')&&selected.length){remove();return true;}
     return false;
   }
-  return {prepare,selection,render,position,phases,clearKeys,reset,shortcut,marker,step:()=>1/fps,playRange:()=>loopRange?range:null};
+  return {prepare,selection,render,position,phases,clearKeys,reset,shortcut,marker,openClipDialog,step:()=>1/fps,playRange:()=>loopRange?range:null};
 }
 

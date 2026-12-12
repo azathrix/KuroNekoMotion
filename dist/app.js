@@ -51,6 +51,7 @@ import {registerWorkspacePanel} from './workspace-layout.js';
 import {createPropertyDesk} from './property-desk.js';
 import {createSkeletonDesk,createSkinDesk,createImageCutDesk,createParticlesDesk} from './specialist-desks.js';
 import {createToolSessionStore} from './tool-session-store.js';
+import {createClipPlaybackRuntime} from './clip-track.js';
 import {createPropertyDemo} from './property-demo.js';
 import {godotExportDiagnostics} from './build-diagnostics.js';
 
@@ -73,6 +74,7 @@ let inspectorFocus=null;
 let projectController=null,projectUI=null;
 let editorCore=null,toolShelf=null,propertyDesk=null,skeletonDesk=null,skinDesk=null,cutDesk=null,particlesDesk=null,authoringSession=null;
 const toolSessionStore=createToolSessionStore();
+state.clipRuntime=createClipPlaybackRuntime();
 let numericScrubber=null,numericTransaction=null;
 const numericBindings=new WeakMap();
 const writer=createDocumentLock({onChange:()=>{if(workspaceReady)syncWorkspaceAccess();}});
@@ -90,7 +92,7 @@ const bone = () => project.bones.find(b=>b.id===state.selected) || project.bones
 const isLayered = () => project.renderMode==='layers' && Array.isArray(project.layers);
 const layer = () => (project.layers||[]).find(l=>l.id===state.selectedLayer);
 const poseContext=()=>({project,revision:state.revision,animationId:animation().id,time:state.time,stage:state.stage});
-const pose = () => state.stage==='rig'||state.stage==='assets' ? getSceneBindPose(project) : posePreview.apply(poseContext(),sampleEditorPose(project,animation().id,state.time));
+const pose = () => state.stage==='rig'||state.stage==='assets' ? getSceneBindPose(project) : posePreview.apply(poseContext(),sampleEditorPose(project,animation().id,state.time,{clipRuntime:state.playing?state.clipRuntime:null}));
 const selectedNodeIds=()=>syncNodeSelection(project,state);
 function hasAutomaticContact(id){
   const a=animation();if(a.contactConstraintsEnabled===false)return false;
@@ -840,7 +842,7 @@ function draw(){
   const drawProject=state.isolate&&isLayered()?{...project,layers:project.layers.map(l=>({...l,visible:l.id===state.selectedLayer}))}:project;
   const effectsClip=state.stage==='assets'?{...animation(),tracks:Object.fromEntries(Object.entries(getSceneBindPose(project)).map(([id,value])=>[id,[{time:0,...value}]])),propertyTracks:{}}:animation().id;
   const effectsTime=state.stage==='assets'?(state.time||Math.min(.35,animation().duration/2)):state.time;
-  const result=renderCharacter(ctx,drawProject,current,image,{appearanceImages:appearances,textureImages,wireframe:state.mesh,wireWidth:.7/state.zoom,wireColor:'#c8afe850',animationId:effectsClip,time:effectsTime,effects:!state.isolate&&state.stage!=='rig'});
+  const result=renderCharacter(ctx,drawProject,current,image,{appearanceImages:appearances,textureImages,wireframe:state.mesh,wireWidth:.7/state.zoom,wireColor:'#c8afe850',animationId:effectsClip,time:effectsTime,effects:!state.isolate&&state.stage!=='rig',clipRuntime:state.playing?state.clipRuntime:null});
   fx.updateStats(result.effects);
   if(state.bones||state.stage==='rig'){
     for(const b of project.bones){
@@ -1011,7 +1013,7 @@ function seek(t){
   const target=state.autoKey?'animate':'preview',changed=state.stage!==target;
   state.stage=target;state.inspectLayer=false;state.isolate=false;state.cut=[];
   if(!['select','move','rotate','scale','pan'].includes(state.tool))state.tool='move';
-  state.time=clamp(t,0,animation().duration);state.playing=false;
+  state.time=clamp(t,0,animation().duration);state.playing=false;state.clipRuntime?.seek?.();
   if(changed)refresh();else{updateTransport();draw();updateTimelinePosition();updateTransformInputs();}
 }
 function updateTransformInputs(){
@@ -1257,6 +1259,7 @@ const legacyScenes=createSceneDesk({project:()=>project,state,animation,modal,cl
   focus:id=>desk.focus(id),fit,stop:stopForDialog,captureContext,beginProjectLoad,replaceProject,
   openProjectSource:id=>projectController.openSource(id),
   getProjectAsset:id=>projectController?.getProject?.()?.assets?.[id]||null,
+  openClipDialog:(instanceId,segId)=>{workspace.focusPanel('animation');timeline.openClipDialog(instanceId,segId);},
   captureHistory:()=>({past:[...history],future:[...future]}),
   recordNew:(next,context,host,label)=>insertLayers(next,label,context,host,null,{preserveContext:true})});
 const scenes={...legacyScenes,openSource:id=>projectController?.ready?projectController.openSource(id):legacyScenes.openSource(id)};
@@ -2192,9 +2195,11 @@ new ResizeObserver(()=>draw()).observe($('canvasWrap'));
 function tick(now){
   const dt=lastFrame?Math.min((now-lastFrame)/1000,.08):0;lastFrame=now;
   if(state.playing){
+    const prevTime=state.time;
     const next=advancePlayback(state.time,dt*state.speed,{duration:animation().duration,loop:state.loop,range:timeline.playRange()});
+    state.clipRuntime?.step?.(project,animation(),prevTime,next.time,dt);
     state.time=next.time;state.playing=next.playing;
-    if(!state.playing){updateTimelinePosition();draw();renderRight();}
+    if(!state.playing){state.clipRuntime?.reset?.();updateTimelinePosition();draw();renderRight();}
   }
   if(now-lastDraw>30){if(state.playing)draw();lastDraw=now;}
   if(state.playing&&now-lastTimeline>35){updateTimelinePosition();lastTimeline=now;}requestAnimationFrame(tick);

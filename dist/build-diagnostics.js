@@ -4,10 +4,16 @@ export function godotExportDiagnostics(project){
   const diagnostics=[],seen=new Set();
   function visit(value,path){
     if(!value||seen.has(value))return;seen.add(value);
-    for(const animation of value.animations||[])for(const [nodeId,properties] of Object.entries(animation.propertyTracks||{})){
-      for(const [propertyId,keys] of Object.entries(properties||{}))if(Array.isArray(keys)&&keys.length){
+    for(const animation of value.animations||[]){
+      for(const [nodeId,properties] of Object.entries(animation.propertyTracks||{})){
+        for(const [propertyId,keys] of Object.entries(properties||{}))if(Array.isArray(keys)&&keys.length){
+          const node=value.bones?.find(item=>item.id===nodeId);
+          diagnostics.push({code:'unsupported-property-animation',path,animationId:animation.id,nodeId,propertyId,message:`${path} / ${animation.name||animation.id} / ${node?.name||nodeId} / ${propertyId}`});
+        }
+      }
+      for(const [nodeId,segments] of Object.entries(animation.clipTracks||{}))if(Array.isArray(segments)&&segments.length){
         const node=value.bones?.find(item=>item.id===nodeId);
-        diagnostics.push({code:'unsupported-property-animation',path,animationId:animation.id,nodeId,propertyId,message:`${path} / ${animation.name||animation.id} / ${node?.name||nodeId} / ${propertyId}`});
+        diagnostics.push({code:'unsupported-clip-track',path,animationId:animation.id,nodeId,message:`${path} / ${animation.name||animation.id} / ${node?.name||nodeId} (子场景 Clip 轨道)`});
       }
     }
     for(const entry of Object.values(value.sceneLibrary||{}))visit(entry.scene,path+' / '+(entry.name||entry.scene?.name||'引用预设'));
@@ -17,5 +23,8 @@ export function godotExportDiagnostics(project){
 
 export function assertGodotExportSupported(project){
   const diagnostics=godotExportDiagnostics(project);
-  if(diagnostics.length)throw Error('当前 Godot 播放器尚未接入属性动画：'+diagnostics[0].message+'。请先保存工程，或使用图片 / 序列帧导出；属性轨道会完整保存在工程中。');
+  if(!diagnostics.length)return;
+  const first=diagnostics[0];
+  const label=first.code==='unsupported-clip-track'?'子场景 Clip 轨道':'属性动画';
+  throw Error(`当前 Godot 播放器尚未接入${label}：${first.message}。请先保存工程，或使用图片 / 序列帧导出；轨道数据会完整保存在工程中。`);
 }

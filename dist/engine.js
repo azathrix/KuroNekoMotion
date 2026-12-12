@@ -9,6 +9,7 @@ import {assertEditableNode,assertEditableLayer,assertCanRetime,assertCanChangeLo
 import {validateSceneCache} from './scene-cache.js';
 import {EASING_TYPES,validCurve,evaluateEasing} from './easing.js';
 import {validatePropertyAnimations} from './property-animation.js';
+import {validateClipTracks,applyClipTracksToPose,evaluateClipTrackEffects} from './clip-track.js';
 
 const DEG = Math.PI / 180;
 const EPS = 1e-8;
@@ -92,12 +93,19 @@ function sampleTrack(keys, time, duration, loop) {
   return result;
 }
 
-export function samplePose(project, animationId, time = 0) {
+export function samplePose(project, animationId, time = 0, options = null) {
   const animation = typeof animationId === 'object' ? animationId : project.animations?.find(a => a.id === animationId);
   const duration = Math.max(EPS, finite(animation?.duration, 1));
   const t = animation?.loop ? mod(finite(time), duration) : clamp(finite(time), 0, duration);
-  return Object.fromEntries((project.bones || []).filter(isSpatialNode).map(b => [b.id,
+  const basePose = Object.fromEntries((project.bones || []).filter(isSpatialNode).map(b => [b.id,
     sampleTrack(animation?.tracks?.[b.id], t, duration, Boolean(animation?.loop))]));
+  if (animation?.clipTracks) {
+    applyClipTracksToPose(project, animation, t, basePose, {
+      samplePoseFn: samplePose,
+      runtime: options?.clipRuntime || null
+    });
+  }
+  return basePose;
 }
 
 // Optional output map keeps alpha propagation in the same topological pass
@@ -166,14 +174,36 @@ export function nodeOpacity(project, pose, id) {
 
 // Effects are evaluated from authored time, never from elapsed browser frames.
 // A missing animation produces an empty frame so bind-pose tools stay clean.
-export function sampleEffects(project,animationId,time=0){
+export function sampleEffects(project,animationId,time=0,options=null){
   const animation=typeof animationId==='object'?animationId:project.animations?.find(a=>a.id===animationId);
   const duration=Math.max(EPS,finite(animation?.duration,1));
   const t=animation?.loop?mod(finite(time),duration):clamp(finite(time),0,duration);
-  return evaluateEffects(project,animation,t,at=>{
-    const opacity=Object.create(null),matrices=computeBoneMatrices(project,samplePose(project,animation,at),opacity);
+  const baseFrame=evaluateEffects(project,animation,t,at=>{
+    const opacity=Object.create(null),matrices=computeBoneMatrices(project,samplePose(project,animation,at,options),opacity);
     return {matrices,opacity};
   });
+  if(!animation?.clipTracks)return baseFrame;
+  const clipFx=evaluateClipTrackEffects(project,animation,t,{
+    samplePoseFn:samplePose,
+    computeBoneMatricesFn:computeBoneMatrices,
+    evaluateEffectsFn:evaluateEffects,
+    runtime:options?.clipRuntime||null
+  });
+  if(!clipFx.particles.length&&!clipFx.ribbons.length&&!clipFx.truncated)return baseFrame;
+  const particles=[...baseFrame.particles,...clipFx.particles];
+  const ribbons=[...baseFrame.ribbons,...clipFx.ribbons];
+  let bounds=baseFrame.bounds;
+  if(clipFx.bounds){
+    if(!bounds)bounds=clipFx.bounds;
+    else{
+      const minX=Math.min(bounds.minX??bounds.x,clipFx.bounds.minX??clipFx.bounds.x);
+      const minY=Math.min(bounds.minY??bounds.y,clipFx.bounds.minY??clipFx.bounds.y);
+      const maxX=Math.max(bounds.maxX,clipFx.bounds.maxX);
+      const maxY=Math.max(bounds.maxY,clipFx.bounds.maxY);
+      bounds={minX,minY,maxX,maxY,x:minX,y:minY,width:maxX-minX,height:maxY-minY};
+    }
+  }
+  return {time:t,particles,ribbons,bounds,truncated:Boolean(baseFrame.truncated||clipFx.truncated)};
 }
 
 export function getBoneWorld(project, pose, id) {
@@ -444,7 +474,7 @@ function renderLayers(ctx, project, pose, opts) {
     .filter(({layer,alpha}) => layer.visible !== false && alpha > 0)
     .sort((a,b) => finite(a.layer.z) - finite(b.layer.z) || a.index - b.index);
   const vertices = [], missingTextures = new Set();
-  const effects=opts.effects===false?null:opts.fxFrame||(opts.animationId!==undefined?sampleEffects(project,opts.animationId,opts.time??0):null);
+  const effects=opts.effects===false?null:opts.fxFrame||(opts.animationId!==undefined?sampleEffects(project,opts.animationId,opts.time??0,opts):null);
   const order=new Map(project.bones.map((n,i)=>[n.id,i]));
   const effectItems=effects?[...effects.particles,...effects.ribbons].sort((a,b)=>a.z-b.z||(order.get(a.node)??0)-(order.get(b.node)??0)):[];
   let effectIndex=0;
@@ -796,6 +826,7 @@ export function validateProject(project) {
   if (project.appearance && !project.appearances?.[project.appearance]) errors.push('Selected appearance is missing.');
   errors.push(...validateEffects(project));
   errors.push(...validatePropertyAnimations(project));
+  errors.push(...validateClipTracks(project));
   errors.push(...validateSceneStructure(project));
   errors.push(...validateSceneCache(project));
   return [...new Set(errors)];
