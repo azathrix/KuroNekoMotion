@@ -1,0 +1,58 @@
+const paths = {
+  cursor: '<path d="m5 3 14 9-7 1-3 7L5 3Z"/><path d="m12 13 4 7"/>',
+  rotate: '<path d="M4 8a8 8 0 1 1-1 7"/><path d="M4 3v5h5"/><path d="m12 8 3 4-3 4"/>',
+  scale: '<rect x="3" y="13" width="8" height="8" rx="1"/><path d="M13 3h8v8M21 3 9 15"/>',
+  hand: '<path d="M8 12V6a1.5 1.5 0 0 1 3 0v5-7a1.5 1.5 0 0 1 3 0v7-5a1.5 1.5 0 0 1 3 0v5-2a1.5 1.5 0 0 1 3 0v5c0 5-2 7-6 7h-1c-3 0-4-1-6-4l-3-4a1.5 1.5 0 0 1 2-2l2 1Z"/>',
+  scissors: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="m8.5 7.5 12 12M8.5 16.5 20.5 4.5"/>',
+  brush: '<path d="m9 14 10-11 3 3-11 10"/><path d="M10 14c-5-1-3 5-8 6 5 2 10 0 10-4"/>',
+  bone: '<path d="M15 5a3 3 0 1 1 5 4l-9 9a3 3 0 1 1-5 1 3 3 0 1 1-1-5l9-9a3 3 0 0 1 1 0Z"/>',
+  mesh: '<path d="m12 3 9 6-3 11H6L3 9l9-6ZM3 9h18M6 20l6-17 6 17M3 9l15 11M21 9 6 20"/>',
+  image: '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8" cy="8" r="1.5"/><path d="m4 17 5-5 4 4 3-3 5 5"/>',
+  sparkles: '<path d="m13 3 2.2 6.8L22 12l-6.8 2.2L13 21l-2.2-6.8L4 12l6.8-2.2L13 3ZM4 2v5M1.5 4.5h5"/>',
+  settings: '<path d="m9 3-.6 2.5-2 .9L4 5.7 2 9l1.9 1.8v2.4L2 15l2 3.3 2.4-.7 2 .9L9 21h4l.6-2.5 2-.9 2.4.7 2-3.3-1.9-1.8v-2.4L20 9l-2-3.3-2.4.7-2-.9L13 3H9Z"/><circle cx="11" cy="12" r="3"/>',
+  help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 8.5a2.5 2.5 0 1 1 4.3 1.8c-1.2 1-1.8 1.1-1.8 3.2M12 17h.01"/>',
+  undo: '<path d="M4 9h10a6 6 0 0 1 0 12"/><path d="m8 5-4 4 4 4"/>',
+  redo: '<path d="M20 9H10a6 6 0 0 0 0 12"/><path d="m16 5 4 4-4 4"/>',
+  save: '<path d="M5 3h12l4 4v13a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a2 2 0 0 1 2-2Z"/><path d="M7 3v6h9V3M7 21v-8h10v8"/>',
+  download: '<path d="M12 3v12m-4-4 4 4 4-4M4 16v4h16v-4"/>',
+  upload: '<path d="M12 16V4m-4 4 4-4 4 4M4 16v4h16v-4"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  play: '<path d="m8 5 11 7-11 7V5Z"/>',
+  pause: '<path d="M8 5v14M16 5v14"/>',
+  'skip-back': '<path d="M5 5v14m13-14-9 7 9 7V5Z"/>',
+  'skip-forward': '<path d="M19 5v14M6 5l9 7-9 7V5Z"/>',
+  loop: '<path d="M19 7H6a3 3 0 0 0-3 3v2m2 5h13a3 3 0 0 0 3-3v-2M16 4l3 3-3 3M8 14l-3 3 3 3"/>',
+  'chevron-down': '<path d="m6 9 6 6 6-6"/>',
+  'chevron-right': '<path d="m9 6 6 6-6 6"/>',
+  eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+  'eye-off': '<path d="m3 3 18 18M10 5c6-1 12 7 12 7a19 19 0 0 1-4 4M6 6a20 20 0 0 0-4 6s4 7 10 7c2 0 3-.4 4-1M10 10a3 3 0 0 0 4 4"/>',
+  lock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>',
+  unlock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 7.5-2M12 14v3"/>',
+  x: '<path d="m6 6 12 12M18 6 6 18"/>',
+  check: '<path d="m5 12 4 4L19 6"/>',
+  folder: '<path d="M3 7V5a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/>',
+  file: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6Z"/><path d="M14 3v6h6M8 13h8M8 17h5"/>',
+  trash: '<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/>',
+  'zoom-in': '<circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5M7 10.5h7M10.5 7v7"/>',
+  'zoom-out': '<circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5M7 10.5h7"/>',
+  fit: '<path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M8 8h8v8H8Z"/>',
+  key: '<path d="m12 3 8 9-8 9-8-9 8-9Z"/>',
+  curve: '<path d="M3 19h18M3 3v16M4 17c9 0 5-12 15-12"/><circle cx="19" cy="5" r="2"/>',
+  layers: '<path d="m12 3 10 6-10 6L2 9l10-6ZM2 13l10 6 10-6M2 17l10 6 10-6"/>',
+  search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>',
+  'arrow-left': '<path d="M20 12H4m6-6-6 6 6 6"/>',
+  'arrow-right': '<path d="M4 12h16m-6-6 6 6-6 6"/>',
+  sword: '<path d="m5 19 3-3m-5 5 2-2M5 14l5 5m-3-3L18 3l3-1-1 4L9 18"/>',
+  dot: '<circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/>',
+  link: '<path d="m10 14 4-4M8 16l-2 2a4 4 0 0 1-6-6l5-5a4 4 0 0 1 6 0m2 1 2-2a4 4 0 0 1 6 6l-5 5a4 4 0 0 1-6 0" transform="translate(1 -1)"/>',
+  copy: '<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>',
+  keyboard: '<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M10 13h.01M14 13h.01M18 13h.01M7 16h10"/>',
+  more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'
+};
+
+export function icon(name, size = 18) {
+  const s = Math.max(10, Math.min(64, Number(size) || 18));
+  return `<svg class="icon" xmlns="http://www.w3.org/2000/svg" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || paths.dot}</svg>`;
+}
+
+export default icon;

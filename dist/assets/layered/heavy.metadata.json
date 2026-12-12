@@ -1,0 +1,587 @@
+{
+  "atlas": "atlas_heavy.png",
+  "width": 1254,
+  "height": 1254,
+  "alpha_threshold": 16,
+  "alpha_cleanup": "Pixels with alpha below 16 set to RGBA(0,0,0,0); visible paint unchanged.",
+  "grid": {
+    "columns": 4,
+    "rows": 4
+  },
+  "state": "heavy",
+  "registration": "Cell positions preserved; head, hair_back and sword copied from normal for exact identity and shape invariance. Remaining states are AI-generated texture variants, not guaranteed pixel-exact registration.",
+  "parts": [
+    {
+      "id": "head",
+      "row": 0,
+      "col": 0,
+      "cell": {
+        "x": 0,
+        "y": 0,
+        "width": 314,
+        "height": 314
+      },
+      "alpha_bbox": {
+        "x": 72,
+        "y": 23,
+        "width": 198,
+        "height": 284
+      },
+      "alpha_bbox_in_cell": {
+        "x": 72,
+        "y": 23,
+        "width": 198,
+        "height": 284
+      },
+      "suggested_anchors_in_cell": {
+        "pivot": [
+          177,
+          249
+        ]
+      },
+      "file": "heavy/head.png",
+      "opaque_pixels_at_threshold": 34174,
+      "reused_from_normal": true
+    },
+    {
+      "id": "hair_back",
+      "row": 0,
+      "col": 1,
+      "cell": {
+        "x": 314,
+        "y": 0,
+        "width": 313,
+        "height": 314
+      },
+      "alpha_bbox": {
+        "x": 339,
+        "y": 7,
+        "width": 264,
+        "height": 302
+      },
+      "alpha_bbox_in_cell": {
+        "x": 25,
+        "y": 7,
+        "width": 264,
+        "height": 302
+      },
+      "suggested_anchors_in_cell": {
+        "pivot": [
+          156,
+          27
+        ]
+      },
+      "file": "heavy/hair_back.png",
+      "opaque_pixels_at_threshold": 48883,
+      "reused_from_normal": true
+    },
+    {
+      "id": "torso",
+      "row": 0,
+      "col": 2,
+      "cell": {
+        "x": 627,
+        "y": 0,
+        "width": 314,
+        "height": 314
+      },
+      "alpha_bbox": {
+        "x": 692,
+        "y": 8,
+        "width": 205,
+        "height": 301
+      },
+      "alpha_bbox_in_cell": {
+        "x": 65,
+        "y": 8,
+        "width": 205,
+        "height": 301
+      },
+      "suggested_anchors_in_cell": {
+        "pivot": [
+          162,
+          26
+        ],
+        "waist": [
+          170,
+          272
+        ],
+        "shoulder_l": [
+          91,
+          78
+        ],
+        "shoulder_r": [
+          218,
+          90
+        ]
+      },
+      "file": "heavy/torso.png",
+      "opaque_pixels_at_threshold": 40356,
+      "reused_from_normal": false
+    },
+    {
+      "id": "pelvis",
+      "row": 0,
+      "col": 3,
+      "cell": {
+        "x": 941,
+        "y": 0,
+        "width": 313,
+        "height": 314
+      },
+      "alpha_bbox": {
+        "x": 968,
+        "y": 75,
+        "width": 258,
+        "height": 193
+      },
+      "alpha_bbox_in_cell": {
+        "x": 27,
+        "y": 75,
+        "width": 258,
+        "height": 193
+      },
+      "suggested_anchors_in_cell": {
+        "pivot": [
+          152,
+          88
+        ],
+        "hip_l": [
+          106,
+          144
+        ],
+        "hip_r": [
+          205,
+          146
+        ]
+      },
+      "file": "heavy/pelvis.png",
+      "opaque_pixels_at_threshold": 38537,
+      "reused_from_normal": false
+    },
+    {
+      "id": "upper_arm_l",
+      "row": 1,
+      "col": 0,
+      "cell": {
+        "x": 0,
+        "y": 314,
+        "width": 314,
+        "height": 313
+      },
+      "alpha_bbox": {
+        "x": 91,
+        "y": 324,
+        "width": 121,
+        "height": 293
+      },
+      "alpha_bbox_in_cell": {
+        "x": 91,
+        "y": 10,
+        "width": 121,
+        "height": 293
+      },
+      "suggested_anchors_in_cell": {
+        "pivot": [
+          173,
+          37
+        ],
+        "tip": [
+          139,
+          282
+        ]
+      },
+      "file": "heavy/upper_arm_l.png",
+      "opaque_pixels_at_threshold": 21680,
+      "reused_from_normal": false
+    },
+    {
+      "id": "forearm_l",
+      "row": 1,
+      "col": 1,
+      "cell": {
+        "x": 314,
+        "y": 314,
+        "width": 313,
+        "height": 313
+      },
+      "alpha_bbox": {
+        "x": 382,
+        "y": 325,
+        "width": 130,
+        "height": 284
+      },
+      "alpha_bbox_in_cell": {
+        "x": 68,
+        "y": 11,
+        "width": 130,
+        "height": 284
+      },
+      "suggested_anchors_in_cell": {
+        "pivot": [
+          155,
+          30
+        ],
+        "tip": [
+          136,
+          235
+        ]
+      },
+      "file": "heavy/forearm_l.png",
+      "opaque_pixels_at_threshold": 20230,
+      "reused_from_normal": false
+    },
+    {
+      "id": "upper_arm_r",
+      "row": 1,
+      "col": 2,
+      "cell": {
+        "x": 627,
+        "y": 314,
+        "width": 314,
+        "height": 313
+      },
+      "alpha_bbox": {
+        "x": 731,
+        "y": 325,
+        "width": 119,
+        "height": 289
+      },
+      "alpha_bbox_in_cell": {
+        "x": 104,
+        "y": 11,
+        "width": 119,
+        "height": 289
+      },
+      "suggested_anchors_in_cell": {
+        "pivot": [
+          138,
+          26
+        ],
+        "tip": [
+          177,
+          286
+        ]
+      },
+      "file": "heavy/upper_arm_r.png",
+      "opaque_pixels_at_threshold": 21370,
+      "reused_from_normal": false
+    },
+    {
+      "id": "forearm_r",
+      "row": 1,
+      "col": 3,
+      "cell": {
+        "x": 941,
+        "y": 314,
+        "width": 313,
+        "height": 313
+      },
+      "alpha_bbox": {
+        "x": 1046,
+        "y": 317,
+        "width": 144,
+        "height": 304
+      },
+      "alpha_bbox_in_cell": {
+        "x": 105,
+        "y": 3,
+        "width": 144,
+        "height": 304
+      },
+      "suggested_anchors_in_cell": {
+        "pivot": [
+          132,
+          16
+        ],
+        "tip": [
+          219,
+          256
+        ]
+      },
+      "file": "heavy/forearm_r.png",
+      "opaque_pixels_at_threshold": 21932,
+      "reused_from_normal": false
+    },
+    {
+      "id": "thigh_l",
+      "row": 2,
+      "col": 0,
+      "cell": {
+        "x": 0,
+        "y": 627,
+        "width": 314,
+        "height": 314
+      },
+      "alpha_bbox": {
+        "x": 92,
+        "y": 637,
+        "width": 135,
+        "height": 294
+      },
+      "alpha_bbox_in_cell": {
+        "x": 92,
+        "y": 10,
+        "width": 135,
+        "height": 294
+      },
+      "suggested_anchors_in_cell": {
+        "pivot": [
+          156,
+          24
+        ],
+        "tip": [
+          183,
+          287
+        ]
+      },
+      "file": "heavy/thigh_l.png",
+      "opaque_pixels_at_threshold": 28975,
+      "reused_from_normal": false
+    },
+    {
+      "id": "shin_l",
+      "row": 2,
+      "col": 1,
+      "cell": {
+        "x": 314,
+        "y": 627,
+        "width": 313,
+        "height": 314
+      },
+      "alpha_bbox": {
+        "x": 433,
+        "y": 635,
+        "width": 92,
+        "height": 294
+      },
+      "alpha_bbox_in_cell": {
+        "x": 119,
+        "y": 8,
+        "width": 92,
+        "height": 294
+      },
+      "suggested_anchors_in_cell": {
+        "pivot": [
+          157,
+          24
+        ],
+        "tip": [
+          151,
+          220
+        ]
+      },
+      "file": "heavy/shin_l.png",
+      "opaque_pixels_at_threshold": 15718,
+      "reused_from_normal": false
+    },
+    {
+      "id": "thigh_r",
+      "row": 2,
+      "col": 2,
+      "cell": {
+        "x": 627,
+        "y": 627,
+        "width": 314,
+        "height": 314
+      },
+      "alpha_bbox": {
+        "x": 714,
+        "y": 637,
+        "width": 136,
+        "height": 294
+      },
+      "alpha_bbox_in_cell": {
+        "x": 87,
+        "y": 10,
+        "width": 136,
+        "height": 294
+      },
+      "suggested_anchors_in_cell": {
+        "pivot": [
+          157,
+          24
+        ],
+        "tip": [
+          120,
+          289
+        ]
+      },
+      "file": "heavy/thigh_r.png",
+      "opaque_pixels_at_threshold": 28885,
+      "reused_from_normal": false
+    },
+    {
+      "id": "shin_r",
+      "row": 2,
+      "col": 3,
+      "cell": {
+        "x": 941,
+        "y": 627,
+        "width": 313,
+        "height": 314
+      },
+      "alpha_bbox": {
+        "x": 1063,
+        "y": 635,
+        "width": 92,
+        "height": 294
+      },
+      "alpha_bbox_in_cell": {
+        "x": 122,
+        "y": 8,
+        "width": 92,
+        "height": 294
+      },
+      "suggested_anchors_in_cell": {
+        "pivot": [
+          153,
+          24
+        ],
+        "tip": [
+          165,
+          220
+        ]
+      },
+      "file": "heavy/shin_r.png",
+      "opaque_pixels_at_threshold": 15698,
+      "reused_from_normal": false
+    },
+    {
+      "id": "skirt_l",
+      "row": 3,
+      "col": 0,
+      "cell": {
+        "x": 0,
+        "y": 941,
+        "width": 314,
+        "height": 313
+      },
+      "alpha_bbox": {
+        "x": 47,
+        "y": 944,
+        "width": 199,
+        "height": 306
+      },
+      "alpha_bbox_in_cell": {
+        "x": 47,
+        "y": 3,
+        "width": 199,
+        "height": 306
+      },
+      "suggested_anchors_in_cell": {
+        "pivot": [
+          210,
+          15
+        ]
+      },
+      "file": "heavy/skirt_l.png",
+      "opaque_pixels_at_threshold": 35152,
+      "reused_from_normal": false
+    },
+    {
+      "id": "skirt_r",
+      "row": 3,
+      "col": 1,
+      "cell": {
+        "x": 314,
+        "y": 941,
+        "width": 313,
+        "height": 313
+      },
+      "alpha_bbox": {
+        "x": 378,
+        "y": 947,
+        "width": 201,
+        "height": 301
+      },
+      "alpha_bbox_in_cell": {
+        "x": 64,
+        "y": 6,
+        "width": 201,
+        "height": 301
+      },
+      "suggested_anchors_in_cell": {
+        "pivot": [
+          97,
+          21
+        ]
+      },
+      "file": "heavy/skirt_r.png",
+      "opaque_pixels_at_threshold": 34814,
+      "reused_from_normal": false
+    },
+    {
+      "id": "veil",
+      "row": 3,
+      "col": 2,
+      "cell": {
+        "x": 627,
+        "y": 941,
+        "width": 314,
+        "height": 313
+      },
+      "alpha_bbox": {
+        "x": 653,
+        "y": 948,
+        "width": 216,
+        "height": 303
+      },
+      "alpha_bbox_in_cell": {
+        "x": 26,
+        "y": 7,
+        "width": 216,
+        "height": 303
+      },
+      "suggested_anchors_in_cell": {
+        "pivot": [
+          176,
+          24
+        ],
+        "face_opening": [
+          186,
+          69
+        ]
+      },
+      "file": "heavy/veil.png",
+      "opaque_pixels_at_threshold": 43304,
+      "reused_from_normal": false
+    },
+    {
+      "id": "sword",
+      "row": 3,
+      "col": 3,
+      "cell": {
+        "x": 941,
+        "y": 941,
+        "width": 313,
+        "height": 313
+      },
+      "alpha_bbox": {
+        "x": 1052,
+        "y": 945,
+        "width": 87,
+        "height": 301
+      },
+      "alpha_bbox_in_cell": {
+        "x": 111,
+        "y": 4,
+        "width": 87,
+        "height": 301
+      },
+      "suggested_anchors_in_cell": {
+        "pivot": [
+          151,
+          38
+        ],
+        "tip": [
+          154,
+          302
+        ]
+      },
+      "file": "heavy/sword.png",
+      "opaque_pixels_at_threshold": 6449,
+      "reused_from_normal": true
+    }
+  ]
+}

@@ -1,0 +1,46 @@
+{
+  "version": "0.18.0",
+  "date": "2026-12-11",
+  "release_status": "private_test",
+  "automated": {
+    "command": "npm test",
+    "tests": 723,
+    "passed": 723,
+    "failed": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "duration_ms": 9428.022883
+  },
+  "syntax": {
+    "command": "npm run check",
+    "modules": 62,
+    "passed": true
+  },
+  "diff_check": true,
+  "browser": {
+    "viewport": {
+      "width": 1363,
+      "height": 936
+    },
+    "screenshot": "atelier-properties-v18.jpg",
+    "checks": [
+      "Opened energy pulse example through registered tool; selected emitter and previewed animated rate and opacity.",
+      "Added a rate key at 1 second, entered 100, saved and reloaded; 6 keys and value retained.",
+      "Changed pending rate input to 110 and used Ctrl+S; input committed before save and became enabled after save.",
+      "Undo restored 100 and redo restored 110; basic rate remained 25.",
+      "Selected basic properties, then property-animation tab; write target returned to current animation.",
+      "Switched to character, opened skin editor, changed gradient and applied; global undo restored saved original.",
+      "Opened bone binding, switched back to effect; effect selection and 0.8-second preview restored.",
+      "Closed property-animation panel and reopened from toolbar; curve and inputs retained.",
+      "Godot export disabled with specific unsupported-property-track message; project and image exports remain offered.",
+      "Recent non-extension browser warning/error entries were empty."
+    ]
+  },
+  "limits": [
+    "Property animation is supported in editor preview and authoring documents; Godot runtime tracks are not implemented and affected exports are rejected.",
+    "Skin, cutting and quick-rig tools retain modal interfaces; only the tool shelf and new property panel join docking in this release.",
+    "No GPU renderer, universal shader, Bank/SDK/plugin, physics runtime or desktop package delivered.",
+    "No large-project performance or independent user acceptance claimed.",
+    "Repeated nested property clips with unsupported discontinuous non-step seams are rejected before mutation."
+  ]
+}

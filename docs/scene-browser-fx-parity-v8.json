@@ -1,0 +1,8 @@
+{
+  "failures": 0,
+  "max_numeric_error": 0.0000000240756017344523,
+  "passed": true,
+  "samples": 668,
+  "values": 2410710,
+  "worst": "idle@3.9.particles[77].color[2]"
+}

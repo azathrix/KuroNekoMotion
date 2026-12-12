@@ -1,0 +1,19 @@
+{
+  "name": "atelier-motion",
+  "version": "0.18.0",
+  "private": true,
+  "type": "module",
+  "description": "A web editor for reusable 2D character, effect and scenery assets, with manual editing, AI commands and a Godot consumer runtime.",
+  "scripts": {
+    "dev": "node dev-server.mjs",
+    "check": "node --check dist/ai.js && node --check dist/app.js && node --check dist/cut-studio.js && node --check dist/edge-repair.js && node --check dist/engine.js && node --check dist/icons.js && node --check dist/io.js && node --check dist/kinematics.js && node --check dist/layered.js && node --check dist/mask-tools.js && node --check dist/motion-seeds.js && node --check dist/project-shelf.js && node --check dist/quick-rig.js && node --check dist/rig-tools.js && node --check dist/scene-check.js && node --check dist/source-layers.js && node --check dist/skin-tools.js && node --check dist/skin-studio.js && node --check dist/skin-weights.js && node --check dist/sw.js && node --check dist/timeline.js && node --check dist/timing.js && node --check dist/workflow.js && node --check dist/workspace.js && node --check dist/asset-model.js && node --check dist/asset-desk.js && node --check dist/sigil.js && node --check dist/fx.js && node --check dist/fx-desk.js && node --check dist/fx-presets.js && node --check dist/scene-model.js && node --check dist/scene-cache.js && node --check dist/scene-guards.js && node --check dist/scene-desk.js && node --check dist/document-lock.js && node --check dist/scene-session.js && node --check dist/context-menu.js && node --check dist/selection-overlay.js && node --check dist/playback.js && node --check dist/resource-model.js && node --check dist/resource-browser.js && node --check dist/workspace-layout.js && node --check dist/editor-interaction.js && node --check dist/scene-authoring.js && node --check dist/easing.js && node --check dist/easing-ui.js && node --check dist/onion-skin.js && node --check dist/desktop-shell.js && node --check dist/inspector-dcc.js && node --check dist/inspector-focus.js && node --check dist/project-model.js && node --check dist/project-store.js && node --check dist/project-controller.js && node --check dist/project-ui.js && node --check dist/editor-core.js && node --check dist/editor-workbench.js && node --check dist/property-registry.js && node --check dist/property-animation.js && node --check dist/property-desk.js && node --check dist/property-demo.js && node --check dist/property-timing.js && node --check dist/build-diagnostics.js",
+    "test": "node --experimental-vm-modules --test tests/*.test.mjs",
+    "package:source": "python3 scripts/package-source.py",
+    "check:game-consumer": "node scripts/check-game-consumer-v14.mjs --output=examples/game-consumer-v15",
+    "check:easing": "node scripts/check-easing-v15.mjs",
+    "package:example": "python3 scripts/package-game-consumer.py"
+  },
+  "devDependencies": {
+    "@napi-rs/canvas": "0.1.100"
+  }
+}

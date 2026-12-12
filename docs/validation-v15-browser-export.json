@@ -1,0 +1,2168 @@
+{
+  "version": "0.15.0",
+  "passed": true,
+  "provenance": {
+    "kind": "Supplied editable document and runtime ZIP, preserved byte for byte",
+    "editableFile": "project.atelier.json",
+    "zipFile": "godot-export.zip",
+    "browser": "This checker does not perform or fabricate browser authoring. Record browser provenance separately.",
+    "suppliedDownloads": [
+      {
+        "suppliedName": "selene-manual-v15.atelier.json",
+        "archivedName": "project.atelier.json",
+        "bytes": 21019638,
+        "sha256": "50970c0dd969646de212d93b5813c5d333456714dc4c5b18fb2d47d7665c0285",
+        "preservedByteForByte": true
+      },
+      {
+        "suppliedName": "selene-manual-v15-godot.zip",
+        "archivedName": "godot-export.zip",
+        "bytes": 21093352,
+        "sha256": "29931b4338bcebd68ab89839135105f4e0cdbf1f6f1aa9fd5762db273fe97bab",
+        "preservedByteForByte": true
+      }
+    ]
+  },
+  "inputHashes": {
+    "editableSha256": "50970c0dd969646de212d93b5813c5d333456714dc4c5b18fb2d47d7665c0285",
+    "zipSha256": "29931b4338bcebd68ab89839135105f4e0cdbf1f6f1aa9fd5762db273fe97bab"
+  },
+  "model": {
+    "name": "SELENE · 原画手工制作 v15",
+    "presetType": "character",
+    "canvas": {
+      "width": 1024,
+      "height": 1536
+    },
+    "nodes": 14,
+    "layers": 20,
+    "textures": 20,
+    "clips": [
+      {
+        "id": "idle",
+        "name": "静止 · 尚未制作动作",
+        "duration": 1,
+        "loop": true,
+        "tracks": {},
+        "events": [],
+        "effects": {}
+      },
+      {
+        "id": "clip_1796960677339",
+        "name": "待机 · 呼吸",
+        "duration": 2,
+        "loop": true,
+        "tracks": {
+          "joint_22522aff4c25": [
+            {
+              "time": 0,
+              "rotation": 0,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            },
+            {
+              "time": 0.9999999999999996,
+              "rotation": 0,
+              "x": 0,
+              "y": -2,
+              "easing": "smooth"
+            }
+          ],
+          "joint_3c73245b380a": [
+            {
+              "time": 0,
+              "rotation": 0,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            },
+            {
+              "time": 0.9999999999999996,
+              "rotation": -0.6,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            }
+          ],
+          "joint_2822e64914d5": [
+            {
+              "time": 0,
+              "rotation": 0,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            },
+            {
+              "time": 0.9999999999999996,
+              "rotation": 1.5,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            }
+          ],
+          "joint_150d5b3dd332": [
+            {
+              "time": 0,
+              "rotation": 0,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            },
+            {
+              "time": 0.9999999999999996,
+              "rotation": -1.1,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            }
+          ],
+          "joint_3c52d643b20e": [
+            {
+              "time": 0,
+              "rotation": 0,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            },
+            {
+              "time": 0.9999999999999996,
+              "rotation": -1.4,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            }
+          ],
+          "joint_a5a7a4636004": [
+            {
+              "time": 0,
+              "rotation": 0,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            },
+            {
+              "time": 0.9999999999999996,
+              "rotation": 1.2,
+              "x": 0,
+              "y": 0,
+              "easing": "bezier",
+              "curve": [
+                0.42,
+                0,
+                0.65,
+                0.8999
+              ]
+            }
+          ],
+          "joint_71a33da0176b": [
+            {
+              "time": 0,
+              "rotation": 0,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            }
+          ],
+          "joint_dbb53e38cbfd": [
+            {
+              "time": 0,
+              "rotation": 0,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            }
+          ],
+          "joint_bddeb4480768": [
+            {
+              "time": 0,
+              "rotation": 0,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            }
+          ]
+        },
+        "events": [],
+        "effects": {}
+      },
+      {
+        "id": "clip_1796960825156",
+        "name": "普攻一 · 试作",
+        "duration": 1,
+        "loop": false,
+        "tracks": {
+          "joint_22522aff4c25": [
+            {
+              "time": 0,
+              "rotation": 0,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            },
+            {
+              "time": 0.25,
+              "rotation": 1.2,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            },
+            {
+              "time": 0.5,
+              "rotation": -1.4,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            },
+            {
+              "time": 1,
+              "rotation": 0,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            }
+          ],
+          "joint_3c73245b380a": [
+            {
+              "time": 0,
+              "rotation": 0,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            }
+          ],
+          "joint_2822e64914d5": [
+            {
+              "time": 0,
+              "rotation": 0,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            }
+          ],
+          "joint_150d5b3dd332": [
+            {
+              "time": 0,
+              "rotation": 0,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            }
+          ],
+          "joint_3c52d643b20e": [
+            {
+              "time": 0,
+              "rotation": 0,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            }
+          ],
+          "joint_a5a7a4636004": [
+            {
+              "time": 0,
+              "rotation": 0,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            }
+          ],
+          "joint_71a33da0176b": [
+            {
+              "time": 0,
+              "rotation": 0,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            },
+            {
+              "time": 0.25,
+              "rotation": 12,
+              "x": 0,
+              "y": 0,
+              "easing": "step"
+            },
+            {
+              "time": 0.375,
+              "rotation": 12,
+              "x": 0,
+              "y": 0,
+              "easing": "bezier",
+              "curve": [
+                0.15,
+                0.65,
+                0.25,
+                1
+              ]
+            },
+            {
+              "time": 0.5,
+              "rotation": -18,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            },
+            {
+              "time": 1,
+              "rotation": 0,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            }
+          ],
+          "joint_dbb53e38cbfd": [
+            {
+              "time": 0,
+              "rotation": 0,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            }
+          ],
+          "joint_bddeb4480768": [
+            {
+              "time": 0,
+              "rotation": 0,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            },
+            {
+              "time": 0.25,
+              "rotation": -8,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            },
+            {
+              "time": 0.5,
+              "rotation": 8,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            },
+            {
+              "time": 1,
+              "rotation": 0,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            }
+          ]
+        },
+        "events": [],
+        "effects": {
+          "emitter": [
+            {
+              "start": 0.375,
+              "end": 0.375
+            }
+          ],
+          "trail": [
+            {
+              "start": 0.375,
+              "end": 0.6
+            }
+          ]
+        }
+      },
+      {
+        "id": "clip_1796960913354",
+        "name": "普攻二 · 试作",
+        "duration": 1,
+        "loop": false,
+        "tracks": {
+          "joint_22522aff4c25": [
+            {
+              "time": 0,
+              "rotation": 0,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            },
+            {
+              "time": 0.25,
+              "rotation": 1.2,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            },
+            {
+              "time": 0.5,
+              "rotation": 1.4,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            },
+            {
+              "time": 1,
+              "rotation": 0,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            }
+          ],
+          "joint_3c73245b380a": [
+            {
+              "time": 0,
+              "rotation": 0,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            }
+          ],
+          "joint_2822e64914d5": [
+            {
+              "time": 0,
+              "rotation": 0,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            }
+          ],
+          "joint_150d5b3dd332": [
+            {
+              "time": 0,
+              "rotation": 0,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            }
+          ],
+          "joint_3c52d643b20e": [
+            {
+              "time": 0,
+              "rotation": 0,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            }
+          ],
+          "joint_a5a7a4636004": [
+            {
+              "time": 0,
+              "rotation": 0,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            }
+          ],
+          "joint_71a33da0176b": [
+            {
+              "time": 0,
+              "rotation": 0,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            },
+            {
+              "time": 0.25,
+              "rotation": -12,
+              "x": 0,
+              "y": 0,
+              "easing": "step"
+            },
+            {
+              "time": 0.375,
+              "rotation": -12,
+              "x": 0,
+              "y": 0,
+              "easing": "bezier",
+              "curve": [
+                0.15,
+                0.65,
+                0.25,
+                1
+              ]
+            },
+            {
+              "time": 0.5,
+              "rotation": 18,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            },
+            {
+              "time": 1,
+              "rotation": 0,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            }
+          ],
+          "joint_dbb53e38cbfd": [
+            {
+              "time": 0,
+              "rotation": 0,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            }
+          ],
+          "joint_bddeb4480768": [
+            {
+              "time": 0,
+              "rotation": 0,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            },
+            {
+              "time": 0.25,
+              "rotation": -8,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            },
+            {
+              "time": 0.5,
+              "rotation": -8,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            },
+            {
+              "time": 1,
+              "rotation": 0,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            }
+          ]
+        },
+        "events": [],
+        "effects": {}
+      },
+      {
+        "id": "clip_1796960956995",
+        "name": "受击 · 停顿恢复",
+        "duration": 0.6,
+        "loop": false,
+        "tracks": {
+          "joint_22522aff4c25": [
+            {
+              "time": 0,
+              "rotation": -2.6,
+              "x": 14,
+              "y": 0,
+              "easing": "step"
+            },
+            {
+              "time": 0.125,
+              "rotation": -2.6,
+              "x": 14,
+              "y": 0,
+              "easing": "bezier",
+              "curve": [
+                0,
+                0,
+                0.58,
+                1
+              ]
+            },
+            {
+              "time": 0.5833333333333334,
+              "rotation": 0,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            }
+          ],
+          "joint_3c73245b380a": [
+            {
+              "time": 0,
+              "rotation": -3,
+              "x": 0,
+              "y": 0,
+              "easing": "step"
+            },
+            {
+              "time": 0.125,
+              "rotation": -3,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            },
+            {
+              "time": 0.5833333333333334,
+              "rotation": 0,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            }
+          ]
+        },
+        "events": [],
+        "effects": {}
+      }
+    ],
+    "samples": [
+      {
+        "clip": "idle",
+        "time": 0,
+        "normalizedTime": 0,
+        "rootAnchor": {
+          "id": "root",
+          "x": 512,
+          "y": 768,
+          "tipX": 512,
+          "tipY": 890.88,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ]
+        },
+        "particles": 0,
+        "ribbons": 0
+      },
+      {
+        "clip": "idle",
+        "time": 0.125,
+        "normalizedTime": 0.125,
+        "rootAnchor": {
+          "id": "root",
+          "x": 512,
+          "y": 768,
+          "tipX": 512,
+          "tipY": 890.88,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ]
+        },
+        "particles": 0,
+        "ribbons": 0
+      },
+      {
+        "clip": "idle",
+        "time": 0.25,
+        "normalizedTime": 0.25,
+        "rootAnchor": {
+          "id": "root",
+          "x": 512,
+          "y": 768,
+          "tipX": 512,
+          "tipY": 890.88,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ]
+        },
+        "particles": 0,
+        "ribbons": 0
+      },
+      {
+        "clip": "idle",
+        "time": 0.5,
+        "normalizedTime": 0.5,
+        "rootAnchor": {
+          "id": "root",
+          "x": 512,
+          "y": 768,
+          "tipX": 512,
+          "tipY": 890.88,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ]
+        },
+        "particles": 0,
+        "ribbons": 0
+      },
+      {
+        "clip": "idle",
+        "time": 0.75,
+        "normalizedTime": 0.75,
+        "rootAnchor": {
+          "id": "root",
+          "x": 512,
+          "y": 768,
+          "tipX": 512,
+          "tipY": 890.88,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ]
+        },
+        "particles": 0,
+        "ribbons": 0
+      },
+      {
+        "clip": "idle",
+        "time": 0.999999,
+        "normalizedTime": 0.999999,
+        "rootAnchor": {
+          "id": "root",
+          "x": 512,
+          "y": 768,
+          "tipX": 512,
+          "tipY": 890.88,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ]
+        },
+        "particles": 0,
+        "ribbons": 0
+      },
+      {
+        "clip": "idle",
+        "time": 1,
+        "normalizedTime": 0,
+        "rootAnchor": {
+          "id": "root",
+          "x": 512,
+          "y": 768,
+          "tipX": 512,
+          "tipY": 890.88,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ]
+        },
+        "particles": 0,
+        "ribbons": 0
+      },
+      {
+        "clip": "clip_1796960677339",
+        "time": 0,
+        "normalizedTime": 0,
+        "rootAnchor": {
+          "id": "root",
+          "x": 512,
+          "y": 768,
+          "tipX": 512,
+          "tipY": 890.88,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ]
+        },
+        "particles": 0,
+        "ribbons": 0
+      },
+      {
+        "clip": "clip_1796960677339",
+        "time": 0.25,
+        "normalizedTime": 0.25,
+        "rootAnchor": {
+          "id": "root",
+          "x": 512,
+          "y": 768,
+          "tipX": 512,
+          "tipY": 890.88,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ]
+        },
+        "particles": 0,
+        "ribbons": 0
+      },
+      {
+        "clip": "clip_1796960677339",
+        "time": 0.5,
+        "normalizedTime": 0.5,
+        "rootAnchor": {
+          "id": "root",
+          "x": 512,
+          "y": 768,
+          "tipX": 512,
+          "tipY": 890.88,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ]
+        },
+        "particles": 0,
+        "ribbons": 0
+      },
+      {
+        "clip": "clip_1796960677339",
+        "time": 0.9999999999999996,
+        "normalizedTime": 0.9999999999999996,
+        "rootAnchor": {
+          "id": "root",
+          "x": 512,
+          "y": 768,
+          "tipX": 512,
+          "tipY": 890.88,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ]
+        },
+        "particles": 0,
+        "ribbons": 0
+      },
+      {
+        "clip": "clip_1796960677339",
+        "time": 1,
+        "normalizedTime": 1,
+        "rootAnchor": {
+          "id": "root",
+          "x": 512,
+          "y": 768,
+          "tipX": 512,
+          "tipY": 890.88,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ]
+        },
+        "particles": 0,
+        "ribbons": 0
+      },
+      {
+        "clip": "clip_1796960677339",
+        "time": 1.5,
+        "normalizedTime": 1.5,
+        "rootAnchor": {
+          "id": "root",
+          "x": 512,
+          "y": 768,
+          "tipX": 512,
+          "tipY": 890.88,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ]
+        },
+        "particles": 0,
+        "ribbons": 0
+      },
+      {
+        "clip": "clip_1796960677339",
+        "time": 1.999999,
+        "normalizedTime": 1.999999,
+        "rootAnchor": {
+          "id": "root",
+          "x": 512,
+          "y": 768,
+          "tipX": 512,
+          "tipY": 890.88,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ]
+        },
+        "particles": 0,
+        "ribbons": 0
+      },
+      {
+        "clip": "clip_1796960677339",
+        "time": 2,
+        "normalizedTime": 0,
+        "rootAnchor": {
+          "id": "root",
+          "x": 512,
+          "y": 768,
+          "tipX": 512,
+          "tipY": 890.88,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ]
+        },
+        "particles": 0,
+        "ribbons": 0
+      },
+      {
+        "clip": "clip_1796960825156",
+        "time": 0,
+        "normalizedTime": 0,
+        "rootAnchor": {
+          "id": "root",
+          "x": 512,
+          "y": 768,
+          "tipX": 512,
+          "tipY": 890.88,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ]
+        },
+        "particles": 0,
+        "ribbons": 0
+      },
+      {
+        "clip": "clip_1796960825156",
+        "time": 0.125,
+        "normalizedTime": 0.125,
+        "rootAnchor": {
+          "id": "root",
+          "x": 512,
+          "y": 768,
+          "tipX": 512,
+          "tipY": 890.88,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ]
+        },
+        "particles": 0,
+        "ribbons": 0
+      },
+      {
+        "clip": "clip_1796960825156",
+        "time": 0.25,
+        "normalizedTime": 0.25,
+        "rootAnchor": {
+          "id": "root",
+          "x": 512,
+          "y": 768,
+          "tipX": 512,
+          "tipY": 890.88,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ]
+        },
+        "particles": 0,
+        "ribbons": 0
+      },
+      {
+        "clip": "clip_1796960825156",
+        "time": 0.375,
+        "normalizedTime": 0.375,
+        "rootAnchor": {
+          "id": "root",
+          "x": 512,
+          "y": 768,
+          "tipX": 512,
+          "tipY": 890.88,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ]
+        },
+        "particles": 24,
+        "ribbons": 0
+      },
+      {
+        "clip": "clip_1796960825156",
+        "time": 0.5,
+        "normalizedTime": 0.5,
+        "rootAnchor": {
+          "id": "root",
+          "x": 512,
+          "y": 768,
+          "tipX": 512,
+          "tipY": 890.88,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ]
+        },
+        "particles": 24,
+        "ribbons": 1
+      },
+      {
+        "clip": "clip_1796960825156",
+        "time": 0.75,
+        "normalizedTime": 0.75,
+        "rootAnchor": {
+          "id": "root",
+          "x": 512,
+          "y": 768,
+          "tipX": 512,
+          "tipY": 890.88,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ]
+        },
+        "particles": 0,
+        "ribbons": 1
+      },
+      {
+        "clip": "clip_1796960825156",
+        "time": 0.999999,
+        "normalizedTime": 0.999999,
+        "rootAnchor": {
+          "id": "root",
+          "x": 512,
+          "y": 768,
+          "tipX": 512,
+          "tipY": 890.88,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ]
+        },
+        "particles": 0,
+        "ribbons": 0
+      },
+      {
+        "clip": "clip_1796960825156",
+        "time": 1,
+        "normalizedTime": 1,
+        "rootAnchor": {
+          "id": "root",
+          "x": 512,
+          "y": 768,
+          "tipX": 512,
+          "tipY": 890.88,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ]
+        },
+        "particles": 0,
+        "ribbons": 0
+      },
+      {
+        "clip": "clip_1796960913354",
+        "time": 0,
+        "normalizedTime": 0,
+        "rootAnchor": {
+          "id": "root",
+          "x": 512,
+          "y": 768,
+          "tipX": 512,
+          "tipY": 890.88,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ]
+        },
+        "particles": 0,
+        "ribbons": 0
+      },
+      {
+        "clip": "clip_1796960913354",
+        "time": 0.125,
+        "normalizedTime": 0.125,
+        "rootAnchor": {
+          "id": "root",
+          "x": 512,
+          "y": 768,
+          "tipX": 512,
+          "tipY": 890.88,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ]
+        },
+        "particles": 0,
+        "ribbons": 0
+      },
+      {
+        "clip": "clip_1796960913354",
+        "time": 0.25,
+        "normalizedTime": 0.25,
+        "rootAnchor": {
+          "id": "root",
+          "x": 512,
+          "y": 768,
+          "tipX": 512,
+          "tipY": 890.88,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ]
+        },
+        "particles": 0,
+        "ribbons": 0
+      },
+      {
+        "clip": "clip_1796960913354",
+        "time": 0.375,
+        "normalizedTime": 0.375,
+        "rootAnchor": {
+          "id": "root",
+          "x": 512,
+          "y": 768,
+          "tipX": 512,
+          "tipY": 890.88,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ]
+        },
+        "particles": 0,
+        "ribbons": 0
+      },
+      {
+        "clip": "clip_1796960913354",
+        "time": 0.5,
+        "normalizedTime": 0.5,
+        "rootAnchor": {
+          "id": "root",
+          "x": 512,
+          "y": 768,
+          "tipX": 512,
+          "tipY": 890.88,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ]
+        },
+        "particles": 0,
+        "ribbons": 0
+      },
+      {
+        "clip": "clip_1796960913354",
+        "time": 0.75,
+        "normalizedTime": 0.75,
+        "rootAnchor": {
+          "id": "root",
+          "x": 512,
+          "y": 768,
+          "tipX": 512,
+          "tipY": 890.88,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ]
+        },
+        "particles": 0,
+        "ribbons": 0
+      },
+      {
+        "clip": "clip_1796960913354",
+        "time": 0.999999,
+        "normalizedTime": 0.999999,
+        "rootAnchor": {
+          "id": "root",
+          "x": 512,
+          "y": 768,
+          "tipX": 512,
+          "tipY": 890.88,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ]
+        },
+        "particles": 0,
+        "ribbons": 0
+      },
+      {
+        "clip": "clip_1796960913354",
+        "time": 1,
+        "normalizedTime": 1,
+        "rootAnchor": {
+          "id": "root",
+          "x": 512,
+          "y": 768,
+          "tipX": 512,
+          "tipY": 890.88,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ]
+        },
+        "particles": 0,
+        "ribbons": 0
+      },
+      {
+        "clip": "clip_1796960956995",
+        "time": 0,
+        "normalizedTime": 0,
+        "rootAnchor": {
+          "id": "root",
+          "x": 512,
+          "y": 768,
+          "tipX": 512,
+          "tipY": 890.88,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ]
+        },
+        "particles": 0,
+        "ribbons": 0
+      },
+      {
+        "clip": "clip_1796960956995",
+        "time": 0.075,
+        "normalizedTime": 0.075,
+        "rootAnchor": {
+          "id": "root",
+          "x": 512,
+          "y": 768,
+          "tipX": 512,
+          "tipY": 890.88,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ]
+        },
+        "particles": 0,
+        "ribbons": 0
+      },
+      {
+        "clip": "clip_1796960956995",
+        "time": 0.125,
+        "normalizedTime": 0.125,
+        "rootAnchor": {
+          "id": "root",
+          "x": 512,
+          "y": 768,
+          "tipX": 512,
+          "tipY": 890.88,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ]
+        },
+        "particles": 0,
+        "ribbons": 0
+      },
+      {
+        "clip": "clip_1796960956995",
+        "time": 0.15,
+        "normalizedTime": 0.15,
+        "rootAnchor": {
+          "id": "root",
+          "x": 512,
+          "y": 768,
+          "tipX": 512,
+          "tipY": 890.88,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ]
+        },
+        "particles": 0,
+        "ribbons": 0
+      },
+      {
+        "clip": "clip_1796960956995",
+        "time": 0.3,
+        "normalizedTime": 0.3,
+        "rootAnchor": {
+          "id": "root",
+          "x": 512,
+          "y": 768,
+          "tipX": 512,
+          "tipY": 890.88,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ]
+        },
+        "particles": 0,
+        "ribbons": 0
+      },
+      {
+        "clip": "clip_1796960956995",
+        "time": 0.44999999999999996,
+        "normalizedTime": 0.44999999999999996,
+        "rootAnchor": {
+          "id": "root",
+          "x": 512,
+          "y": 768,
+          "tipX": 512,
+          "tipY": 890.88,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ]
+        },
+        "particles": 0,
+        "ribbons": 0
+      },
+      {
+        "clip": "clip_1796960956995",
+        "time": 0.5833333333333334,
+        "normalizedTime": 0.5833333333333334,
+        "rootAnchor": {
+          "id": "root",
+          "x": 512,
+          "y": 768,
+          "tipX": 512,
+          "tipY": 890.88,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ]
+        },
+        "particles": 0,
+        "ribbons": 0
+      },
+      {
+        "clip": "clip_1796960956995",
+        "time": 0.599999,
+        "normalizedTime": 0.599999,
+        "rootAnchor": {
+          "id": "root",
+          "x": 512,
+          "y": 768,
+          "tipX": 512,
+          "tipY": 890.88,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ]
+        },
+        "particles": 0,
+        "ribbons": 0
+      },
+      {
+        "clip": "clip_1796960956995",
+        "time": 0.6,
+        "normalizedTime": 0.6,
+        "rootAnchor": {
+          "id": "root",
+          "x": 512,
+          "y": 768,
+          "tipX": 512,
+          "tipY": 890.88,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ]
+        },
+        "particles": 0,
+        "ribbons": 0
+      }
+    ]
+  },
+  "editableReimport": {
+    "passed": true,
+    "animationsPreserved": true,
+    "layersPreserved": true
+  },
+  "zip": {
+    "files": 9,
+    "crcVerified": true,
+    "matchesEditableRuntime": true,
+    "members": [
+      {
+        "name": "project.godot",
+        "bytes": 543,
+        "sha256": "066617217139b3112c5740750ef5c83f212db21995cfb21cfe8b11e51abb4907"
+      },
+      {
+        "name": "demo_scene.tscn",
+        "bytes": 1876,
+        "sha256": "20ab763dcec87417e6afb9e704c89afdd7286d38bae49bf451e0bc911f2403fe"
+      },
+      {
+        "name": "demo.gd",
+        "bytes": 3182,
+        "sha256": "2747ba07a8c01f9824dd6874a407855ad3f24d22e04c7c7d3ef470196906af8f"
+      },
+      {
+        "name": "motion_player.gd",
+        "bytes": 66947,
+        "sha256": "2cf22939a69ee151eacdf80809eecc3e2d817d8da38d4efba0518b49fcbabee4"
+      },
+      {
+        "name": "demo.gd.uid",
+        "bytes": 19,
+        "sha256": "10cc11bf3e4c278887b7174d19f70428fc3faed9398ab718000b9a1b912550ed"
+      },
+      {
+        "name": "motion_player.gd.uid",
+        "bytes": 20,
+        "sha256": "9da4cebf3fc6e79ae5acf0e7e6ec6a9078c636f2df5670b6dbe4ace41359114a"
+      },
+      {
+        "name": "README.md",
+        "bytes": 3008,
+        "sha256": "b155a50e03a85d9c595446ed43d49f6d2fb7438c7c48da37e8bbfbda568aa136"
+      },
+      {
+        "name": "GODOT_RUNTIME.md",
+        "bytes": 34758,
+        "sha256": "5fc81ce078d0d9eb04f58a91cc4768c75be443546e189cca58d5a099cb07fca5"
+      },
+      {
+        "name": "asset.motion.json",
+        "bytes": 20982045,
+        "sha256": "2448807262d06c356680ff604e0dc92f7c8fabde13578c87c3ac7704bf9ceb16"
+      }
+    ]
+  },
+  "portableResources": {
+    "textureCount": 20,
+    "externalTextureDependencies": 0,
+    "textures": {
+      "normal": {
+        "bytes": 2191422,
+        "width": 1024,
+        "height": 1536,
+        "sha256": "f5280702b897e14a9fdc27c2dedbd493b683447d297dca11531a0de09f6787ab"
+      },
+      "texture_part_ef11a5fecd79": {
+        "bytes": 145448,
+        "width": 268,
+        "height": 261,
+        "sha256": "a60a44f6c2d9e82ee23f544b5d4131ae16d3d6ff34a341038fb7c0c145f58be7"
+      },
+      "texture_remainder_314c3d824069": {
+        "bytes": 1595642,
+        "width": 1005,
+        "height": 1467,
+        "sha256": "e920534580d9babcb1c8be0d567eadb0ff652b3155a737b66648ab1e9663b9f2"
+      },
+      "texture_part_8177ee48f9f3": {
+        "bytes": 180209,
+        "width": 193,
+        "height": 1104,
+        "sha256": "b4a3d05ae4e2a46139b639e538795743384a23fcc168d92ab5dd6389684059a5"
+      },
+      "texture_remainder_8aafbe13c754": {
+        "bytes": 1435785,
+        "width": 1005,
+        "height": 1467,
+        "sha256": "63590db98ccc4c9392e4c464c89609e8d3808f2296e4be0ec2c67900abd6d634"
+      },
+      "texture_part_233bc4e241ba": {
+        "bytes": 67147,
+        "width": 152,
+        "height": 285,
+        "sha256": "468e394a7329852260fc61fc159552a553060306e145aaf969d810b91005eab2"
+      },
+      "texture_remainder_be6e04a4d2b9": {
+        "bytes": 1375338,
+        "width": 1005,
+        "height": 1467,
+        "sha256": "2a9b99b15317362b532ecd6c53ddeb422b0d2f935f0b6687d77ad6200eb38634"
+      },
+      "texture_part_e3189c76b6db": {
+        "bytes": 86616,
+        "width": 218,
+        "height": 401,
+        "sha256": "48be5322fbc4006a966f224b57007de4b13ee5b7a831bf62b9d8ab040f4c6c28"
+      },
+      "texture_remainder_c5753706f186": {
+        "bytes": 1297889,
+        "width": 1005,
+        "height": 1467,
+        "sha256": "3a89d7fd8032ce65e8898068190869c7be74548ad72be1bffe5b3a1b54c1714e"
+      },
+      "texture_part_8700e6a2165e": {
+        "bytes": 206061,
+        "width": 383,
+        "height": 789,
+        "sha256": "24d804d6d0d84a4d3fcdf926b7a018e0f47361815dc8a6411c5024f73ce0c75c"
+      },
+      "texture_remainder_8005e5c29c0e": {
+        "bytes": 1112983,
+        "width": 1005,
+        "height": 1467,
+        "sha256": "e4ffc49982c3ed8b765e2e44e1806daaa7a5d089ac140150108c83a01a5c3c6d"
+      },
+      "texture_part_c26895206ee9": {
+        "bytes": 315430,
+        "width": 359,
+        "height": 792,
+        "sha256": "78e871557b14a201005255fb3a0c3ab8fe33c19aea2c5de8f22b84685e73beb0"
+      },
+      "texture_remainder_6c47e959ef08": {
+        "bytes": 815847,
+        "width": 1005,
+        "height": 1467,
+        "sha256": "14ef020690d32865a8eff4081668e3476e53b0c12ddbfc428ab777a059a7079d"
+      },
+      "texture_part_370069d2c576": {
+        "bytes": 71208,
+        "width": 200,
+        "height": 358,
+        "sha256": "23d9fd5e4b3ab9c3d633b1491c8a7410cd0e341f581d9eacb10bb46eea5fe51c"
+      },
+      "texture_remainder_029fe2c3cf1e": {
+        "bytes": 748557,
+        "width": 1005,
+        "height": 1467,
+        "sha256": "5b0052e69499ab7be26dc86e81b6ae72221167fd444a51c5cef5b262c454b10a"
+      },
+      "texture_part_d1af05e3d872": {
+        "bytes": 123027,
+        "width": 335,
+        "height": 427,
+        "sha256": "ce3308cda05f9a49a6dd1f569f974cd6152e909d6104d5ab9f5319332b2d4327"
+      },
+      "texture_remainder_2bc03c3e6c14": {
+        "bytes": 633076,
+        "width": 1005,
+        "height": 1467,
+        "sha256": "32bc9e217165721f108d9c9af4b00427a84d37de637e169eeb91edc379fe35af"
+      },
+      "texture_part_7e66824398bd": {
+        "bytes": 151608,
+        "width": 251,
+        "height": 357,
+        "sha256": "eb687471e29d47c892f12c9a74d789215edf7eae1d4772e791cd36fa6ba32638"
+      },
+      "texture_remainder_0bcc1f512f74": {
+        "bytes": 481949,
+        "width": 1005,
+        "height": 1467,
+        "sha256": "dd89511cab32582e2ae7f3cf2c40b8afb3e92467398e04ce959c8400bb42fc2a"
+      },
+      "texture_part_38504492df7e": {
+        "bytes": 481949,
+        "width": 1005,
+        "height": 1467,
+        "sha256": "dd89511cab32582e2ae7f3cf2c40b8afb3e92467398e04ce959c8400bb42fc2a"
+      }
+    }
+  },
+  "runtime": {
+    "matchesDistribution": true,
+    "files": [
+      {
+        "name": "project.godot",
+        "bytes": 543,
+        "sha256": "066617217139b3112c5740750ef5c83f212db21995cfb21cfe8b11e51abb4907"
+      },
+      {
+        "name": "demo_scene.tscn",
+        "bytes": 1876,
+        "sha256": "20ab763dcec87417e6afb9e704c89afdd7286d38bae49bf451e0bc911f2403fe"
+      },
+      {
+        "name": "demo.gd",
+        "bytes": 3182,
+        "sha256": "2747ba07a8c01f9824dd6874a407855ad3f24d22e04c7c7d3ef470196906af8f"
+      },
+      {
+        "name": "motion_player.gd",
+        "bytes": 66947,
+        "sha256": "2cf22939a69ee151eacdf80809eecc3e2d817d8da38d4efba0518b49fcbabee4"
+      },
+      {
+        "name": "demo.gd.uid",
+        "bytes": 19,
+        "sha256": "10cc11bf3e4c278887b7174d19f70428fc3faed9398ab718000b9a1b912550ed"
+      },
+      {
+        "name": "motion_player.gd.uid",
+        "bytes": 20,
+        "sha256": "9da4cebf3fc6e79ae5acf0e7e6ec6a9078c636f2df5670b6dbe4ace41359114a"
+      },
+      {
+        "name": "README.md",
+        "bytes": 3008,
+        "sha256": "b155a50e03a85d9c595446ed43d49f6d2fb7438c7c48da37e8bbfbda568aa136"
+      },
+      {
+        "name": "GODOT_RUNTIME.md",
+        "bytes": 34758,
+        "sha256": "5fc81ce078d0d9eb04f58a91cc4768c75be443546e189cca58d5a099cb07fca5"
+      }
+    ]
+  },
+  "native": {
+    "executed": true,
+    "version": "4.7.2.stable.official.ed1daf0bf",
+    "anchor_checks": 560,
+    "appearance_count": 1,
+    "checks": 1631,
+    "external_movement": true,
+    "failures": [],
+    "max_particle_error_px": 0,
+    "max_vertex_error_px": 0.000244140625,
+    "particle_checks": 48,
+    "passed": true,
+    "pause_resume": true,
+    "preset_type": "character",
+    "ribbon_point_checks": 48,
+    "samples": 40,
+    "vertex_checks": 9520
+  },
+  "limits": [
+    "The supplied bytes are checked against the current contract without migration.",
+    "The probe checks native data, transforms and procedural geometry; it does not compare GPU pixels or assess art/animation quality.",
+    "Only the animations and contents actually present in these files are tested. No physical rope/chain solver or gameplay control is claimed.",
+    "The authored poses are a technical workflow trial, not finished combat-animation art.",
+    "Layer metadata distinguishes 10 visible parts from the hidden original and 9 hidden remainders; raw native geometry counts include all 20 layers.",
+    "No damage appearance, world-space particle history, rope/chain physics, collision, or game combat logic is demonstrated.",
+    "No GPU pixel parity, independent user test, performance or cross-device certification is inferred."
+  ],
+  "manualContentInspection": {
+    "version": "0.15.0",
+    "passed": true,
+    "method": "Read-only inspection of the supplied browser downloads; no replacement keys, textures, export, or source metadata generated.",
+    "files": [
+      {
+        "suppliedName": "selene-manual-v15.atelier.json",
+        "archivedName": "project.atelier.json",
+        "bytes": 21019638,
+        "sha256": "50970c0dd969646de212d93b5813c5d333456714dc4c5b18fb2d47d7665c0285",
+        "preservedByteForByte": true
+      },
+      {
+        "suppliedName": "selene-manual-v15-godot.zip",
+        "archivedName": "godot-export.zip",
+        "bytes": 21093352,
+        "sha256": "29931b4338bcebd68ab89839135105f4e0cdbf1f6f1aa9fd5762db273fe97bab",
+        "preservedByteForByte": true
+      }
+    ],
+    "layers": {
+      "total": 20,
+      "visibleImageParts": 10,
+      "hiddenOriginalImageLayers": 1,
+      "hiddenRemainderLayers": 9,
+      "hiddenOriginalAndRemaindersAllInvisible": true,
+      "nativeGeometryComparisonsIncludeHiddenLayers": true,
+      "visibleParts": [
+        {
+          "id": "part_727183c7e51a",
+          "name": "下肢与底裙",
+          "weighted": false
+        },
+        {
+          "id": "part_12aaf9c87537",
+          "name": "胸腔",
+          "weighted": false
+        },
+        {
+          "id": "part_effe69fe2f30",
+          "name": "左侧长发与头纱",
+          "weighted": true
+        },
+        {
+          "id": "part_b50d68d77319",
+          "name": "右侧长发",
+          "weighted": true
+        },
+        {
+          "id": "part_7aac8ac47773",
+          "name": "右衣摆",
+          "weighted": true
+        },
+        {
+          "id": "part_a4aa053f4f63",
+          "name": "左衣摆",
+          "weighted": true
+        },
+        {
+          "id": "part_d805bed0732a",
+          "name": "右臂",
+          "weighted": false
+        },
+        {
+          "id": "part_adabb8b1eb1e",
+          "name": "左臂",
+          "weighted": false
+        },
+        {
+          "id": "part_6652468fbc2d",
+          "name": "持剑手与剑",
+          "weighted": false
+        },
+        {
+          "id": "part_9f2994a168e2",
+          "name": "头部",
+          "weighted": false
+        }
+      ]
+    },
+    "nodes": {
+      "total": 14,
+      "byKind": {
+        "group": 1,
+        "sprite": 1,
+        "bone": 10,
+        "emitter": 1,
+        "trail": 1
+      }
+    },
+    "weightedLayers": [
+      {
+        "id": "part_effe69fe2f30",
+        "name": "左侧长发与头纱",
+        "cols": 6,
+        "rows": 6,
+        "vertices": 49
+      },
+      {
+        "id": "part_b50d68d77319",
+        "name": "右侧长发",
+        "cols": 4,
+        "rows": 8,
+        "vertices": 45
+      },
+      {
+        "id": "part_7aac8ac47773",
+        "name": "右衣摆",
+        "cols": 4,
+        "rows": 8,
+        "vertices": 45
+      },
+      {
+        "id": "part_a4aa053f4f63",
+        "name": "左衣摆",
+        "cols": 4,
+        "rows": 6,
+        "vertices": 35
+      }
+    ],
+    "animationSummary": {
+      "total": 5,
+      "authoredNonemptyClips": 4,
+      "originalEmptyClip": "idle",
+      "names": [
+        "静止 · 尚未制作动作",
+        "待机 · 呼吸",
+        "普攻一 · 试作",
+        "普攻二 · 试作",
+        "受击 · 停顿恢复"
+      ],
+      "easingCounts": {
+        "smooth": 51,
+        "bezier": 4,
+        "step": 4
+      },
+      "stepKeys": [
+        {
+          "clip": "clip_1796960825156",
+          "clipName": "普攻一 · 试作",
+          "node": "joint_71a33da0176b",
+          "nodeName": "左臂",
+          "time": 0.25
+        },
+        {
+          "clip": "clip_1796960913354",
+          "clipName": "普攻二 · 试作",
+          "node": "joint_71a33da0176b",
+          "nodeName": "左臂",
+          "time": 0.25
+        },
+        {
+          "clip": "clip_1796960956995",
+          "clipName": "受击 · 停顿恢复",
+          "node": "joint_22522aff4c25",
+          "nodeName": "胸腔",
+          "time": 0
+        },
+        {
+          "clip": "clip_1796960956995",
+          "clipName": "受击 · 停顿恢复",
+          "node": "joint_3c73245b380a",
+          "nodeName": "头部",
+          "time": 0
+        }
+      ],
+      "bezierKeys": [
+        {
+          "clip": "clip_1796960677339",
+          "clipName": "待机 · 呼吸",
+          "node": "joint_a5a7a4636004",
+          "nodeName": "右侧长发",
+          "time": 0.9999999999999996,
+          "curve": [
+            0.42,
+            0,
+            0.65,
+            0.8999
+          ]
+        },
+        {
+          "clip": "clip_1796960825156",
+          "clipName": "普攻一 · 试作",
+          "node": "joint_71a33da0176b",
+          "nodeName": "左臂",
+          "time": 0.375,
+          "curve": [
+            0.15,
+            0.65,
+            0.25,
+            1
+          ]
+        },
+        {
+          "clip": "clip_1796960913354",
+          "clipName": "普攻二 · 试作",
+          "node": "joint_71a33da0176b",
+          "nodeName": "左臂",
+          "time": 0.375,
+          "curve": [
+            0.15,
+            0.65,
+            0.25,
+            1
+          ]
+        },
+        {
+          "clip": "clip_1796960956995",
+          "clipName": "受击 · 停顿恢复",
+          "node": "joint_22522aff4c25",
+          "nodeName": "胸腔",
+          "time": 0.125,
+          "curve": [
+            0,
+            0,
+            0.58,
+            1
+          ]
+        }
+      ],
+      "curvesAndAnimationsPreservedInRuntime": true
+    },
+    "copiedAttack": {
+      "firstClip": "clip_1796960825156",
+      "secondClip": "clip_1796960913354",
+      "allEasingAndCurveSignaturesMatch": true,
+      "poseValuesDiffer": true,
+      "poseChanges": [
+        {
+          "node": "joint_22522aff4c25",
+          "nodeName": "胸腔",
+          "time": 0.5,
+          "channels": {
+            "rotation": {
+              "firstAttack": -1.4,
+              "secondAttack": 1.4
+            }
+          }
+        },
+        {
+          "node": "joint_71a33da0176b",
+          "nodeName": "左臂",
+          "time": 0.25,
+          "channels": {
+            "rotation": {
+              "firstAttack": 12,
+              "secondAttack": -12
+            }
+          }
+        },
+        {
+          "node": "joint_71a33da0176b",
+          "nodeName": "左臂",
+          "time": 0.375,
+          "channels": {
+            "rotation": {
+              "firstAttack": 12,
+              "secondAttack": -12
+            }
+          }
+        },
+        {
+          "node": "joint_71a33da0176b",
+          "nodeName": "左臂",
+          "time": 0.5,
+          "channels": {
+            "rotation": {
+              "firstAttack": -18,
+              "secondAttack": 18
+            }
+          }
+        },
+        {
+          "node": "joint_bddeb4480768",
+          "nodeName": "持剑手与剑",
+          "time": 0.5,
+          "channels": {
+            "rotation": {
+              "firstAttack": 8,
+              "secondAttack": -8
+            }
+          }
+        }
+      ],
+      "effectsInFirstOnly": true,
+      "note": "The second attack retains the first attack timing, step keys and curve control values while five rotation values differ. The first attack effects were added separately; no effect window exists on the copied attack."
+    },
+    "effects": {
+      "weaponParent": "joint_bddeb4480768",
+      "nodes": [
+        {
+          "id": "emitter",
+          "name": "粒子发射器",
+          "kind": "emitter",
+          "parent": "joint_bddeb4480768",
+          "emitter": {
+            "seed": 1,
+            "rate": 0,
+            "burst": 24,
+            "life": 0.35,
+            "speed": 240,
+            "speedRandom": 0.5,
+            "direction": -90,
+            "spread": 180,
+            "gravityX": 0,
+            "gravityY": 120,
+            "radius": 0,
+            "size": 8,
+            "endSize": 8,
+            "opacity": 1,
+            "color": "#ffffff",
+            "endColor": "#ffffff",
+            "blend": "add",
+            "shape": "spark",
+            "space": "asset",
+            "z": 21
+          }
+        },
+        {
+          "id": "trail",
+          "name": "拖尾",
+          "kind": "trail",
+          "parent": "joint_bddeb4480768",
+          "trail": {
+            "life": 0.16,
+            "width": 18,
+            "endWidth": 0,
+            "samples": 24,
+            "opacity": 1,
+            "color": "#ffffff",
+            "endColor": "#ffffff",
+            "blend": "normal",
+            "point": "pivot",
+            "offsetX": 0,
+            "offsetY": 0,
+            "z": 22
+          }
+        }
+      ],
+      "windowsByClip": {
+        "idle": {},
+        "clip_1796960677339": {},
+        "clip_1796960825156": {
+          "emitter": [
+            {
+              "start": 0.375,
+              "end": 0.375
+            }
+          ],
+          "trail": [
+            {
+              "start": 0.375,
+              "end": 0.6
+            }
+          ]
+        },
+        "clip_1796960913354": {},
+        "clip_1796960956995": {}
+      },
+      "emitterSpace": "asset",
+      "worldSpaceHistoryImplemented": false
+    },
+    "editorOnlyOnionSkin": {
+      "projectOnionFieldPaths": [],
+      "runtimeOnionFieldPaths": [],
+      "notSerializedInEitherFile": true,
+      "scope": "Checks serialized fields in both documents; browser visual quality is recorded separately."
+    },
+    "appearances": {
+      "ids": [
+        "normal"
+      ],
+      "count": 1,
+      "damageArtworkAdded": false,
+      "note": "Single source appearance only. No light/heavy damage artwork was supplied or repainted in this example."
+    },
+    "retainedSourceMetadata": {
+      "creation": {
+        "method": "source_pixels",
+        "motionStatus": "unanimated",
+        "preservesSourcePixels": true
+      },
+      "note": "creation.motionStatus remains unanimated although four nonempty clips are present. This pre-existing source metadata is preserved byte for byte."
+    },
+    "limits": [
+      "The authored poses are a technical workflow trial, not finished combat-animation art.",
+      "Layer metadata distinguishes 10 visible parts from the hidden original and 9 hidden remainders; raw native geometry counts include all 20 layers.",
+      "No damage appearance, world-space particle history, rope/chain physics, collision, or game combat logic is demonstrated.",
+      "No GPU pixel parity, independent user test, performance or cross-device certification is inferred."
+    ]
+  }
+}

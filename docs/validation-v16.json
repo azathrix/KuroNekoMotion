@@ -1,0 +1,73 @@
+{
+  "version": "0.16.0",
+  "date": "2026-12-11",
+  "scope": "desktop workspace UI and interaction",
+  "tests": {
+    "command": "npm test",
+    "total": 589,
+    "passed": 589,
+    "failed": 0,
+    "skipped": 0,
+    "duration_ms": 7796.161409
+  },
+  "syntax": {
+    "command": "npm run check",
+    "production_modules": 50,
+    "passed": true
+  },
+  "browser": {
+    "viewport": [
+      1363,
+      936
+    ],
+    "document": "SELENE · 原画手工制作 v15",
+    "environment": "managed Chromium preview",
+    "observed": [
+      "menu open, same-trigger close and action dispatch",
+      "command search, Enter, Esc, Ctrl Shift P and Ctrl S guard",
+      "inspector X -> Y -> rotation Tab navigation after commits",
+      "external resource-search click retains focus",
+      "temporary X/Y edits undone to 512/768",
+      "inspector section collapse and expand",
+      "floating panel drag, resize, close/reopen and reload persistence",
+      "one-click redock",
+      "standard layout reset and saved old size preservation",
+      "resource ascending name sort",
+      "resource grid preference after reload",
+      "compact/comfortable density switch",
+      "animation playback/pause",
+      "plain playhead drag previews without selecting a range"
+    ],
+    "floating_rect_before": [
+      512,
+      175,
+      340,
+      520
+    ],
+    "floating_rect_after": [
+      812,
+      195,
+      430,
+      580
+    ],
+    "chrome_height_before": 88,
+    "chrome_height_after": 65,
+    "animation_toolbar_height": 36,
+    "screenshots": [
+      "atelier-editor-v16.jpg",
+      "atelier-floating-v16.jpg",
+      "atelier-create-node-v16.jpg"
+    ]
+  },
+  "runtime_changed": false,
+  "data_format_changed": false,
+  "not_claimed": [
+    "recursive docking splits",
+    "OS-level detached windows",
+    "GPU renderer",
+    "generic all-in-one shader",
+    "typed Godot root runtime",
+    "native app package",
+    "production release certification"
+  ]
+}

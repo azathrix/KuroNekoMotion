@@ -1,0 +1,41 @@
+Source-image split: actual CUA download / Godot validation record
+
+This record preserves the commands, exit codes, and captured output excerpts from
+already completed tool executions. It does not claim to be a new test run or a
+complete unabridged console transcript.
+
+Actual downloaded ZIP:
+/opt/codex/downloads/a84ef972-511b-49b4-bbad-503bd6150f8c/4459589c-803e-46df-b8dd-18c1d6ad418c
+SHA256: 01439d2078eb67c4100b0804a1c72aef83e8c002fda46c49775f891acd2a5eb1
+
+Extracted project:
+/workspace/scratch/b57ac6fbd683/source-cut-godot-export
+
+ZIP/content checks (completed):
+- Standard zipfile CRC check: PASS
+- Version 2 / renderMode layers
+- 2 bones, 3 layers, 2 visible layers, 3 data-URI textures
+- Exactly one animation: idle; tracks = {}
+- Hidden original source layer plus selected sword and remainder
+
+Command 1:
+godot --headless --path /workspace/scratch/b57ac6fbd683/source-cut-godot-export --editor --quit
+Exit code: 0
+Captured output excerpts (ANSI color sequences removed):
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+[ DONE ] first_scan_filesystem
+[ DONE ] update_scripts_classes
+[ DONE ] loading_editor_layout
+No ERROR or SCRIPT ERROR was present in the captured output.
+Tool output chunk: 64ebf0
+
+Command 2:
+godot --headless --path /workspace/scratch/b57ac6fbd683/source-cut-godot-export --quit-after 8
+Exit code: 0
+Captured output:
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+No ERROR or SCRIPT ERROR was present in the captured output.
+Tool output chunk: 707a51
+
+Scope: true engine import and auto-loading runtime scene startup in headless mode.
+No Godot window pixel screenshot was captured.

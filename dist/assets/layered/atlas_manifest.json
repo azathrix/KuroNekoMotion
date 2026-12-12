@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "grid": {
+    "columns": 4,
+    "rows": 4
+  },
+  "width": 1254,
+  "height": 1254,
+  "alpha_threshold": 16,
+  "part_order": [
+    "head",
+    "hair_back",
+    "torso",
+    "pelvis",
+    "upper_arm_l",
+    "forearm_l",
+    "upper_arm_r",
+    "forearm_r",
+    "thigh_l",
+    "shin_l",
+    "thigh_r",
+    "shin_r",
+    "skirt_l",
+    "skirt_r",
+    "veil",
+    "sword"
+  ],
+  "states": {
+    "normal": {
+      "atlas": "atlas_normal.png",
+      "metadata": "normal.metadata.json"
+    },
+    "light": {
+      "atlas": "atlas_light.png",
+      "metadata": "light.metadata.json"
+    },
+    "heavy": {
+      "atlas": "atlas_heavy.png",
+      "metadata": "heavy.metadata.json"
+    }
+  },
+  "exact_shared_parts": [
+    "head",
+    "hair_back",
+    "sword"
+  ],
+  "part_images": "{state}/{part_id}.png"
+}

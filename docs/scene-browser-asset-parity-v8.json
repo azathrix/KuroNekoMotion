@@ -1,0 +1,44 @@
+{
+  "automatic_asset_load": true,
+  "clips": [
+    "idle",
+    "veil"
+  ],
+  "explicit_anchors": [
+    "stage_left",
+    "stage_right",
+    "anchor",
+    "anchor_2"
+  ],
+  "layers": 11.0,
+  "max_node_pivot_error_px": 0.000115699138329345,
+  "max_opacity_error": 0.0000000297549629380001,
+  "max_vertex_error_px": 0.000166015537922355,
+  "node_pivot_checks": 7326,
+  "nodes": 37.0,
+  "opacity_checks": 2178,
+  "passed": true,
+  "per_clip": {
+    "idle": 141,
+    "veil": 57
+  },
+  "samples": 198,
+  "type": "scene",
+  "vertex_checks": 8712,
+  "worst_opacity": {
+    "clip": "idle",
+    "layer": "rays",
+    "time": 7.16665
+  },
+  "worst_pivot": {
+    "clip": "idle",
+    "node": "anchor_2",
+    "time": 7.91538461538462
+  },
+  "worst_vertex": {
+    "clip": "idle",
+    "layer": "lantern_r",
+    "time": 1.47,
+    "vertex": 2
+  }
+}

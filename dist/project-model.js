@@ -1,0 +1,464 @@
+import {validateProject} from './engine.js';
+import {fresh, typeOf, subtree, selectedBranchRoots} from './asset-model.js';
+import {instantiateScene, refreshSceneInstances} from './scene-model.js';
+import {sceneEditSignature} from './scene-session.js';
+
+export const PROJECT_FORMAT = 'atelier-motion-project';
+export const PROJECT_VERSION = 1;
+const own = (value, key) => Object.hasOwn(value || {}, key);
+const object = value => !!value && typeof value === 'object' && !Array.isArray(value);
+const clone = value => structuredClone(value);
+const check = (condition, message) => { if (!condition) throw Error(message); };
+const uid = prefix => prefix + '_' + crypto.randomUUID();
+const localRefs = scene => (scene.bones || []).filter(node => node.sceneInstance && !node.instanceOwner);
+const forbiddenIds = new Set(['__proto__', 'prototype', 'constructor']);
+const validId = value => typeof value === 'string' && value.length > 0 && value.length <= 160 && !forbiddenIds.has(value) && !/[\u0000-\u001f]/.test(value);
+const named = (value, fallback) => {
+  const name = String(value ?? fallback ?? '').trim();
+  check(name.length > 0 && name.length <= 120 && !/[\u0000-\u001f]/.test(name), '名称需要是 1 至 120 个字，不能包含换行。');
+  return name;
+};
+
+export function normalizeAssetPath(value, {folder = false} = {}) {
+  check(typeof value === 'string', '资源路径需要是项目内的相对路径。');
+  const path = value.trim();
+  if (folder && !path) return '';
+  check(path && path.length <= 640 && !/^[\/\\]/.test(path) && !/[\\\u0000-\u001f]/.test(path), '资源路径需要是项目内的相对路径，不能包含反斜线或控制字符。');
+  const pieces = path.split('/');
+  check(pieces.every(piece => piece && piece === piece.trim() && !['.', '..'].includes(piece) && !/[<>:"|?*]/.test(piece)), '资源路径不能包含空目录、.、.. 或系统保留字符。');
+  return pieces.join('/');
+}
+const parentPath = path => path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+const leafPath = path => path.slice(path.lastIndexOf('/') + 1);
+const defaultPath = name => name.replace(/[\/\\<>:"|?*]/g, '_') + '.atelier.json';
+
+function shallowProject(project) {
+  return {...project, folders:{...project.folders}, assets:{...project.assets}, documents:{...project.documents}, openTabIds:[...project.openTabIds], session:{...project.session}};
+}
+function requireProject(project) {
+  check(object(project) && project.format === PROJECT_FORMAT && project.version === PROJECT_VERSION && object(project.assets) && object(project.documents) && object(project.folders) && Array.isArray(project.openTabIds), '请打开有效的项目工作区。');
+}
+function requireAsset(project, assetId) {
+  requireProject(project);
+  check(own(project.assets, assetId), '项目中已不存在这个预设，请从资源库重新选择。');
+  return project.assets[assetId];
+}
+export function getDocument(project, assetId = project?.activeAssetId) {
+  requireAsset(project, assetId);
+  return project.documents[assetId] || null;
+}
+function requireDocument(project, assetId) {
+  const document = getDocument(project, assetId);
+  check(document, '请先打开这个预设文档。');
+  return document;
+}
+function sceneChecked(scene, label = '预设') {
+  const errors = validateProject(scene);
+  check(!errors.length, label + '无法使用：' + errors.slice(0, 3).join('；'));
+  return scene;
+}
+function cleanScene(scene) {
+  const result = clone(scene);
+  delete result.editorSceneResource;
+  return result;
+}
+
+/** The authored definition omits disposable instance output, not source nodes. */
+function definition(scene) {
+  const result = cleanScene(scene), ids = new Set(result.bones.filter(node => !node.instanceOwner).map(node => node.id));
+  result.bones = result.bones.filter(node => ids.has(node.id));
+  for (const node of result.bones) if (node.sceneInstance) {
+    delete node.sceneInstance.cache;
+    delete node.preset;
+  }
+  result.layers = result.layers.filter(layer => !layer.instanceOwner);
+  result.textures = Object.fromEntries(Object.entries(result.textures).filter(([, texture]) => !texture.instanceOwner));
+  for (const animation of result.animations) {
+    animation.tracks = Object.fromEntries(Object.entries(animation.tracks || {}).filter(([id]) => ids.has(id)));
+    if (animation.effects) animation.effects = Object.fromEntries(Object.entries(animation.effects).filter(([id]) => ids.has(id)));
+    if (animation.propertyTracks) {
+      const authored = Object.fromEntries(Object.entries(animation.propertyTracks).filter(([id]) => ids.has(id)));
+      if (Object.keys(authored).length) animation.propertyTracks = authored; else delete animation.propertyTracks;
+    }
+  }
+  delete result.sceneLibrary;
+  delete result.sceneLibraryId;
+  if (result.selectedBone && !ids.has(result.selectedBone)) delete result.selectedBone;
+  if (result.selectedLayer && !result.layers.some(layer => layer.id === result.selectedLayer)) delete result.selectedLayer;
+  return result;
+}
+
+/** A dependency refresh is not an edit to the containing document. */
+export function documentSignature(scene) {
+  const result = definition(scene);
+  for (const node of localRefs(result)) {
+    const entry = scene.sceneLibrary?.[node.sceneInstance.resourceId];
+    node.sceneInstance.resourceId = entry?.projectAssetId || node.sceneInstance.resourceId;
+  }
+  return sceneEditSignature(result);
+}
+function documentRecord(asset, scene = asset.scene, previous = {}) {
+  const signature = documentSignature(scene), savedSignature = documentSignature(asset.scene);
+  return {assetId:asset.id, scene, dirty:signature !== savedSignature || !!asset.untitled, signature, savedSignature,
+    view:previous.view || {}, history:previous.history || {past:[], future:[]}};
+}
+
+function folderByPath(project, path) { return Object.values(project.folders).find(folder => folder.path === path); }
+function ensureFolder(project, path) {
+  const normalized = normalizeAssetPath(path, {folder:true});
+  let current = project.folders.root;
+  if (!normalized) return current;
+  let prefix = '';
+  for (const name of normalized.split('/')) {
+    prefix = prefix ? prefix + '/' + name : name;
+    let folder = folderByPath(project, prefix);
+    if (!folder) {
+      check(!Object.values(project.assets).some(asset => asset.path === prefix), '该路径已被资源占用：' + prefix);
+      folder = {id:uid('folder'), name, path:prefix, parentId:current.id};
+      project.folders[folder.id] = folder;
+    }
+    current = folder;
+  }
+  return current;
+}
+function availablePath(project, path, exceptId = null) {
+  const normalized = normalizeAssetPath(path);
+  check(!Object.values(project.assets).some(asset => asset.id !== exceptId && asset.path === normalized) && !folderByPath(project, normalized), '该项目路径已存在，请使用其他名称：' + normalized);
+  ensureFolder(project, parentPath(normalized));
+  return normalized;
+}
+function uniquePath(project, path) {
+  let candidate = normalizeAssetPath(path), index = 2;
+  const suffix = candidate.endsWith('.atelier.json') ? '.atelier.json' : '', base = suffix ? candidate.slice(0, -suffix.length) : candidate;
+  while (Object.values(project.assets).some(asset => asset.path === candidate) || folderByPath(project, candidate)) candidate = base + ' (' + index++ + ')' + suffix;
+  return availablePath(project, candidate);
+}
+
+function usedLibrary(scene, shared = scene.sceneLibrary || {}) {
+  const ids = new Set(), visiting = new Set();
+  function visit(id) {
+    check(!visiting.has(id), '预设存在循环引用：' + [...visiting, id].join(' → '));
+    if (ids.has(id)) return;
+    const entry = shared[id];
+    check(object(entry?.scene), '预设缺少来源资源：' + id);
+    check(visiting.size < 8, '预设嵌套最多支持 8 层，请减少引用层级。');
+    visiting.add(id);
+    for (const node of localRefs(entry.scene)) visit(node.sceneInstance.resourceId);
+    visiting.delete(id); ids.add(id);
+  }
+  for (const node of localRefs(scene)) visit(node.sceneInstance.resourceId);
+  return Object.fromEntries([...ids].map(id => [id, clone(shared[id])]));
+}
+function sourceOrigin(scene, resourceId, entry) {
+  return [scene.sceneLibraryId || scene.id || '', resourceId, entry.scene.id || ''].join('\u0000');
+}
+
+/** Adopt all imported source definitions once, retaining the document's IDs. */
+function adoptSources(project, scene, ownerAssetId) {
+  const library = scene.sceneLibrary;
+  if (!object(library) || !Object.keys(library).length) return scene;
+  const result = cleanScene(scene), pending = [];
+  for (const [resourceId, entry] of Object.entries(result.sceneLibrary)) {
+    check(object(entry?.scene), '引用资源内容无效：' + resourceId);
+    const origin = sourceOrigin(result, resourceId, entry);
+    let assetId = own(project.assets, entry.projectAssetId) ? entry.projectAssetId : Object.values(project.assets).find(asset => asset.sourceOrigin === origin)?.id;
+    if (!assetId) {
+      assetId = uid('asset');
+      const name = named(entry.name || entry.scene.name, '未命名预设');
+      project.assets[assetId] = {id:assetId, kind:'preset', name, path:uniquePath(project, defaultPath(name)), revision:Math.max(1, entry.revision || 1), scene:null, sourceOrigin:origin};
+      pending.push({assetId, resourceId});
+    }
+    entry.projectAssetId = assetId;
+  }
+  for (const {assetId, resourceId} of pending) {
+    const entry = result.sceneLibrary[resourceId], adopted = definition(entry.scene), dependencies = usedLibrary(adopted, result.sceneLibrary);
+    adopted.name = project.assets[assetId].name;
+    if (Object.keys(dependencies).length) { adopted.sceneLibrary = dependencies; adopted.sceneLibraryId = result.sceneLibraryId || uid('library'); refreshSceneInstances(adopted); }
+    sceneChecked(adopted, '引用预设「' + adopted.name + '」');
+    project.assets[assetId] = {...project.assets[assetId], scene:adopted};
+  }
+  // The former source-navigation record can include its own unused resource.
+  // It is not an additional asset and must never become a self reference.
+  for (const [resourceId, entry] of Object.entries(result.sceneLibrary)) if (entry.projectAssetId === ownerAssetId && !localRefs(result).some(node => node.sceneInstance.resourceId === resourceId)) delete result.sceneLibrary[resourceId];
+  return result;
+}
+
+function directAssetDependencies(scene) {
+  return [...new Set(localRefs(scene).map(node => {
+    const entry = scene.sceneLibrary?.[node.sceneInstance.resourceId];
+    check(entry?.projectAssetId, '来源尚未登记到项目，请先保存或重新导入该预设：' + node.sceneInstance.resourceId);
+    return entry.projectAssetId;
+  }))];
+}
+function checkAssetGraph(project) {
+  const visited = new Set(), visiting = [];
+  function visit(id) {
+    check(own(project.assets, id), '引用的项目资源已不存在：' + id);
+    check(!visiting.includes(id), '预设不能循环引用：' + [...visiting, id].map(key => project.assets[key]?.name || key).join(' → '));
+    if (visited.has(id)) return;
+    check(visiting.length < 9, '预设嵌套超过 8 层，请减少引用层级。');
+    visiting.push(id);
+    for (const dependency of directAssetDependencies(project.assets[id].scene)) visit(dependency);
+    visiting.pop(); visited.add(id);
+  }
+  for (const id of Object.keys(project.assets)) visit(id);
+}
+function checkSourceMappings(project, scene) {
+  for (const [id, entry] of Object.entries(scene.sceneLibrary || {})) check(validId(entry?.projectAssetId) && own(project.assets, entry.projectAssetId), '引用资源「' + (entry?.name || id) + '」没有有效的项目来源，请重新导入该预设。');
+}
+
+/** Resolve the disposable library from authoritative saved project assets.
+ * Existing cache entry IDs are never renamed, including duplicate old aliases.
+ */
+export function resolveProjectScene(project, scene) {
+  requireProject(project);
+  if (!object(scene.sceneLibrary) || !Object.keys(scene.sceneLibrary).length) return cleanScene(scene);
+  const result = cleanScene(scene), library = result.sceneLibrary, primary = new Map(), completed = new Set(), visiting = [];
+  for (const [id, entry] of Object.entries(library)) {
+    check(entry?.projectAssetId && own(project.assets, entry.projectAssetId), '资源「' + (entry?.name || id) + '」尚未登记到当前项目，请重新导入。');
+    if (!primary.has(entry.projectAssetId)) primary.set(entry.projectAssetId, id);
+  }
+  function ensure(assetId, exactId = null) {
+    const asset = requireAsset(project, assetId);
+    let id = exactId || primary.get(assetId);
+    if (!id) { id = fresh(Object.keys(library), 'resource'); primary.set(assetId, id); library[id] = {projectAssetId:assetId}; }
+    if (completed.has(id)) return id;
+    check(!visiting.includes(assetId), '预设存在循环引用：' + [...visiting, assetId].map(key => project.assets[key]?.name || key).join(' → '));
+    check(visiting.length < 8, '预设嵌套最多支持 8 层。');
+    visiting.push(assetId);
+    const source = definition(asset.scene);
+    for (const node of localRefs(source)) {
+      const dependency = asset.scene.sceneLibrary?.[node.sceneInstance.resourceId]?.projectAssetId;
+      check(dependency, '源预设「' + asset.name + '」缺少项目依赖，请重新导入该资源。');
+      node.sceneInstance.resourceId = ensure(dependency);
+    }
+    library[id] = {...library[id], name:asset.name, revision:asset.revision, projectAssetId:assetId, scene:source};
+    visiting.pop(); completed.add(id);
+    return id;
+  }
+  for (const [id, entry] of Object.entries({...library})) ensure(entry.projectAssetId, id);
+  refreshSceneInstances(result);
+  return sceneChecked(result);
+}
+
+export function refreshProjectReferences(project) {
+  requireProject(project); checkAssetGraph(project);
+  const next = shallowProject(project);
+  // Use the same authoritative snapshot for every cache rebuild.
+  for (const asset of Object.values(project.assets)) if (Object.keys(asset.scene.sceneLibrary || {}).length) next.assets[asset.id] = {...asset, scene:resolveProjectScene(project, asset.scene)};
+  for (const [id, document] of Object.entries(project.documents)) {
+    const scene = Object.keys(document.scene.sceneLibrary || {}).length ? resolveProjectScene(next, document.scene) : document.scene;
+    next.documents[id] = documentRecord(next.assets[id], scene, document);
+  }
+  return next;
+}
+
+export function createProject(scene, {name = '未命名项目', id = uid('project'), assetId, path} = {}) {
+  check(validId(id), '项目 ID 无效。');
+  const project = {format:PROJECT_FORMAT, version:PROJECT_VERSION, id, name:named(name),
+    folders:{root:{id:'root', name:'资源', path:'', parentId:null}}, assets:{}, documents:{}, openTabIds:[], activeAssetId:null, session:{}};
+  return addPreset(project, scene, {assetId, path, open:true});
+}
+
+export function addPreset(project, scene, {name, path, assetId = uid('asset'), open = true} = {}) {
+  requireProject(project); sceneChecked(scene);
+  check(validId(assetId) && !own(project.assets, assetId), '预设资源 ID 无效或已经存在。');
+  const next = shallowProject(project), assetName = named(name, scene.name || '未命名预设');
+  let source = cleanScene(scene); source.name = assetName;
+  const formerSource = scene.editorSceneResource && source.sceneLibrary?.[scene.editorSceneResource];
+  if (formerSource?.scene?.id === scene.id) formerSource.projectAssetId = assetId;
+  const assetPath = path === undefined ? uniquePath(next, defaultPath(assetName)) : availablePath(next, path);
+  next.assets[assetId] = {id:assetId, kind:'preset', path:assetPath, name:assetName, revision:1, scene:source};
+  source = adoptSources(next, source, assetId);
+  next.assets[assetId] = {...next.assets[assetId], scene:source};
+  const synced = refreshProjectReferences(next);
+  return open ? openDocument(synced, assetId) : synced;
+}
+
+export function openDocument(project, assetId) {
+  const asset = requireAsset(project, assetId), next = shallowProject(project);
+  if (!next.documents[assetId]) next.documents[assetId] = documentRecord(asset, cleanScene(asset.scene));
+  if (!next.openTabIds.includes(assetId)) next.openTabIds.push(assetId);
+  next.activeAssetId = assetId;
+  return next;
+}
+
+export function updateDocument(project, assetId, patch = {}) {
+  const document = requireDocument(project, assetId), next = shallowProject(project);
+  check(object(patch), '文档更新参数无效。');
+  let scene = patch.scene === undefined ? document.scene : cleanScene(sceneChecked(patch.scene));
+  if (patch.scene !== undefined) {
+    scene = adoptSources(next, scene, assetId);
+    scene = resolveProjectScene(next, scene);
+  }
+  const context = {...document, ...(patch.view === undefined ? {} : {view:clone(patch.view)}), ...(patch.history === undefined ? {} : {history:patch.history})};
+  next.documents[assetId] = documentRecord(next.assets[assetId], scene, context);
+  return next;
+}
+
+export function saveDocument(project, assetId = project?.activeAssetId, patch) {
+  let next = patch ? updateDocument(project, assetId, patch) : shallowProject(project);
+  const document = requireDocument(next, assetId), asset = next.assets[assetId];
+  const scene = cleanScene(document.scene); scene.name = asset.name; sceneChecked(scene);
+  next.assets[assetId] = {...asset, revision:asset.revision + 1, scene, untitled:false};
+  next = refreshProjectReferences(next);
+  next.documents[assetId] = documentRecord(next.assets[assetId], cleanScene(next.assets[assetId].scene), document);
+  return next;
+}
+
+export function saveDocumentAs(project, assetId, {name, path, assetId:newId = uid('asset')} = {}) {
+  const document = requireDocument(project, assetId), source = cleanScene(document.scene);
+  source.id = uid('preset');
+  return addPreset(project, source, {assetId:newId, name:name || project.assets[assetId].name + ' 副本', path, open:true});
+}
+
+export function closeDocument(project, assetId, {discard = false} = {}) {
+  const document = requireDocument(project, assetId);
+  check(!document.dirty || discard, '「' + project.assets[assetId].name + '」有未保存修改，请先保存，或明确选择放弃修改。');
+  const next = shallowProject(project), index = next.openTabIds.indexOf(assetId);
+  next.openTabIds = next.openTabIds.filter(id => id !== assetId); delete next.documents[assetId];
+  if (next.activeAssetId === assetId) next.activeAssetId = next.openTabIds[Math.min(index, next.openTabIds.length - 1)] || null;
+  return next;
+}
+
+export function reorderDocuments(project, orderedIds) {
+  requireProject(project);
+  check(Array.isArray(orderedIds) && orderedIds.length === project.openTabIds.length && new Set(orderedIds).size === orderedIds.length && orderedIds.every(id => project.openTabIds.includes(id)), '标签顺序无效，请重新拖动。');
+  return {...project, openTabIds:[...orderedIds]};
+}
+
+export function createFolder(project, path) {
+  requireProject(project); const next = shallowProject(project); ensureFolder(next, path); return next;
+}
+
+export function renameAsset(project, assetId, {name, path} = {}) {
+  const asset = requireAsset(project, assetId), next = shallowProject(project), assetName = named(name, asset.name);
+  let assetPath = path;
+  if (assetPath === undefined) assetPath = name === undefined ? asset.path : (parentPath(asset.path) ? parentPath(asset.path) + '/' : '') + defaultPath(assetName);
+  assetPath = availablePath(next, assetPath, assetId);
+  next.assets[assetId] = {...asset, name:assetName, path:assetPath, revision:asset.revision + 1, scene:{...asset.scene, name:assetName}};
+  const document = next.documents[assetId];
+  if (document) next.documents[assetId] = {...document, scene:{...document.scene, name:assetName}};
+  return refreshProjectReferences(next);
+}
+
+export function renameFolder(project, folderId, path) {
+  requireProject(project);
+  const folder = project.folders[folderId]; check(folder && folderId !== 'root', '请选择一个可重命名的项目文件夹。');
+  const destination = normalizeAssetPath(path, {folder:true});
+  check(destination && !destination.startsWith(folder.path + '/'), '不能把文件夹移动到自身内部。');
+  if (destination === folder.path) return project;
+  check(!folderByPath(project, destination) && !Object.values(project.assets).some(asset => asset.path === destination), '目标路径已存在。');
+  const next = shallowProject(project), destinationParent = ensureFolder(next, parentPath(destination));
+  const remap = value => destination + value.slice(folder.path.length);
+  for (const item of Object.values(project.folders)) if (item.path === folder.path || item.path.startsWith(folder.path + '/')) {
+    const moved = remap(item.path);
+    check(!Object.values(project.folders).some(other => other.id !== item.id && !other.path.startsWith(folder.path + '/') && other.path === moved), '目标文件夹路径冲突：' + moved);
+    next.folders[item.id] = {...item, path:moved, ...(item.id === folder.id ? {name:leafPath(destination), parentId:destinationParent.id} : {})};
+  }
+  for (const asset of Object.values(project.assets)) if (asset.path.startsWith(folder.path + '/')) next.assets[asset.id] = {...asset, path:remap(asset.path)};
+  return next;
+}
+
+export function getAssetList(project, {folder, query = ''} = {}) {
+  requireProject(project);
+  const path = folder === undefined ? null : project.folders[folder]?.path ?? normalizeAssetPath(folder, {folder:true});
+  const text = String(query).trim().toLocaleLowerCase();
+  return Object.values(project.assets).filter(asset => (path === null || parentPath(asset.path) === path) && (!text || (asset.name + ' ' + asset.path).toLocaleLowerCase().includes(text)))
+    .map(asset => ({...asset, category:typeOf(asset.scene), folderId:folderByPath(project, parentPath(asset.path))?.id || 'root', dirty:!!project.documents[asset.id]?.dirty}))
+    .sort((a, b) => a.path.localeCompare(b.path, 'zh-CN'));
+}
+
+export function instantiateProjectAsset(project, targetAssetId, sourceAssetId, options = {}) {
+  const document = requireDocument(project, targetAssetId), source = requireAsset(project, sourceAssetId);
+  check(targetAssetId !== sourceAssetId, '预设不能实例化自身，请选择其他预设。');
+  const scene = cleanScene(document.scene); scene.sceneLibrary ??= {}; scene.sceneLibraryId ??= uid('library');
+  let resourceId = Object.keys(scene.sceneLibrary).find(id => scene.sceneLibrary[id].projectAssetId === sourceAssetId);
+  if (!resourceId) { resourceId = fresh(Object.keys(scene.sceneLibrary), 'resource'); scene.sceneLibrary[resourceId] = {projectAssetId:sourceAssetId, name:source.name, revision:source.revision, scene:definition(source.scene)}; }
+  const resolved = resolveProjectScene(project, scene);
+  const instanceId = instantiateScene(resolved, resourceId, options);
+  // A source may already depend on the target through another preset.
+  const probe = shallowProject(project); probe.assets[targetAssetId] = {...probe.assets[targetAssetId], scene:resolved}; checkAssetGraph(probe);
+  return {project:updateDocument(project, targetAssetId, {scene:resolved}), instanceId, resourceId};
+}
+
+/** Save only: the caller decides whether to replace the original branch.
+ * Nonvisual ancestor nodes retain animated world transforms exactly. External
+ * weighted bones and partial constraints are rejected instead of being lost.
+ */
+export function extractBranchPreset(scene, nodeIds, {name, id = uid('preset')} = {}) {
+  sceneChecked(scene); check(Array.isArray(nodeIds) && nodeIds.length, '请先选择要保存为预设的节点分支。');
+  const byId = new Map(scene.bones.map(node => [node.id, node]));
+  for (const nodeId of nodeIds) check(byId.has(nodeId) && !byId.get(nodeId).instanceOwner, '请选本地节点或完整的预设实例根；引用内部节点请打开源预设后保存。');
+  const roots = selectedBranchRoots(scene, nodeIds), selected = new Set(roots.flatMap(root => [...subtree(scene, root)])), retained = new Set(selected);
+  for (const rootId of roots) { let node = byId.get(rootId); while (node?.parent) { retained.add(node.parent); node = byId.get(node.parent); } }
+  const result = cleanScene(scene); result.id = id; result.name = named(name, roots.length === 1 ? byId.get(roots[0]).name : '选中分支');
+  result.bones = result.bones.filter(node => retained.has(node.id)).map(node => {
+    if (!selected.has(node.id)) {
+      // These ancestors carry transforms only; visual content belongs to the selected branches.
+      delete node.emitter; delete node.trail;
+      if (['emitter', 'trail'].includes(node.kind)) node.kind = 'group';
+    }
+    return node;
+  });
+  const root = result.bones.find(node => !node.parent); root.name = result.name;
+  if (!selected.has(root.id)) root.preset = {...root.preset, type:'generic'};
+  result.layers = result.layers.filter(layer => selected.has(layer.bone));
+  for (const layer of result.layers) for (const row of layer.skin?.weights || []) for (const influence of row) check(retained.has(influence.bone), '「' + layer.name + '」的蒙皮引用了分支外骨骼「' + (byId.get(influence.bone)?.name || influence.bone) + '」。请一并选择该骨骼的完整分支后保存。');
+  const chains = Object.entries(result.rig?.chains || {}), keptChains = {};
+  for (const [key, chain] of chains) {
+    const ids = [chain.upper, chain.lower, chain.end].filter(Boolean), count = ids.filter(nodeId => retained.has(nodeId)).length;
+    check(!count || count === ids.length, '分支只包含接地链「' + key + '」的一部分，请选择完整骨骼链后保存。');
+    if (count) keptChains[key] = chain;
+  }
+  if (result.rig) { result.rig.chains = keptChains; if (result.rig.mapping) result.rig.mapping = Object.fromEntries(Object.entries(result.rig.mapping).filter(([, nodeId]) => retained.has(nodeId))); }
+  for (const animation of result.animations) {
+    animation.tracks = Object.fromEntries(Object.entries(animation.tracks || {}).filter(([nodeId]) => retained.has(nodeId)));
+    if (animation.effects) animation.effects = Object.fromEntries(Object.entries(animation.effects).filter(([nodeId]) => selected.has(nodeId)));
+    if (animation.propertyTracks) animation.propertyTracks = Object.fromEntries(Object.entries(animation.propertyTracks).filter(([nodeId]) => selected.has(nodeId)));
+    if (animation.contactConstraints) animation.contactConstraints = animation.contactConstraints.filter(contact => retained.has(contact.bone));
+    if (animation.derivedTracks) animation.derivedTracks = animation.derivedTracks.filter(nodeId => retained.has(nodeId));
+  }
+  const textures = new Set();
+  for (const layer of result.layers) { textures.add(layer.texture); for (const texture of Object.values(layer.textureOverrides || {})) textures.add(texture); }
+  for (const appearance of Object.values(result.appearances || {})) if (appearance.texture) textures.add(appearance.texture);
+  for (const node of result.bones) for (const appearance of Object.values(node.preset?.appearances || {})) if (appearance.texture) textures.add(appearance.texture);
+  result.textures = Object.fromEntries(Object.entries(result.textures).filter(([textureId]) => textures.has(textureId)));
+  result.parts = (result.parts || []).filter(part => selected.has(part.bone) || result.layers.some(layer => layer.id === part.id));
+  result.sceneLibrary = usedLibrary(result);
+  if (!Object.keys(result.sceneLibrary).length) { delete result.sceneLibrary; delete result.sceneLibraryId; }
+  result.selectedBone = roots[0]; if (!result.layers.some(layer => layer.id === result.selectedLayer)) delete result.selectedLayer;
+  if (localRefs(result).length) refreshSceneInstances(result);
+  return sceneChecked(result, '选中分支');
+}
+
+/** Data-only validation shared with IndexedDB. Browser state belongs in view,
+ * never DOM nodes, decoded images, class instances, or callbacks. */
+export function validateProjectWorkspace(project) {
+  const errors = [];
+  try {
+    requireProject(project); check(validId(project.id), '项目 ID 无效。'); named(project.name);
+    check(project.folders.root?.id === 'root' && project.folders.root.path === '' && project.folders.root.parentId === null, '项目缺少有效的资源根目录。');
+    const paths = new Set();
+    for (const [id, folder] of Object.entries(project.folders)) {
+      check(validId(id) && folder.id === id, '文件夹 ID 无效。'); const path = normalizeAssetPath(folder.path, {folder:true});
+      check(!paths.has(path), '项目中存在重复目录：' + path); paths.add(path);
+      if (id !== 'root') check(project.folders[folder.parentId]?.path === parentPath(path), '文件夹父级无效：' + path);
+    }
+    for (const [id, asset] of Object.entries(project.assets)) {
+      check(validId(id) && asset.id === id && asset.kind === 'preset' && Number.isInteger(asset.revision) && asset.revision > 0, '预设资源记录无效：' + id);
+      named(asset.name); const path = normalizeAssetPath(asset.path);
+      check(!paths.has(path) && folderByPath(project, parentPath(path)), '资源路径重复或父文件夹不存在：' + path); paths.add(path); sceneChecked(asset.scene, asset.name); checkSourceMappings(project, asset.scene);
+    }
+    checkAssetGraph(project);
+    check(new Set(project.openTabIds).size === project.openTabIds.length, '文档标签重复。');
+    for (const id of project.openTabIds) check(project.assets[id] && project.documents[id], '文档标签指向不存在的资源。');
+    check(project.activeAssetId === null ? !project.openTabIds.length : project.openTabIds.includes(project.activeAssetId), '当前文档不在打开的标签中。');
+    for (const [id, document] of Object.entries(project.documents)) {
+      check(project.openTabIds.includes(id) && document.assetId === id, '文档缓冲与资源 ID 不匹配。'); sceneChecked(document.scene, project.assets[id].name); checkSourceMappings(project, document.scene);
+      check(object(document.view) && object(document.history), '文档视图或撤销记录格式无效。');
+      check(document.signature === documentSignature(document.scene) && document.savedSignature === documentSignature(project.assets[id].scene) && document.dirty === (document.signature !== document.savedSignature || !!project.assets[id].untitled), '文档修改状态不一致，请重新保存项目。');
+    }
+  } catch (error) { errors.push(error.message); }
+  return errors;
+}

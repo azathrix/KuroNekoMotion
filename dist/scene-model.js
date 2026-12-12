@@ -1,0 +1,325 @@
+import {addNode,fresh,insertEffect,nodeOf,subtree} from './asset-model.js';
+import {validateProject} from './engine.js';
+import {sealSceneCache,validateSceneCache} from './scene-cache.js';
+import {assertEditableNode} from './scene-guards.js';
+
+const clone=value=>structuredClone(value),own=(o,k)=>Object.hasOwn(o||{},k);
+const object=v=>v&&typeof v==='object'&&!Array.isArray(v);
+const refs=p=>(p.bones||[]).filter(n=>n.sceneInstance&&!n.instanceOwner);
+const LIMITS={resources:32,depth:8,nodes:2500};
+const check=(ok,message)=>{if(!ok)throw Error(message);};
+const text=scene=>JSON.stringify(scene);
+const nextDepth=p=>Math.ceil(Math.max(0,...(p.layers||[]).map(l=>l.z),...(p.bones||[]).map(n=>n.emitter?.z??n.trail?.z??0)))+1;
+// Placement is compiled into animation tracks for playback. Keep a separate,
+// non-serialized rest view so editing does not sample any authored motion.
+const editorBindPoses=new WeakMap();
+const bindPoseKey=project=>JSON.stringify(refs(project).map(root=>[root.id,root.x,root.y,root.sceneInstance.scale??1,root.sceneInstance.cache?.sourceHash,root.sceneInstance.cache?.contentHash]));
+function rememberBindPose(project,pose){editorBindPoses.set(project,{key:bindPoseKey(project),pose});}
+
+function replace(target,next){for(const k of Object.keys(target))delete target[k];Object.assign(target,next);}
+function atomic(project,fn){
+  const next=clone(project),result=fn(next);
+  rebuild(next);replace(project,next);rememberBindPose(project,editorBindPoses.get(next).pose);return result;
+}
+function cleanupTextures(project,{clearingDerived=false}={}){
+  const used=new Set((project.layers||[]).flatMap(l=>[l.texture,...Object.values(l.textureOverrides||{})]));
+  for(const a of Object.values(project.appearances||{}))if(a.texture)used.add(a.texture);
+  for(const node of project.bones||[])for(const a of Object.values(node.preset?.appearances||{}))if(a.texture)used.add(a.texture);
+  for(const [id,texture] of Object.entries(project.textures||{}))if(texture.instanceOwner){
+    // Every source texture, including inactive skins and unused resources,
+    // belongs to the compiled instance. On rebuild, a remaining local user of
+    // an old texture keeps a detached copy rather than a stale cache owner.
+    if(clearingDerived||!project.bones.some(n=>n.id===texture.instanceOwner&&n.sceneInstance)){
+      if(used.has(id))delete texture.instanceOwner;
+      else delete project.textures[id];
+    }
+  }
+}
+function clearDerived(project){
+  const removed=new Set((project.bones||[]).filter(n=>n.instanceOwner).map(n=>n.id));
+  check(!(project.bones||[]).some(n=>!n.instanceOwner&&removed.has(n.parent)),'普通节点不能挂在引用预设的只读子节点下，请先解除引用。');
+  project.bones=(project.bones||[]).filter(n=>!n.instanceOwner);
+  project.layers=(project.layers||[]).filter(l=>!l.instanceOwner);
+  for(const a of project.animations||[]){
+    for(const id of removed){if(a.tracks)delete a.tracks[id];if(a.effects)delete a.effects[id];if(a.propertyTracks)delete a.propertyTracks[id];}
+  }
+  for(const node of refs(project)){
+    delete node.sceneInstance.cache;
+    // The stable instance root exposes the compiled appearance domain. Its
+    // catalog is derived from the source, while the chosen override belongs to
+    // sceneInstance.appearance and must survive every rebuild.
+    delete node.preset;
+  }
+  cleanupTextures(project,{clearingDerived:true});
+  return project;
+}
+function definition(source){
+  check(object(source)&&source.version===2&&source.renderMode==='layers','引用预设需要 v2 分层工程。');
+  const scene=clearDerived(clone(source));scene.format='atelier-motion';
+  delete scene.sceneLibrary;delete scene.sceneLibraryId;delete scene.editorSceneResource;
+  if(!scene.bones.some(n=>n.id===scene.selectedBone))delete scene.selectedBone;
+  if(!scene.layers.some(l=>l.id===scene.selectedLayer))delete scene.selectedLayer;
+  return scene;
+}
+function plain(project){
+  const out=clone(project);delete out.sceneLibrary;delete out.sceneLibraryId;delete out.editorSceneResource;
+  for(const node of out.bones||[]){
+    if(node.instanceOwner&&typeof node.sceneSourceLocked==='boolean')node.locked=node.sceneSourceLocked;
+    delete node.sceneInstance;delete node.instanceOwner;delete node.sceneSourceLocked;
+  }
+  for(const layer of out.layers||[]){
+    if(layer.instanceOwner&&typeof layer.sceneSourceLocked==='boolean')layer.locked=layer.sceneSourceLocked;
+    delete layer.instanceOwner;delete layer.sceneSourceLocked;
+  }
+  for(const texture of Object.values(out.textures||{}))delete texture.instanceOwner;
+  return out;
+}
+function library(project){
+  check(project.version===2&&project.renderMode==='layers','场景引用需要 v2 分层工程。');
+  project.sceneLibrary??={};
+  check(object(project.sceneLibrary),'场景库结构无效。');
+  project.sceneLibraryId??='library_'+crypto.randomUUID();
+  return project.sceneLibrary;
+}
+function resource(project,id){
+  const item=project.sceneLibrary?.[id];check(own(project.sceneLibrary,id)&&object(item)&&object(item.scene),'找不到引用的源预设。');return item;
+}
+function editableInstance(project,id){
+  const node=nodeOf(project,id);check(node,'找不到这个场景实例。');assertEditableNode(project,node);
+  check(node.sceneInstance,'请选择一个引用预设根节点。');check(!node.locked,'请先解锁这个场景实例。');return node;
+}
+function binding(source,clipId,options){
+  check(object(options),'请选择源动作和播放设置。');
+  check(Object.keys(options).every(k=>['sourceClip','at','repeat'].includes(k)),'实例播放设置含有未知字段。');
+  const clip=source.animations.find(a=>a.id===options.sourceClip)||(!options.sourceClip?source.animations[0]:null);
+  check(clip,'源预设中找不到这个动作。');
+  const at=options.at===undefined?0:options.at;
+  check(Number.isFinite(at)&&at>=0,'实例开始时间需要是有效非负数字。');
+  check(options.repeat===undefined||typeof options.repeat==='boolean','循环设置需要是布尔值。');
+  return {sourceClip:clip.id,at,repeat:options.repeat??!!clip.loop};
+}
+function checkBindings(project,root,source){
+  const inst=root.sceneInstance;
+  check(root.kind==='group'&&object(inst)&&typeof inst.resourceId==='string'&&object(inst.bindings),'场景实例结构无效。');
+  check(Number.isFinite(inst.scale??1)&&(inst.scale??1)>=.001&&(inst.scale??1)<=100,'实例缩放需在 0.001 到 100 之间。');
+  if(inst.z!==undefined)check(Number.isFinite(inst.z)&&inst.z>=-99999&&inst.z<=99999,'实例绘制顺序超出范围。');
+  check(inst.appearance===undefined||typeof inst.appearance==='string'&&inst.appearance.length>0,'实例外观需要有效的外观 ID。');
+  const appearance=inst.appearance??source.appearance??'normal',catalog=source.appearances||{normal:{name:'常态'}};
+  check(typeof appearance==='string'&&own(catalog,appearance),'源预设中不存在外观「'+String(appearance)+'」，请保留该外观或先修改实例的外观设置。');
+  for(const [id,options] of Object.entries(inst.bindings)){
+    const target=project.animations.find(a=>a.id===id);check(target,'实例引用了已经不存在的主预设动作，请先移除对应绑定。');
+    const next=binding(source,id,options);
+    check(next.at<target.duration,'实例开始时间必须在主动作结束之前。');
+    check(Object.keys(options).every(k=>['sourceClip','at','repeat'].includes(k)),'实例播放设置含有未知字段。');
+    inst.bindings[id]=next;
+  }
+  return appearance;
+}
+function buildInstance(project,root,source,bindPose,sourceBindPose={}){
+  const appearance=checkBindings(project,root,source);
+  root.sceneInstance.z??=nextDepth(project);
+  const bindings=Object.entries(root.sceneInstance.bindings),fallback=project.animations[0];
+  check(fallback&&source.animations.length,'引用预设和主预设都需要至少一个动作。');
+  const work=bindings.length?bindings:[[fallback.id,{sourceClip:source.animations[0].id,at:0,repeat:false}]];
+  const base=clone(project),baseNodes=new Set(base.bones.map(n=>n.id)),baseLayers=new Set(base.layers.map(l=>l.id)),baseTextures=new Set(Object.keys(base.textures));
+  const renderSource=plain(source);renderSource.appearance=appearance;
+  let result,generated,placementId,sourceNodeIds;
+  for(const [clipId,options] of work){
+    const stage=clone(base);
+    const inserted=insertEffect(stage,renderSource,{parent:root.id,clipId,...options,x:root.x,y:root.y,scale:root.sceneInstance.scale??1,returnMapping:true});
+    if(!result){
+      result=stage;placementId=inserted.rootId;sourceNodeIds=inserted.nodeIds;generated=new Set(stage.bones.filter(n=>!baseNodes.has(n.id)).map(n=>n.id));
+      if(!bindings.length){
+        for(const a of result.animations){for(const id of generated){if(a.tracks?.[id])a.tracks[id]=a.tracks[id].map(k=>({...k,opacity:0}));if(a.effects)delete a.effects[id];if(a.propertyTracks)delete a.propertyTracks[id];}}
+      }
+    }else{
+      const from=stage.animations.find(a=>a.id===clipId),to=result.animations.find(a=>a.id===clipId);
+      for(const id of generated){
+        if(from.tracks?.[id])(to.tracks??={})[id]=clone(from.tracks[id]);else if(to.tracks)delete to.tracks[id];
+        if(from.effects?.[id])(to.effects??={})[id]=clone(from.effects[id]);else if(to.effects)delete to.effects[id];
+        if(from.propertyTracks?.[id])(to.propertyTracks??={})[id]=clone(from.propertyTracks[id]);else if(to.propertyTracks)delete to.propertyTracks[id];
+      }
+    }
+  }
+  // Keep an instance in its original depth band when its source gains layers.
+  // New hand-authored foreground layers must stay in front after a source edit.
+  const drawItems=[...result.layers.filter(l=>!baseLayers.has(l.id)).map(item=>({item,key:'z',z:item.z})),
+    ...result.bones.filter(n=>generated.has(n.id)&&(n.emitter||n.trail)).map(n=>({item:n.emitter??n.trail,key:'z',z:(n.emitter??n.trail).z}))].sort((a,b)=>a.z-b.z);
+  drawItems.forEach(({item,key},i)=>item[key]=root.sceneInstance.z+(i+1)/(drawItems.length+1));
+  const generatedNodes=result.bones.filter(node=>generated.has(node.id));
+  // A placement node carries compiled clip timing, but the public reusable
+  // preset is the existing instance root. Moving the appearance domain here
+  // keeps its ID stable across source refreshes and Godot exports.
+  const placement=nodeOf(result,placementId),instance=nodeOf(result,root.id);
+  check(object(placement?.preset),'引用预设缺少可编译的外观目录。');
+  instance.preset=clone(placement.preset);delete placement.preset;
+  const scale=root.sceneInstance.scale??1;
+  bindPose[placementId]={x:root.x-placement.x,y:root.y-placement.y,rotation:0,sx:scale,sy:scale,opacity:1};
+  const sourceNodes=new Map(renderSource.bones.map(node=>[sourceNodeIds[node.id],node]));
+  for(const [id,value] of Object.entries(sourceBindPose))if(sourceNodeIds[id])bindPose[sourceNodeIds[id]]={...value};
+  generatedNodes.forEach(node=>{
+    node.instanceOwner=root.id;node.sceneSourceLocked=!!sourceNodes.get(node.id)?.locked;node.locked=true;node.visible=false;
+  });
+  for(const layer of result.layers)if(!baseLayers.has(layer.id)){
+    if(layer.appearanceRoot===placementId)layer.appearanceRoot=root.id;
+    layer.instanceOwner=root.id;layer.sceneSourceLocked=!!layer.locked;layer.locked=true;
+  }
+  for(const [id,texture] of Object.entries(result.textures))if(!baseTextures.has(id))texture.instanceOwner=root.id;
+  check(result.bones.length<=LIMITS.nodes,'引用展开后超过 2500 个节点，请减少实例或简化源预设。');
+  replace(project,result);
+}
+function rebuild(project){
+  const lib=library(project);check(Object.keys(lib).length<=LIMITS.resources,'一个工程最多保存 32 份源预设。');
+  clearDerived(project);
+  const memo=new Map(),sourceBindPoses=new Map(),bindPose={};
+  function expand(id,stack=[]){
+    check(!stack.includes(id),'场景存在循环引用：'+[...stack,id].join(' / '));
+    check(stack.length<LIMITS.depth,'场景嵌套最多支持 8 层。');
+    if(memo.has(id))return memo.get(id);
+    const item=resource(project,id),doc=definition(item.scene);doc.sceneLibrary=lib;doc.sceneLibraryId=project.sceneLibraryId;
+    check(typeof item.name==='string'&&Number.isInteger(item.revision)&&item.revision>=1,'场景资源的名称或版本号无效。');
+    const ids=refs(doc).map(n=>n.id),rest={};
+    for(const rootId of ids){const root=nodeOf(doc,rootId),resourceId=root.sceneInstance.resourceId,source=expand(resourceId,[...stack,id]);buildInstance(doc,root,source,rest,sourceBindPoses.get(resourceId));}
+    for(const root of refs(doc))sealSceneCache(doc,root);
+    const errors=validateProject(doc);check(!errors.length,'源预设无效：'+errors.slice(0,3).join('；'));
+    const flat=plain(doc);memo.set(id,flat);sourceBindPoses.set(id,rest);return flat;
+  }
+  // Validate every definition, including currently unused library entries.
+  for(const id of Object.keys(lib))expand(id);
+  for(const id of refs(project).map(n=>n.id)){
+    const root=nodeOf(project,id),resourceId=root.sceneInstance.resourceId,source=expand(resourceId);buildInstance(project,root,source,bindPose,sourceBindPoses.get(resourceId));
+  }
+  for(const root of refs(project))sealSceneCache(project,root);
+  cleanupTextures(project);
+  const errors=validateProject(project);check(!errors.length,'场景实例未通过校验：'+errors.slice(0,3).join('；'));
+  rememberBindPose(project,bindPose);
+  return project;
+}
+
+/** Static editor view: instance placement only, with every authored bone at rest. */
+export function getSceneBindPose(project){
+  const local=Object.fromEntries((project.bones||[]).filter(node=>node.editorPlacement).map(node=>[node.id,{...node.editorPlacement}]));
+  if(!refs(project).length)return local;
+  let cached=editorBindPoses.get(project);
+  if(!cached||cached.key!==bindPoseKey(project)){
+    // Loaded documents have no process-local cache. Reconstruct on a clone;
+    // the original project, serialized cache and runtime output stay intact.
+    const compiled=rebuild(clone(project));cached=editorBindPoses.get(compiled);
+    rememberBindPose(project,cached.pose);
+  }
+  return {...local,...Object.fromEntries(Object.entries(cached.pose).map(([id,value])=>[id,{...value}]))};
+}
+function importDependencies(project,source,{updating=false,exclude=null}={}){
+  const incoming=source.sceneLibrary||{},lib=library(project),mapping=new Map(),visiting=new Set();
+  const sameLibrary=updating&&source.sceneLibraryId&&source.sceneLibraryId===project.sceneLibraryId;
+  function visit(id){
+    if(mapping.has(id))return mapping.get(id);
+    check(!visiting.has(id),'导入的场景存在循环引用。');
+    check(id!==exclude,'源预设不能引用自己。');
+    check(visiting.size<LIMITS.depth,'场景嵌套最多支持 8 层。');visiting.add(id);
+    const entry=own(incoming,id)?incoming[id]:undefined;
+    if(!entry){check(own(lib,id),'源预设缺少依赖文件：'+id);visiting.delete(id);mapping.set(id,id);return id;}
+    check(object(entry)&&object(entry.scene),'场景依赖数据无效：'+id);
+    const doc=definition(entry.scene);
+    for(const n of refs(doc))n.sceneInstance.resourceId=visit(n.sceneInstance.resourceId);
+    let key=own(lib,id)?id:fresh(Object.keys(lib),id);
+    if(own(lib,id)&&text(lib[id].scene)!==text(doc)&&!sameLibrary)key=fresh(Object.keys(lib),id+'_import');
+    if(!own(lib,key))lib[key]={name:String(entry.name||doc.name||'源预设'),revision:Math.max(1,Number.isInteger(entry.revision)?entry.revision:1),scene:doc};
+    else if(sameLibrary&&text(lib[key].scene)!==text(doc))lib[key]={name:String(entry.name||doc.name||lib[key].name),revision:lib[key].revision+1,scene:doc};
+    check(Object.keys(lib).length<=LIMITS.resources,'一个工程最多保存 32 份源预设。');
+    mapping.set(id,key);visiting.delete(id);return key;
+  }
+  const doc=definition(source);
+  for(const n of refs(doc))n.sceneInstance.resourceId=visit(n.sceneInstance.resourceId);
+  return doc;
+}
+
+/** Model mutations are atomic and in-place, matching the editor commit API. */
+export function addSceneResource(project,source,{id,name}={}){
+  return atomic(project,p=>{
+    const lib=library(p);
+    const doc=importDependencies(p,source);
+    const key=id||fresh(Object.keys(lib),'scene');
+    check(typeof key==='string'&&key&&fresh(Object.keys(lib),key)===key,'场景资源 ID 无效或已存在。');
+    lib[key]={name:String(name||doc.name||'未命名预设'),revision:1,scene:doc};return key;
+  });
+}
+export function instantiateScene(project,resourceId,{parent,clipId,sourceClip,at=0,repeat,x,y,scale=1,appearance}={}){
+  return atomic(project,p=>{
+    const item=resource(p,resourceId),rootParent=nodeOf(p,parent||p.bones.find(n=>!n.parent)?.id);check(rootParent,'找不到实例的父节点。');assertEditableNode(p,rootParent);
+    const px=x??rootParent.x??p.canvas.width/2,py=y??rootParent.y??p.canvas.height/2;
+    check(Number.isFinite(px)&&Number.isFinite(py),'实例位置需要是有限坐标。');
+    const root=addNode(p,'group',rootParent.id,item.name+' · 实例','',px,py);
+    const targetId=clipId||p.animations[0]?.id;
+    root.sceneInstance={resourceId,scale,z:nextDepth(p),bindings:{[targetId]:binding(item.scene,targetId,{sourceClip,at,repeat})}};
+    if(appearance!==undefined)root.sceneInstance.appearance=appearance;
+    return root.id;
+  });
+}
+export function updateSceneResource(project,resourceId,source){
+  return atomic(project,p=>{
+    const item=resource(p,resourceId),doc=importDependencies(p,source,{updating:true,exclude:resourceId});
+    p.sceneLibrary[resourceId]={...item,name:String(doc.name||item.name),revision:item.revision+1,scene:doc};return item.revision+1;
+  });
+}
+export function setSceneBinding(project,instanceId,clipId,options){
+  return atomic(project,p=>{
+    const root=editableInstance(p,instanceId);
+    const source=resource(p,root.sceneInstance.resourceId).scene;
+    if(options===null)delete root.sceneInstance.bindings[clipId];else root.sceneInstance.bindings[clipId]=binding(source,clipId,options);
+  });
+}
+/** Select one instance's appearance, or follow its source with null. */
+export function setSceneAppearance(project,instanceId,appearance){
+  return atomic(project,p=>{
+    const root=editableInstance(p,instanceId);
+    if(appearance===null)delete root.sceneInstance.appearance;
+    else root.sceneInstance.appearance=appearance;
+  });
+}
+export function makeSceneLocal(project,instanceId){
+  return atomic(project,p=>{
+    const root=editableInstance(p,instanceId),rest=getSceneBindPose(p);
+    for(const node of p.bones)if(node.instanceOwner===instanceId&&rest[node.id])node.editorPlacement={...rest[node.id]};
+    for(const item of [...p.bones,...p.layers])if(item.instanceOwner===instanceId){
+      item.locked=!!item.sceneSourceLocked;if('tipX' in item)item.visible=true;delete item.instanceOwner;delete item.sceneSourceLocked;
+    }
+    for(const texture of Object.values(p.textures))if(texture.instanceOwner===instanceId)delete texture.instanceOwner;
+    delete root.sceneInstance;return root.id;
+  });
+}
+export function deleteSceneInstance(project,instanceId){
+  return atomic(project,p=>{
+    const root=editableInstance(p,instanceId);
+    const ids=subtree(p,instanceId);
+    check(!p.bones.some(n=>ids.has(n.id)&&!n.instanceOwner&&n.locked),'实例内有锁定节点，请先解锁。');
+    check(!p.animations.some(a=>a.contactConstraints?.some(c=>ids.has(c.bone)))&&!Object.values(p.rig?.chains||{}).some(c=>[c.upper,c.lower,c.end].some(id=>ids.has(id))),'实例节点已被接地约束引用，请先移除对应约束。');
+    check(!p.layers.some(l=>!ids.has(l.bone)&&l.skin?.weights.some(row=>row.some(w=>ids.has(w.bone)))),'其他图层仍在引用这个实例的蒙皮权重。');
+    p.bones=p.bones.filter(n=>!ids.has(n.id));p.layers=p.layers.filter(l=>!ids.has(l.bone));
+    for(const a of p.animations)for(const id of ids){if(a.tracks)delete a.tracks[id];if(a.effects)delete a.effects[id];if(a.propertyTracks)delete a.propertyTracks[id];}
+    if(ids.has(p.selectedBone))p.selectedBone=root.parent;
+    if(!p.layers.some(l=>l.id===p.selectedLayer))delete p.selectedLayer;
+    cleanupTextures(p);return root.parent;
+  });
+}
+export function duplicateSceneInstance(project,instanceId){
+  return atomic(project,p=>{
+    const source=editableInstance(p,instanceId);
+    const node=clone(source);node.id=fresh(p.bones,source.id+'_copy');node.name+=' 副本';node.sceneInstance.z=nextDepth(p);delete node.sceneInstance.cache;p.bones.push(node);
+    for(const a of p.animations){
+      if(a.tracks?.[source.id])a.tracks[node.id]=clone(a.tracks[source.id]);
+      if(a.propertyTracks?.[source.id])a.propertyTracks[node.id]=clone(a.propertyTracks[source.id]);
+    }return node.id;
+  });
+}
+export function refreshSceneInstances(project){return atomic(project,()=>{});}
+export function openSceneResource(project,resourceId){
+  const item=resource(project,resourceId),doc=definition(item.scene);doc.sceneLibrary=clone(project.sceneLibrary);doc.sceneLibraryId=project.sceneLibraryId;
+  rebuild(doc);return doc;
+}
+export function flattenScene(project){
+  const stale=validateSceneCache(project);check(!stale.length,stale[0]);
+  const out=clone(project);if(out.sceneLibrary||refs(out).length)rebuild(out);
+  const flat=plain(out),errors=validateProject(flat);check(!errors.length,'展平场景无效：'+errors.slice(0,3).join('；'));return flat;
+}
+export {validateSceneCache};

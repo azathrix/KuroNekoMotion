@@ -1,0 +1,155 @@
+{
+  "godot_version": "4.7.2.stable.official.ed1daf0bf",
+  "sample_method": "Every authored key time, interval midpoint, evenly spaced phases and just before the clip end. Every layer vertex, layer opacity and node pivot. Explicit anchor IDs and display animation names verified. Loaded through the exported demo with no manual load call.",
+  "packages": [
+    {
+      "automatic_asset_load": true,
+      "clips": [
+        "idle",
+        "veil"
+      ],
+      "explicit_anchors": [
+        "stage_left",
+        "stage_right"
+      ],
+      "layers": 11.0,
+      "max_node_pivot_error_px": 8.58485391290742e-05,
+      "max_opacity_error": 2.98000532028553e-08,
+      "max_vertex_error_px": 0.000158281973698322,
+      "node_pivot_checks": 1938,
+      "nodes": 17.0,
+      "opacity_checks": 1254,
+      "passed": true,
+      "per_clip": {
+        "idle": 57,
+        "veil": 57
+      },
+      "samples": 114,
+      "type": "scene",
+      "vertex_checks": 5016,
+      "worst_opacity": {
+        "clip": "idle",
+        "layer": "haze",
+        "time": 3.66665
+      },
+      "worst_pivot": {
+        "clip": "veil",
+        "node": "lantern_r",
+        "time": 0.79165
+      },
+      "worst_vertex": {
+        "clip": "veil",
+        "layer": "lantern_r",
+        "time": 1.9375,
+        "vertex": 2
+      },
+      "package": "moonchapel-godot-v7.zip",
+      "zip_sha256": "9c95d984deb6ad547a50f52f2079ddb9c061a280e3557cff5f3491123e61ff41",
+      "asset_json_present": true,
+      "character_json_present": false,
+      "runtime_matches_current_source": true,
+      "runtime_matches_current_distribution": true
+    },
+    {
+      "automatic_asset_load": true,
+      "clips": [
+        "idle",
+        "veil"
+      ],
+      "explicit_anchors": [
+        "stage_left",
+        "stage_right",
+        "anchor"
+      ],
+      "layers": 16.0,
+      "max_node_pivot_error_px": 8.58485391290742e-05,
+      "max_opacity_error": 2.98000532028553e-08,
+      "max_vertex_error_px": 0.000158281973698322,
+      "node_pivot_checks": 2900,
+      "nodes": 25.0,
+      "opacity_checks": 1856,
+      "passed": true,
+      "per_clip": {
+        "idle": 59,
+        "veil": 57
+      },
+      "samples": 116,
+      "type": "scene",
+      "vertex_checks": 7424,
+      "worst_opacity": {
+        "clip": "idle",
+        "layer": "haze",
+        "time": 4.33335
+      },
+      "worst_pivot": {
+        "clip": "veil",
+        "node": "lantern_r",
+        "time": 0.79165
+      },
+      "worst_vertex": {
+        "clip": "veil",
+        "layer": "lantern_r",
+        "time": 1.9375,
+        "vertex": 2
+      },
+      "package": "moonchapel-with-effect-godot-v7.zip",
+      "zip_sha256": "0a1ea49de87ce56a7005e10b4afc79b59e9989507e257a6e0363b0bd09faa2fb",
+      "asset_json_present": true,
+      "character_json_present": false,
+      "runtime_matches_current_source": true,
+      "runtime_matches_current_distribution": true
+    },
+    {
+      "automatic_asset_load": true,
+      "clips": [
+        "idle",
+        "bloom"
+      ],
+      "explicit_anchors": [
+        "center"
+      ],
+      "layers": 6.0,
+      "max_node_pivot_error_px": 4.31583729555442e-05,
+      "max_opacity_error": 2.94197080030756e-08,
+      "max_vertex_error_px": 0.000151916309349044,
+      "node_pivot_checks": 420,
+      "nodes": 7.0,
+      "opacity_checks": 360,
+      "passed": true,
+      "per_clip": {
+        "bloom": 35,
+        "idle": 25
+      },
+      "samples": 60,
+      "type": "effect",
+      "vertex_checks": 1440,
+      "worst_opacity": {
+        "clip": "idle",
+        "layer": "sprite",
+        "time": 3.72
+      },
+      "worst_pivot": {
+        "clip": "idle",
+        "node": "sprite_5",
+        "time": 2.0
+      },
+      "worst_vertex": {
+        "clip": "idle",
+        "layer": "sprite_5",
+        "time": 2.6,
+        "vertex": 2
+      },
+      "package": "sigil-godot-v7.zip",
+      "zip_sha256": "20262bd8b972e2d143a70ee5f4fc500b01220f4fde48136735f60312f75f2493",
+      "asset_json_present": true,
+      "character_json_present": false,
+      "runtime_matches_current_source": true,
+      "runtime_matches_current_distribution": true
+    }
+  ],
+  "total_samples": 290,
+  "total_vertex_checks": 13880,
+  "total_opacity_checks": 3470,
+  "total_node_pivot_checks": 5258,
+  "all_passed": true
+}

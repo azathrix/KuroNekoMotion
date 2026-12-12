@@ -1,0 +1,14 @@
+.pose-preview-bar{position:absolute;left:14px;bottom:42px;z-index:8;display:flex;align-items:center;gap:10px;max-width:calc(100% - 28px);padding:9px 12px;border:1px solid #a87951;border-radius:6px;background:#30291ff2;box-shadow:0 6px 18px #0005;color:#f3d7bc;font-size:13px}
+.pose-preview-bar[hidden]{display:none}.pose-preview-bar small{display:block;font-size:12px;color:#bdac98;margin-top:3px}.pose-preview-bar .btn{white-space:nowrap}
+.auto-key-button{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}.auto-key-dot{width:8px;height:8px;border-radius:50%;background:#77838c}.auto-key-button[aria-pressed=true]{border-color:#aa6255!important;background:#743d3540!important;color:#f3b5a3!important}.auto-key-button[aria-pressed=true] .auto-key-dot{background:#ed9b86;box-shadow:0 0 0 3px #ed9b8618}
+.batch-selection-count{font-size:13px;color:#e4bb9c;padding:8px 0}.batch-selection-list{display:flex;flex-wrap:wrap;gap:5px;margin:10px 0 16px}.batch-selection-list span{background:#ffffff09;border:1px solid #ffffff16;padding:3px 7px;border-radius:3px;font-size:12px}
+.layer-row[draggable=true]{cursor:grab}.layer-row.layer-drop-before{box-shadow:inset 0 2px #e4af8d}.layer-row.layer-drop-after{box-shadow:inset 0 -2px #e4af8d}.layer-order-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin-top:10px}
+#app.ws-docked .timeline-header .animation-picker{flex:1 1 180px}#app.ws-docked .timeline-header .timeline-actions{margin-left:auto}.timeline-edit-state{color:#bdad9b;font-size:12px;margin:0 7px}
+.phase-toggle.is-on{color:#f1c4a4!important;background:#edb48c15!important}
+#enterAnimateBtn[hidden],#autoKeyBtn[hidden],#addKeyBtn[hidden]{display:none!important}
+@container (max-width:780px){.auto-key-button .auto-key-label{display:none}.pose-preview-bar small{display:none}}
+
+#app.ws-docked .time-tools{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;min-height:34px;flex-shrink:0}#app.ws-docked .time-tools .t-group{flex-shrink:0}#app.ws-docked .time-tools .t-last{margin-left:auto}.time-tools #togglePhases{padding-inline:5px}.pose-preview-bar strong{font-weight:600}
+#app.ws-docked .left-panel .panel-heading h1{display:none}#app.ws-docked .left-panel .panel-heading{position:absolute;right:5px;top:1px;min-height:32px;padding:0;gap:0;z-index:2}#app.ws-docked .left-panel .panel-heading #instanceSceneBtn span:not(svg){display:none}#app.ws-docked .left-panel .panel-heading .icon-btn{width:27px;padding:0}#app.ws-docked #leftPanel .tree-tabs{padding-right:63px;min-height:34px}#app.ws-docked #leftPanel .tree-tabs button{font-size:13px;padding-inline:4px;gap:4px}
+
+.setup-transform-grid .field:nth-child(3){grid-column:1 / -1}

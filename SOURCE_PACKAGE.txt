@@ -1,0 +1,19 @@
+Atelier Motion source download
+
+Includes all production editor files and assets, both Godot runtime copies,
+tests and fixtures, development/validation scripts, documentation and previews.
+Browser fixture: examples/browser-preset-v13/.
+Current Godot game consumer: examples/game-consumer-v15/.
+
+Excluded from this download only:
+- Git/dependency/editor caches and generated temporary files.
+- dist/downloads/ (the source ZIP itself and separately published export ZIPs).
+- Large browser download originals and numeric probe outputs, including
+  browser-manual-v15/ and easing-v15/; their reports are included under docs/.
+- Historical examples/ exports, recordings and extracted runtime duplicates.
+- Provider deployment metadata outside the project source directories.
+
+Historical evidence remains in the repository. Current assets are available
+under dist/assets/; the validation scripts can generate new exports locally.
+Rebuild: npm run package:source, or python3 scripts/package-source.py.
+The archive must remain below 26214400 bytes to satisfy the hosting file limit.

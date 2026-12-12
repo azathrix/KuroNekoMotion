@@ -1,0 +1,445 @@
+import {icon} from './icons.js';
+import {renderCharacter,samplePose} from './engine.js';
+import {newAsset,nodeOf,addNode,subtree,orderedNodes,insertEffect,addImageNode,addEmptyImageNode,typeOf,assetNames,presetRoot,presetRootNames,isPresetProject,setPresetType,nodeNames,nodeIcons,nodeTypeCatalog,findNodeTypes,nodeCreationSupport,selectedBranchRoots,reparentNodes,reparentNodeError,duplicateBranches,deleteBranches,setNodesLocked,branchEditError} from './asset-model.js';
+import {transparent,sealEffect,emberEffect} from './sigil.js';
+import {slashDemo,withAtmosphere,withSwordFx} from './fx-presets.js';
+import {importProjectFile} from './io.js';
+import {loadLayeredDemo} from './workflow.js';
+import {assertEditableNode,isInstanceChild,isSceneInstance,isSpatialNode,nodeClassName} from './scene-guards.js';
+import {openContextMenu} from './context-menu.js';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const option=(value,t,active=false)=>`<option value="${esc(value)}" ${active?'selected':''}>${esc(t)}</option>`;
+const textField=(id,title,value,extra='')=>`<label class="field"><span>${esc(title)}</span><input class="input" id="an-${id}" value="${esc(value)}" ${extra}></label>`;
+const num=(id,t,v)=>textField(id,t,Math.round(v*100)/100,'type="number" step="any"');
+const pick=(id,t,html)=>`<label class="field"><span>${t}</span><select class="input" id="an-${id}" aria-label="${esc(t)}">${html}</select></label>`;
+const submit=(t='确认')=>`<button class="btn ghost" id="an-close">取消</button><button class="btn primary" id="an-ok">${t}</button>`;
+const btn=(id,t,ic='plus')=>`<button id="an-${id}" class="btn secondary small">${icon(ic,15)}${t}</button>`;
+const field=id=>$('an-'+id);
+const value=id=>field(id).value;
+const number=id=>field(id).valueAsNumber;
+async function night(){
+  const r=await fetch('./assets/night/project.json');if(!r.ok)throw Error('示例场景无法载入。');
+  return withAtmosphere(await r.json());
+}
+// A newly inserted reference starts compact. Searching never alters these folds,
+// and focusing an internal node opens its ancestors without expanding every ref.
+export function createNodeFoldState(){
+  const folded=new Set(),seen=new Set();let documentKey;
+  function sync(p){
+    const key=[p.id,p.sceneLibraryId,p.editorSceneResource].join('\u0000');
+    if(key!==documentKey){folded.clear();seen.clear();documentKey=key;}
+    const ids=new Set(p.bones.map(n=>n.id));
+    for(const id of folded)if(!ids.has(id))folded.delete(id);
+    for(const id of seen)if(!ids.has(id))seen.delete(id);
+    for(const node of p.bones)if(isSceneInstance(node)&&!seen.has(node.id)){folded.add(node.id);seen.add(node.id);}
+    return folded;
+  }
+  function reveal(p,id){
+    sync(p);const visited=new Set();let node=nodeOf(p,id);
+    if(node&&!isSceneInstance(node))folded.delete(node.id);
+    while(node?.parent&&!visited.has(node.parent)){visited.add(node.parent);folded.delete(node.parent);node=nodeOf(p,node.parent);}
+    return folded;
+  }
+  return {sync,reveal,toggle(id){folded.has(id)?folded.delete(id):folded.add(id);}};
+}
+export function nodeBranchActions(p,id){
+  const node=nodeOf(p,id),ids=subtree(p,id),nodes=p.bones.filter(n=>ids.has(n.id));
+  const referenced=nodes.some(n=>isSceneInstance(n)||isInstanceChild(n));
+  const root=!node?.parent,locked=nodes.some(n=>n.locked),layered=isPresetProject(p);
+  return {readonly:isInstanceChild(node),referenced,canCopy:!!node&&!root&&!locked&&!referenced&&layered,
+    canDelete:!!node&&!root&&!locked&&!referenced&&layered&&!p.layers?.some(l=>ids.has(l.bone)&&l.locked),
+    reason:referenced?'分支包含引用预设，请从实例设置管理。':root?'预设根节点不能复制或删除。':locked?'分支内有锁定节点，请先解锁。':!layered?'请打开有效的当前格式预设。':''};
+}
+export function assetDesk(api){
+  const {project,state,modal,closeDialog,beginProjectLoad,replaceProject,prepareImages,commit,refresh,fit,toast,fileData,loadImage,animation,stop,creationDialog,recordNew,sceneAction,onNewPreset,onSaveBranch,contextMenu=openContextMenu}=api;
+  const folds=createNodeFoldState();
+  let treeDrag=null;
+  const current=()=>nodeOf(project(),state.selected)||project().bones[0];
+  const selectedIds=()=>[...new Set(api.getSelectedIds?.()||[state.selected])].filter(id=>nodeOf(project(),id));
+  const selectionFor=id=>selectedIds().includes(id)?selectedIds():[id];
+  const parents=(id,except)=>project().bones.filter(b=>!b.instanceOwner&&!except?.has(b.id)).map(b=>option(b.id,b.name,b.id===id)).join('');
+  function show(title,body,action,save){
+    stop();modal(title,body,submit(action));
+    const el=field('ok');field('close').onclick=closeDialog;
+    el.onclick=async()=>{
+      try{el.disabled=true;await save(el);}
+      catch(e){toast(e.message,true);}finally{el.disabled=false;}
+    };
+  }
+  function focusSelection(ids,id=ids[0],stage=state.stage){
+    state.selected=id;state.tree='bones';state.stage=stage;state.tool='select';state.right='properties';state.isolate=false;state.cut=[];
+    const item=project().layers?.find(l=>l.bone===id&&!l.carrier);
+    state.selectedLayer=item?.id||null;
+    if(api.selectNodes)api.selectNodes(ids,{primary:id,refresh:false});else state.selectedIds=ids.slice();
+    folds.reveal(project(),id);
+    refresh();
+    $('treeList').querySelector('.selected')?.scrollIntoView({block:'nearest'});
+    $('timelineTracks').querySelector('.current')?.scrollIntoView({block:'nearest'});
+  }
+  function focus(id,stage=state.stage){focusSelection([id],id,stage);}
+  function tree(q){
+    const p=project(),folded=folds.sync(p),selected=new Set(selectedIds());
+    const list=$('treeList');
+    list.setAttribute('aria-multiselectable','true');
+    list.innerHTML=orderedNodes(p,q,folded).map(({node:b,depth,folder,closed})=>{
+      const kind=b.kind||'bone',id=esc(b.id),root=b===presetRoot(p),typeLabel=nodeClassName(b);
+      return `<div role="treeitem" tabindex="${b.id===state.selected?'0':'-1'}" class="tree-row an-row ${root?'an-preset-root':''} ${selected.has(b.id)?'selected':''} ${b.id===state.selected?'primary-selection':''} ${b.sceneInstance?'sc-instance-row':''} ${b.instanceOwner?'sc-inherited-row':''}" data-bone="${id}" draggable="${!!b.parent&&!b.locked&&!b.instanceOwner&&!b.sceneInstance}" title="${esc(typeLabel)} · ${id} · Ctrl / Shift 多选；拖到节点上改父级" aria-selected="${selected.has(b.id)}" ${folder?`aria-expanded="${!closed}"`:''} style="padding-left:${Math.min(8,depth)*13+5}px">
+      ${folder?`<button class="an-fold ${closed?'closed':''}" data-fold="${id}" aria-label="${closed?'展开':'折叠'}${esc(b.name)}">${icon('chevron-down',13)}</button>`:'<i class="an-space"></i>'}<span class="an-ic an-${kind}">${icon(b.sceneInstance?'link':nodeIcons[kind],15)}</span>
+      <span class="tree-name">${esc(b.name)}${b.preset?'<small class="an-root-type">'+esc(nodeClassName(b))+'</small>':''}</span>
+      <span class="tree-actions"><button class="icon-btn" data-visible="${id}" title="显示或隐藏控制点" aria-label="${b.visible===false?'显示':'隐藏'}${esc(b.name)}的控制点" ${b.instanceOwner?'disabled':''}>${icon(b.visible===false?'eye-off':'eye',13)}</button><button class="icon-btn an-node-menu" data-node-menu="${id}" title="节点操作" aria-label="节点操作 · ${esc(b.name)}" aria-haspopup="menu">${icon(b.instanceOwner?'link':'more',14)}</button></span></div>`;
+    }).join('')||'<div class="empty-state">未找到节点</div>';
+    list.querySelectorAll('[data-fold]').forEach(el=>el.onclick=e=>{
+      e.stopPropagation();folds.toggle(el.dataset.fold);tree(q);
+    });
+    list.querySelectorAll('[data-node-menu]').forEach(el=>el.onclick=e=>{e.stopPropagation();const r=el.getBoundingClientRect();context(el.dataset.nodeMenu,{x:r.right,y:r.bottom});});
+    bindTreeDrag(list);
+  }
+  function clearDropTarget(list){
+    list.querySelectorAll('[data-bone]').forEach(row=>{
+      row.classList.toggle('is-drop-parent',false);row.classList.toggle('is-drop-invalid',false);row.classList.toggle('is-node-dragging',false);
+      if(row.dataset.dragTitle!==undefined){row.title=row.dataset.dragTitle;delete row.dataset.dragTitle;}
+    });
+  }
+  function bindTreeDrag(list){
+    list.querySelectorAll('[data-bone]').forEach(row=>{
+      row.ondragstart=e=>{
+        if(e.target.closest?.('button')){e.preventDefault();return;}
+        const ids=selectionFor(row.dataset.bone),reason=branchEditError(project(),ids,'reparent');
+        if(reason){e.preventDefault();toast(reason,true);return;}
+        stop();
+        if(api.selectNodes)api.selectNodes(ids,{primary:row.dataset.bone,refresh:false});else state.selected=row.dataset.bone;
+        treeDrag={ids,project:project(),revision:state.revision};
+        e.dataTransfer.effectAllowed='copyMove';e.dataTransfer.setData('application/x-atelier-node-ids',JSON.stringify(ids));
+        list.querySelectorAll('[data-bone]').forEach(item=>item.classList.toggle('is-node-dragging',ids.includes(item.dataset.bone)));
+      };
+      row.ondragover=e=>{
+        if(!treeDrag||treeDrag.project!==project()||treeDrag.revision!==state.revision)return;
+        e.preventDefault();e.stopPropagation();clearDropTarget(list);
+        const reason=reparentNodeError(project(),treeDrag.ids,row.dataset.bone);
+        e.dataTransfer.dropEffect=reason?'none':'move';
+        row.classList.toggle(reason?'is-drop-invalid':'is-drop-parent',true);
+        row.dataset.dragTitle=row.title||'';row.title=reason||'释放以成为「'+nodeOf(project(),row.dataset.bone).name+'」的子节点';
+      };
+      row.ondragleave=e=>{if(!row.contains?.(e.relatedTarget))clearDropTarget(list);};
+      row.ondrop=e=>{
+        if(!treeDrag)return;
+        e.preventDefault();e.stopPropagation();const active=treeDrag;treeDrag=null;clearDropTarget(list);
+        state.suppressTreeClickUntil=Date.now()+250;
+        if(active.project!==project()||active.revision!==state.revision)return toast('工程已改变，请重新拖动。',true);
+        const parent=row.dataset.bone,reason=reparentNodeError(project(),active.ids,parent);
+        if(reason)return toast(reason,true);
+        const roots=selectedBranchRoots(project(),active.ids);
+        if(roots.every(id=>nodeOf(project(),id).parent===parent))return;
+        if(commit('移动节点到新父级',doc=>reparentNodes(doc,active.ids,parent))){
+          folds.reveal(project(),roots[0]);focusSelection(active.ids,roots[0]);
+          toast('已调整父级 · 节点位置保持，动画会继承新父级');
+        }
+      };
+      row.ondragend=()=>{treeDrag=null;state.suppressTreeClickUntil=Date.now()+250;clearDropTarget(list);};
+    });
+  }
+  function routeScene(action,id){closeDialog();if(sceneAction)sceneAction(action,id);else toast('请从右侧实例属性进入源预设。');}
+  function duplicate(id){
+    duplicateSelected(selectionFor(id));
+  }
+  function removeDialog(id){
+    removeSelected(selectionFor(id));
+  }
+  function duplicateSelected(ids=selectedIds()){
+    const reason=branchEditError(project(),ids,'copy');if(reason)return toast(reason,true);
+    let next;if(commit('复制所选节点分支',doc=>{next=duplicateBranches(doc,ids);})){closeDialog();focusSelection(next,next[0]);}
+  }
+  function removeSelected(ids=selectedIds()){
+    const p=project(),reason=branchEditError(p,ids,'delete');if(reason)return toast(reason,true);
+    const roots=selectedBranchRoots(p,ids),used=new Set(roots.flatMap(id=>[...subtree(p,id)])),layers=p.layers.filter(layer=>used.has(layer.bone)&&!layer.carrier);
+    show(roots.length===1?'删除分支':'删除所选分支',`<p>将删除 ${roots.length} 个分支中的 ${used.size} 个节点、${layers.length} 个图层及其动画轨道。可以一次撤销恢复。</p><p class="help-text">${roots.map(id=>esc(nodeOf(p,id).name)).join('、')}</p>`,'删除分支',()=>{
+      if(project()!==p)throw Error('工程已改变，请重新选择要删除的节点。');
+      let parent;if(commit('删除所选节点分支',doc=>{parent=deleteBranches(doc,ids);})){closeDialog();focus(parent,state.stage);}
+    });
+  }
+  function setSelectedLocked(locked,ids=selectedIds()){
+    if(!ids.length)return;
+    if(commit(locked?'锁定所选节点':'解锁所选节点',doc=>setNodesLocked(doc,ids,locked)))toast((locked?'已锁定 ':'已解锁 ')+ids.length+' 个节点');
+  }
+  function actions(id){
+    const p=project(),b=nodeOf(p,id);if(!b)return;
+    stop();focus(id,state.stage);
+    const access=nodeBranchActions(p,id),source=isInstanceChild(b),instance=isSceneInstance(b);
+    const item=(key,label,ic,disabled=false)=>`<button class="an-action ${key==='remove'?'danger':''}" id="an-action-${key}" ${disabled?'disabled':''}>${icon(ic,17)}<span>${label}</span>${icon('chevron-right',13)}</button>`;
+    modal('节点操作 · '+b.name,`<div class="an-action-menu"><p class="an-action-caption">${source?'引用子节点只读。修改源预设后，应用到实例即可更新。':instance?'引用实例的变换可在当前预设调整；内部节点由源预设管理。':`${esc(nodeNames[b.kind||'bone'])} · ${esc(b.id)}`}</p>
+      ${source?item('source','编辑源预设','link')+item('owner','选择实例根节点','folder'):
+        item('settings',instance?'实例设置':'节点设置','settings')+(instance?item('source','编辑源预设','link'):'')+item('add',instance?'添加本地子节点':'添加子节点','plus')+
+        item('visible',b.visible===false?'显示控制点':'隐藏控制点',b.visible===false?'eye':'eye-off')+
+        item('lock',b.locked?'解锁节点':'锁定节点',b.locked?'unlock':'lock')+
+        (instance?'':`<div class="an-action-separator"></div>${item('copy','复制分支','copy',!access.canCopy)}${item('remove','删除分支','trash',!access.canDelete)}${access.reason?`<p class="an-action-caption">${access.reason}</p>`:''}`)}
+      </div>`);
+    const bind=(key,fn)=>{const el=field('action-'+key);if(el)el.onclick=fn;};
+    bind('source',()=>routeScene('source',id));bind('owner',()=>{closeDialog();focus(b.instanceOwner);});
+    bind('settings',()=>instance?routeScene('settings',id):details());
+    bind('add',()=>nodeDialog());bind('copy',()=>duplicate(id));bind('remove',()=>removeDialog(id));
+    for(const key of ['visible','lock'])bind(key,()=>{
+      if(commit(key==='visible'?'切换控制点可见性':'切换节点锁定',doc=>{
+        const node=assertEditableNode(doc,id);if(!node)throw Error('节点已不存在。');
+        if(key==='visible')node.visible=node.visible===false;else node.locked=!node.locked;
+      }))closeDialog();
+    });
+  }
+  function context(id,position,extra=[]){
+    const b=nodeOf(project(),id);if(!b)return;
+    const ids=selectionFor(id);stop();focusSelection(ids,id,state.stage);
+    $('treeList').querySelector('.selected')?.focus({preventScroll:true});
+    if(ids.length>1){
+      const readonly=ids.some(key=>isInstanceChild(nodeOf(project(),key))),copyReason=branchEditError(project(),ids,'copy'),deleteReason=branchEditError(project(),ids,'delete');
+      const items=[
+        {label:'主选节点属性',shortcut:'F2',action:details},
+        ...(onSaveBranch?[{label:'保存分支为预设…',disabled:readonly||selectedBranchRoots(project(),ids).length!==1,reason:'请选择一棵完整的本地分支。',action:()=>onSaveBranch(selectedBranchRoots(project(),ids)[0])}]:[]),
+        {separator:true},
+        {label:'锁定所选节点',disabled:readonly,reason:readonly?'引用子节点需进入源预设编辑。':'',action:()=>setSelectedLocked(true,ids)},
+        {label:'解锁所选节点',disabled:readonly,reason:readonly?'引用子节点需进入源预设编辑。':'',action:()=>setSelectedLocked(false,ids)},
+        {separator:true},
+        {label:'复制选中分支',shortcut:'Ctrl D',disabled:!!copyReason,reason:copyReason,action:()=>duplicateSelected(ids)},
+        {label:'删除选中分支…',shortcut:'Delete',danger:true,disabled:!!deleteReason,reason:deleteReason,action:()=>removeSelected(ids)}
+      ];
+      if(extra.length)items.push({separator:true},...extra);
+      return contextMenu({...position,label:'已选 '+ids.length+' 个节点 · '+selectedBranchRoots(project(),ids).length+' 个分支',items});
+    }
+    const access=nodeBranchActions(project(),id),source=isInstanceChild(b),instance=isSceneInstance(b),layered=project().renderMode==='layers';
+    const items=source?[
+      {label:'编辑源预设',action:()=>routeScene('source',id)},
+      {label:'选择实例根节点',action:()=>focus(b.instanceOwner,state.stage)}
+    ]:[
+      {label:instance?'实例设置':'节点属性 / 重命名',shortcut:'F2',action:()=>instance?routeScene('settings',id):details()},
+      ...(instance?[{label:'编辑源预设',action:()=>routeScene('source',id)}]:[]),
+      {label:'添加子节点…',action:()=>nodeDialog()},
+      ...(onSaveBranch?[{label:'保存分支为预设…',action:()=>onSaveBranch(id)}]:[]),
+      {separator:true},
+      {label:b.visible===false?'显示控制点':'隐藏控制点',action:()=>commit('切换控制点可见性',doc=>{const n=assertEditableNode(doc,id);n.visible=n.visible===false;})},
+      {label:b.locked?'解锁节点':'锁定节点',action:()=>commit('切换节点锁定',doc=>{const n=assertEditableNode(doc,id);n.locked=!n.locked;})},
+      {separator:true},
+      {label:'复制分支',shortcut:'Ctrl D',disabled:!access.canCopy,reason:access.reason,action:()=>duplicate(id)},
+      {label:'删除分支…',shortcut:'Delete',danger:true,disabled:!access.canDelete,reason:access.reason,action:()=>removeDialog(id)}
+    ];
+    if(extra.length)items.push({separator:true},...extra);
+    return contextMenu({...position,label:(nodeNames[b.kind||'bone']||'节点')+' · '+b.name,items});
+  }
+  function details(){
+    const b=current(),kind=b.kind||'bone',p=project(),fixed=!b.parent||b.locked;
+    if(!isPresetProject(p))return toast('请打开有效的当前格式预设。',true);
+    const root=b===presetRoot(p);
+    if(isInstanceChild(b)||isSceneInstance(b))return routeScene(isInstanceChild(b)?'source':'settings',b.id);
+    const used=subtree(p,b.id),ls=(p.layers||[]).filter(l=>used.has(l.bone)&&!l.carrier);
+    const access=nodeBranchActions(p,b.id);
+    show(root?'预设根设置':'节点设置',`<div class="an-edit"><div class="an-hint">${nodeClassName(b)}　·　${esc(b.id)}　·　${ls.length} 个图片附件</div>
+      ${textField('label','显示名称',b.name,'maxlength="72"')}
+      ${root?pick('purpose','预设用途',Object.entries(assetNames).map(([k,t])=>option(k,t,k===typeOf(p))).join(''))+'<p class="help-text">根节点用途决定导出类型。内部可自由组合图片、骨骼、蒙皮、动画与粒子，不会因添加某类节点而改变用途。</p>':''}
+      ${fixed?'':pick('parent','父节点',parents(b.parent,used))}
+      ${isSpatialNode(b)?'<div class="property-grid">'+num('x','轴心 X',b.x)+num('y','轴心 Y',b.y)+'</div>':''}
+      <p class="help-text">${kind==='node'?'Node 只组织父子层级，不包含二维变换。需要位置或动画时，在其下添加 Node2D。':kind==='bone'?'坐标基于绑定画布。修改父级或轴心会影响这个节点下的所有动作，绑定原图位置保持不变。':'坐标基于预设画布。这里调整节点轴心，图片在初始姿势中的位置保持不变；修改父级或轴心会影响连续二维子节点的动作。'}</p>
+      <div class="an-buttons">${btn('add','添加子节点')}${access.canCopy?btn('dup','复制分支','copy'):''}${access.canDelete?btn('del','删除分支','trash'):''}</div></div>`,'保存设置',()=>{
+      if(b.locked)throw Error('请先解锁节点。');
+      const x=isSpatialNode(b)?number('x'):undefined,y=isSpatialNode(b)?number('y'):undefined,name=value('label').trim(),parent=field('parent')?.value;
+      if(!name||isSpatialNode(b)&&![x,y].every(Number.isFinite))throw Error('请输入名称和有效坐标。');
+      if(commit('编辑节点',doc=>{
+        const v=assertEditableNode(doc,b.id);v.name=name;if(isSpatialNode(v)){v.tipX+=x-v.x;v.tipY+=y-v.y;v.x=x;v.y=y;}
+        if(root)setPresetType(doc,value('purpose'));
+        if(parent&&parent!==v.parent)reparentNodes(doc,[v.id],parent);
+      })){closeDialog();focus(b.id,state.stage);}
+    });
+    if(field('add'))field('add').onclick=()=>nodeDialog();
+    if(access.canCopy)field('dup').onclick=()=>duplicate(b.id);
+    if(access.canDelete)field('del').onclick=()=>removeDialog(b.id);
+  }
+  function nodeDialog(defaultKind='node'){
+    const p=project();if(!isPresetProject(p))return toast('请打开有效的当前格式预设。',true);
+    const b=current(),stage=state.stage,initial=nodeTypeCatalog.some(t=>t.kind===defaultKind)?defaultKind:'node';
+    const parentOptions=p.bones.map(n=>`<option value="${esc(n.id)}" ${n.id===b.id?'selected':''} ${n.instanceOwner?'disabled':''}>${esc(n.name)}${n.instanceOwner?' · 引用内容（只读）':''}</option>`).join('');
+    show('添加节点',`<div id="an-nodeEditor" class="an-node-creator">
+      <p class="an-create-intro">Node 组织层级；Node2D 提供二维变换。图片、骨骼、挂点、粒子和光带继承 Node2D。</p>
+      <div class="an-node-layout"><div class="an-node-browser">
+        <label class="an-node-search">${icon('search',16)}<input id="an-typeSearch" type="search" placeholder="搜索节点，如图片、Bone2D…" aria-label="搜索节点类型" autocomplete="off"></label>
+        <div id="an-typeList" class="an-type-list" role="listbox" aria-label="节点类型"></div>
+        <p class="an-node-keyhint">↑ ↓ 选择类型 · Enter 创建</p>
+      </div><div class="an-node-config">
+        <input id="an-kind" type="hidden" value="${initial}">
+        <div class="an-type-heading"><span id="an-typeIcon" class="an-type-icon"></span><div><h3 id="an-typeName"></h3><span id="an-typeClass"></span></div></div>
+        <p id="an-desc" class="an-type-description"></p>
+        ${pick('parent','父节点',parentOptions)}
+        <div id="an-unavailable" class="an-node-unavailable" role="status" hidden><p id="an-unavailableText"></p></div>
+        <div id="an-choose" hidden><label class="field"><span>贴图 <small>可选，创建后也能指定</small></span><input type="file" accept="image/png,image/jpeg,image/webp" id="an-files" multiple></label><p id="an-filesHint" class="help-text">不选文件会创建空图片节点；导入多张图片会分别创建节点。</p></div>
+        <div id="an-other">${textField('label','节点名称','','maxlength="64" placeholder="默认使用节点类型"')}</div>
+        <div id="an-position" class="property-grid">${num('x','节点位置 X',b.x??p.canvas.width/2)}${num('y','节点位置 Y',b.y??p.canvas.height/2)}</div>
+        <details class="an-node-advanced"><summary>高级设置</summary>${textField('id','节点 ID','','maxlength="60" placeholder="自动生成，游戏端可通过此 ID 访问"')}<p class="help-text">ID 是节点在工程中的稳定标识；导入文件时根据每张图片自动生成。</p></details>
+      </div></div></div>`,'创建节点',async el=>{
+      if(project()!==p)throw Error('工程已改变，请重新打开添加节点窗口。');
+      const kind=value('kind'),parent=value('parent'),x=number('x'),y=number('y'),support=nodeCreationSupport(p,kind,parent);
+      if(!support.allowed)throw Error(support.reason);
+      if(kind!=='node'&&![x,y].every(Number.isFinite))throw Error('请填写有效的节点位置。');
+      const name=value('label'),key=value('id').trim();
+      if(kind==='sprite'){
+        const files=[...(field('files').files||[])];
+        if(files.length){await addImages(files,parent,x,y,el);return;}
+        const next=structuredClone(p),context=api.captureContext();
+        const id=addEmptyImageNode(next,parent,name,key,x,y,transparent()).id;
+        if(await recordNew(next,context,el,'添加图片节点')){focus(id,stage);toast('已添加空图片节点 · 可在检查器指定贴图');}
+        return;
+      }
+      let id;
+      if(commit('添加'+nodeNames[kind],next=>{
+        id=addNode(next,kind,parent,name,key,x,y).id;
+        if(kind==='emitter'||kind==='trail'){
+          const a=next.animations.find(a=>a.id===animation().id);
+          if(a)(a.effects??={})[id]=[{start:state.time>=a.duration?0:state.time,end:a.duration}];
+        }
+      })){closeDialog();focus(id,stage);}
+    });
+    field('nodeEditor').closest?.('.modal')?.classList.add('an-node-dialog');
+    let visibleTypes=[];
+    const sync=()=>{
+      const kind=value('kind'),type=nodeTypeCatalog.find(t=>t.kind===kind),support=nodeCreationSupport(p,kind,value('parent'));
+      field('typeName').textContent=type.name;field('typeClass').textContent=type.className;
+      field('typeClass').title=type.extends?'继承 '+type.extends:'基础节点';
+      field('typeIcon').innerHTML=icon(nodeIcons[kind],25);field('typeIcon').className='an-type-icon an-'+kind;
+      field('desc').textContent=type.description;
+      field('choose').hidden=kind!=='sprite';
+      field('position').hidden=kind==='node';field('x').disabled=kind==='node';field('y').disabled=kind==='node';
+      const imported=kind==='sprite'&&(field('files').files?.length||0)>0;
+      field('other').hidden=imported;field('id').disabled=imported;
+      field('unavailable').hidden=support.allowed;field('unavailableText').textContent=support.reason;
+      field('ok').disabled=!support.allowed;field('ok').textContent=imported?'导入图片节点':'创建 '+type.className;
+      field('typeList').querySelectorAll('[data-node-kind]').forEach(el=>{
+        const active=el.dataset.nodeKind===kind;el.classList.toggle('selected',active);el.setAttribute('aria-selected',String(active));el.tabIndex=active?0:-1;
+      });
+    };
+    const choose=kind=>{field('kind').value=kind;sync();};
+    const renderTypes=()=>{
+      visibleTypes=findNodeTypes(value('typeSearch'));
+      field('typeList').innerHTML=visibleTypes.map(type=>{
+        return `<button type="button" id="an-type-${type.kind}" class="an-node-type" role="option" data-node-kind="${type.kind}" aria-selected="false" tabindex="-1" style="padding-left:${type.parentKind===null?8:type.parentKind==='node'?20:32}px"><span class="an-ic an-${type.kind}">${icon(nodeIcons[type.kind],19)}</span><span><strong>${type.name}</strong><small>${type.className}${type.extends?' · 继承 '+type.extends:''}</small><em>${type.summary}</em></span></button>`;
+      }).join('')||'<div class="an-node-empty">没有匹配的节点<br><small>试试「图片」「骨骼」或 Node2D</small></div>';
+      if(visibleTypes.length&&!visibleTypes.some(t=>t.kind===value('kind')))field('kind').value=visibleTypes[0].kind;
+      field('typeList').querySelectorAll('[data-node-kind]').forEach(el=>{
+        el.onclick=()=>choose(el.dataset.nodeKind);
+        el.onkeydown=e=>{
+          if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+            e.preventDefault();const i=visibleTypes.findIndex(t=>t.kind===el.dataset.nodeKind),next=visibleTypes[(i+(e.key==='ArrowDown'?1:-1)+visibleTypes.length)%visibleTypes.length];
+            choose(next.kind);field('type-'+next.kind)?.focus();
+          }else if(e.key==='Enter'){e.preventDefault();if(!field('ok').disabled)field('ok').click();}
+        };
+      });
+      sync();
+    };
+    field('kind').onchange=sync;
+    field('typeSearch').oninput=renderTypes;
+    field('typeSearch').onkeydown=e=>{
+      if(e.key==='ArrowDown'&&visibleTypes.length){e.preventDefault();choose(visibleTypes[0].kind);field('type-'+visibleTypes[0].kind)?.focus();}
+      else if(e.key==='Enter'&&visibleTypes.length){e.preventDefault();if(!field('ok').disabled)field('ok').click();}
+    };
+    field('parent').onchange=()=>{const n=nodeOf(p,value('parent'));if(n){field('x').value=n.x??p.canvas.width/2;field('y').value=n.y??p.canvas.height/2;}sync();};
+    field('files').onchange=()=>{const count=field('files').files?.length||0;field('filesHint').textContent=count?'已选择 '+count+' 张图片；分别使用文件名创建节点。':'不选文件会创建空图片节点；导入多张图片会分别创建节点。';sync();};
+    renderTypes();field('typeSearch').focus();
+  }
+  async function addImages(files,parent,x,y,el){
+    const support=nodeCreationSupport(project(),'sprite',parent);if(!support.allowed)throw Error(support.reason);
+    const next=structuredClone(project()),context=api.captureContext(),stage=state.stage;
+    if(!files.length||files.length>40)throw Error('请选择 1 到 40 张图片。');
+    const sources=await Promise.all(files.map(async f=>{
+      const src=await fileData(f),im=await loadImage(src);
+      return {src,width:im.naturalWidth,height:im.naturalHeight,name:f.name.replace(/\.[^.]+$/,'')};
+    }));
+    let id;
+    for(const img of sources)id=addImageNode(next,parent,img,x,y).id;
+    if(!next.layers.some(l=>l.visible!==false&&!sources.some(img=>next.textures[l.texture]?.src===img.src)))next.asset={...sources[0]};
+    if(await recordNew(next,context,el,'导入图片节点'))focus(id,stage);
+  }
+  async function swap(task,host){
+    const op={...beginProjectLoad(),host},next=await task;
+    if(!host.isConnected)return;
+    const opened=await replaceProject(next,'打开'+assetNames[typeOf(next)]+'预设',op);
+    if(opened===false||!host.isConnected)return;
+    closeDialog();focus(next.selectedBone||presetRoot(next).id);
+    fit();
+  }
+  function hub(){
+    if(onNewPreset)return emptyDialog();
+    stop();
+    const cards=[['character','角色','瑟琳 · 分层与蒙皮'],['effect','特效','流火 · 刀光与星屑'],['scene','场景','月蚀礼拜堂 · 环境循环']];
+    modal('新建预设',`<p class="an-intro">所有作品都是可复用的预设。根节点定义用途，内部自由组合图片、骨骼、蒙皮、动作、粒子与特效。场景也使用同一套编辑方式。</p>
+      <div class="an-starts"><button id="an-char" class="an-start primary">${icon('image',22)}<span><strong>从图片开始</strong><small>创建图片节点，再按需要拆分与制作动作</small></span>${icon('arrow-right',18)}</button><button id="an-empty" class="an-start">${icon('plus',22)}<span><strong>空白预设</strong><small>选择根节点用途，自由添加内容</small></span>${icon('arrow-right',18)}</button><button id="an-load" class="an-start">${icon('folder',22)}<span><strong>打开预设</strong><small>继续编辑已保存的预设工程</small></span>${icon('arrow-right',18)}</button></div>
+      <div class="an-examples-title"><h3>先看看示例</h3><p>演示素材会作为独立工程打开，可随时回到你的工程。</p></div>
+      <div class="an-cards">${cards.map(([k,title,sub])=>`<button class="an-card" data-demo="${k}"><canvas width="560" height="338" aria-label="${title}示例预览"></canvas><div><strong>${title}示例</strong><small>${sub}</small></div></button>`).join('')}</div>
+      <div class="an-links">${btn('dust','更多示例：星仪分层','sparkles')}<span>示例用于熟悉工具，正式作品可从自己的图片开始。</span></div>`);
+    const host=$('dialogRoot').querySelector('.modal');host.classList.add('an-hub');
+    const tasks={scene:night,effect:async()=>slashDemo(),character:async()=>withSwordFx(await loadLayeredDemo())};
+    for(const card of host.querySelectorAll('[data-demo]')){
+      const key=card.dataset.demo;let job;
+      const ready=()=>job||(job=tasks[key]().catch(error=>{job=null;throw error;}));
+      card.onclick=async()=>{
+        card.disabled=true;
+        try{await swap(ready(),host);if(key==='effect'){state.time=.52;refresh();}}catch(error){toast(error.message,true);}
+        finally{card.disabled=false;}
+      };
+      ready().then(async d=>{
+        if(!host.isConnected)return;
+        const res=await prepareImages(d);if(!host.isConnected)return;
+        const c=card.querySelector('canvas'),g=c.getContext('2d'),w=d.canvas.width,h=d.canvas.height;
+        const z=key==='scene'?Math.max(c.width/w,c.height/h):c.height/h*(key==='character'?1.58:1.04);
+        g.translate(c.width/2,key==='character'?6:c.height/2);g.scale(z,z);g.translate(-w/2,key==='character'?0:-h/2);
+        const time=key==='effect'?.52:.15;
+        renderCharacter(g,d,samplePose(d,d.animations[0].id,time),res.image,{textureImages:res.textures,appearanceImages:res.appearances,animationId:d.animations[0].id,time});
+      }).catch(e=>{if(card.isConnected)card.querySelector('small').textContent='预览加载失败，点按重试';});
+    }
+    field('char').onclick=creationDialog;
+    field('empty').onclick=emptyDialog;
+    field('dust').onclick=async()=>{try{await swap(sealEffect(),host);}catch(e){toast(e.message,true);}};
+    field('load').onclick=()=>{closeDialog();$('projectInput').click();};
+  }
+  function emptyDialog(){
+    stop();
+    if(onNewPreset)return onNewPreset({type:'generic',rootKind:'node'});
+    show('新建预设',`<div class="an-edit">${textField('name','预设名称','','placeholder="未命名预设"')}<div class="property-grid">${num('width','宽度 px',1024)}${num('height','高度 px',1024)}</div><p class="help-text">从一个 Node 根节点开始，按需要添加 Node2D、图片、骨骼和特效。用途可稍后在预设设置中修改。</p></div>`,'创建预设',el=>swap(newAsset('generic',value('name'),number('width'),number('height'),transparent()),el));
+  }
+  function effectDialog(standalone=false){
+    const p=project(),root=p.bones.find(b=>!b.parent),a=animation(),now=state.time>=a.duration?0:state.time;
+    let custom;
+    const x=p.canvas.width/2,y=p.canvas.height/2;
+    show(standalone?'制作浮光特效':'插入特效副本',`<div class="an-edit">
+      ${standalone?'':pick('preset','来源预设',option('dust','浮光 · 微尘')+option('seal','星仪 · 流金')+option('file','从预设工程导入'))}
+      <div id="an-open" hidden><input type="file" accept=".json" id="an-fxFile"></div>
+      <div id="an-embers" class="property-grid">${num('count','光点数量 1 – 32',10)+num('duration','上浮周期 s',3)+textField('color','颜色','#ffa453','type="color"')+num('seed','随机种子',51)}</div>
+      ${standalone?'':`<div id="an-clipHost" hidden>${pick('fxClip','来源动作','')}</div>
+      ${pick('parent','附着节点',parents(root.id))}
+      <div class="property-grid">${num('x','节点位置 X',x)+num('y','节点位置 Y',y)+num('time','开始时间 s',now)+num('scale','缩放 %',Math.round(Math.min(p.canvas.width,p.canvas.height)*.09))}</div>
+      <label class="an-tick"><input id="an-repeat" type="checkbox" checked> 重复到当前片段结束</label>`}
+      <p class="help-text">${standalone?'光点会生成独立的图片节点和关键帧，可以继续编辑。':'只插入「'+esc(a.name)+'」并复制当前外观。各节点可独立编辑，源文件的后续修改不会同步。'}</p>
+    </div>`,standalone?'新建特效':'插入当前动作',async el=>{
+      const preset=standalone?'dust':value('preset');
+      const fx=preset==='dust'?emberEffect({count:number('count'),duration:number('duration'),color:value('color'),seed:number('seed')}):preset==='seal'?sealEffect():custom;
+      if(!fx)throw Error('请选择预设工程文件。');
+      if(standalone)return swap(fx,el);
+      const next=structuredClone(p),context=api.captureContext(),at=number('time');
+      if(!Number.isFinite(at))throw Error('请填写特效开始时间。');
+      const id=insertEffect(next,fx,{parent:value('parent'),clipId:a.id,sourceClip:value('fxClip'),at,x:number('x'),y:number('y'),scale:number('scale')/100,repeat:field('repeat').checked});
+      if(await recordNew(next,context,el,'插入特效副本')){state.time=at;focus(id);toast('已生成独立分组与动画轨道');}
+    });
+    if(standalone)return;
+    const clipSelect=fx=>{
+      field('clipHost').hidden=!fx;
+      field('fxClip').innerHTML=fx?.animations.map(a=>option(a.id,a.name)).join('')||'';
+    };
+    field('preset').onchange=()=>{
+      const k=value('preset');field('embers').hidden=k!=='dust';field('open').hidden=k!=='file';
+      clipSelect(k==='seal'?sealEffect():k==='file'?custom:null);
+    };
+    field('fxFile').onchange=async e=>{
+      const f=e.target.files[0];custom=null;clipSelect(null);if(!f)return;
+      try{const candidate=await importProjectFile(f);if(!e.target.isConnected||e.target.files[0]!==f)return;
+        if(!isPresetProject(candidate))throw Error('请选择有效的预设工程。');
+        custom=candidate;if(value('preset')==='file')clipSelect(custom);
+      }catch(err){toast(err.message,true);}
+    };
+    field('fxClip').onchange=()=>{const src=value('preset')==='seal'?sealEffect():custom;field('repeat').checked=!!src?.animations.find(a=>a.id===value('fxClip'))?.loop;};
+    field('parent').onchange=()=>{const b=nodeOf(p,value('parent'));field('x').value=b.x;field('y').value=b.y;};
+  }
+  return {hub,tree,details,focus,nodeDialog,addImages,effectDialog,context,duplicate,remove:removeDialog,duplicateSelected,removeSelected,setSelectedLocked,reveal:id=>folds.reveal(project(),id)};
+}

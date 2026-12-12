@@ -1,0 +1,388 @@
+{
+  "version": "0.13.0",
+  "passed": true,
+  "provenance": {
+    "kind": "Actual browser downloads, preserved byte for byte",
+    "editableFile": "atelier-preset-v13.atelier.json",
+    "zipFile": "atelier-preset-godot-v13.zip",
+    "browser": "The operator created an empty generic preset in the real editor, changed root purpose to effect, added one emitter, authored root X offsets 0 / 120 / 0 at 0 / 1 / 2 seconds, previewed 0.5 seconds at offset 60, and downloaded the files. The final package was downloaded again after runtime and documentation changes.",
+    "initialDownloadPaths": [
+      "/workspace/shared/atelier-preset-v13.atelier.json",
+      "/workspace/shared/atelier-preset-godot-v13.zip"
+    ]
+  },
+  "inputHashes": {
+    "editableSha256": "267e939a3c2a9472601d4c6ef27c9a40c08527a6ba9500859e8abe50c13bed9f",
+    "zipSha256": "45f559d07c700ffa7ffed6d22e0f8ad17c4fd61a4191440a648b6ee4c02f4d41"
+  },
+  "model": {
+    "name": "通用预设 · 根节点测试",
+    "presetType": "effect",
+    "canvas": {
+      "width": 1024,
+      "height": 1024
+    },
+    "nodes": 2,
+    "layers": 0,
+    "textures": 0,
+    "clips": [
+      {
+        "id": "idle",
+        "name": "循环",
+        "duration": 2,
+        "loop": true,
+        "tracks": {
+          "root": [
+            {
+              "time": 0,
+              "rotation": 0,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            },
+            {
+              "time": 1,
+              "rotation": 0,
+              "x": 120,
+              "y": 0,
+              "easing": "smooth"
+            },
+            {
+              "time": 2,
+              "rotation": 0,
+              "x": 0,
+              "y": 0,
+              "easing": "smooth"
+            }
+          ]
+        },
+        "events": [],
+        "effects": {
+          "emitter": [
+            {
+              "start": 0,
+              "end": 2
+            }
+          ]
+        }
+      }
+    ],
+    "samples": [
+      {
+        "clip": "idle",
+        "time": 0,
+        "normalizedTime": 0,
+        "rootAnchor": {
+          "id": "root",
+          "x": 512,
+          "y": 512,
+          "tipX": 512,
+          "tipY": 583.6800000000001,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ]
+        },
+        "particles": 1,
+        "ribbons": 0
+      },
+      {
+        "clip": "idle",
+        "time": 0.25,
+        "normalizedTime": 0.25,
+        "rootAnchor": {
+          "id": "root",
+          "x": 530.75,
+          "y": 512,
+          "tipX": 530.75,
+          "tipY": 583.6800000000001,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            18.75,
+            0
+          ]
+        },
+        "particles": 8,
+        "ribbons": 0
+      },
+      {
+        "clip": "idle",
+        "time": 0.5,
+        "normalizedTime": 0.5,
+        "rootAnchor": {
+          "id": "root",
+          "x": 572,
+          "y": 512,
+          "tipX": 572,
+          "tipY": 583.6800000000001,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            60,
+            0
+          ]
+        },
+        "particles": 16,
+        "ribbons": 0
+      },
+      {
+        "clip": "idle",
+        "time": 1,
+        "normalizedTime": 1,
+        "rootAnchor": {
+          "id": "root",
+          "x": 632,
+          "y": 512,
+          "tipX": 632,
+          "tipY": 583.6800000000001,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            120,
+            0
+          ]
+        },
+        "particles": 31,
+        "ribbons": 0
+      },
+      {
+        "clip": "idle",
+        "time": 1.5,
+        "normalizedTime": 1.5,
+        "rootAnchor": {
+          "id": "root",
+          "x": 572,
+          "y": 512,
+          "tipX": 572,
+          "tipY": 583.6800000000001,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            60,
+            0
+          ]
+        },
+        "particles": 36,
+        "ribbons": 0
+      },
+      {
+        "clip": "idle",
+        "time": 1.999999,
+        "normalizedTime": 1.999999,
+        "rootAnchor": {
+          "id": "root",
+          "x": 512.00000000036,
+          "y": 512,
+          "tipX": 512.00000000036,
+          "tipY": 583.6800000000001,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            3.6004621506435797e-10,
+            0
+          ]
+        },
+        "particles": 36,
+        "ribbons": 0
+      },
+      {
+        "clip": "idle",
+        "time": 2,
+        "normalizedTime": 0,
+        "rootAnchor": {
+          "id": "root",
+          "x": 512,
+          "y": 512,
+          "tipX": 512,
+          "tipY": 583.6800000000001,
+          "rotation": 90,
+          "matrix": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ]
+        },
+        "particles": 1,
+        "ribbons": 0
+      }
+    ],
+    "hasSourceAssetField": true,
+    "browserAuthoredRootKeys": [
+      {
+        "time": 0,
+        "x": 0
+      },
+      {
+        "time": 1,
+        "x": 120
+      },
+      {
+        "time": 2,
+        "x": 0
+      }
+    ],
+    "halfSecondRootOffset": {
+      "x": 60,
+      "y": 0
+    }
+  },
+  "editableReimport": {
+    "passed": true,
+    "animationsPreserved": true,
+    "layersPreserved": true,
+    "editorPlacementsPreserved": true
+  },
+  "zip": {
+    "files": 9,
+    "crcVerified": true,
+    "matchesEditableRuntime": true,
+    "members": [
+      {
+        "name": "project.godot",
+        "bytes": 543,
+        "sha256": "066617217139b3112c5740750ef5c83f212db21995cfb21cfe8b11e51abb4907"
+      },
+      {
+        "name": "demo_scene.tscn",
+        "bytes": 1876,
+        "sha256": "20ab763dcec87417e6afb9e704c89afdd7286d38bae49bf451e0bc911f2403fe"
+      },
+      {
+        "name": "demo.gd",
+        "bytes": 3182,
+        "sha256": "2747ba07a8c01f9824dd6874a407855ad3f24d22e04c7c7d3ef470196906af8f"
+      },
+      {
+        "name": "motion_player.gd",
+        "bytes": 61759,
+        "sha256": "bfd3d74cfe53b7f3ed71648396d29cc28110e05d7ff2d5a983ea13d53dc6beda"
+      },
+      {
+        "name": "demo.gd.uid",
+        "bytes": 19,
+        "sha256": "10cc11bf3e4c278887b7174d19f70428fc3faed9398ab718000b9a1b912550ed"
+      },
+      {
+        "name": "motion_player.gd.uid",
+        "bytes": 20,
+        "sha256": "9da4cebf3fc6e79ae5acf0e7e6ec6a9078c636f2df5670b6dbe4ace41359114a"
+      },
+      {
+        "name": "README.md",
+        "bytes": 3008,
+        "sha256": "b155a50e03a85d9c595446ed43d49f6d2fb7438c7c48da37e8bbfbda568aa136"
+      },
+      {
+        "name": "GODOT_RUNTIME.md",
+        "bytes": 27597,
+        "sha256": "e7341429840309a874760430a9ea130d6745962a77f3dd8f44baadabd22b512e"
+      },
+      {
+        "name": "asset.motion.json",
+        "bytes": 1415,
+        "sha256": "4bc579e2f78d9c007f6f9440aa537cb5586294df60345946d6ef17ebd6fe7886"
+      }
+    ]
+  },
+  "portableResources": {
+    "textureCount": 0,
+    "externalTextureDependencies": 0,
+    "textures": {}
+  },
+  "runtime": {
+    "matchesDistribution": true,
+    "files": [
+      {
+        "name": "project.godot",
+        "bytes": 543,
+        "sha256": "066617217139b3112c5740750ef5c83f212db21995cfb21cfe8b11e51abb4907"
+      },
+      {
+        "name": "demo_scene.tscn",
+        "bytes": 1876,
+        "sha256": "20ab763dcec87417e6afb9e704c89afdd7286d38bae49bf451e0bc911f2403fe"
+      },
+      {
+        "name": "demo.gd",
+        "bytes": 3182,
+        "sha256": "2747ba07a8c01f9824dd6874a407855ad3f24d22e04c7c7d3ef470196906af8f"
+      },
+      {
+        "name": "motion_player.gd",
+        "bytes": 61759,
+        "sha256": "bfd3d74cfe53b7f3ed71648396d29cc28110e05d7ff2d5a983ea13d53dc6beda"
+      },
+      {
+        "name": "demo.gd.uid",
+        "bytes": 19,
+        "sha256": "10cc11bf3e4c278887b7174d19f70428fc3faed9398ab718000b9a1b912550ed"
+      },
+      {
+        "name": "motion_player.gd.uid",
+        "bytes": 20,
+        "sha256": "9da4cebf3fc6e79ae5acf0e7e6ec6a9078c636f2df5670b6dbe4ace41359114a"
+      },
+      {
+        "name": "README.md",
+        "bytes": 3008,
+        "sha256": "b155a50e03a85d9c595446ed43d49f6d2fb7438c7c48da37e8bbfbda568aa136"
+      },
+      {
+        "name": "GODOT_RUNTIME.md",
+        "bytes": 27597,
+        "sha256": "e7341429840309a874760430a9ea130d6745962a77f3dd8f44baadabd22b512e"
+      }
+    ]
+  },
+  "native": {
+    "executed": true,
+    "version": "4.7.2.stable.official.ed1daf0bf",
+    "anchor_checks": 14,
+    "appearance_count": 1,
+    "checks": 184,
+    "external_movement": true,
+    "failures": [],
+    "max_particle_error_px": 0,
+    "max_vertex_error_px": 0,
+    "particle_checks": 129,
+    "passed": true,
+    "pause_resume": true,
+    "preset_type": "effect",
+    "ribbon_point_checks": 0,
+    "samples": 7,
+    "vertex_checks": 0,
+    "reused": true,
+    "reason": "The final actual browser download has byte-identical asset.motion.json and byte-identical executable runtime files to the already tested archive. Only documentation files changed. Native tests were not rerun.",
+    "runtimeJsonSha256": "4bc579e2f78d9c007f6f9440aa537cb5586294df60345946d6ef17ebd6fe7886",
+    "playerSha256": "bfd3d74cfe53b7f3ed71648396d29cc28110e05d7ff2d5a983ea13d53dc6beda"
+  },
+  "limits": [
+    "The supplied bytes are checked against the current contract without migration.",
+    "The probe checks native data, transforms and procedural geometry; it does not compare GPU pixels or assess art/animation quality.",
+    "Only the animations and contents actually present in these files are tested. No physical rope/chain solver or gameplay control is claimed."
+  ]
+}

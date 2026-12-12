@@ -1,0 +1,35 @@
+{
+  "version": "0.8.0",
+  "date": "2026-12-10",
+  "javascript": {
+    "syntax_modules": 34,
+    "tests": 247,
+    "passed": 247,
+    "failed": 0
+  },
+  "godot": {
+    "version": "4.7.2",
+    "native_checks": 237
+  },
+  "browser_scene": {
+    "nodes": 37,
+    "layers": 11,
+    "clips": 2,
+    "resources": 1,
+    "instances": 2,
+    "source_revision": 2,
+    "source_width": 80,
+    "copy_x": 450,
+    "reload_navigation": true,
+    "undo_apply": true,
+    "undo_localize": true,
+    "readonly_children": true,
+    "console_errors": 0
+  },
+  "limitations": [
+    "No PackedScene reference export",
+    "No pixel equivalence test",
+    "No mobile performance test",
+    "No real external model acceptance test"
+  ]
+}

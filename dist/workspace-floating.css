@@ -1,0 +1,37 @@
+/* In-page tool windows. All positions are local to the editor work area. */
+.ws-float-layer{position:absolute;inset:0;z-index:30;pointer-events:none}
+.ws-floating-window{position:absolute;display:flex;flex-direction:column;min-width:0;min-height:0;box-sizing:border-box;background:var(--panel,#202328);color:var(--text,#d7dce2);border:1px solid var(--line,#454b53);border-radius:2px;box-shadow:none;pointer-events:auto}
+.ws-floating-window[hidden]{display:none!important}
+.ws-floating-window.is-front{border-color:var(--selection-border,#758b9d)}
+.ws-floating-titlebar{display:flex;align-items:center;flex:none;height:28px;min-height:28px;box-sizing:border-box;padding:0 3px 0 5px;background:var(--panel,#202328);border-bottom:1px solid var(--line,#454b53);user-select:none}
+.ws-floating-window.is-front .ws-floating-titlebar{background:var(--selection,#354553)}
+.ws-floating-title{display:flex;align-items:center;gap:7px;flex:1;min-width:0;height:100%;padding:0 4px;border:0;border-radius:0;background:transparent;color:var(--text,#d7dce2);font:12px var(--font,sans-serif);text-align:left;cursor:grab;touch-action:none}
+.ws-floating-title>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ws-floating-title .icon{flex:none;color:var(--muted,#9ba6b2)}
+.ws-floating-title:focus-visible{outline:1px solid var(--selection-border,#758b9d);outline-offset:-2px}
+.ws-floating-actions{display:flex;align-items:center;gap:1px;flex:none}
+.ws-floating-actions .ws-panel-button{width:23px;height:22px;min-height:22px;min-width:0;padding:0;border:0;border-radius:1px;color:var(--text,#d7dce2);background:transparent}
+.ws-floating-actions .ws-panel-button:hover{background:var(--line,#454b53);color:var(--text,#d7dce2)}
+.ws-floating-actions .ws-panel-button:focus-visible{outline:1px solid var(--selection-border,#758b9d);outline-offset:-2px}
+.ws-floating-window>.ws-panelhost{flex:1;min-height:0;min-width:0;overflow:hidden;border-radius:0 0 1px 1px}
+#app.ws-docked .ws-floating-window .ws-panel{position:relative;inset:auto;width:100%;height:100%;max-width:none;max-height:none;flex:1;border:0;border-radius:0;box-shadow:none;background:var(--panel,#202328)}
+.ws-floating-window.is-maximized{border-radius:0}
+.ws-floating-window.is-maximized>.ws-float-grip{display:none}
+.ws-float-grip{position:absolute;z-index:5;touch-action:none;user-select:none;outline:none}
+.ws-float-grip-n,.ws-float-grip-s{left:8px;right:8px;height:7px;cursor:ns-resize}
+.ws-float-grip-n{top:-4px}.ws-float-grip-s{bottom:-4px}
+.ws-float-grip-e,.ws-float-grip-w{top:8px;bottom:8px;width:7px;cursor:ew-resize}
+.ws-float-grip-e{right:-4px}.ws-float-grip-w{left:-4px}
+.ws-float-grip-ne,.ws-float-grip-nw,.ws-float-grip-se,.ws-float-grip-sw{width:11px;height:11px}
+.ws-float-grip-ne{right:-4px;top:-4px;cursor:nesw-resize}.ws-float-grip-sw{left:-4px;bottom:-4px;cursor:nesw-resize}
+.ws-float-grip-nw{left:-4px;top:-4px;cursor:nwse-resize}.ws-float-grip-se{right:-4px;bottom:-4px;cursor:nwse-resize}
+.ws-float-grip-se:after{content:"";position:absolute;inset:3px;border-right:1px solid var(--muted,#9ba6b2);border-bottom:1px solid var(--muted,#9ba6b2)}
+.ws-float-grip-se:focus-visible{outline:1px solid var(--selection-border,#758b9d);outline-offset:0}
+#app[data-float-resizing] *{user-select:none}
+#app[data-float-resizing=n] *,#app[data-float-resizing=s] *{cursor:ns-resize!important}
+#app[data-float-resizing=e] *,#app[data-float-resizing=w] *{cursor:ew-resize!important}
+#app[data-float-resizing=ne] *,#app[data-float-resizing=sw] *{cursor:nesw-resize!important}
+#app[data-float-resizing=nw] *,#app[data-float-resizing=se] *{cursor:nwse-resize!important}
+.ws-dock-preview.is-floating{border:1px dashed var(--selection-border,#758b9d);background:color-mix(in srgb,var(--selection,#354553) 35%,transparent);border-radius:2px}
+#app.ws-focused .ws-float-layer{display:none}
+@media(max-width:760px){.ws-floating-title{font-size:12px}.ws-floating-actions .ws-panel-button{width:24px}}

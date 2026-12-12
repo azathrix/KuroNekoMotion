@@ -1,0 +1,1377 @@
+class_name AtelierMotionPlayer
+extends Node2D
+## Playback-only runtime for canonical Atelier Motion version 2 presets.
+## The web editor owns authoring; this node only loads, samples, and renders.
+
+signal preset_loaded(preset_name: String)
+signal animation_event(event_name: String, animation_name: String, time_seconds: float)
+signal animation_finished(animation_name: String)
+signal runtime_error(message: String)
+
+@export_file("*.json") var preset_path: String = ""
+@export var autoplay_animation: String = "idle"
+@export_range(0.0, 4.0, 0.05) var playback_speed: float = 1.0
+
+var _document: Dictionary = {}
+var _bones: Dictionary = {}
+var _bone_order: Array[String] = []
+var _world_transforms: Dictionary = {}
+var _world_opacities: Dictionary = {}
+var _animations: Array = []
+var _active_animation: Dictionary = {}
+var _tracks: Dictionary = {}
+var _appearances: Dictionary = {}
+var _appearance_name: String = "normal"
+var _root_id: String = ""
+var _preset_appearances: Dictionary = {}
+var _positions := PackedVector2Array()
+var _canvas_size := Vector2.ONE
+var _playhead: float = 0.0
+var _playing: bool = false
+var _state_revision: int = 0
+var _layers: Array = []
+var _atlas_textures: Dictionary = {}
+var _layer_nodes: Dictionary = {}
+var _layer_corners: Dictionary = {}
+var _layer_vertices: Dictionary = {}
+var _effect_frame: Dictionary = {}
+var _effect_nodes: Dictionary = {}
+var _effect_cache: Dictionary = {}
+var _effect_glow: Texture2D
+var _effect_particle_work: int = 0
+
+
+
+func _ready() -> void:
+	if not preset_path.is_empty():
+		var error: Error = load_asset(preset_path)
+		if error == OK and not autoplay_animation.is_empty():
+			play_animation(autoplay_animation)
+
+
+func _process(delta: float) -> void:
+	if _playing:
+		_advance(delta * maxf(playback_speed, 0.0))
+
+
+func get_preset_type(preset_root_id: String = "") -> String:
+	## Omit the ID for the main preset; nested preset roots expose the same contract.
+	var node: Dictionary = _bones.get(_root_id if preset_root_id.is_empty() else preset_root_id, {})
+	return str(node.get("preset", {}).get("type", ""))
+
+
+func get_preset_roots() -> Array[Dictionary]:
+	## Main and nested preset roots, with stable exported IDs for game-side calls.
+	var roots: Array[Dictionary] = []
+	for id: String in _bone_order:
+		var node: Dictionary = _bones[id]
+		if node.has("preset"):
+			roots.append({"id":id, "type":str(node["preset"]["type"]), "name":str(node.get("name", id))})
+	return roots
+
+
+func _appearance_palette(preset_root_id: String) -> Dictionary:
+	if preset_root_id.is_empty() or preset_root_id == _root_id:
+		return _appearances
+	return _bones.get(preset_root_id, {}).get("preset", {}).get("appearances", {})
+
+
+func has_anchor(id: String) -> bool:
+	## Named anchor nodes and existing bone/sprite pivots are valid attachment points.
+	return _bones.has(id)
+
+
+func get_anchor_names() -> PackedStringArray:
+	## Returns the author-defined anchor IDs, in parent-first order.
+	var names := PackedStringArray()
+	for id: String in _bone_order:
+		if _bones[id].get("kind", "bone") == "anchor":
+			names.append(id)
+	return names
+
+
+func get_anchor(id: String) -> Vector2:
+	## Current pivot in this player's local canvas. For scene space use to_global(...).
+	if not has_anchor(id):
+		return Vector2.ZERO
+	var node: Dictionary = _bones[id]
+	var delta: Transform2D = _world_transforms[id]
+	return delta * Vector2(float(node["x"]), float(node["y"]))
+
+
+func get_layer_opacities() -> Dictionary:
+	## Blended alpha before visibility and the game scene's external CanvasItem modulate.
+	var values: Dictionary = {}
+	for id: String in _layer_nodes:
+		var node: Polygon2D = _layer_nodes[id]
+		values[id] = node.self_modulate.a
+	return values
+
+
+func get_effect_frame() -> Dictionary:
+	## Deterministic authored particles and trails in asset-local canvas coordinates.
+	## A deep copy prevents gameplay code from mutating the loaded asset or renderer.
+	if _effect_frame.is_empty():
+		return {"time":get_current_time(), "particles":[], "ribbons":[], "bounds":null, "truncated":false}
+	return _effect_frame.duplicate(true)
+
+
+func load_asset(path: String) -> Error:
+	## Loads one canonical preset. Relative image paths are relative to this file.
+	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return _fail("Cannot open asset: %s" % path, FileAccess.get_open_error())
+	var parser := JSON.new()
+	var parse_error: Error = parser.parse(file.get_as_text())
+	if parse_error != OK:
+		return _fail("JSON line %d: %s" % [parser.get_error_line(), parser.get_error_message()], parse_error)
+	if not parser.data is Dictionary:
+		return _fail("Asset root must be an object.", ERR_INVALID_DATA)
+	var candidate: Dictionary = parser.data
+	var validation_error: String = _validate_document(candidate)
+	if not validation_error.is_empty():
+		return _fail(validation_error, ERR_INVALID_DATA)
+	var atlas_textures: Dictionary = {}
+	var loaded_sources: Dictionary = {}
+	for texture_id: String in candidate["textures"]:
+		var source: String = str(candidate["textures"][texture_id]["src"])
+		var atlas: Texture2D = loaded_sources.get(source)
+		if atlas == null:
+			atlas = _read_texture(source, path.get_base_dir())
+			if atlas == null:
+				return ERR_CANT_OPEN
+			loaded_sources[source] = atlas
+		atlas_textures[texture_id] = atlas
+
+	# Commit only after the complete preset and every texture were successfully read.
+	_state_revision += 1
+	_document = candidate
+	_atlas_textures = atlas_textures
+	_clear_layer_nodes()
+	_clear_effect_nodes()
+	_bones.clear()
+	_root_id = ""
+	_preset_appearances.clear()
+	_bone_order.clear()
+	_world_transforms.clear()
+	_world_opacities.clear()
+	for bone: Dictionary in _document["bones"]:
+		_bones[str(bone["id"])] = bone
+		if bone.get("parent", null) == null or str(bone.get("parent", "")).is_empty():
+			_root_id = str(bone["id"])
+		elif bone.has("preset"):
+			_preset_appearances[str(bone["id"])] = str(bone["preset"]["appearance"])
+	for bone_id: String in _bones:
+		_append_bone_in_parent_order(bone_id)
+	var canvas: Dictionary = _document["canvas"]
+	_canvas_size = Vector2(float(canvas["width"]), float(canvas["height"]))
+	_positions.clear()
+	_animations = _document.get("animations", []).duplicate(true)
+	for animation: Dictionary in _animations:
+		var animation_tracks: Dictionary = animation.get("tracks", {})
+		for bone_id: String in animation_tracks:
+			var keys: Array = animation_tracks[bone_id]
+			keys.sort_custom(_key_before)
+		var events: Array = animation.get("events", [])
+		events.sort_custom(_key_before)
+	_appearances = _document.get("appearances", {})
+	_appearance_name = "normal"
+	if _appearances.has(str(_document.get("appearance", "normal"))):
+		_appearance_name = str(_document.get("appearance", "normal"))
+	_active_animation = {}
+	_tracks = {}
+	_playhead = 0.0
+	_playing = false
+	_create_layer_nodes()
+	_create_effect_nodes()
+	_apply_layer_textures(_appearance_name)
+	_apply_pose()
+	preset_loaded.emit(str(_document.get("name", path.get_file())))
+	return OK
+
+
+func play_animation(animation_name: String) -> Error:
+	## Accepts either an animation ID or its display name. Starts at time zero.
+	for animation: Dictionary in _animations:
+		if str(animation.get("id", "")) == animation_name or str(animation.get("name", "")) == animation_name:
+			_state_revision += 1
+			_active_animation = animation
+			_tracks = animation.get("tracks", {})
+			_playhead = 0.0
+			_playing = true
+			_apply_pose()
+			_emit_start_events()
+			return OK
+	return _fail("Unknown animation: %s" % animation_name, ERR_DOES_NOT_EXIST)
+
+
+func set_appearance(appearance_name: String, preset_root_id: String = "") -> Error:
+	## A nested root owns independent skin state. Every change preserves the clock.
+	var id: String = _root_id if preset_root_id.is_empty() else preset_root_id
+	if get_preset_type(id).is_empty():
+		return _fail("Unknown preset root: %s" % id, ERR_DOES_NOT_EXIST)
+	if not _appearance_palette(id).has(appearance_name):
+		return _fail("Unknown appearance %s for preset %s." % [appearance_name, id], ERR_DOES_NOT_EXIST)
+	var error: Error = _apply_layer_textures(appearance_name, id)
+	if error == OK:
+		if id == _root_id:
+			_appearance_name = appearance_name
+		else:
+			_preset_appearances[id] = appearance_name
+	return error
+
+
+func seek_time(time_seconds: float) -> void:
+	## Scrubbing never emits gameplay events. It does not change play/pause state.
+	if not is_finite(time_seconds):
+		return
+	_state_revision += 1
+	if _active_animation.is_empty():
+		_playhead = 0.0
+	else:
+		var duration: float = float(_active_animation["duration"])
+		_playhead = fposmod(time_seconds, duration) if bool(_active_animation.get("loop", false)) else clampf(time_seconds, 0.0, duration)
+	_apply_pose()
+
+
+func pause() -> void:
+	_state_revision += 1
+	_playing = false
+
+
+func play() -> void:
+	## Resumes the current animation, or starts the first one if none is selected.
+	if _active_animation.is_empty():
+		if not _animations.is_empty():
+			play_animation(str(_animations[0].get("id", _animations[0].get("name", ""))))
+		return
+	_state_revision += 1
+	_playing = true
+	if not bool(_active_animation.get("loop", false)) and _playhead >= float(_active_animation["duration"]):
+		_playhead = 0.0
+		_apply_pose()
+		_emit_start_events()
+
+
+func is_playing() -> bool:
+	return _playing
+
+
+func get_animation_names() -> PackedStringArray:
+	var names := PackedStringArray()
+	for animation: Dictionary in _animations:
+		names.append(str(animation.get("name", animation.get("id", ""))))
+	return names
+
+
+func list_appearances(preset_root_id: String = "") -> PackedStringArray:
+	return PackedStringArray(_appearance_palette(preset_root_id).keys())
+
+
+func get_current_appearance(preset_root_id: String = "") -> String:
+	if preset_root_id.is_empty() or preset_root_id == _root_id:
+		return _appearance_name
+	return str(_preset_appearances.get(preset_root_id, ""))
+
+
+func get_current_time() -> float:
+	if _active_animation.is_empty():
+		return 0.0
+	var duration: float = float(_active_animation["duration"])
+	return fposmod(_playhead, duration) if bool(_active_animation.get("loop", false)) else clampf(_playhead, 0.0, duration)
+
+
+func get_canvas_size() -> Vector2:
+	return _canvas_size
+
+
+func get_vertex_positions() -> PackedVector2Array:
+	## Read-only snapshot, useful for integration checks.
+	return _positions.duplicate()
+
+
+func get_render_mode() -> String:
+	return "layers"
+
+
+func get_layer_corners() -> Dictionary:
+	## Read-only, global character-space quad corners keyed by layer ID.
+	return _layer_corners.duplicate(true)
+
+
+func get_layer_vertices() -> Dictionary:
+	## Character-space vertices by layer. Skins use row-major order, quads TL, TR, BR, BL.
+	return _layer_vertices.duplicate(true)
+
+
+func get_layer_texture_ids() -> Dictionary:
+	var selected: Dictionary = {}
+	for layer: Dictionary in _layers:
+		selected[str(layer["id"])] = _layer_texture_id(layer, _appearance_name)
+	return selected
+
+
+func _advance(delta: float) -> void:
+	if _active_animation.is_empty() or delta <= 0.0:
+		return
+	var previous_time: float = _playhead
+	var revision: int = _state_revision
+	var duration: float = float(_active_animation["duration"])
+	var looping: bool = bool(_active_animation.get("loop", false))
+	_playhead += delta
+	if not looping:
+		_playhead = minf(_playhead, duration)
+	_apply_pose()
+	_emit_crossed_events(previous_time, _playhead, duration, looping)
+	# Gameplay handlers may change animation, seek, or pause in an event callback.
+	if revision != _state_revision:
+		return
+	if not looping and _playhead >= duration:
+		_playing = false
+		animation_finished.emit(str(_active_animation.get("name", _active_animation.get("id", ""))))
+
+
+func _apply_pose() -> void:
+	if _document.is_empty():
+		return
+	var duration: float = float(_active_animation.get("duration", 1.0))
+	var looping: bool = bool(_active_animation.get("loop", false))
+	for bone_id: String in _bone_order:
+		var bone: Dictionary = _bones[bone_id]
+		var keys: Array = _tracks.get(bone_id, [])
+		var pose: NodeSample = _sample_node(keys, _playhead, duration, looping)
+		var bind_position := Vector2(float(bone["x"]), float(bone["y"]))
+		var node_scale: Vector2 = pose.scale
+		# Local S first, then R around the authored pivot. Keep the composed matrix
+		# intact, including shear from non-uniformly scaled parents.
+		var local_delta := Transform2D(deg_to_rad(pose.rotation), node_scale, 0.0, bind_position + pose.offset) * Transform2D(0.0, -bind_position)
+		var parent_id: String = str(bone.get("parent", "")) if bone.get("parent", null) != null else ""
+		var parent_transform: Transform2D = _world_transforms.get(parent_id, Transform2D.IDENTITY)
+		_world_transforms[bone_id] = parent_transform * local_delta
+		_world_opacities[bone_id] = float(_world_opacities.get(parent_id, 1.0)) * pose.opacity
+	_apply_layer_pose()
+	_apply_effect_pose()
+
+
+class NodeSample:
+	var offset := Vector2.ZERO
+	var rotation: float = 0.0
+	var scale := Vector2.ONE
+	var opacity: float = 1.0
+
+	func _init(key: Dictionary = {}) -> void:
+		offset = Vector2(float(key.get("x", 0.0)), float(key.get("y", 0.0)))
+		rotation = float(key.get("rotation", 0.0))
+		scale = Vector2(float(key.get("sx", 1.0)), float(key.get("sy", 1.0)))
+		opacity = float(key.get("opacity", 1.0))
+
+
+func _sample_track(keys: Array, time_seconds: float, duration: float, looping: bool) -> Vector3:
+	# Legacy callers expect the original three motion channels.
+	var result := _sample_node(keys, time_seconds, duration, looping)
+	return Vector3(result.offset.x, result.offset.y, result.rotation)
+
+
+func _sample_node(keys: Array, time_seconds: float, duration: float, looping: bool) -> NodeSample:
+	if keys.is_empty():
+		return NodeSample.new()
+	if keys.size() == 1:
+		return NodeSample.new(keys[0])
+	var time: float = fposmod(time_seconds, duration) if looping else clampf(time_seconds, 0.0, duration)
+	var first: Dictionary = keys[0]
+	var last: Dictionary = keys[keys.size() - 1]
+	var first_time: float = float(first["time"])
+	var last_time: float = float(last["time"])
+	if time < first_time:
+		if looping:
+			return _interpolate(last, first, time, last_time - duration, first_time)
+		return NodeSample.new(first)
+	if time >= last_time:
+		if looping and time > last_time:
+			return _interpolate(last, first, time, last_time, first_time + duration)
+		return NodeSample.new(last)
+	# Search the sorted track once for all channels, including dense baked clips.
+	var lo := 0
+	var hi: int = keys.size() - 1
+	while hi - lo > 1:
+		var mid: int = (lo + hi) >> 1
+		if float(keys[mid]["time"]) <= time:
+			lo = mid
+		else:
+			hi = mid
+	return _interpolate(keys[lo], keys[hi], time, float(keys[lo]["time"]), float(keys[hi]["time"]))
+
+
+func _interpolate(left: Dictionary, right: Dictionary, time: float, start: float, end: float) -> NodeSample:
+	var amount: float = clampf((time - start) / (end - start), 0.0, 1.0) if end - start > 0.00000001 else 0.0
+	if left.get("easing", "linear") == "smooth":
+		amount = amount * amount * (3.0 - 2.0 * amount)
+	var result := NodeSample.new(left)
+	var target := NodeSample.new(right)
+	result.offset = result.offset.lerp(target.offset, amount)
+	result.scale = result.scale.lerp(target.scale, amount)
+	result.opacity = lerpf(result.opacity, target.opacity, amount)
+	var rotation_delta: float = fposmod(target.rotation - result.rotation + 180.0, 360.0) - 180.0
+	result.rotation += rotation_delta * amount
+	return result
+
+
+func _emit_start_events() -> void:
+	var animation_name: String = str(_active_animation.get("name", _active_animation.get("id", "")))
+	var revision: int = _state_revision
+	for event: Dictionary in _active_animation.get("events", []):
+		if float(event["time"]) == 0.0:
+			animation_event.emit(str(event["name"]), animation_name, 0.0)
+			if revision != _state_revision:
+				return
+
+
+func _emit_crossed_events(from_time: float, to_time: float, duration: float, looping: bool) -> void:
+	# Count boundaries with the same predicate at each end. A frame's upper
+	# bound becomes the next frame's lower bound, including across loops.
+	var occurrences: Array = []
+	for event: Dictionary in _active_animation.get("events", []):
+		var event_time: float = float(event["time"])
+		if looping:
+			var first: int = maxi(0, floori((from_time - event_time) / duration) + 1)
+			var last: int = floori((to_time - event_time) / duration)
+			for cycle in range(first, last + 1):
+				occurrences.append({"time": event_time + cycle * duration, "event": event})
+		elif event_time > from_time and event_time <= to_time:
+			occurrences.append({"time": event_time, "event": event})
+	occurrences.sort_custom(_key_before)
+	var animation_name: String = str(_active_animation.get("name", _active_animation.get("id", "")))
+	var revision: int = _state_revision
+	for occurrence: Dictionary in occurrences:
+		var event: Dictionary = occurrence["event"]
+		animation_event.emit(str(event["name"]), animation_name, float(event["time"]))
+		if revision != _state_revision:
+			return
+
+
+func _clear_layer_nodes() -> void:
+	for node: Polygon2D in _layer_nodes.values():
+		remove_child(node)
+		node.queue_free()
+	_layer_nodes.clear()
+	_layer_corners.clear()
+	_layer_vertices.clear()
+	_layers.clear()
+
+
+func _create_layer_nodes() -> void:
+	for index: int in range(_document["layers"].size()):
+		var layer: Dictionary = _document["layers"][index].duplicate(true)
+		layer["_source_order"] = index
+		_layers.append(layer)
+	_layers.sort_custom(_layer_before)
+	for index: int in range(_layers.size()):
+		var layer: Dictionary = _layers[index]
+		var size := Vector2(float(layer["width"]), float(layer["height"]))
+		var node := Polygon2D.new()
+		node.name = "Layer_%03d" % index
+		node.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		var half_size: Vector2 = size * 0.5
+		var center := Vector2(float(layer["x"]), float(layer["y"])) + half_size
+		layer["_static_transform"] = Transform2D(0.0, center) * Transform2D(deg_to_rad(float(layer.get("rotation", 0.0))), Vector2.ZERO) * Transform2D(0.0, -half_size)
+		if layer.has("skin"):
+			_create_layer_skin(layer, node, size)
+		else:
+			node.polygon = PackedVector2Array([Vector2.ZERO, Vector2(size.x, 0), size, Vector2(0, size.y)])
+		node.visible = bool(layer.get("visible", true)) and float(layer.get("opacity", 1.0)) > 0.0
+		node.self_modulate = Color(1.0, 1.0, 1.0, clampf(float(layer.get("opacity", 1.0)), 0.0, 1.0))
+		add_child(node)
+		_layer_nodes[str(layer["id"])] = node
+
+
+func _create_layer_skin(layer: Dictionary, node: Polygon2D, size: Vector2) -> void:
+	# Bind coordinates and topology stay constant when the appearance changes.
+	var skin: Dictionary = layer["skin"]
+	var cols := int(skin["cols"])
+	var rows := int(skin["rows"])
+	var stride: int = cols + 1
+	var grid := PackedVector2Array()
+	var bind := PackedVector2Array()
+	var triangles: Array = []
+	var placement: Transform2D = layer["_static_transform"]
+	for row: int in range(rows + 1):
+		for col: int in range(cols + 1):
+			var uv := Vector2(float(col) / cols, float(row) / rows)
+			grid.append(uv)
+			bind.append(placement * (uv * size))
+			if row < rows and col < cols:
+				var tl: int = row * stride + col
+				var br: int = tl + stride + 1
+				triangles.append(PackedInt32Array([tl, tl + 1, br]))
+				triangles.append(PackedInt32Array([tl, br, tl + stride]))
+	layer["_grid"] = grid
+	layer["_bind"] = bind
+	node.polygon = bind
+	node.polygons = triangles
+
+
+func _layer_before(left: Dictionary, right: Dictionary) -> bool:
+	var left_z: float = float(left.get("z", 0.0))
+	var right_z: float = float(right.get("z", 0.0))
+	return int(left["_source_order"]) < int(right["_source_order"]) if left_z == right_z else left_z < right_z
+
+
+func _layer_texture_id(layer: Dictionary, proposed_appearance: String, proposed_root_id: String = "") -> String:
+	var owner: String = str(layer.get("appearanceRoot", _root_id))
+	var target: String = _root_id if proposed_root_id.is_empty() else proposed_root_id
+	var appearance_name: String = proposed_appearance if owner == target else get_current_appearance(owner)
+	var overrides: Dictionary = layer.get("textureOverrides", {})
+	if overrides.has(appearance_name) and not str(overrides[appearance_name]).is_empty():
+		return str(overrides[appearance_name])
+	var appearance: Dictionary = _appearance_palette(owner).get(appearance_name, {})
+	var global_texture: Variant = appearance.get("texture", null)
+	if bool(layer.get("appearanceLinked", true)) and global_texture is String and not global_texture.is_empty():
+		return global_texture
+	return str(layer.get("texture", "normal"))
+
+
+func _apply_layer_textures(appearance_name: String, preset_root_id: String = "") -> Error:
+	var selected: Dictionary = {}
+	for layer: Dictionary in _layers:
+		var texture_id: String = _layer_texture_id(layer, appearance_name, preset_root_id)
+		if not _atlas_textures.has(texture_id):
+			return _fail("Layer %s refers to missing texture %s." % [layer["id"], texture_id], ERR_INVALID_DATA)
+		selected[str(layer["id"])] = texture_id
+	for layer: Dictionary in _layers:
+		var texture_id: String = selected[str(layer["id"])]
+		var texture: Texture2D = _atlas_textures[texture_id]
+		var descriptor: Dictionary = _document["textures"][texture_id]
+		var ratio := Vector2(float(texture.get_width()) / float(descriptor["width"]), float(texture.get_height()) / float(descriptor["height"]))
+		var rect: Dictionary = layer["rect"]
+		var start := Vector2(float(rect["x"]), float(rect["y"])) * ratio
+		var size := Vector2(float(rect["width"]), float(rect["height"])) * ratio
+		var node: Polygon2D = _layer_nodes[str(layer["id"])]
+		node.texture = texture
+		if layer.has("skin"):
+			var uv := PackedVector2Array()
+			for point: Vector2 in layer["_grid"]:
+				uv.append(start + size * point)
+			node.uv = uv
+		else:
+			node.uv = PackedVector2Array([start, start + Vector2(size.x, 0), start + size, start + Vector2(0, size.y)])
+	return OK
+
+
+func _apply_layer_pose() -> void:
+	_positions.clear()
+	for layer: Dictionary in _layers:
+		var layer_id: String = layer["id"]
+		var node: Polygon2D = _layer_nodes[layer_id]
+		var alpha: float = float(layer.get("opacity", 1.0)) * float(_world_opacities[layer["bone"]])
+		node.self_modulate.a = alpha
+		node.visible = bool(layer.get("visible", true)) and alpha > 0.0
+		var corners := PackedVector2Array()
+		if layer.has("skin"):
+			# Skin points are already in character space. Leave the node transform at identity.
+			var skin: Dictionary = layer["skin"]
+			var vertices: PackedVector2Array = _deform_layer(layer["_bind"], skin["weights"])
+			node.polygon = vertices
+			_layer_vertices[layer_id] = vertices
+			var cols := int(skin["cols"])
+			var last: int = vertices.size() - 1
+			corners = PackedVector2Array([vertices[0], vertices[cols], vertices[last], vertices[last - cols]])
+		else:
+			var bone_transform: Transform2D = _world_transforms[layer["bone"]]
+			var placement: Transform2D = bone_transform * layer["_static_transform"]
+			node.transform = placement
+			corners = placement * node.polygon
+			_layer_vertices[layer_id] = corners
+		_layer_corners[layer_id] = corners
+		_positions.append_array(corners)
+
+
+func _deform_layer(bind: PackedVector2Array, weights: Array) -> PackedVector2Array:
+	var vertices := PackedVector2Array()
+	vertices.resize(bind.size())
+	for i: int in range(bind.size()):
+		var point: Vector2 = bind[i]
+		var deformed := Vector2.ZERO
+		for influence: Dictionary in weights[i]:
+			var delta: Transform2D = _world_transforms[influence["bone"]]
+			deformed += (delta * point) * float(influence["weight"])
+		vertices[i] = deformed
+	return vertices
+
+
+func _read_texture(source: String, base_directory: String) -> Texture2D:
+	var image := Image.new()
+	var error: Error = OK
+	if source.begins_with("data:"):
+		var separator: int = source.find(",")
+		if separator < 0 or not source.left(separator).ends_with(";base64"):
+			_fail("Only base64 PNG, JPEG, and WebP image data URLs are supported.", ERR_INVALID_DATA)
+			return null
+		var header: String = source.left(separator).to_lower()
+		var bytes: PackedByteArray = Marshalls.base64_to_raw(source.substr(separator + 1))
+		if header.begins_with("data:image/png;"):
+			error = image.load_png_from_buffer(bytes)
+		elif header.begins_with("data:image/webp;"):
+			error = image.load_webp_from_buffer(bytes)
+		elif header.begins_with("data:image/jpeg;") or header.begins_with("data:image/jpg;"):
+			error = image.load_jpg_from_buffer(bytes)
+		else:
+			_fail("Unsupported image data URL type. Export as PNG, JPEG, or WebP.", ERR_FILE_UNRECOGNIZED)
+			return null
+	else:
+		var image_path: String = source
+		if not source.is_absolute_path() and not source.begins_with("res://") and not source.begins_with("user://"):
+			image_path = base_directory.path_join(source)
+		# Imported res:// images can be remapped in a packaged game.
+		if image_path.begins_with("res://") and ResourceLoader.exists(image_path, "Texture2D"):
+			var imported_texture: Resource = ResourceLoader.load(image_path, "Texture2D")
+			if imported_texture is Texture2D:
+				return imported_texture
+		error = image.load(image_path)
+	if error != OK or image.is_empty():
+		_fail("Could not decode the asset image (error %d)." % error, ERR_FILE_CORRUPT)
+		return null
+	return ImageTexture.create_from_image(image)
+
+
+func _append_bone_in_parent_order(bone_id: String) -> void:
+	if _bone_order.has(bone_id):
+		return
+	var bone: Dictionary = _bones[bone_id]
+	var parent: Variant = bone.get("parent", null)
+	if parent != null and str(parent) != "":
+		_append_bone_in_parent_order(str(parent))
+	_bone_order.append(bone_id)
+
+
+func _validate_document(data: Dictionary) -> String:
+	if data.get("format", "") != "atelier-motion-runtime" or data.get("version", 0) != 2 or data.get("renderMode", "") != "layers":
+		return "Expected a canonical Atelier Motion version 2 preset (layers). Legacy mesh packages are not supported."
+	if data.has("assetType"):
+		return "Preset purpose belongs to root.preset.type; assetType is not supported."
+	if not data.get("canvas", null) is Dictionary:
+		return "Preset must contain a canvas object."
+	for dimension: String in ["width", "height"]:
+		if not _finite_number(data["canvas"].get(dimension)) or float(data["canvas"][dimension]) <= 0.0:
+			return "Canvas dimensions must be positive numbers."
+	if not data.get("bones", null) is Array:
+		return "Preset must contain a bones array."
+	var ids: Dictionary = {}
+	var roots: Array = []
+	for bone: Variant in data["bones"]:
+		if not bone is Dictionary or not bone.get("id", null) is String or bone["id"].is_empty():
+			return "Every bone needs a nonempty string ID."
+		if not bone.get("kind", "") in ["bone", "sprite", "group", "anchor", "emitter", "trail"]:
+			return "Node %s has an invalid kind." % bone["id"]
+		if bone.has("preset"):
+			var declaration: Variant = bone["preset"]
+			if bone.get("kind") != "group" or not declaration is Dictionary or not declaration.get("type", "") in ["character", "effect", "scene", "generic"]:
+				return "A preset declaration requires a group and one of the four valid purposes."
+		if ids.has(bone["id"]):
+			return "Duplicate bone ID: %s" % bone["id"]
+		if not _finite_number(bone.get("x")) or not _finite_number(bone.get("y")):
+			return "Bone %s needs finite bind coordinates." % bone["id"]
+		ids[bone["id"]] = bone
+		if bone.get("parent", null) == null or str(bone.get("parent", "")).is_empty():
+			roots.append(bone)
+	if roots.size() != 1 or roots[0].get("kind") != "group":
+		return "A preset requires exactly one group root."
+	var preset: Variant = roots[0].get("preset", null)
+	if not preset is Dictionary or not preset.get("type", "") in ["character", "effect", "scene", "generic"]:
+		return "The root must declare preset.type as character, effect, scene, or generic. Old documents are not migrated."
+	var mesh: Variant = data.get("mesh", {})
+	if mesh is Dictionary and (not mesh.get("vertices", []).is_empty() or not mesh.get("triangles", []).is_empty()):
+		return "Whole-image meshes are not supported. Skin weights belong to image layers."
+	for bone_id: String in ids:
+		var visited: Dictionary = {}
+		var cursor: String = bone_id
+		while cursor != "":
+			if visited.has(cursor):
+				return "Bone hierarchy contains a cycle at %s." % cursor
+			if not ids.has(cursor):
+				return "Unknown parent bone: %s" % cursor
+			visited[cursor] = true
+			var parent: Variant = ids[cursor].get("parent", null)
+			cursor = "" if parent == null else str(parent)
+	var geometry_error: String = _validate_layers(data, ids)
+	if not geometry_error.is_empty():
+		return geometry_error
+	if not data.get("animations") is Array or data["animations"].is_empty():
+		return "Presets require at least one animation. A static preset uses an empty clip."
+	for animation: Variant in data.get("animations", []):
+		if not animation is Dictionary or not _finite_number(animation.get("duration")) or float(animation["duration"]) <= 0.0:
+			return "Every animation needs a positive duration."
+		if not animation.get("tracks", {}) is Dictionary or not animation.get("events", []) is Array:
+			return "Animation tracks must be an object and events an array."
+		for bone_id: Variant in animation.get("tracks", {}):
+			if not ids.has(bone_id) or not animation["tracks"][bone_id] is Array:
+				return "Animation track refers to an unknown bone or invalid keys."
+			for key: Variant in animation["tracks"][bone_id]:
+				if not key is Dictionary or not _valid_key_time(key, float(animation["duration"])):
+					return "Keyframe time must be inside the animation duration."
+				for field: String in ["x", "y", "rotation"]:
+					if not _finite_number(key.get(field, 0.0)):
+						return "Keyframe values must be finite numbers."
+				for field: String in ["sx", "sy", "opacity"]:
+					var value: Variant = key.get(field, 1.0)
+					var is_alpha: bool = field == "opacity"
+					if not _finite_number(value) or value < (0.0 if is_alpha else 0.001) or value > (1.0 if is_alpha else 100.0):
+						return "Invalid node keyframe %s for %s." % [field, bone_id]
+		for event: Variant in animation.get("events", []):
+			if not event is Dictionary or not _valid_key_time(event, float(animation["duration"])) or not event.get("name", null) is String:
+				return "Events need a name and a time inside the animation."
+	var effect_error: String = _validate_effects(data, ids)
+	if not effect_error.is_empty():
+		return effect_error
+	if not data.get("appearances", {}) is Dictionary:
+		return "Appearances must be an object."
+	for appearance: Variant in data.get("appearances", {}).values():
+		if not appearance is Dictionary:
+			return "Every appearance must be an object."
+		if appearance.get("src", null) != null and not appearance["src"] is String:
+			return "Appearance image must be a data URL, local path, or null."
+	return ""
+
+
+func _validate_layers(data: Dictionary, bone_ids: Dictionary) -> String:
+	if not data.get("textures") is Dictionary:
+		return "Layer playback requires texture descriptors."
+	var textures: Dictionary = data["textures"]
+	for texture_id: Variant in textures:
+		var texture: Variant = textures[texture_id]
+		if not texture_id is String or texture_id.is_empty() or not texture is Dictionary:
+			return "Every texture needs a unique nonempty ID and a descriptor."
+		if not texture.get("src") is String or texture["src"].is_empty():
+			return "Texture %s needs a local image path or data URL." % texture_id
+		for dimension: String in ["width", "height"]:
+			if not _finite_number(texture.get(dimension)) or float(texture[dimension]) <= 0.0:
+				return "Texture dimensions must be positive numbers."
+	if not data.get("appearances", {}) is Dictionary:
+		return "Appearances must be an object."
+	var root_id: String = ""
+	var palettes: Dictionary = {}
+	for id: String in bone_ids:
+		var node: Dictionary = bone_ids[id]
+		if node.get("parent", null) == null or str(node.get("parent", "")).is_empty():
+			root_id = id
+			palettes[id] = data.get("appearances", {})
+		elif node.has("preset"):
+			var preset: Dictionary = node["preset"]
+			if not preset.get("appearances") is Dictionary or not preset.get("appearance") is String or not preset["appearances"].has(preset["appearance"]):
+				return "Nested preset %s needs its own appearances and selected appearance." % id
+			palettes[id] = preset["appearances"]
+	for palette: Dictionary in palettes.values():
+		for appearance: Variant in palette.values():
+			if not appearance is Dictionary:
+				return "Every appearance must be an object."
+			var texture_id: Variant = appearance.get("texture")
+			if texture_id != null and (not texture_id is String or not textures.has(texture_id)):
+				return "Appearance refers to an unknown texture."
+	if data.has("appearance") and (not data["appearance"] is String or not palettes[root_id].has(data["appearance"])):
+		return "The main preset selects an unknown appearance."
+	if not data.get("layers") is Array:
+		return "Layer playback requires a layers array; it may be empty for procedural or blank presets."
+	var layer_ids: Dictionary = {}
+	for layer: Variant in data["layers"]:
+		if not layer is Dictionary or not layer.get("id") is String or layer["id"].is_empty() or layer_ids.has(layer["id"]):
+			return "Every layer needs a unique nonempty string ID."
+		layer_ids[layer["id"]] = true
+		if not layer.get("bone") is String or not bone_ids.has(layer["bone"]):
+			return "Layer %s refers to an unknown bone." % layer["id"]
+		var owner: Variant = layer.get("appearanceRoot", root_id)
+		if not owner is String or not palettes.has(owner):
+			return "Layer %s refers to an unknown preset appearance root." % layer["id"]
+		if layer.has("appearanceRoot"):
+			var cursor: String = str(layer["bone"])
+			while not cursor.is_empty() and cursor != owner:
+				var parent: Variant = bone_ids[cursor].get("parent", null)
+				cursor = "" if parent == null else str(parent)
+			if cursor != owner:
+				return "Layer %s is outside its preset appearance root." % layer["id"]
+		if layer.has("skin"):
+			var skin_error: String = _validate_layer_skin(layer["skin"], bone_ids)
+			if not skin_error.is_empty():
+				return "Layer %s skin: %s" % [layer["id"], skin_error]
+		for field: String in ["x", "y", "width", "height"]:
+			if not _finite_number(layer.get(field)):
+				return "Layer placement and dimensions must be finite numbers."
+		if float(layer["width"]) <= 0.0 or float(layer["height"]) <= 0.0:
+			return "Layer width and height must be positive."
+		for field: String in ["rotation", "z", "opacity"]:
+			if not _finite_number(layer.get(field, 1.0 if field == "opacity" else 0.0)):
+				return "Layer rotation, order, and opacity must be finite numbers."
+		if float(layer.get("opacity", 1.0)) < 0.0 or float(layer.get("opacity", 1.0)) > 1.0:
+			return "Layer opacity must be between zero and one."
+		for field: String in ["visible", "locked", "appearanceLinked"]:
+			if layer.has(field) and not layer[field] is bool:
+				return "Layer visibility, lock, and appearance link flags must be boolean."
+		if not layer.get("rect") is Dictionary:
+			return "Every layer needs an atlas rectangle."
+		var rect: Dictionary = layer["rect"]
+		for field: String in ["x", "y", "width", "height"]:
+			if not _finite_number(rect.get(field)):
+				return "Atlas rectangle coordinates must be finite numbers."
+		if float(rect["x"]) < 0.0 or float(rect["y"]) < 0.0 or float(rect["width"]) <= 0.0 or float(rect["height"]) <= 0.0:
+			return "Atlas rectangles need nonnegative positions and positive dimensions."
+		var texture_id: Variant = layer.get("texture", "normal")
+		if not texture_id is String or not textures.has(texture_id):
+			return "Layer %s refers to an unknown texture." % layer["id"]
+		if not layer.get("textureOverrides", {}) is Dictionary:
+			return "Layer textureOverrides must be an appearance-to-texture object."
+		var used_textures: Dictionary = {texture_id: true}
+		for override: Variant in layer.get("textureOverrides", {}).values():
+			if not override is String or not textures.has(override):
+				return "Layer texture override refers to an unknown texture."
+			used_textures[override] = true
+		if bool(layer.get("appearanceLinked", true)):
+			for appearance: Dictionary in palettes[owner].values():
+				if appearance.get("texture") is String:
+					used_textures[str(appearance["texture"])] = true
+		for used_id: String in used_textures:
+			var descriptor: Dictionary = textures[used_id]
+			if float(rect["x"]) + float(rect["width"]) > float(descriptor["width"]) + 0.0001 or float(rect["y"]) + float(rect["height"]) > float(descriptor["height"]) + 0.0001:
+				return "Layer %s rectangle exceeds texture %s." % [layer["id"], used_id]
+	return ""
+
+
+func _validate_layer_skin(skin: Variant, bone_ids: Dictionary) -> String:
+	if not skin is Dictionary:
+		return "expected an object."
+	for dimension: String in ["cols", "rows"]:
+		var value: Variant = skin.get(dimension)
+		if not _finite_number(value) or float(value) != floor(float(value)) or value < 2 or value > 16:
+			return "cols and rows must be integers from 2 through 16."
+	var count: int = (int(skin["cols"]) + 1) * (int(skin["rows"]) + 1)
+	if not skin.get("weights") is Array or skin["weights"].size() != count:
+		return "expected one influence list for each of %d vertices." % count
+	for influences: Variant in skin["weights"]:
+		if not influences is Array or influences.is_empty() or influences.size() > 4:
+			return "every vertex needs 1 to 4 influences."
+		var seen: Dictionary = {}
+		var total: float = 0.0
+		for influence: Variant in influences:
+			if not influence is Dictionary or not influence.get("bone") is String:
+				return "expected an influence object with a bone ID."
+			var id: String = influence["bone"]
+			if not bone_ids.has(id) or seen.has(id):
+				return "unknown or repeated bone ID %s." % id
+			seen[id] = true
+			var weight: Variant = influence.get("weight")
+			if not _finite_number(weight) or weight <= 0.0 or weight > 1.0:
+				return "weights must be positive and no greater than 1."
+			total += float(weight)
+		if absf(total - 1.0) > 0.0001:
+			return "vertex weights must sum to 1."
+	return ""
+
+
+func _finite_number(value: Variant) -> bool:
+	return (value is int or value is float) and is_finite(float(value))
+
+
+func _valid_key_time(key: Dictionary, duration: float) -> bool:
+	return _finite_number(key.get("time")) and float(key["time"]) >= 0.0 and float(key["time"]) <= duration + 0.0000001
+
+
+func _key_before(left: Dictionary, right: Dictionary) -> bool:
+	return float(left.get("time", 0.0)) < float(right.get("time", 0.0))
+
+
+func _fail(message: String, error: Error) -> Error:
+	runtime_error.emit(message)
+	push_error("Atelier Motion: " + message)
+	return error
+
+# One CanvasItem per authored effect. Each batches particles / ribbon quads, so
+# particle count does not create or destroy scene nodes during playback.
+class EffectCanvas:
+	extends Node2D
+	var particles: Array = []
+	var ribbons: Array = []
+	var glow_texture: Texture2D
+
+	func _rgba(values: Array) -> Color:
+		return Color(float(values[0]), float(values[1]), float(values[2]), float(values[3]))
+
+	func _draw() -> void:
+		for particle: Dictionary in particles:
+			var color: Color = _rgba(particle["color"])
+			var radius: float = float(particle["size"]) * 0.5
+			if color.a <= 0.0 or radius <= 0.0:
+				continue
+			draw_set_transform_matrix(Transform2D(Vector2(particle["a"], particle["b"]), Vector2(particle["c"], particle["d"]), Vector2(particle["x"], particle["y"])))
+			if particle["shape"] == "spark":
+				var diamond := PackedVector2Array([Vector2(-radius, 0.0), Vector2(0.0, -radius * 0.24), Vector2(radius, 0.0), Vector2(0.0, radius * 0.24)])
+				draw_colored_polygon(diamond, color)
+			elif particle["shape"] == "glow":
+				draw_texture_rect(glow_texture, Rect2(-radius, -radius, radius * 2.0, radius * 2.0), false, color)
+			else:
+				draw_circle(Vector2.ZERO, radius, color)
+		draw_set_transform_matrix(Transform2D.IDENTITY)
+		for ribbon: Dictionary in ribbons:
+			for quad: Dictionary in ribbon["quads"]:
+				var points := PackedVector2Array()
+				var colors := PackedColorArray()
+				for point: Dictionary in quad["points"]:
+					points.append(Vector2(point["x"], point["y"]))
+				for color: Array in quad["colors"]:
+					colors.append(_rgba(color))
+				# Explicit triangles tolerate taper-to-zero and reversal quads.
+				for indices: Array in [[0, 1, 2], [0, 2, 3]]:
+					var a: Vector2 = points[indices[0]]
+					var b: Vector2 = points[indices[1]]
+					var c: Vector2 = points[indices[2]]
+					if absf((b - a).cross(c - a)) > 0.00000001:
+						draw_polygon(PackedVector2Array([a, b, c]), PackedColorArray([colors[indices[0]], colors[indices[1]], colors[indices[2]]]))
+
+
+func _clear_effect_nodes() -> void:
+	for node: EffectCanvas in _effect_nodes.values():
+		remove_child(node)
+		node.queue_free()
+	_effect_nodes.clear()
+	_effect_frame.clear()
+	_effect_cache.clear()
+
+
+func _create_effect_nodes() -> void:
+	if _effect_glow == null:
+		_effect_glow = _make_effect_glow()
+	var order: Array = []
+	for layer: Dictionary in _layers:
+		order.append({"item":_layer_nodes[layer["id"]], "z":float(layer["z"]), "order":int(layer["_source_order"])})
+	for index: int in range(_document["bones"].size()):
+		var bone: Dictionary = _document["bones"][index]
+		var kind: String = str(bone.get("kind", "bone"))
+		if kind != "emitter" and kind != "trail":
+			continue
+		var config: Dictionary = bone.get(kind, {})
+		var node := EffectCanvas.new()
+		node.glow_texture = _effect_glow
+		node.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		node.name = "Effect_%03d" % index
+		var material := CanvasItemMaterial.new()
+		material.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD if config.get("blend", "add") == "add" else CanvasItemMaterial.BLEND_MODE_MIX
+		node.material = material
+		add_child(node)
+		_effect_nodes[bone["id"]] = node
+		order.append({"item":node, "z":float(config.get("z", 20.0 if kind == "emitter" else 19.0)), "order":_layers.size()+index})
+	order.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["order"] < b["order"] if a["z"] == b["z"] else a["z"] < b["z"])
+	for i: int in range(order.size()):
+		move_child(order[i]["item"], i+1)
+
+
+func _apply_effect_pose() -> void:
+	_effect_frame = _sample_effects()
+	for node: EffectCanvas in _effect_nodes.values():
+		node.particles = []
+		node.ribbons = []
+	for particle: Dictionary in _effect_frame.get("particles", []):
+		_effect_nodes[particle["node"]].particles.append(particle)
+	for ribbon: Dictionary in _effect_frame.get("ribbons", []):
+		_effect_nodes[ribbon["node"]].ribbons.append(ribbon)
+	for node: EffectCanvas in _effect_nodes.values():
+		node.visible = not node.particles.is_empty() or not node.ribbons.is_empty()
+		node.queue_redraw()
+
+const EMITTER_DEFAULTS: Dictionary = {
+	"seed":51, "rate":30.0, "burst":0, "life":1.2, "speed":80.0, "speedRandom":0.35,
+	"direction":-90.0, "spread":40.0, "gravityX":0.0, "gravityY":-10.0, "radius":10.0,
+	"size":10.0, "endSize":0.0, "opacity":0.9, "color":"#ffc778", "endColor":"#ee6e42",
+	"blend":"add", "shape":"glow", "space":"asset", "z":20.0
+}
+const TRAIL_DEFAULTS: Dictionary = {
+	"life":0.22, "width":42.0, "endWidth":0.0, "samples":24, "opacity":0.8,
+	"color":"#ffdf9b", "endColor":"#b96dff", "blend":"add", "point":"pivot",
+	"offsetX":0.0, "offsetY":0.0, "z":19.0
+}
+
+
+func _fx_config(bone: Dictionary, kind: String) -> Dictionary:
+	var config: Dictionary = (EMITTER_DEFAULTS if kind == "emitter" else TRAIL_DEFAULTS).duplicate()
+	config.merge(bone.get(kind, {}), true)
+	return config
+
+
+func _fx_random(seed: int, index: int, channel: int) -> float:
+	# Every product remains within signed 64-bit range before the low 32 bits are kept.
+	var h: int = (seed ^ (((index + 1) & 0xffffffff) * 0x45d9f3b) ^ (((channel + 1) & 0xffffffff) * 0x27d4eb2d)) & 0xffffffff
+	h = ((h ^ (h >> 16)) * 0x7feb352d) & 0xffffffff
+	h = ((h ^ (h >> 15)) * 0x5bd1e995) & 0xffffffff
+	h = (h ^ (h >> 16)) & 0xffffffff
+	return float(h) / 4294967296.0
+
+
+func _fx_key(key: Dictionary) -> Array:
+	return [float(key.get("x", 0.0)), float(key.get("y", 0.0)), float(key.get("rotation", 0.0)),
+		float(key.get("sx", 1.0)), float(key.get("sy", 1.0)), float(key.get("opacity", 1.0))]
+
+
+func _fx_interpolate(left: Dictionary, right: Dictionary, time: float, start: float, end: float) -> Array:
+	var amount: float = clampf((time - start) / (end - start), 0.0, 1.0) if end - start > 0.00000001 else 0.0
+	if left.get("easing", "linear") == "smooth":
+		amount = amount * amount * (3.0 - 2.0 * amount)
+	var a: Array = _fx_key(left)
+	var b: Array = _fx_key(right)
+	var delta: float = fposmod(b[2] - a[2] + 180.0, 360.0) - 180.0
+	return [lerpf(a[0], b[0], amount), lerpf(a[1], b[1], amount), a[2] + delta * amount,
+		lerpf(a[3], b[3], amount), lerpf(a[4], b[4], amount), lerpf(a[5], b[5], amount)]
+
+
+func _fx_pose(keys: Array, time_seconds: float, duration: float, looping: bool) -> Array:
+	if keys.is_empty():
+		return [0.0, 0.0, 0.0, 1.0, 1.0, 1.0]
+	if keys.size() == 1:
+		return _fx_key(keys[0])
+	var time: float = fposmod(time_seconds, duration) if looping else clampf(time_seconds, 0.0, duration)
+	var first: Dictionary = keys[0]
+	var last: Dictionary = keys.back()
+	var first_time: float = float(first["time"])
+	var last_time: float = float(last["time"])
+	if time < first_time:
+		return _fx_interpolate(last, first, time, last_time - duration, first_time) if looping else _fx_key(first)
+	if time >= last_time:
+		return _fx_interpolate(last, first, time, last_time, first_time + duration) if looping and time > last_time else _fx_key(last)
+	var lo: int = 0
+	var hi: int = keys.size() - 1
+	while hi - lo > 1:
+		var mid: int = (lo + hi) >> 1
+		if float(keys[mid]["time"]) <= time:
+			lo = mid
+		else:
+			hi = mid
+	return _fx_interpolate(keys[lo], keys[hi], time, float(keys[lo]["time"]), float(keys[hi]["time"]))
+
+
+func _fx_multiply(a: Array, b: Array) -> Array:
+	return [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1],
+		a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3],
+		a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]]
+
+
+func _fx_snapshot(time: float) -> Dictionary:
+	if _effect_cache.has(time):
+		return _effect_cache[time]
+	# Ribbon normals are sensitive when an animation slows nearly to a stop.
+	# Keep historical poses in float64 until the final CanvasItem draw instead
+	# of rounding each intermediate transform to Vector2's float32 components.
+	var transforms: Dictionary = {}
+	var opacities: Dictionary = {}
+	var duration: float = float(_active_animation.get("duration", 1.0))
+	var looping: bool = bool(_active_animation.get("loop", false))
+	for id: String in _bone_order:
+		var bone: Dictionary = _bones[id]
+		var pose: Array = _fx_pose(_tracks.get(id, []), time, duration, looping)
+		var x: float = float(bone["x"])
+		var y: float = float(bone["y"])
+		var angle: float = float(pose[2]) * PI / 180.0
+		var c: float = cos(angle)
+		var s: float = sin(angle)
+		var sx: float = pose[3]
+		var sy: float = pose[4]
+		var local: Array = [c * sx, s * sx, -s * sy, c * sy,
+			x + pose[0] - c * sx * x + s * sy * y, y + pose[1] - s * sx * x - c * sy * y]
+		var parent: String = "" if bone.get("parent", null) == null else str(bone["parent"])
+		transforms[id] = _fx_multiply(transforms.get(parent, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]), local)
+		opacities[id] = float(opacities.get(parent, 1.0)) * pose[5]
+	var snapshot: Dictionary = {"matrices":transforms, "opacity":opacities}
+	_effect_cache[time] = snapshot
+	return snapshot
+
+
+func _fx_color(start: String, end: String, amount: float, alpha: float) -> Array:
+	var a := Color.from_string(start, Color.WHITE)
+	var b := Color.from_string(end, Color.WHITE)
+	return [lerpf(a.r, b.r, amount), lerpf(a.g, b.g, amount), lerpf(a.b, b.b, amount), alpha]
+
+func _validate_effects(data: Dictionary, ids: Dictionary) -> String:
+	var effects: Dictionary = {}
+	for bone: Dictionary in data["bones"]:
+		var kind: String = str(bone.get("kind", "bone"))
+		if kind != "emitter" and kind != "trail":
+			continue
+		if int(data.get("version", 1)) != 2:
+			return "Particle and trail nodes require a layered version 2 asset."
+		if not bone.get(kind, null) is Dictionary:
+			return "Effect %s needs a %s configuration." % [bone["id"], kind]
+		var config_error: String = _validate_effect_config(kind, bone[kind])
+		if not config_error.is_empty():
+			return "Effect %s: %s" % [bone["id"], config_error]
+		if kind == "trail" and bone[kind].get("point", "pivot") == "tip" and (not _finite_number(bone.get("tipX")) or not _finite_number(bone.get("tipY"))):
+			return "A tip-following trail requires finite tip coordinates."
+		effects[bone["id"]] = bone
+	if effects.size() > 64:
+		return "An asset supports at most 64 particle or trail nodes."
+	for animation: Dictionary in data.get("animations", []):
+		if not animation.get("effects", {}) is Dictionary:
+			return "Animation effects must be an object."
+		var schedule: Dictionary = animation.get("effects", {})
+		for id: Variant in schedule:
+			if not ids.has(id) or not effects.has(id):
+				return "Effect schedule refers to an unknown particle or trail node."
+			if not schedule[id] is Array or schedule[id].size() > 512:
+				return "Effect schedules need an array of at most 512 windows."
+			var previous: float = -1.0
+			var duration: float = float(animation["duration"])
+			for window: Variant in schedule[id]:
+				if not window is Dictionary:
+					return "Effect window must be an object."
+				for key: Variant in window:
+					if not key in ["start", "end", "cutoff"]:
+						return "Unknown effect window field: %s" % str(key)
+				if not _finite_number(window.get("start")) or not _finite_number(window.get("end")) or not _finite_number(window.get("cutoff", duration)):
+					return "Effect window times must be finite numbers."
+				var start: float = float(window["start"])
+				var end: float = float(window["end"])
+				var cutoff: float = float(window.get("cutoff", duration))
+				if start < previous or start < 0.0 or end < start or cutoff < end or cutoff > duration + 0.000000001:
+					return "Effect windows must be ordered and fit inside their animation."
+				previous = start
+	return ""
+
+
+func _validate_effect_config(kind: String, values: Dictionary) -> String:
+	var defaults: Dictionary = EMITTER_DEFAULTS if kind == "emitter" else TRAIL_DEFAULTS
+	var ranges: Dictionary = {
+		"opacity":[0.0,1.0], "z":[-100000.0,100000.0],
+		"life":[0.01,10.0 if kind == "emitter" else 5.0],
+		"seed":[0.0,2147483647.0], "rate":[0.0,240.0], "burst":[0.0,512.0],
+		"speed":[0.0,5000.0], "speedRandom":[0.0,1.0], "direction":[-360.0,360.0],
+		"spread":[0.0,360.0], "gravityX":[-10000.0,10000.0], "gravityY":[-10000.0,10000.0],
+		"radius":[0.0,2000.0], "size":[0.0,2000.0], "endSize":[0.0,2000.0],
+		"width":[0.0,2000.0], "endWidth":[0.0,2000.0], "samples":[2.0,64.0],
+		"offsetX":[-100000.0,100000.0], "offsetY":[-100000.0,100000.0]
+	}
+	var choices: Dictionary = {"blend":["normal","add"], "shape":["circle","glow","spark"], "space":["asset","local"], "point":["pivot","tip"]}
+	var hex := RegEx.new()
+	hex.compile("^#[0-9a-fA-F]{6}$")
+	for key: Variant in values:
+		if not defaults.has(key):
+			return "Unknown configuration field: %s" % str(key)
+		var value: Variant = values[key]
+		if ranges.has(key):
+			var limits: Array = ranges[key]
+			if not _finite_number(value) or value < limits[0] or value > limits[1]:
+				return "Out-of-range effect value: %s" % str(key)
+			if key in ["seed", "burst", "samples"] and floorf(float(value)) != float(value):
+				return "Effect %s must be an integer." % str(key)
+		elif choices.has(key):
+			if not value is String or not value in choices[key]:
+				return "Invalid effect option: %s" % str(key)
+		elif key in ["color", "endColor"]:
+			if not value is String or hex.search(value) == null:
+				return "Effect colors must use six-digit hex values."
+	return ""
+
+func _fx_bound(box: Array, x: float, y: float) -> void:
+	box[0] = minf(box[0], x)
+	box[1] = minf(box[1], y)
+	box[2] = maxf(box[2], x)
+	box[3] = maxf(box[3], y)
+
+
+func _fx_capacity(_frame: Dictionary, node_particles: int) -> int:
+	return maxi(0, mini(512 - node_particles, 4096 - _effect_particle_work))
+
+
+func _fx_emit(frame: Dictionary, box: Array, node: Dictionary, config: Dictionary, kind: String, n: int,
+		birth: float, time: float, window_index: int, current: Dictionary, inherited: float) -> bool:
+	var age: float = time - birth
+	var life: float = float(config["life"])
+	if age < -0.000000001 or age >= life - 0.000000001:
+		return false
+	age = maxf(0.0, age)
+	var index: int = n + 1048576 if kind == "burst" else n
+	var seed: int = int(config["seed"])
+	var disk: float = _fx_random(seed, index, 0) * TAU
+	var radius: float = float(config["radius"]) * sqrt(_fx_random(seed, index, 1))
+	var angle: float = deg_to_rad(float(config["direction"]) + (_fx_random(seed, index, 2) - 0.5) * float(config["spread"]))
+	var speed: float = float(config["speed"]) * (1.0 - float(config["speedRandom"]) + 2.0 * float(config["speedRandom"]) * _fx_random(seed, index, 3))
+	var vx: float = cos(angle) * speed
+	var vy: float = sin(angle) * speed
+	var snapshot: Dictionary = current if config["space"] == "local" else _fx_snapshot(birth)
+	if not snapshot["matrices"].has(node["id"]):
+		return false
+	var matrix: Array = snapshot["matrices"][node["id"]]
+	var gravity_x: float = float(config["gravityX"])
+	var gravity_y: float = float(config["gravityY"])
+	var bind_x: float = float(node["x"]) + cos(disk) * radius + vx * age + 0.5 * gravity_x * age * age
+	var bind_y: float = float(node["y"]) + sin(disk) * radius + vy * age + 0.5 * gravity_y * age * age
+	# Keep history geometry in float64 until the final draw call.
+	var x: float = matrix[0] * bind_x + matrix[2] * bind_y + matrix[4]
+	var y: float = matrix[1] * bind_x + matrix[3] * bind_y + matrix[5]
+	var u: float = age / life
+	var alpha: float = float(config["opacity"]) * (1.0 - u) * (1.0 - u) * inherited
+	var size: float = lerpf(float(config["size"]), float(config["endSize"]), u)
+	if alpha <= 0.0 or size <= 0.0:
+		return false
+	var rotation: float = atan2(vy + gravity_y * age, vx + gravity_x * age) if config["shape"] == "spark" else 0.0
+	var cosine: float = cos(rotation)
+	var sine: float = sin(rotation)
+	var a: float = matrix[0] * cosine + matrix[2] * sine
+	var b: float = matrix[1] * cosine + matrix[3] * sine
+	var c: float = -matrix[0] * sine + matrix[2] * cosine
+	var d: float = -matrix[1] * sine + matrix[3] * cosine
+	frame["particles"].append({"node":node["id"], "id":"%s:%d:%s:%d" % [node["id"], window_index, kind, n], "age":age,
+		"x":x, "y":y, "a":a, "b":b, "c":c, "d":d, "size":size,
+		"color":_fx_color(config["color"], config["endColor"], u, alpha), "shape":config["shape"], "blend":config["blend"], "z":config["z"]})
+	if config["shape"] == "spark":
+		for point: Array in [[-size / 2.0, 0.0], [0.0, -size * 0.12], [size / 2.0, 0.0], [0.0, size * 0.12]]:
+			_fx_bound(box, x + a * point[0] + c * point[1], y + b * point[0] + d * point[1])
+	else:
+		var rx: float = size * 0.5 * sqrt(a * a + c * c)
+		var ry: float = size * 0.5 * sqrt(b * b + d * d)
+		_fx_bound(box, x - rx, y - ry)
+		_fx_bound(box, x + rx, y + ry)
+	return true
+
+
+func _fx_ribbon(node: Dictionary, config: Dictionary, start: float, end: float, time: float, inherited: float, wi: int, box: Array) -> Dictionary:
+	var points: Array = []
+	var samples: int = int(config["samples"])
+	for i: int in range(samples):
+		var at: float = lerpf(start, end, float(i) / float(samples - 1))
+		var snapshot: Dictionary = _fx_snapshot(at)
+		if not snapshot["matrices"].has(node["id"]):
+			continue
+		var matrix: Array = snapshot["matrices"][node["id"]]
+		var base_x: float = float(node["tipX"] if config["point"] == "tip" else node["x"]) + float(config["offsetX"])
+		var base_y: float = float(node["tipY"] if config["point"] == "tip" else node["y"]) + float(config["offsetY"])
+		var x: float = matrix[0] * base_x + matrix[2] * base_y + matrix[4]
+		var y: float = matrix[1] * base_x + matrix[3] * base_y + matrix[5]
+		var u: float = clampf((time - at) / float(config["life"]), 0.0, 1.0)
+		var alpha: float = float(config["opacity"]) * (1.0 - u) * (1.0 - u) * inherited
+		var determinant: float = float(matrix[0]) * float(matrix[3]) - float(matrix[1]) * float(matrix[2])
+		var width: float = lerpf(float(config["width"]), float(config["endWidth"]), u) * sqrt(absf(determinant))
+		var next: Dictionary = {"x":x, "y":y, "width":width, "color":_fx_color(config["color"], config["endColor"], u, alpha)}
+		if not points.is_empty():
+			var old: Dictionary = points.back()
+			var dx: float = old["x"] - x
+			var dy: float = old["y"] - y
+			if sqrt(dx * dx + dy * dy) < 0.000001:
+				points[points.size() - 1] = next
+				continue
+		points.append(next)
+	var visible_points: bool = false
+	for point: Dictionary in points:
+		if point["width"] > 0.0 and point["color"][3] > 0.0:
+			visible_points = true
+			break
+	if points.size() < 2 or not visible_points:
+		return {}
+	var sides: Array = []
+	for i: int in range(points.size()):
+		var point: Dictionary = points[i]
+		var left: Dictionary = points[maxi(0, i - 1)]
+		var right: Dictionary = points[mini(points.size() - 1, i + 1)]
+		var dx: float = right["x"] - left["x"]
+		var dy: float = right["y"] - left["y"]
+		var length: float = sqrt(dx * dx + dy * dy)
+		if length < 0.000001:
+			var next: Dictionary = points[i + 1] if i + 1 < points.size() else points[i - 1]
+			dx = next["x"] - point["x"]
+			dy = next["y"] - point["y"]
+			length = sqrt(dx * dx + dy * dy)
+		var nx: float = -dy / length * point["width"] / 2.0
+		var ny: float = dx / length * point["width"] / 2.0
+		sides.append([{"x":point["x"] + nx, "y":point["y"] + ny}, {"x":point["x"] - nx, "y":point["y"] - ny}])
+	var quads: Array = []
+	for i: int in range(1, points.size()):
+		var quad: Dictionary = {"points":[sides[i - 1][0], sides[i - 1][1], sides[i][1], sides[i][0]],
+			"colors":[points[i - 1]["color"], points[i - 1]["color"], points[i]["color"], points[i]["color"]]}
+		for point: Dictionary in quad["points"]:
+			_fx_bound(box, point["x"], point["y"])
+		quads.append(quad)
+	return {"node":node["id"], "id":"%s:%d" % [node["id"], wi], "blend":config["blend"], "z":config["z"], "points":points, "quads":quads}
+
+
+func _sample_effects() -> Dictionary:
+	_effect_cache.clear()
+	_effect_particle_work = 0
+	var time: float = get_current_time() if not _active_animation.is_empty() else 0.0
+	var frame: Dictionary = {"time":time, "particles":[], "ribbons":[], "bounds":null, "truncated":false}
+	if _active_animation.is_empty() or _effect_nodes.is_empty():
+		return frame
+	var box: Array = [INF, INF, -INF, -INF]
+	var current: Dictionary = _fx_snapshot(time)
+	var total_points: int = 0
+	for node: Dictionary in _document["bones"]:
+		var kind: String = str(node.get("kind", "bone"))
+		if kind != "emitter" and kind != "trail":
+			continue
+		var windows: Array = _active_animation.get("effects", {}).get(node["id"], [])
+		if windows.is_empty():
+			continue
+		var inherited: float = float(current["opacity"].get(node["id"], 1.0))
+		if inherited <= 0.0:
+			continue
+		var config: Dictionary = _fx_config(node, kind)
+		if config["opacity"] <= 0.0:
+			continue
+		var node_particles: int = 0
+		var node_points: int = 0
+		for wi: int in range(windows.size()):
+			var window: Dictionary = windows[wi]
+			var start: float = float(window["start"])
+			var end: float = float(window["end"])
+			var cutoff: float = float(window.get("cutoff", _active_animation["duration"]))
+			if time < start - 0.000000001 or time >= cutoff - 0.000000001:
+				continue
+			if kind == "emitter":
+				if time - start < float(config["life"]) - 0.000000001:
+					var count: int = mini(int(config["burst"]), _fx_capacity(frame, node_particles))
+					if count < int(config["burst"]):
+						frame["truncated"] = true
+					for n: int in range(count):
+						node_particles += 1
+						_effect_particle_work += 1
+						_fx_emit(frame, box, node, config, "burst", n, start, time, wi, current, inherited)
+				if config["rate"] > 0.0 and end > start:
+					var rate: float = float(config["rate"])
+					var first: int = maxi(0, int(floor((time - float(config["life"]) - start + 0.000000001) * rate)) + 1)
+					var last: int = mini(int(floor((time - start + 0.000000001) * rate)), int(ceil((end - start - 0.000000001) * rate)) - 1)
+					var count: int = maxi(0, last - first + 1)
+					var take: int = mini(count, _fx_capacity(frame, node_particles))
+					if take < count:
+						frame["truncated"] = true
+					for n: int in range(last - take + 1, last + 1):
+						node_particles += 1
+						_effect_particle_work += 1
+						_fx_emit(frame, box, node, config, "rate", n, start + float(n) / rate, time, wi, current, inherited)
+			else:
+				var begin: float = maxf(start, time - float(config["life"]))
+				var finish: float = minf(end, time)
+				if finish - begin <= 0.000000001:
+					continue
+				var available: int = mini(256 - node_points, 4096 - total_points)
+				if available < int(config["samples"]):
+					frame["truncated"] = true
+					continue
+				node_points += int(config["samples"])
+				total_points += int(config["samples"])
+				var ribbon: Dictionary = _fx_ribbon(node, config, begin, finish, time, inherited, wi, box)
+				if ribbon.is_empty():
+					continue
+				frame["ribbons"].append(ribbon)
+	if box[0] != INF:
+		frame["bounds"] = {"x":box[0], "y":box[1], "width":box[2] - box[0], "height":box[3] - box[1], "minX":box[0], "minY":box[1], "maxX":box[2], "maxY":box[3]}
+	return frame
+
+
+func _make_effect_glow() -> Texture2D:
+	# Cache one white radial gradient and color it per particle. The browser uses
+	# the same stops; filtering differs slightly across Canvas and native GPUs.
+	var image := Image.create(128, 128, false, Image.FORMAT_RGBA8)
+	for y: int in range(128):
+		for x: int in range(128):
+			var dx: float = (float(x) + 0.5 - 64.0) / 64.0
+			var dy: float = (float(y) + 0.5 - 64.0) / 64.0
+			var radius: float = sqrt(dx * dx + dy * dy)
+			var alpha: float = 0.0
+			if radius < 0.2:
+				alpha = lerpf(1.0, 0.82, radius / 0.2)
+			elif radius < 0.55:
+				alpha = lerpf(0.82, 0.26, (radius - 0.2) / 0.35)
+			elif radius < 1.0:
+				alpha = lerpf(0.26, 0.0, (radius - 0.55) / 0.45)
+			image.set_pixel(x, y, Color(1.0, 1.0, 1.0, alpha))
+	return ImageTexture.create_from_image(image)

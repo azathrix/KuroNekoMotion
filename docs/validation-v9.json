@@ -1,0 +1,81 @@
+{
+  "version": "0.9.0",
+  "date": "2026-12-10",
+  "timezone": "Asia/Hong_Kong",
+  "javascript": {
+    "tests": 299,
+    "passed": 299,
+    "failed": 0,
+    "syntax_modules": 36
+  },
+  "browser": {
+    "engine": "Chromium",
+    "same_origin_data_preserved": true,
+    "source_draft": {
+      "original_width": 80,
+      "draft_width": 81,
+      "keep_refresh_restore_apply": true,
+      "source_revision_before": 2,
+      "source_revision_after": 3,
+      "instances": 2,
+      "parent_undo_redo": true,
+      "explicit_discard_width": 82,
+      "applied_width_after_discard": 81
+    },
+    "recovery": {
+      "separate_recent_projects": 3,
+      "new_image_node": true,
+      "rename_refresh": true,
+      "restore_parent": true
+    },
+    "timeline": {
+      "editable_tracks": 21,
+      "total_tracks": 37,
+      "readonly_labels": true,
+      "retime_disabled_before_submit": true,
+      "preview_range": [
+        0.3,
+        0.9
+      ]
+    },
+    "single_writer": {
+      "second_tab_blocked": true,
+      "reload_after_owner_closed": true
+    },
+    "quota": {
+      "observed_error": "QuotaExceededError",
+      "fix": "content-addressed shared PNG/JPEG/WebP storage",
+      "same_database_retest_passed": true
+    }
+  },
+  "browser_download": {
+    "project": "../examples/chapel-recovery-v9.atelier.json",
+    "godot_zip": "../examples/chapel-recovery-godot-v9.zip",
+    "nodes": 37,
+    "visible_layers": 11,
+    "animations": 2,
+    "fx_nodes": 10,
+    "runtime_textures": 13,
+    "trail_widths": [
+      81,
+      15,
+      81,
+      15
+    ],
+    "zip_crc_valid": true,
+    "project_validation_errors": [],
+    "runtime_validation_errors": [],
+    "editor_metadata_removed": true,
+    "storage_references_removed": true,
+    "portable_images": true,
+    "runtime_scripts_match_repository": true
+  },
+  "limits": {
+    "godot_native_execution_repeated_this_release": false,
+    "godot_runtime_scripts_unchanged": true,
+    "external_ai_provider_live_calls_tested": false,
+    "independent_user_study_completed": false,
+    "large_project_performance_certified": false,
+    "release_status": "private testing"
+  }
+}

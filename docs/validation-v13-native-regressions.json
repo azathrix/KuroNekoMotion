@@ -1,0 +1,67 @@
+{
+  "version": "0.13.0",
+  "passed": true,
+  "provenance": "Recorded from the observed exec_command tool results for the final five native regression invocations. These commands were not separately redirected to a raw log file. No tests were rerun to create this summary.",
+  "godotVersion": "4.7.2.stable.official.ed1daf0bf",
+  "runtimePlayerSha256": "bfd3d74cfe53b7f3ed71648396d29cc28110e05d7ff2d5a983ea13d53dc6beda",
+  "checks": 237,
+  "failures": 0,
+  "runs": [
+    {
+      "command": "godot --headless --path runtime/godot --script res://tests/runtime_test.gd",
+      "exitCode": 0,
+      "checks": 40,
+      "failed": 0,
+      "observedSummary": "Atelier runtime checks: 40 passed, 0 failed"
+    },
+    {
+      "command": "godot --headless --path runtime/godot --script res://tests/layers_test.gd",
+      "exitCode": 0,
+      "checks": 32,
+      "failed": 0,
+      "observedSummary": "Atelier layer checks: 32 passed, 0 failed",
+      "expectedRejectionOutput": "The v1 load emits a runtime error by design; the test checks ERR_INVALID_DATA and preservation of the previously loaded preset."
+    },
+    {
+      "command": "godot --headless --path runtime/godot --script res://tests/skin_test.gd",
+      "exitCode": 0,
+      "checks": 53,
+      "failed": 0,
+      "observedSummary": "Atelier layer skin checks: 53 passed, 0 failed"
+    },
+    {
+      "command": "godot --headless --path runtime/godot --script res://tests/asset_test.gd",
+      "exitCode": 0,
+      "checks": 68,
+      "failed": 0,
+      "observedSummary": "Atelier unified asset checks: 68 passed, 0 failed"
+    },
+    {
+      "command": "godot --headless --path runtime/godot --script res://tests/fx_test.gd",
+      "exitCode": 0,
+      "checks": 44,
+      "failed": 0,
+      "observedSummary": "Atelier particle and ribbon checks: 44 passed, 0 failed"
+    }
+  ],
+  "universalAndIndependentPresets": {
+    "rawSuiteLog": "/workspace/scratch/b57ac6fbd683/v13-final-tests.log",
+    "testFile": "tests/preset-export.test.mjs",
+    "universal": {
+      "checks": 72,
+      "skinVerticesCompared": 36,
+      "maxVertexErrorPx": 5.39479651706642e-06
+    },
+    "independent": {
+      "checks": 86,
+      "skinStates": 6,
+      "decodedTextureColorChecks": 30,
+      "verticesCompared": 30,
+      "maxVertexErrorPx": 8.52992252475815e-06
+    }
+  },
+  "limits": [
+    "The five regression totals are structured observations of tool output, not independently persisted raw process stdout.",
+    "The two new native preset probes are also represented in the full JavaScript suite log, so do not add their JavaScript cases again as separate feature-test totals."
+  ]
+}

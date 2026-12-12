@@ -1,0 +1,207 @@
+import {validateProject} from './engine.js';
+import {rebakeContacts} from './kinematics.js';
+import {assertEditableNode,assertCanRetime} from './scene-guards.js';
+import {EASING_TYPES,validCurve,sliceEasing} from './easing.js';
+import {retimePropertyTracks} from './property-timing.js';
+
+// Match keys using engine precision, never the rounded time shown in the UI.
+export const TIMING_EPS = 1e-5;
+const sameTime = (a,b) => Math.abs(a-b) < TIMING_EPS;
+const clean = t => Math.round(t*1e12)/1e12;
+const byTime = (a,b) => a.time-b.time;
+const nodeChannels=['sx','sy','opacity'];
+const check = (ok,message) => { if (!ok) throw new Error(message); };
+const easingOK = value => EASING_TYPES.includes(value);
+
+/** Map a time in the original clip to the stretched clip. All units are seconds.
+ * duration is the new length of [start,end], not the new length of the clip.
+ */
+export function mapTime(time,start,end,duration) {
+  if (time<=start || Math.abs(duration-(end-start))<1e-12) return time;
+  return clean(time>=end ? time+(duration-(end-start)) : start+(time-start)*duration/(end-start));
+}
+
+function boundedTime(time,length) {
+  check(Number.isFinite(time) && time>=-1e-9 && time<=length+1e-9,'关键帧超出动作范围，请调整时间。');
+  return Math.max(0,Math.min(length,time));
+}
+
+function automaticBones(project,clip) {
+  const automated = new Set();
+  if (clip.contactConstraintsEnabled===false) return automated;
+  for (const window of clip.contactConstraints||[]) {
+    automated.add(window.bone);
+    for (const chain of Object.values(project.rig?.chains||{})) {
+      if (chain.end===window.bone) {
+        automated.add(chain.upper);
+        automated.add(chain.lower);
+      }
+    }
+  }
+  return automated;
+}
+
+function changeKeys(project,clip,cmd,bones,automated) {
+  check(Array.isArray(cmd.keys) && cmd.keys.length,'请先选择关键帧。');
+  if(cmd.type==='move') check(Number.isFinite(cmd.delta),'移动时间无效。');
+  if(cmd.type==='ease') {
+    check(easingOK(cmd.easing),'请选择有效的关键帧插值。');
+    check(cmd.easing==='bezier'?validCurve(cmd.curve):cmd.curve===undefined,'贝塞尔曲线需要四个 0 到 1 之间的控制点值。');
+  }
+  const groups=new Map();
+  for(const ref of cmd.keys) {
+    const id=ref?.boneId, bone=bones.get(id);
+    check(bone,'选中的骨骼不存在。');
+    assertEditableNode(project,bone);
+    check(!bone.locked,'所选骨骼已锁定，无法批量修改。');
+    check(!automated.has(id),'所选腿脚由接地约束控制，请先关闭“保持脚底接触”。');
+    const time=boundedTime(ref.time,clip.duration);
+    if(!groups.has(id)) groups.set(id,[]);
+    groups.get(id).push({...ref,time});
+  }
+  clip.tracks??={};
+  for(const [id,refs] of groups) {
+    const track=Object.hasOwn(clip.tracks,id)?clip.tracks[id]:[];
+    const selected=new Set(), additions=[];
+    for(const ref of refs) {
+      const existing=track.find(k=>k.time===ref.time) || track.find(k=>sameTime(k.time,ref.time));
+      if(cmd.type==='paste') {
+        const {rotation=0,x=0,y=0,easing='smooth'}=ref;
+        check([rotation,x,y].every(Number.isFinite) && easingOK(easing),'粘贴数据中有无效的位移、旋转或插值。');
+        check(easing==='bezier'?validCurve(ref.curve):ref.curve===undefined,'粘贴数据中有无效的贝塞尔曲线。');
+        const time=existing?.time??ref.time;
+        check(!additions.some(k=>sameTime(k.time,time)),'同一条轨道有重复的粘贴时间。');
+        if(existing) selected.add(existing);
+        const next={time,rotation,x,y,easing};
+        if(easing==='bezier')next.curve=[...ref.curve];
+        for(const channel of nodeChannels) {
+          if(ref[channel]!==undefined) next[channel]=ref[channel];
+          else if(existing?.[channel]!==undefined) next[channel]=existing[channel];
+        }
+        additions.push(next);
+      } else {
+        check(existing,'所选的关键帧已改变，请重新选择。');
+        selected.add(existing);
+      }
+    }
+    if(cmd.type==='ease') {
+      for(const key of selected) {
+        key.easing=cmd.easing;
+        if(cmd.easing==='bezier')key.curve=[...cmd.curve];else delete key.curve;
+      }
+      continue;
+    }
+    const others=track.filter(key=>!selected.has(key));
+    if(cmd.type==='move') {
+      for(const key of selected) {
+        const time=boundedTime(clean(key.time+cmd.delta),clip.duration);
+        check(!others.some(other=>sameTime(other.time,time)),'目标位置已有未选中的关键帧，请换一个时间。');
+        additions.push({...key,time});
+      }
+    }
+    const result=others.concat(additions).sort(byTime);
+    if(result.length) Object.defineProperty(clip.tracks,id,{value:result,writable:true,enumerable:true,configurable:true});
+    else delete clip.tracks[id];
+  }
+  // Authored arm edits do not change leg placement. Avoid rewriting unrelated
+  // baked tracks or adding new samples there when no leg ancestor was touched.
+  for(const id of automated) {
+    let cursor=bones.get(id)?.parent;
+    while(cursor) {
+      if(groups.has(cursor)) return true;
+      cursor=bones.get(cursor)?.parent;
+    }
+  }
+  return false;
+}
+
+// Insert exact guards where a retimed interval cuts an interpolation span.
+// Smoothstep restrictions become equivalent cubic curves. Step spans remain
+// discontinuous; bezier spans are split with de Casteljau, never sampled away.
+function guardCuts(track,clip,start,end) {
+  if(track.length<2 || (start===0 && end===clip.duration)) return;
+  const extra=[], D=clip.duration;
+  for(let i=0;i<track.length;i++) {
+    const left=track[i], wraps=i===track.length-1;
+    if(wraps && !clip.loop) break;
+    const right=wraps?track[0]:track[i+1], stop=right.time+(wraps?D:0), span=stop-left.time;
+    if(span<2*TIMING_EPS) continue;
+    const cuts=[...new Set((wraps?[start,end,start+D,end+D]:[start,end])
+      .filter(t=>t>left.time+TIMING_EPS && t<stop-TIMING_EPS))].sort((a,b)=>a-b);
+    if(!cuts.length) continue;
+    const x=left.x??0, y=left.y??0, r=left.rotation??0;
+    const dx=(right.x??0)-x, dy=(right.y??0)-y;
+    const dr=((((right.rotation??0)-r+180)%360)+360)%360-180;
+    const extraChannels=nodeChannels.filter(k=>left[k]!==undefined || right[k]!==undefined);
+    const range=extraChannels.reduce((v,k)=>Math.max(v,Math.abs((left[k]??1)-(right[k]??1))),0);
+    if(!dx && !dy && !dr && !range) continue;
+    const original={...left,...(left.curve?{curve:[...left.curve]}:{})};
+    const bounds=[left.time,...cuts,stop];
+    for(let j=0;j<bounds.length-1;j++) {
+      const pieces=sliceEasing(original,(bounds[j]-left.time)/span,(bounds[j+1]-left.time)/span);
+      for(const piece of pieces) {
+        const t=left.time+span*piece.start;
+        const key=j===0&&piece===pieces[0]?left:{time:t>D?t-D:t,rotation:r+dr*piece.from,x:x+dx*piece.from,y:y+dy*piece.from};
+        if(key!==left)for(const k of extraChannels) {
+          const from=original[k]??1,to=right[k]??1;
+          key[k]=from+(to-from)*piece.from;
+        }
+        key.easing=piece.easing;
+        if(piece.curve)key.curve=[...piece.curve];else delete key.curve;
+        if(key!==left)extra.push(key);
+      }
+    }
+  }
+  if(extra.length) {track.push(...extra);track.sort(byTime);}
+}
+
+function stretch(clip,cmd,bones) {
+  const {start,end,duration}=cmd;
+  check([start,end,duration].every(Number.isFinite) && start>=0 && end<=clip.duration+1e-9
+    && end-start>=TIMING_EPS && duration>=TIMING_EPS,'请设置有效区间，起点应早于终点，区间新时长必须大于零。');
+  const remap=t=>mapTime(t,start,end,duration), length=remap(clip.duration);
+  check(length>=.1 && length<=30,'调整后的动作总时长必须在 0.1 到 30 秒之间。');
+  if(Math.abs(length-clip.duration)<1e-12) return false;
+  const propertyTracks=retimePropertyTracks(clip,{start,end,mapTime:remap},bones);
+  for(const [id,windows] of Object.entries(clip.effects||{})) {
+    if(bones.get(id)?.locked)check(!windows.some(w=>w.start>start||w.end>start||(w.cutoff??clip.duration)>start),'区间涉及锁定的特效时段，请先解锁对应节点。');
+    for(const window of windows){
+      window.start=remap(window.start);window.end=remap(window.end);
+      if(window.cutoff!==undefined)window.cutoff=remap(window.cutoff);
+    }
+  }
+  for(const [id,track] of Object.entries(clip.tracks||{})) {
+    if (bones.get(id)?.locked) {
+      check(!track.some(key=>key.time>start) && !(clip.loop&&track.length>1),'区间涉及锁定的关键帧，请先解锁对应轨道。');
+      continue;
+    }
+    guardCuts(track,clip,start,end);
+    for(const key of track) key.time=remap(key.time);
+    for(let i=1;i<track.length;i++) {
+      check(track[i].time>track[i-1].time,'区间压缩造成关键帧重叠，请增加时长。');
+    }
+  }
+  for(const marker of [...(clip.events||[]),...(clip.phases||[])]) marker.time=remap(marker.time);
+  for(const contact of clip.contactConstraints||[]) {
+    contact.start=remap(contact.start);
+    contact.end=remap(contact.end);
+  }
+  clip.duration=length;
+  if(propertyTracks!==undefined)clip.propertyTracks=propertyTracks;
+  return true;
+}
+
+/** Atomic multi-track edit. Only the requested animation is affected. */
+export function editTiming(project,animationId,cmd) {
+  const result=structuredClone(project);
+  const clip=result?.animations?.find(a=>a.id===animationId);
+  check(clip,'找不到要编辑的动作。');
+  check(!validateProject(result).length,'原工程数据不完整，请先检查动作和骨骼。');
+  check(['stretch','move','delete','paste','ease'].includes(cmd?.type),'不支持该时间轴操作。');
+  const bones=new Map(result.bones.map(b=>[b.id,b])), automated=automaticBones(result,clip);
+  if(cmd.type==='stretch'&&Math.abs(cmd.duration-(cmd.end-cmd.start))>1e-12)assertCanRetime(result);
+  const needsBake=cmd.type==='stretch'?stretch(clip,cmd,bones):changeKeys(result,clip,cmd,bones,automated);
+  const output=needsBake && automated.size?rebakeContacts(result,animationId):result;
+  check(!validateProject(output).length,'时间轴修改未通过工程校验，已保留原动作。');
+  return output;
+}

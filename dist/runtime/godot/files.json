@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "supportedFormatVersions": [
+    2
+  ],
+  "files": [
+    "project.godot",
+    "demo_scene.tscn",
+    "demo.gd",
+    "motion_player.gd",
+    "demo.gd.uid",
+    "motion_player.gd.uid",
+    "README.md",
+    "GODOT_RUNTIME.md"
+  ]
+}

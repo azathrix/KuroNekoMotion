@@ -1,0 +1,9 @@
+.panel-section.ai-scope { padding: 13px 16px; }
+.ai-scope .segmented { width: 100%; display: flex; min-width: 0; }
+.ai-scope .segmented button { min-width: 0; flex: 1 1 auto; font-size: 13px; padding: 6px 3px; white-space: nowrap; }
+.ai-scope-info { color: var(--text-secondary); display: grid; gap: 4px; margin-top: 9px; font-size: 13px; line-height: 1.55; font-variant-numeric: tabular-nums; }
+.ai-scope-info span:first-child { color: var(--text); }
+.ai-scope-info .ai-track-names { color: var(--accent); overflow-wrap: anywhere; max-height: 4.8em; overflow: auto; }
+.ai-scope-info small, .ai-preview-info { font-size: 12px; color: var(--text-secondary); }
+.ai-preview-info { margin-bottom: 6px; }
+.ai-scope [aria-pressed=true] { color: var(--text); }

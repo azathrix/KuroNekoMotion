@@ -1,0 +1,122 @@
+{
+  "asset": "hero.png",
+  "width": 1024,
+  "height": 1536,
+  "format": "RGBA PNG",
+  "origin": "top_left",
+  "landmark_basis": "visual estimates, screen-side naming; not a validated skeleton",
+  "landmarks": {
+    "head": [
+      542,
+      176
+    ],
+    "neck": [
+      528,
+      269
+    ],
+    "chest": [
+      539,
+      376
+    ],
+    "waist": [
+      546,
+      538
+    ],
+    "pelvis": [
+      527,
+      686
+    ],
+    "screen_left_shoulder": [
+      426,
+      315
+    ],
+    "screen_left_elbow": [
+      367,
+      479
+    ],
+    "screen_left_wrist": [
+      281,
+      543
+    ],
+    "screen_left_hand": [
+      252,
+      551
+    ],
+    "screen_right_shoulder": [
+      609,
+      339
+    ],
+    "screen_right_elbow": [
+      656,
+      512
+    ],
+    "screen_right_wrist": [
+      724,
+      653
+    ],
+    "screen_right_hand": [
+      786,
+      727
+    ],
+    "screen_left_hip": [
+      485,
+      713
+    ],
+    "screen_left_knee": [
+      465,
+      1033
+    ],
+    "screen_left_ankle": [
+      418,
+      1317
+    ],
+    "screen_left_foot": [
+      448,
+      1425
+    ],
+    "screen_right_hip": [
+      564,
+      705
+    ],
+    "screen_right_knee": [
+      538,
+      1028
+    ],
+    "screen_right_ankle": [
+      583,
+      1342
+    ],
+    "screen_right_foot": [
+      624,
+      1456
+    ],
+    "sword_grip": [
+      253,
+      548
+    ],
+    "sword_guard": [
+      254,
+      657
+    ],
+    "sword_tip": [
+      257,
+      1504
+    ],
+    "ground": [
+      524,
+      1494
+    ]
+  },
+  "alpha_check": {
+    "min": 0,
+    "max": 254,
+    "fully_transparent_fraction": 0.5593725840250651
+  },
+  "source_file": "/workspace/scratch/b57ac6fbd683/generated_images/exec-50cfd1ee-6d11-4394-ae4e-6aa7c5be9f1d.png",
+  "generator": "built-in image_gen, referenced image, transparent_background=true",
+  "notes": [
+    "Single flattened cutout for editor demonstration; no separated body parts supplied.",
+    "Sword is already present in hero.png; avoid drawing a duplicate sword by default."
+  ],
+  "generation_prompt": "Use case: stylized-concept / background-extraction. Asset type: standalone transparent full-body 2D game character for an animation editor. Reference image: use ONLY the white-haired female swordswoman on the LEFT as the character design reference; do not include the enemy or any environment. Create a polished, production-quality cutout of this same adult gothic fantasy swordswoman, preserving her recognizable long silver-white hair, delicate mature anime face, black veil with antique gold edging, fitted black and gold embroidered dress, pale stockings, elegant dark shoes, black gloves, and long straight ornate sword. She is an adult woman about 25 years old. Painted 2D anime game illustration, crisp elegant line work, detailed restrained shading, dark fantasy palette, tasteful outfit. Pose: full-length idle standing, a slight three-quarter angle facing screen-right, head near frontal, shoulders relaxed, arms slightly separated from the torso with visible elbow connections and natural proportions, feet slightly apart and both visible. Her right hand on screen-left holds the long sword vertically beside her, pointed down, with the entire blade and tip visible. Free hand is relaxed away from the torso. Hair and skirt should form elegant readable separated masses with small natural drapes, no dramatic wind. Composition: portrait aspect about 1024 by 1536, single character centered with ten percent clear margin around head, feet, and weapon; no crop, no base, no ground, no shadow pool. Background must be genuinely transparent with an alpha channel, NOT a painted checkerboard, NOT a white or black background. No scenery, no second character, no typography, no watermark, no interface, no extra props. Keep sword perfectly straight and anatomy coherent. The figure should fill most of the portrait and be usable on a charcoal animation canvas."
+}

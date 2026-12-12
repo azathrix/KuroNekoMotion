@@ -1,0 +1,124 @@
+{
+  "format": "atelier-motion",
+  "version": 2,
+  "renderMode": "layers",
+  "id": "preset_40e2c705-e32c-4a03-8d6f-33962e17520e",
+  "name": "通用预设 · 根节点测试",
+  "canvas": {
+    "width": 1024,
+    "height": 1024
+  },
+  "asset": {
+    "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4AWJiYGBgAAAAAP//XRcpzQAAAAZJREFUAwAADwADJDd96QAAAABJRU5ErkJggg==",
+    "width": 1,
+    "height": 1
+  },
+  "textures": {},
+  "bones": [
+    {
+      "id": "root",
+      "name": "特效根",
+      "kind": "group",
+      "parent": null,
+      "x": 512,
+      "y": 512,
+      "tipX": 512,
+      "tipY": 583.6800000000001,
+      "visible": true,
+      "locked": false,
+      "preset": {
+        "type": "effect"
+      }
+    },
+    {
+      "id": "emitter",
+      "name": "粒子",
+      "kind": "emitter",
+      "parent": "root",
+      "x": 512,
+      "y": 512,
+      "tipX": 512,
+      "tipY": 583.6800000000001,
+      "visible": true,
+      "locked": false,
+      "emitter": {
+        "seed": 51,
+        "rate": 30,
+        "burst": 0,
+        "life": 1.2,
+        "speed": 80,
+        "speedRandom": 0.35,
+        "direction": -90,
+        "spread": 40,
+        "gravityX": 0,
+        "gravityY": -10,
+        "radius": 10,
+        "size": 10,
+        "endSize": 0,
+        "opacity": 0.9,
+        "color": "#ffc778",
+        "endColor": "#ee6e42",
+        "blend": "add",
+        "shape": "glow",
+        "space": "asset",
+        "z": 20
+      }
+    }
+  ],
+  "layers": [],
+  "parts": [],
+  "references": [],
+  "mesh": {
+    "vertices": [],
+    "triangles": []
+  },
+  "appearance": "normal",
+  "appearances": {
+    "normal": {
+      "name": "默认外观",
+      "texture": null
+    }
+  },
+  "animations": [
+    {
+      "id": "idle",
+      "name": "循环",
+      "duration": 2,
+      "loop": true,
+      "tracks": {
+        "root": [
+          {
+            "time": 0,
+            "rotation": 0,
+            "x": 0,
+            "y": 0,
+            "easing": "smooth"
+          },
+          {
+            "time": 1,
+            "rotation": 0,
+            "x": 120,
+            "y": 0,
+            "easing": "smooth"
+          },
+          {
+            "time": 2,
+            "rotation": 0,
+            "x": 0,
+            "y": 0,
+            "easing": "smooth"
+          }
+        ]
+      },
+      "events": [],
+      "effects": {
+        "emitter": [
+          {
+            "start": 0,
+            "end": 2
+          }
+        ]
+      }
+    }
+  ]
+}

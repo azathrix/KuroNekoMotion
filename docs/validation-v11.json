@@ -1,0 +1,56 @@
+{
+  "version": "0.11.0",
+  "date": "2026-12-10",
+  "status": "private-test-build",
+  "javascript": {
+    "tests": 379,
+    "passed": 379,
+    "failed": 0,
+    "skipped": 0,
+    "syntaxModules": 43
+  },
+  "browser": {
+    "viewport": [
+      1363,
+      936
+    ],
+    "checked": [
+      "unrecorded pose excluded from actual project download",
+      "K/record commits at current time",
+      "appearance drag does not write animation",
+      "two-node batch pose and one undo",
+      "tree reparent and undo",
+      "same-bone independent layer multiselection",
+      "right-click preserves group and sets correct primary layer",
+      "equal-depth layer drag order",
+      "two resources place as one undo without texture duplication",
+      "same-size texture reimport preserves IDs and usage",
+      "new two-key animation download and reopen",
+      "actual Godot ZIP download",
+      "canvas box selection selects 20 non-root nodes without document mutation"
+    ],
+    "screenshots": [
+      "atelier-editor-v11.jpg",
+      "atelier-manual-flow-v11.jpg"
+    ],
+    "applicationConsoleErrors": 0
+  },
+  "nativeGodot": {
+    "version": "4.7.2",
+    "moduleFixture": {
+      "checks": 720,
+      "report": "validation-v11-flow.json"
+    },
+    "actualBrowserExport": {
+      "checks": 101,
+      "report": "validation-v11-browser-export.json"
+    }
+  },
+  "limits": [
+    "AI deferred",
+    "no independent user study",
+    "no complex-project performance certification",
+    "no desktop installer build",
+    "technical fixture is not an art or professional motion quality assessment"
+  ]
+}

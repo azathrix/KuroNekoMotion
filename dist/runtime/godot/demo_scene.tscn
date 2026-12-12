@@ -1,0 +1,58 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://motion_player.gd" id="1_player"]
+[ext_resource type="Script" path="res://demo.gd" id="2_demo"]
+
+[node name="RuntimeDemo" type="Node2D"]
+script = ExtResource("2_demo")
+
+[node name="Character" type="Node2D" parent="."]
+script = ExtResource("1_player")
+autoplay_animation = ""
+
+[node name="UI" type="CanvasLayer" parent="."]
+
+[node name="Panel" type="MarginContainer" parent="UI"]
+offset_left = 24.0
+offset_top = 20.0
+offset_right = 976.0
+offset_bottom = 142.0
+
+[node name="Column" type="VBoxContainer" parent="UI/Panel"]
+theme_override_constants/separation = 10
+
+[node name="Title" type="Label" parent="UI/Panel/Column"]
+theme_override_font_sizes/font_size = 23
+text = "Atelier Motion · Godot Runtime"
+
+[node name="Status" type="Label" parent="UI/Panel/Column"]
+text = "Open an asset exported by Atelier Motion to preview its animations and appearances."
+autowrap_mode = 2
+
+[node name="Controls" type="HBoxContainer" parent="UI/Panel/Column"]
+theme_override_constants/separation = 10
+
+[node name="Open" type="Button" parent="UI/Panel/Column/Controls"]
+text = "Open asset JSON"
+
+[node name="Animation" type="OptionButton" parent="UI/Panel/Column/Controls"]
+custom_minimum_size = Vector2(180, 0)
+
+[node name="Appearance" type="OptionButton" parent="UI/Panel/Column/Controls"]
+custom_minimum_size = Vector2(138, 0)
+tooltip_text = "Switch appearance without resetting the animation"
+disabled = true
+text = "Appearance"
+
+[node name="Play" type="Button" parent="UI/Panel/Column/Controls"]
+text = "Play"
+
+[node name="Pause" type="Button" parent="UI/Panel/Column/Controls"]
+text = "Pause"
+
+[node name="FileDialog" type="FileDialog" parent="."]
+title = "Open an Atelier Motion runtime package"
+file_mode = 0
+access = 2
+filters = PackedStringArray("*.json ; Atelier Motion runtime JSON")
+use_native_dialog = true

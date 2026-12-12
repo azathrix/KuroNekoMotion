@@ -1,0 +1,284 @@
+{
+  "version": "0.12.0",
+  "passed": true,
+  "provenance": {
+    "kind": "Actual browser-downloaded editable JSON and Godot ZIP",
+    "editableFile": "atelier-browser-source-v12.atelier.json",
+    "zipFile": "atelier-browser-source-godot-v12.zip",
+    "browserActions": "The parent QA operator created the source-image node scene in the web app and downloaded these files. This check reads those unchanged artifacts and does not perform another browser interaction or regenerate the export.",
+    "sourceBytesUnchanged": true,
+    "probeLocation": "Scratch only; no probe or extracted Godot cache is included in the release."
+  },
+  "inputHashes": {
+    "editableSha256": "36c77535d2a5e940b3db1b2e260ce3db970655011393b37118f42e2f8761b404",
+    "zipSha256": "12c42a58e0c84bc6f499c679b44b6c3b19486d1a208089d2819bcfb48e028464"
+  },
+  "model": {
+    "name": "兼容验收 · 原始单图 · 节点场景",
+    "canvas": {
+      "width": 1024,
+      "height": 1536
+    },
+    "nodes": [
+      {
+        "id": "root",
+        "kind": "group",
+        "parent": null
+      },
+      {
+        "id": "source_image",
+        "kind": "sprite",
+        "parent": "root"
+      }
+    ],
+    "layers": 1,
+    "sourceLayerOwner": "source_image",
+    "clips": [
+      {
+        "id": "idle",
+        "name": "静止 · 尚未制作动作",
+        "duration": 1,
+        "loop": true,
+        "tracks": 0,
+        "keys": 0,
+        "events": 0
+      }
+    ],
+    "motionStatus": "unanimated"
+  },
+  "zip": {
+    "files": 9,
+    "crcVerified": true,
+    "crcVerifiedMemberCount": 9,
+    "matchesEditableRuntime": true,
+    "comparison": "assert.deepEqual(runtime, exportRuntime(flattenScene(project)))",
+    "members": [
+      {
+        "name": "project.godot",
+        "bytes": 543,
+        "sha256": "066617217139b3112c5740750ef5c83f212db21995cfb21cfe8b11e51abb4907"
+      },
+      {
+        "name": "demo_scene.tscn",
+        "bytes": 1876,
+        "sha256": "20ab763dcec87417e6afb9e704c89afdd7286d38bae49bf451e0bc911f2403fe"
+      },
+      {
+        "name": "demo.gd",
+        "bytes": 3256,
+        "sha256": "4ff5ce75726bb6e5352ffcdb3b6e3efdd0832eea025135d61f48afec711a4c15"
+      },
+      {
+        "name": "motion_player.gd",
+        "bytes": 63087,
+        "sha256": "eac0882efc7149ccf9b1bf26064c6806023b530caf6133055b1c1f3df3cf95a5"
+      },
+      {
+        "name": "demo.gd.uid",
+        "bytes": 19,
+        "sha256": "10cc11bf3e4c278887b7174d19f70428fc3faed9398ab718000b9a1b912550ed"
+      },
+      {
+        "name": "motion_player.gd.uid",
+        "bytes": 20,
+        "sha256": "9da4cebf3fc6e79ae5acf0e7e6ec6a9078c636f2df5670b6dbe4ace41359114a"
+      },
+      {
+        "name": "README.md",
+        "bytes": 2352,
+        "sha256": "4725a73b05e245e1995a482ec21ae2ee7023f5fbceff7b48278510097381841b"
+      },
+      {
+        "name": "GODOT_RUNTIME.md",
+        "bytes": 28516,
+        "sha256": "668858336e06ddd0d1f4d550dab02f971990af5c72bef74d5dacb5e7bc06b912"
+      },
+      {
+        "name": "character.motion.json",
+        "bytes": 5845133,
+        "sha256": "8bdb4b526220c0802ffa87708265e2c801167ac67c6fd498476c76a3f7ab896a"
+      }
+    ]
+  },
+  "runtime": {
+    "matchesDistribution": true,
+    "filesChecked": 8,
+    "comparison": "byte-for-byte equality against dist/runtime/godot",
+    "files": [
+      {
+        "name": "project.godot",
+        "bytes": 543,
+        "sha256": "066617217139b3112c5740750ef5c83f212db21995cfb21cfe8b11e51abb4907"
+      },
+      {
+        "name": "demo_scene.tscn",
+        "bytes": 1876,
+        "sha256": "20ab763dcec87417e6afb9e704c89afdd7286d38bae49bf451e0bc911f2403fe"
+      },
+      {
+        "name": "demo.gd",
+        "bytes": 3256,
+        "sha256": "4ff5ce75726bb6e5352ffcdb3b6e3efdd0832eea025135d61f48afec711a4c15"
+      },
+      {
+        "name": "motion_player.gd",
+        "bytes": 63087,
+        "sha256": "eac0882efc7149ccf9b1bf26064c6806023b530caf6133055b1c1f3df3cf95a5"
+      },
+      {
+        "name": "demo.gd.uid",
+        "bytes": 19,
+        "sha256": "10cc11bf3e4c278887b7174d19f70428fc3faed9398ab718000b9a1b912550ed"
+      },
+      {
+        "name": "motion_player.gd.uid",
+        "bytes": 20,
+        "sha256": "9da4cebf3fc6e79ae5acf0e7e6ec6a9078c636f2df5670b6dbe4ace41359114a"
+      },
+      {
+        "name": "README.md",
+        "bytes": 2352,
+        "sha256": "4725a73b05e245e1995a482ec21ae2ee7023f5fbceff7b48278510097381841b"
+      },
+      {
+        "name": "GODOT_RUNTIME.md",
+        "bytes": 28516,
+        "sha256": "668858336e06ddd0d1f4d550dab02f971990af5c72bef74d5dacb5e7bc06b912"
+      }
+    ]
+  },
+  "portableResources": {
+    "embeddedPngCount": 1,
+    "externalImageDependencies": 0,
+    "width": 1024,
+    "height": 1536,
+    "pngBytes": 2191422,
+    "pngSha256": "f5280702b897e14a9fdc27c2dedbd493b683447d297dca11531a0de09f6787ab",
+    "sourceDataUnchanged": true,
+    "appearanceLimit": "light and heavy are empty appearance slots; this fixture does not contain separately authored damage artwork."
+  },
+  "native": {
+    "executed": true,
+    "executable": "/usr/local/bin/godot",
+    "version": "4.7.2.stable.official.ed1daf0bf",
+    "headless": true,
+    "initializationExitCode": 0,
+    "probeExitCode": 0,
+    "anchor_checks": 2,
+    "check_results": [
+      {
+        "name": "Exported demo scene loads",
+        "passed": true
+      },
+      {
+        "name": "Exported player initializes inside the scene tree",
+        "passed": true
+      },
+      {
+        "name": "Browser source scene loads as layered runtime",
+        "passed": true
+      },
+      {
+        "name": "Canvas dimensions survive native load",
+        "passed": true
+      },
+      {
+        "name": "Exactly two exported nodes load",
+        "passed": true
+      },
+      {
+        "name": "Root remains a group",
+        "passed": true
+      },
+      {
+        "name": "Source image remains a sprite under root",
+        "passed": true
+      },
+      {
+        "name": "Single idle action survives native load",
+        "passed": true
+      },
+      {
+        "name": "Empty idle remains without generated motion tracks",
+        "passed": true
+      },
+      {
+        "name": "Empty idle remains without generated gameplay events",
+        "passed": true
+      },
+      {
+        "name": "Game can select the empty idle by ID",
+        "passed": true
+      },
+      {
+        "name": "Empty idle supports exact seeking",
+        "passed": true
+      },
+      {
+        "name": "Exactly one authored image layer renders",
+        "passed": true
+      },
+      {
+        "name": "Rendered quad has the expected vertex count",
+        "passed": true
+      },
+      {
+        "name": "Native image geometry matches the browser model",
+        "passed": true
+      },
+      {
+        "name": "Native anchor matches browser: root",
+        "passed": true
+      },
+      {
+        "name": "Native anchor matches browser: source_image",
+        "passed": true
+      },
+      {
+        "name": "A visible Polygon2D is instantiated for the source image",
+        "passed": true
+      },
+      {
+        "name": "The native draw node has four geometry vertices",
+        "passed": true
+      },
+      {
+        "name": "The embedded source PNG decodes as a native texture",
+        "passed": true
+      },
+      {
+        "name": "Source layer uses the expected original texture",
+        "passed": true
+      },
+      {
+        "name": "Empty idle does not add unintended deformation",
+        "passed": true
+      },
+      {
+        "name": "Game playback advances the idle clock",
+        "passed": true
+      },
+      {
+        "name": "Advancing empty idle preserves the source geometry",
+        "passed": true
+      }
+    ],
+    "checks": 24,
+    "failures": [],
+    "max_vertex_error_px": 0,
+    "passed": true,
+    "pixel_render_comparison": false,
+    "sample_time_seconds": 0.5,
+    "samples": 1,
+    "scene": "demo_scene.tscn",
+    "texture_decoded": true,
+    "vertex_checks": 4,
+    "visible_polygon_nodes": 1
+  },
+  "limits": [
+    "This fixture is one original image under a group and a deliberately empty idle. It does not validate authored combat motions, segmentation, skin deformation, effects, or damage variants.",
+    "Headless validation initializes the exported demo scene, loads the native texture and checks draw-node geometry; it does not perform a screenshot or GPU pixel comparison.",
+    "One geometry sample at 0.5 seconds compares four vertices and two anchors. Playback advancement additionally checks that the empty idle preserves geometry. This is not the earlier 720-check animation acceptance run.",
+    "This check independently validates existing browser download artifacts. It does not repeat browser UI acceptance or claim an additional manual authoring session."
+  ]
+}

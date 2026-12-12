@@ -1,0 +1,206 @@
+/* Stateless particles and authored ribbon trails. See docs/FX_CONTRACT.md.
+ * Pure sampling receives the same pose evaluator used by the image renderer.
+ */
+import {createPropertySampler} from './property-animation.js';
+export const emitterDefaults=Object.freeze({seed:51,rate:30,burst:0,life:1.2,speed:80,speedRandom:.35,direction:-90,spread:40,gravityX:0,gravityY:-10,radius:10,size:10,endSize:0,opacity:.9,color:'#ffc778',endColor:'#ee6e42',blend:'add',shape:'glow',space:'asset',z:20});
+export const trailDefaults=Object.freeze({life:.22,width:42,endWidth:0,samples:24,opacity:.8,color:'#ffdf9b',endColor:'#b96dff',blend:'add',point:'pivot',offsetX:0,offsetY:0,z:19});
+export const effectLimits=Object.freeze({nodes:64,windows:512,particlesPerNode:512,particles:4096,pointsPerNode:256,points:4096});
+const EPS=1e-9,DEG=Math.PI/180,TAU=Math.PI*2;
+const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
+const lerp=(a,b,t)=>a+(b-a)*t;
+const object=v=>!!v&&typeof v==='object'&&!Array.isArray(v);
+const colorValue=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255);
+const point=(m,x,y)=>({x:m[0]*x+m[2]*y+m[4],y:m[1]*x+m[3]*y+m[5]});
+const rgba=(a,b,t,alpha)=>[lerp(a[0],b[0],t),lerp(a[1],b[1],t),lerp(a[2],b[2],t),alpha];
+
+export function effectRandom(seed,index,channel){
+  let h=(seed^Math.imul(index+1,0x45d9f3b)^Math.imul(channel+1,0x27d4eb2d))>>>0;
+  h=Math.imul(h^(h>>>16),0x7feb352d)>>>0;
+  h=Math.imul(h^(h>>>15),0x5bd1e995)>>>0;
+  return ((h^(h>>>16))>>>0)/4294967296;
+}
+
+export function validateEffects(project){
+  const errors=[],nodes=(project.bones||[]).filter(n=>n&&['emitter','trail'].includes(n.kind));
+  const ids=new Map(nodes.map(n=>[n.id,n]));
+  if(nodes.length>effectLimits.nodes)errors.push('At most 64 particle or ribbon nodes are supported.');
+  if(nodes.length&&project.version!==2)errors.push('Particle and ribbon nodes require version 2.');
+  const ranges={seed:[0,2147483647,true],rate:[0,240],burst:[0,512,true],life:[.01,10],speed:[0,5000],speedRandom:[0,1],direction:[-360,360],spread:[0,360],gravityX:[-10000,10000],gravityY:[-10000,10000],radius:[0,2000],size:[0,2000],endSize:[0,2000],opacity:[0,1],z:[-100000,100000],width:[0,2000],endWidth:[0,2000],samples:[2,64,true],offsetX:[-100000,100000],offsetY:[-100000,100000]};
+  const choices={blend:['normal','add'],shape:['glow','circle','spark'],space:['asset','local'],point:['pivot','tip']};
+  for(const node of nodes){
+    const key=node.kind==='emitter'?'emitter':'trail',defaults=key==='emitter'?emitterDefaults:trailDefaults,config=node[key];
+    if(!object(config)){errors.push(`Missing ${key} configuration: ${node.id}.`);continue;}
+    for(const [k,v] of Object.entries(config)){
+      if(!Object.hasOwn(defaults,k)){errors.push(`Unknown ${key} property ${k}: ${node.id}.`);continue;}
+      if(k==='color'||k==='endColor'){
+        if(typeof v!=='string'||!/^#[0-9a-f]{6}$/i.test(v))errors.push(`Invalid ${key} ${k}: ${node.id}.`);
+      }else if(choices[k]){
+        if(!choices[k].includes(v))errors.push(`Invalid ${key} ${k}: ${node.id}.`);
+      }else{
+        const [min,max,integer]=k==='life'&&key==='trail'?[.01,5]:ranges[k];
+        if(!Number.isFinite(v)||v<min||v>max||integer&&!Number.isInteger(v))errors.push(`Invalid ${key} ${k}: ${node.id}.`);
+      }
+    }
+  }
+  for(const a of Array.isArray(project.animations)?project.animations:[]){
+    if(!a||a.effects===undefined)continue;
+    if(!object(a.effects)){errors.push(`Invalid effect schedules: ${a.id}.`);continue;}
+    for(const [id,windows] of Object.entries(a.effects)){
+      if(!ids.has(id))errors.push(`Effect schedule references a missing effect node: ${a.id}/${id}.`);
+      if(!Array.isArray(windows)||windows.length>effectLimits.windows){errors.push(`Invalid effect windows: ${a.id}/${id}.`);continue;}
+      let prev=-Infinity;
+      for(const w of windows){
+        if(!object(w)){errors.push(`Invalid effect window: ${a.id}/${id}.`);continue;}
+        const end=Object.hasOwn(w,'cutoff')?w.cutoff:a.duration;
+        if(Object.keys(w).some(k=>!['start','end','cutoff'].includes(k))||![w.start,w.end,end].every(Number.isFinite)||w.start<0||w.end<w.start||end<w.end||end>a.duration+EPS||w.start<prev)errors.push(`Invalid effect window: ${a.id}/${id}.`);
+        prev=w.start;
+      }
+    }
+  }
+  return errors;
+}
+
+// evaluate(time) -> {matrices: {[nodeId]: affine6}, opacity:{[nodeId]:number}}
+export function evaluateEffects(project,animation,time,evaluate){
+  const frame={time,particles:[],ribbons:[],bounds:null,truncated:false};
+  if(!animation||!project.bones?.length)return frame;
+  const poses=new Map(),at=t=>{
+    if(!poses.has(t))poses.set(t,evaluate(t));
+    return poses.get(t);
+  },current=at(time);
+  let totalPoints=0,totalParticles=0;
+  let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+  const bound=(x,y)=>{minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);};
+  for(const node of project.bones){
+    if(!['emitter','trail'].includes(node.kind))continue;
+    const windows=animation.effects?.[node.id];
+    if(!windows?.length)continue;
+    const inherited=current.opacity[node.id]??1;
+    if(inherited<=0)continue;
+    const properties=animation.propertyTracks?.[node.id]?createPropertySampler(animation,node):null;
+    const baseConfig={...(node.kind==='emitter'?emitterDefaults:trailDefaults),...node[node.kind]};
+    const cfg=properties?properties.apply(baseConfig,time,'current'):baseConfig;
+    if(cfg.opacity<=0)continue;
+    const from=colorValue(cfg.color),to=colorValue(cfg.endColor);
+    let nodeParticles=0,nodePoints=0;
+    for(let wi=0;wi<windows.length;wi++){
+      const w=windows[wi],cutoff=w.cutoff??animation.duration;
+      if(time<w.start-EPS||time>=cutoff-EPS)continue;
+      if(node.kind==='emitter'){
+        const capacity=()=>Math.max(0,Math.min(effectLimits.particlesPerNode-nodeParticles,effectLimits.particles-totalParticles));
+        const emit=(kind,n,birth)=>{
+          // Charge attempted samples as well as visible results. Zero-sized
+          // births must not bypass the work limit in overlapping windows.
+          nodeParticles++;totalParticles++;
+          // Schedule copying changes the order of decimal additions. Treat a
+          // nanosecond-wide clock boundary consistently on both runtimes.
+          const rawAge=time-birth,age=Math.max(0,rawAge);
+          if(rawAge < -EPS||age>=cfg.life-EPS)return;
+          // Initial particle parameters belong to its birth, while an emitter
+          // opacity key fades all currently living particles together.
+          const initialCfg=properties?properties.apply(cfg,birth,'birth'):cfg;
+          const index=kind==='burst'?n+1048576:n;
+          const disk=effectRandom(cfg.seed,index,0)*TAU,radius=initialCfg.radius*Math.sqrt(effectRandom(cfg.seed,index,1));
+          const angle=(initialCfg.direction+(effectRandom(cfg.seed,index,2)-.5)*initialCfg.spread)*DEG;
+          const speed=initialCfg.speed*(1-initialCfg.speedRandom+2*initialCfg.speedRandom*effectRandom(cfg.seed,index,3));
+          const vx=Math.cos(angle)*speed,vy=Math.sin(angle)*speed;
+          const matrix=(cfg.space==='local'?current:at(birth)).matrices[node.id];
+          if(!matrix)return;
+          const xy=point(matrix,node.x+Math.cos(disk)*radius+vx*age+.5*initialCfg.gravityX*age*age,node.y+Math.sin(disk)*radius+vy*age+.5*initialCfg.gravityY*age*age);
+          const u=age/cfg.life,alpha=cfg.opacity*(1-u)*(1-u)*inherited,size=lerp(initialCfg.size,initialCfg.endSize,u);
+          if(alpha<=0||size<=0)return;
+          const rotation=cfg.shape==='spark'?Math.atan2(vy+initialCfg.gravityY*age,vx+initialCfg.gravityX*age):0,c=Math.cos(rotation),s=Math.sin(rotation);
+          const a=matrix[0]*c+matrix[2]*s,b=matrix[1]*c+matrix[3]*s,c2=-matrix[0]*s+matrix[2]*c,d=-matrix[1]*s+matrix[3]*c;
+          const p={node:node.id,id:`${node.id}:${wi}:${kind}:${n}`,age,x:xy.x,y:xy.y,a,b,c:c2,d,size,color:rgba(from,to,u,alpha),shape:cfg.shape,blend:cfg.blend,z:cfg.z};
+          frame.particles.push(p);
+          if(cfg.shape==='spark'){
+            for(const [x,y] of [[-size/2,0],[0,-size*.12],[size/2,0],[0,size*.12]])bound(xy.x+a*x+c2*y,xy.y+b*x+d*y);
+          }else{
+            const rx=size/2*Math.hypot(a,c2),ry=size/2*Math.hypot(b,d);
+            bound(xy.x-rx,xy.y-ry);bound(xy.x+rx,xy.y+ry);
+          }
+        };
+        if(time-w.start<cfg.life-EPS){
+          const count=Math.min(cfg.burst,capacity());
+          if(count<cfg.burst)frame.truncated=true;
+          for(let n=0;n<count;n++)emit('burst',n,w.start);
+        }
+        if(properties?.has('emitter.rate')){
+          const scheduled=properties.rateBirths(w,time,cfg.life,capacity());
+          if(scheduled.truncated)frame.truncated=true;
+          for(const birth of scheduled.births)emit('rate',birth.index,birth.time);
+        }else if(cfg.rate>0&&w.end>w.start){
+          const first=Math.max(0,Math.floor((time-cfg.life-w.start+EPS)*cfg.rate)+1);
+          const last=Math.min(Math.floor((time-w.start+EPS)*cfg.rate),Math.ceil((w.end-w.start-EPS)*cfg.rate)-1);
+          const count=Math.max(0,last-first+1),take=Math.min(count,capacity());
+          if(take<count)frame.truncated=true;
+          for(let n=last-take+1;n<=last;n++)emit('rate',n,w.start+n/cfg.rate);
+        }
+      }else{
+        const start=Math.max(w.start,time-cfg.life),end=Math.min(w.end,time);
+        if(end-start<=EPS)continue;
+        const available=Math.min(effectLimits.pointsPerNode-nodePoints,effectLimits.points-totalPoints);
+        if(available<cfg.samples){frame.truncated=true;continue;}
+        // Stationary trails collapse to no geometry, but still cost sampling.
+        nodePoints+=cfg.samples;totalPoints+=cfg.samples;
+        const points=[];
+        for(let i=0;i<cfg.samples;i++){
+          const t=lerp(start,end,i/(cfg.samples-1)),m=at(t).matrices[node.id];
+          if(!m)continue;
+          const initialCfg=properties?properties.apply(cfg,t,'birth'):cfg;
+          const base=cfg.point==='tip'?{x:node.tipX,y:node.tipY}:node;
+          const p=point(m,base.x+initialCfg.offsetX,base.y+initialCfg.offsetY),u=clamp((time-t)/cfg.life,0,1);
+          const alpha=cfg.opacity*(1-u)*(1-u)*inherited;
+          const width=lerp(initialCfg.width,initialCfg.endWidth,u)*Math.sqrt(Math.abs(m[0]*m[3]-m[1]*m[2]));
+          const next={...p,width,color:rgba(from,to,u,alpha)};
+          const old=points.at(-1);
+          if(old&&Math.hypot(old.x-p.x,old.y-p.y)<1e-6){points[points.length-1]=next;continue;}
+          points.push(next);
+        }
+        if(points.length<2||points.every(p=>p.width<=0||p.color[3]<=0))continue;
+        const sides=[];
+        for(let i=0;i<points.length;i++){
+          const p=points[i],left=points[Math.max(0,i-1)],right=points[Math.min(points.length-1,i+1)];
+          let dx=right.x-left.x,dy=right.y-left.y,len=Math.hypot(dx,dy);
+          if(len<1e-6){const next=i+1<points.length?points[i+1]:points[i-1];dx=next.x-p.x;dy=next.y-p.y;len=Math.hypot(dx,dy);}
+          const nx=-dy/len*p.width/2,ny=dx/len*p.width/2;
+          sides.push([{x:p.x+nx,y:p.y+ny},{x:p.x-nx,y:p.y-ny}]);
+        }
+        const quads=[];
+        for(let i=1;i<points.length;i++){
+          const q={points:[sides[i-1][0],sides[i-1][1],sides[i][1],sides[i][0]],colors:[points[i-1].color,points[i-1].color,points[i].color,points[i].color]};
+          for(const p of q.points)bound(p.x,p.y);
+          quads.push(q);
+        }
+        frame.ribbons.push({node:node.id,id:`${node.id}:${wi}`,blend:cfg.blend,z:cfg.z,points,quads});
+      }
+    }
+  }
+  if(minX!==Infinity)frame.bounds={x:minX,y:minY,width:maxX-minX,height:maxY-minY,minX,minY,maxX,maxY};
+  return frame;
+}
+
+const css=(c,a=c[3])=>`rgba(${Math.round(c[0]*255)},${Math.round(c[1]*255)},${Math.round(c[2]*255)},${a})`;
+export function drawEffect(ctx,item){
+  ctx.save();ctx.globalCompositeOperation=item.blend==='add'?'lighter':'source-over';
+  if(item.quads){
+    for(let i=0;i<item.quads.length;i++){
+      const q=item.quads[i],a=item.points[i],b=item.points[i+1],g=ctx.createLinearGradient(a.x,a.y,b.x,b.y);
+      g.addColorStop(0,css(a.color));g.addColorStop(1,css(b.color));ctx.fillStyle=g;
+      ctx.beginPath();q.points.forEach((p,j)=>j?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath();ctx.fill();
+    }
+  }else{
+    ctx.transform(item.a,item.b,item.c,item.d,item.x,item.y);
+    const r=item.size/2;
+    if(item.shape==='glow'){
+      const g=ctx.createRadialGradient(0,0,0,0,0,r);
+      for(const [at,a] of [[0,1],[.2,.82],[.55,.26],[1,0]])g.addColorStop(at,css(item.color,item.color[3]*a));
+      ctx.fillStyle=g;ctx.beginPath();ctx.arc(0,0,r,0,TAU);ctx.fill();
+    }else if(item.shape==='spark'){
+      ctx.fillStyle=css(item.color);ctx.beginPath();ctx.moveTo(-r,0);ctx.lineTo(0,-item.size*.12);ctx.lineTo(r,0);ctx.lineTo(0,item.size*.12);ctx.closePath();ctx.fill();
+    }else{
+      ctx.fillStyle=css(item.color);ctx.beginPath();ctx.arc(0,0,r,0,TAU);ctx.fill();
+    }
+  }
+  ctx.restore();
+}

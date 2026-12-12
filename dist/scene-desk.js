@@ -1,0 +1,261 @@
+import {icon} from './icons.js';
+import {nodeOf,newAsset} from './asset-model.js';
+import {transparent} from './sigil.js';
+import {slashDemo} from './fx-presets.js';
+import {importProjectFile,loadSceneNavigation,saveSourceDraft,loadSourceDraft,deleteSourceDraft,prepareWorkspace} from './io.js';
+import {addSceneResource,instantiateScene,updateSceneResource,setSceneBinding,makeSceneLocal,deleteSceneInstance,duplicateSceneInstance,openSceneResource} from './scene-model.js';
+import {sceneEditSignature,isActiveSource,sourceEditStatus,validateSourceDraft} from './scene-session.js';
+const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const option=(id,label,current)=>`<option value="${esc(id)}" ${id===current?'selected':''}>${esc(label)}</option>`;
+const num=(id,label,value)=>`<label class="field"><span>${label}</span><input id="sc-${id}" aria-label="${label}" class="input" type="number" step="any" value="${Number(value.toFixed(4))}"></label>`;
+const pick=(id,label,items,current)=>`<label class="field"><span>${label}</span><select class="input" id="sc-${id}" aria-label="${label}">${items.map(([k,v])=>option(k,v,current)).join('')}</select></label>`;
+const btn=(id,label,ic='link')=>`<button id="sc-${id}" class="btn secondary small">${icon(ic,15)}${label}</button>`;
+const field=id=>$('sc-'+id);
+export function createSceneDesk(api){
+  const {project,state,animation,modal,closeDialog,commit,refresh,toast,focus,fit,stop,captureContext,captureHistory,recordNew,beginProjectLoad,replaceProject}=api;
+  const stack=[],journals=new WeakMap();
+  const drafts=api.sceneDraftStorage||{save:saveSourceDraft,load:loadSourceDraft,remove:deleteSourceDraft};
+  const applied=new WeakMap(),appliedSignatures=new WeakMap();let statusCache=null,navigationBusy=false,sourceRequest=0;
+  const activeContext=c=>isActiveSource(project(),c);
+  const library=()=>project().sceneLibrary||{};
+  const instances=(id,p=project())=>p.bones.filter(b=>b.sceneInstance?.resourceId===id);
+  const owner=b=>b?.instanceOwner?nodeOf(project(),b.instanceOwner):b?.sceneInstance?b:null;
+  function show(title,body,save,action='应用'){
+    stop();modal(title,body,save?'<button class="btn ghost" id="sc-cancel">取消</button><button class="btn primary" id="sc-ok">'+action+'</button>':'');
+    const host=$('dialogRoot').querySelector('.modal');host.classList.add('sc-modal');
+    if(save){field('cancel').onclick=closeDialog;field('ok').onclick=async()=>{const button=field('ok');button.disabled=true;try{await save(host);}catch(e){toast(e.message,true);}finally{button.disabled=false;}};}
+    return host;
+  }
+  async function loadChange(next,label,context,host,id,time,stage){
+    if(await recordNew(next,context,host,label)){if(Number.isFinite(time))state.time=time;if(stage)state.stage=stage;focus(id||next.bones[0].id);return true;}return false;
+  }
+  function tree(query=''){
+    const q=query.trim().toLowerCase(),p=project(),items=Object.entries(library()).filter(([id,r])=>(id+' '+r.name).toLowerCase().includes(q));
+    $('treeList').innerHTML='<div class="sc-resource-head"><p>预设是可复用的节点树。</p><button class="btn secondary small full" id="sc-add-resource">'+icon('plus',14)+'加入预设资源</button></div>'+items.map(([id,r])=>`<div class="sc-resource"><button data-sc-instantiate="${esc(id)}"><span class="sc-resource-icon">${icon('layers',21)}</span><span><strong>${esc(r.name||r.scene.name)}</strong><small>版本 ${r.revision} · ${instances(id,p).length} 个实例</small></span></button><div><button class="icon-btn" data-sc-open="${esc(id)}" title="编辑源预设" aria-label="编辑源预设 ${esc(r.name)}">${icon('settings',14)}</button></div></div>`).join('')+(items.length?'':'<div class="sc-resource-empty">导入预设文件，或从现有示例开始。角色、特效和环境都可实例化。</div>');
+    $('sc-add-resource').onclick=chooser;
+    $('treeList').querySelectorAll('[data-sc-instantiate]').forEach(el=>el.onclick=()=>instanceDialog(el.dataset.scInstantiate));
+    $('treeList').querySelectorAll('[data-sc-open]').forEach(el=>el.onclick=()=>openSource(el.dataset.scOpen));
+  }
+  function chooser(){
+    const resources=Object.entries(library());
+    const host=show('预设资源',`<div class="sc-intro"><span class="eyebrow">PRESETS & NODES</span><h3>一份源预设，多个实例。</h3><p>实例保留自己的位置与动作绑定。修改源预设后，所有引用它的实例一起更新。</p></div>
+      <div class="sc-choices">${resources.map(([id,r])=>`<button class="sc-choice" data-sc-use="${esc(id)}">${icon('layers',24)}<span><strong>${esc(r.name)}</strong><small>${r.scene.bones.filter(b=>!b.instanceOwner).length} 个源节点 · ${instances(id).length} 个实例</small></span><span class="badge">引用</span></button>`).join('')||'<p class="sc-empty">当前预设还没有引用资源。</p>'}</div>
+      <div class="sc-tools">${btn('import','导入预设文件','upload')+btn('demo','加入刀光示例','sparkles')+btn('blank','新建源预设','plus')}</div><input id="sc-file" type="file" accept=".json" hidden><p class="help-text">支持已有 .atelier.json 文件。Godot 运行包会展开引用结果，播放端继续使用同一个播放器。</p>`);
+    host.querySelectorAll('[data-sc-use]').forEach(el=>el.onclick=()=>instanceDialog(el.dataset.scUse));
+    field('import').onclick=()=>field('file').click();
+    field('file').onchange=async e=>{
+      const f=e.target.files[0];if(!f)return;const context=captureContext();
+      try{const source=await importProjectFile(f);if(!host.isConnected)return;const next=structuredClone(project());
+        const id=addSceneResource(next,source);if(await loadChange(next,'导入源预设',context,host)){instanceDialog(id);}
+      }catch(error){toast(error.message,true);}
+    };
+    field('demo').onclick=()=>{let id;if(commit('加入刀光源预设',p=>id=addSceneResource(p,slashDemo()))){instanceDialog(id);}};
+    field('blank').onclick=async()=>{
+      let id;if(commit('新建源预设',p=>id=addSceneResource(p,newAsset('generic','未命名子预设',800,800,transparent()))))await openSource(id);
+    };
+  }
+  function instanceDialog(resourceId,instanceId=null){
+    const p=project(),r=library()[resourceId];if(!r){toast('源预设不存在。',true);return;}
+    const initialContext=captureContext(),initialTime=state.time,initialStage=state.stage;
+    const a=animation(),b=instanceId?nodeOf(p,instanceId):null,prev=b?.sceneInstance?.bindings?.[a.id];
+    const current=nodeOf(p,state.selected)||p.bones[0],parent=b?.parent||(current.instanceOwner?current.instanceOwner:current.id),base=nodeOf(p,parent)||p.bones[0];
+    const clip=prev?.sourceClip||r.scene.animations[0]?.id,at=prev?.at??(state.time>=a.duration?0:state.time),repeat=prev?.repeat??!!r.scene.animations[0]?.loop;
+    const catalog=r.scene.appearances||{normal:{name:'常态'}},sourceAppearance=r.scene.appearance||'normal';
+    const appearanceChoices=[['','跟随源预设 · '+(catalog[sourceAppearance]?.name||sourceAppearance)],...Object.entries(catalog).map(([id,value])=>[id,value.name||id])];
+    const host=show(b?'预设实例设置':'实例化预设',`<div class="sc-instance-source">${icon('link',23)}<span><strong>${esc(r.name)}</strong><small>源版本 ${r.revision} · 当前动作 ${esc(a.name)}</small></span></div>
+      ${b?'':pick('parent','父节点',p.bones.filter(n=>!n.instanceOwner).map(n=>[n.id,n.name]),parent)}
+      ${pick('appearance','外观',appearanceChoices,b?.sceneInstance.appearance??'')}
+      ${pick('clip','来源动作',r.scene.animations.map(c=>[c.id,c.name]),clip)}
+      <div class="property-grid">${num('at','开始时间 s',at)}${b?'':num('scale','初始缩放 %',Math.min(1,p.canvas.width/r.scene.canvas.width,p.canvas.height/r.scene.canvas.height)*100)}${b?'':num('x','轴心 X',base.x??p.canvas.width/2)+num('y','轴心 Y',base.y??p.canvas.height/2)}</div>
+      <label class="sc-tick"><input id="sc-repeat" type="checkbox" ${repeat?'checked':''}> 重复到当前动作结束</label>
+      ${b?'<label class="sc-tick"><input id="sc-enable" type="checkbox" '+(prev?'checked':'')+'> 在当前动作启用此实例</label>':''}
+      <p class="help-text">外观只作用于这个实例。来源动作编排到当前预设时间轴；实例根节点可独立做位移、旋转、缩放与淡出。源节点需在源预设中编辑。</p>` ,async host=>{
+        const next=structuredClone(p),context=initialContext;let id=instanceId;
+        if(b){
+          const instance=nodeOf(next,b.id).sceneInstance;
+          if(field('appearance').value)instance.appearance=field('appearance').value;else delete instance.appearance;
+          setSceneBinding(next,b.id,a.id,field('enable').checked?{sourceClip:field('clip').value,at:field('at').valueAsNumber,repeat:field('repeat').checked}:null);
+        }else id=instantiateScene(next,resourceId,{parent:field('parent').value,clipId:a.id,sourceClip:field('clip').value,at:field('at').valueAsNumber,repeat:field('repeat').checked,x:field('x').valueAsNumber,y:field('y').valueAsNumber,scale:field('scale').valueAsNumber/100,appearance:field('appearance').value||undefined});
+        await loadChange(next,b?'修改实例设置':'实例化预设',context,host,id,b?initialTime:Math.min(a.duration,field('at').valueAsNumber+.52),b?initialStage:undefined);
+      },b?'应用设置':'创建实例');
+    if(!b)field('parent').onchange=()=>{const n=nodeOf(p,field('parent').value);field('x').value=n.x;field('y').value=n.y;};
+  }
+  function panelHTML(b){
+    const root=owner(b);if(!root)return '';
+    const r=library()[root.sceneInstance.resourceId];
+    if(!r)return '';
+    if(b.instanceOwner)return `<section class="panel-section sc-inherited-note"><span>${icon('link',15)}共享源节点</span><p>这个节点来自「${esc(r.name)}」。进入源预设修改，所有引用实例会一起更新。</p><button id="sc-select-owner" class="btn secondary small full">选择实例根节点</button><button id="sc-open-source" class="btn ghost small full">编辑源预设</button></section>`;
+    const binding=b.sceneInstance.bindings?.[animation().id],sourceClip=r.scene.animations.find(c=>c.id===binding?.sourceClip);
+    const appearance=b.preset?.appearance||b.sceneInstance.appearance||r.scene.appearance||'normal',appearanceName=b.preset?.appearances?.[appearance]?.name||r.scene.appearances?.[appearance]?.name||appearance;
+    return `<section class="panel-section sc-instance-panel"><div class="sc-panel-heading">${icon('link',16)}<h3>预设实例</h3><span class="badge">版本 ${r.revision}</span></div><p class="sc-source-name">${esc(r.name)}</p><p class="help-text">外观 ${esc(appearanceName)}</p><p class="help-text">${binding?'来源动作 '+esc(sourceClip?.name||binding.sourceClip)+' · '+binding.at+' s 开始':'当前动作未启用这个实例'}</p>
+      <div class="sc-instance-buttons">${btn('binding','设置外观与动作','play')+btn('open-source','编辑源预设','settings')+(api.openProjectSource?'':btn('replace-source','从文件更新源预设','upload'))+btn('duplicate','复制实例','copy')+btn('local','转为本地','layers')+btn('delete','删除实例','trash')}</div><p class="help-text">${instances(b.sceneInstance.resourceId).length} 个实例共享源预设。${api.openProjectSource?'源预设在标签页中保存后，引用自动更新。':''}转为本地后可单独编辑子节点。</p></section>`;
+  }
+  function bindPanel(host,b){
+    const root=owner(b);if(!root)return;
+    const id=root.id,rid=root.sceneInstance.resourceId;
+    host.querySelector('#sc-select-owner')?.addEventListener('click',()=>focus(id));
+    host.querySelector('#sc-open-source')?.addEventListener('click',()=>openSource(rid));
+    if(b.instanceOwner)return;
+    field('binding').onclick=()=>instanceDialog(rid,id);
+    if(field('replace-source'))field('replace-source').onclick=()=>replaceSource(rid);
+    field('duplicate').onclick=async()=>{
+      const op={...beginProjectLoad(),host},next=structuredClone(project()),clip=animation().id,time=state.time;
+      try{const nid=duplicateSceneInstance(next,id);if(api.openProjectSource){if(!await recordNew(next,op,host,'复制预设实例'))return;}else await replaceProject(next,'复制预设实例',op);state.animation=clip;state.time=time;focus(nid);}
+      catch(error){toast(error.message,true);}
+    };
+    field('local').onclick=()=>{if(commit('预设实例转为本地节点',p=>makeSceneLocal(p,id))){focus(id);toast('引用已解除，节点现在可独立编辑。');}};
+    field('delete').onclick=()=>{const parent=root.parent;if(commit('删除预设实例',p=>deleteSceneInstance(p,id)))focus(parent);};
+  }
+  function replaceSource(rid){
+    const r=library()[rid];const host=show('更新源预设',`<p class="help-text">用修改后的预设文件更新「${esc(r.name)}」。${instances(rid).length} 个实例会一起重建，实例根节点的位置与姿势保留。</p><label class="field"><span>选择 .atelier.json 文件</span><input id="sc-update-file" type="file" accept=".json"></label>` ,async host=>{
+      const f=field('update-file').files[0];if(!f)throw Error('请选择预设文件。');
+      const context=captureContext(),p=project(),source=await importProjectFile(f);if(!host.isConnected)return;
+      const next=structuredClone(p);updateSceneResource(next,rid,source);
+      await loadChange(next,'更新共享源预设',context,host,state.selected,state.time);
+    },'更新所有实例');
+  }
+  function status(){
+    const context=stack.at(-1),current=project();
+    if(!activeContext(context))return {active:false,dirty:false,sourceName:''};
+    if(statusCache?.context===context&&statusCache.project===current&&statusCache.revision===state.revision)return statusCache.value;
+    let baseline=applied.get(context);
+    if(!baseline){baseline=openSceneResource(context.parent,context.resourceId);applied.set(context,baseline);}
+    const value=sourceEditStatus(current,context,baseline,appliedSignatures.get(context));
+    statusCache={context,project:current,revision:state.revision,value};return value;
+  }
+  function captureNavigation(){
+    if(!activeContext(stack.at(-1)))return [];
+    stack.at(-1).sourceDirty=status().dirty;
+    return stack.slice();
+  }
+  function restoreNavigation(value=[]){
+    sourceRequest++;stack.splice(0,stack.length,...value);statusCache=null;
+    if(!activeContext(stack.at(-1)))stack.length=0;
+    renderContext();
+  }
+  function currentRequest(origin,request){
+    if(request!==sourceRequest||project()!==origin.project||state.revision!==origin.revision)
+      throw Error('当前工程已改变，请重新打开源预设。');
+  }
+  function sourceMetadata(context){return {libraryId:context.libraryId,resourceId:context.resourceId,
+    baseRevision:context.baseRevision||context.parent.sceneLibrary[context.resourceId].revision,
+    baseSignature:context.baseSignature||appliedSignatures.get(context)||sceneEditSignature(applied.get(context)||openSceneResource(context.parent,context.resourceId))};}
+  async function enterSource(rid,source,origin,request,draft=null,host=null,comparison=null){
+    currentRequest(origin,request);if(host&&!host.isConnected)return;
+    if(navigationBusy)return;
+    const parent=structuredClone(project()),baseline=draft&&comparison?comparison:openSceneResource(parent,rid),currentSignature=sceneEditSignature(comparison||baseline);
+    source.editorSceneResource=rid;
+    const context={parent,resourceId:rid,sourceId:source.id,libraryId:source.sceneLibraryId,selected:state.selected,animation:animation().id,time:state.time,
+      baseRevision:draft?.baseRevision||parent.sceneLibrary[rid].revision,baseSignature:draft?.baseSignature||currentSignature,
+      sourceDirty:sceneEditSignature(source)!==sceneEditSignature(baseline)};
+    applied.set(context,baseline);appliedSignatures.set(context,currentSignature);journals.set(context,captureHistory());
+    const nextNavigation=[...captureNavigation(),context];
+    const op={...beginProjectLoad(),sceneNavigation:true,nextNavigation,sceneHistory:{past:[],future:[]},...(host?{host}:{})};
+    navigationBusy=true;
+    try{
+      await replaceProject(source,draft?'恢复源预设草稿':'进入源预设',op);
+      stack.splice(0,stack.length,...nextNavigation);statusCache=null;
+      if(!host||host.isConnected)closeDialog();refresh();fit();
+      if(draft)toast('草稿已恢复，应用后才会更新引用实例。');
+    }finally{navigationBusy=false;renderContext();}
+  }
+  async function openSource(rid){
+    if(api.openProjectSource)return api.openProjectSource(rid);
+    if(navigationBusy){toast('正在保存场景切换，请稍候。');return;}
+    if(stack.length&&!activeContext(stack.at(-1)))stack.length=0;
+    if(stack.length>=8){toast('源预设编辑层级已到上限，请先返回上一级。',true);return;}
+    stop();const origin=captureContext(),request=++sourceRequest;
+    try{
+      const source=openSceneResource(project(),rid),host=$('dialogRoot').querySelector('.modal');source.editorSceneResource=rid;
+      const draft=await drafts.load({libraryId:source.sceneLibraryId,resourceId:rid});
+      // Drafts embed their images. A portable baseline prevents URL-only false
+      // edits and detects changed dependencies even if this resource's revision
+      // did not change while the user was away.
+      const comparison=(await prepareWorkspace(source)).project;
+      currentRequest(origin,request);if(host&&!host.isConnected)return;
+      if(!draft||sceneEditSignature(draft.project)===sceneEditSignature(comparison)){
+        await enterSource(rid,source,origin,request,null,host,comparison);return;
+      }
+      const check=validateSourceDraft(draft,project(),rid,sceneEditSignature(comparison));
+      const when=draft.savedAt?new Date(draft.savedAt).toLocaleString('zh-CN',{hour12:false}):'上次编辑';
+      const dialog=show('发现未应用的源预设草稿',`<div class="sc-leave-intro"><span class="eyebrow">源预设草稿</span><h3>${esc(source.name)}</h3><p>上次草稿保存于 ${esc(when)}，尚未应用到父场景。</p></div>
+        ${check.conflict?`<div class="sc-conflict-note" role="status">${check.revisionConflict?`源预设已更新到版本 ${check.currentRevision}，草稿基于版本 ${check.baseRevision}。`:'源预设的内容或引用依赖已更新。'}${check.identityChanged?'源文件也已替换，恢复的是替换前的内容。':''}恢复后可先检查；应用时会再次确认覆盖当前已应用内容。</div>`:''}
+        <div class="sc-leave-options"><button id="sc-recover-draft" class="btn primary">恢复草稿并继续编辑</button><button id="sc-open-applied" class="btn secondary">打开已应用版本</button><button id="sc-stay" class="btn ghost">取消</button></div><p class="help-text">打开已应用版本会保留这份草稿，不会自动覆盖或删除。</p>`);
+      field('stay').onclick=closeDialog;
+      field('recover-draft').onclick=()=>action(dialog,()=>{
+        const restored=structuredClone(draft.project);
+        if(source.id===undefined)delete restored.id;else restored.id=source.id;
+        return enterSource(rid,restored,origin,request,draft,dialog,comparison);
+      });
+      field('open-applied').onclick=()=>action(dialog,()=>enterSource(rid,source,origin,request,null,dialog,comparison));
+    }catch(error){toast(error.message,true);}
+  }
+  async function action(host,fn){
+    if(!host?.isConnected)return;
+    const buttons=[...host.querySelectorAll('button')];buttons.forEach(button=>button.disabled=true);
+    try{await fn();}catch(error){toast(error.message,true);}
+    finally{if(host.isConnected)buttons.forEach(button=>button.disabled=false);}
+  }
+  function renderContext(){
+    const bar=$('sceneContext');if(!bar)return;
+    const current=status();bar.hidden=!current.active;if(!current.active)return;
+    const label=current.dirty?(state.saveError?'未应用修改 · 草稿保存失败':state.savePending?'未应用修改 · 正在保存草稿':state.dirty?'未应用修改 · 等待自动保存':'草稿已保存 · 尚未应用'):'与已应用版本一致';
+    bar.classList.toggle('sc-dirty',current.dirty);
+    bar.innerHTML=`<div class="sc-context-info"><span>${icon('layers',14)}源预设 <strong>${esc(current.sourceName)}</strong></span><small>${label}${current.conflict?' · 已应用内容已更新':''}</small></div>
+      <button id="sc-return" class="btn ghost small" ${navigationBusy?'disabled':''}>返回父场景</button><button id="sc-apply-source" class="btn secondary small" ${!current.dirty||navigationBusy?'disabled':''}>应用并返回</button>`;
+    $('sc-return').onclick=requestReturn;$('sc-apply-source').onclick=()=>requestApply();
+  }
+  function requestReturn(){
+    if(navigationBusy)return;
+    const current=status();if(!current.active)return;
+    if(!current.dirty)return leaveSource('unchanged').catch(error=>toast(error.message,true));
+    const dialog=show('如何处理未应用的修改？',`<div class="sc-leave-intro"><h3>${esc(current.sourceName)}</h3><p>草稿保存只保护本次编辑；父场景里的引用仍使用已应用版本。</p></div>
+      <div class="sc-leave-options"><button id="sc-leave-apply" class="btn primary">应用修改并返回</button><button id="sc-leave-keep" class="btn secondary">保留草稿并返回</button><button id="sc-leave-stay" class="btn ghost">继续编辑</button><button id="sc-leave-discard" class="btn ghost sc-danger">放弃未应用修改…</button></div>`);
+    field('leave-stay').onclick=closeDialog;
+    field('leave-apply').onclick=()=>requestApply(dialog);
+    field('leave-keep').onclick=()=>action(dialog,()=>leaveSource('keep',dialog));
+    field('leave-discard').onclick=()=>{
+      const confirm=show('确认放弃这次源预设修改？',`<p class="sc-discard-note">这次未应用的修改不会更新引用实例，当前源预设草稿也会移除。父场景保留已应用版本。</p><div class="sc-leave-options"><button id="sc-discard-cancel" class="btn secondary">继续编辑</button><button id="sc-discard-confirm" class="btn ghost sc-danger">放弃修改并返回</button></div>`);
+      field('discard-cancel').onclick=closeDialog;field('discard-confirm').onclick=()=>action(confirm,()=>leaveSource('discard',confirm));
+    };
+  }
+  function requestApply(host=null){
+    if(navigationBusy)return;
+    const current=status();if(!current.active||!current.dirty)return;
+    if(current.conflict){
+      const dialog=show(current.revisionConflict?'源预设版本已变化':'源预设依赖或内容已变化',`<div class="sc-conflict-note">${current.revisionConflict?`草稿基于版本 ${current.baseRevision}，父场景当前使用版本 ${current.currentRevision}。`:'源预设或其引用依赖已发生变化，这份草稿仍保留较早的内容。'}</div><p>应用会用正在编辑的草稿更新当前源预设及它使用的依赖，并同步引用实例。请确认你已检查这些变化。应用后可在父场景撤销。</p><div class="sc-leave-options"><button id="sc-conflict-cancel" class="btn secondary">继续检查草稿</button><button id="sc-conflict-apply" class="btn primary">确认用草稿更新源预设</button></div>`);
+      field('conflict-cancel').onclick=closeDialog;field('conflict-apply').onclick=()=>action(dialog,()=>leaveSource('apply',dialog));
+    }else if(host?.isConnected)return action(host,()=>leaveSource('apply',host));
+    else return leaveSource('apply').catch(error=>toast(error.message,true));
+  }
+  async function leaveSource(mode,host=null){
+    const context=stack.at(-1);if(!activeContext(context)||navigationBusy)return;
+    const origin=captureContext();stop();navigationBusy=true;renderContext();
+    try{
+      if(mode==='keep')await drafts.save(project(),sourceMetadata(context));
+      if(project()!==origin.project||state.revision!==origin.revision)throw Error('源预设已改变，请重新选择返回方式。');
+      if(host&&!host.isConnected)return;
+      const next=structuredClone(context.parent),apply=mode==='apply';if(apply)updateSceneResource(next,context.resourceId,project());
+      const nextNavigation=stack.slice(0,-1);
+      const ancestor=nextNavigation.at(-1);
+      if(isActiveSource(next,ancestor))ancestor.sourceDirty=sourceEditStatus(next,ancestor,applied.get(ancestor)||openSceneResource(ancestor.parent,ancestor.resourceId)).dirty;
+      const op={...beginProjectLoad(),sceneNavigation:true,nextNavigation,sceneHistory:journals.get(context)||{past:[],future:[]},...(apply?{applySceneBefore:context.parent}:{}),...(host?{host}:{})};
+      await replaceProject(next,apply?'更新源预设并返回':'返回父场景',op);
+      stack.splice(0,stack.length,...nextNavigation);statusCache=null;
+      if(!host||host.isConnected)closeDialog();state.animation=context.animation;state.time=context.time;focus(context.selected);fit();
+      if(mode==='apply'||mode==='discard'){
+        try{await drafts.remove(sourceMetadata(context));}catch(error){toast('场景已返回，旧草稿清理失败；工程库仍可查看恢复记录。',true);}
+      }
+      toast(apply?'源预设已更新，引用实例已同步。':mode==='keep'?'源草稿已保留，下次进入可继续；引用实例尚未更新。':mode==='discard'?'已放弃未应用修改，父场景保持原版本。':'已返回父场景。');
+    }finally{navigationBusy=false;renderContext();}
+  }
+  async function restoreContext(){
+    try{
+      const navigation=await loadSceneNavigation();
+      if(project().editorSceneResource&&!isActiveSource(project(),navigation.at(-1)))throw new Error('源预设缺少匹配的父场景路径');
+      restoreNavigation(navigation);
+    }
+    catch(error){throw new Error(`源预设返回路径读取失败：${error.message||'保存的路径无效'}。请先恢复工作区。`,{cause:error});}
+  }
+  return {chooser,tree,panelHTML,bindPanel,renderContext,instanceDialog,openSource,owner,restoreContext,restoreNavigation,captureNavigation,status};
+}

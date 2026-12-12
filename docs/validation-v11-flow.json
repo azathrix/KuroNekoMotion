@@ -1,0 +1,69 @@
+{
+  "version": "0.11.0",
+  "fixture": "New geometric guard artwork, created for technical acceptance; not a bundled animation or user art.",
+  "methods": {
+    "authoring": "Production source splitting, quick-rig plan, gradient skin and hand-authored keyframes.",
+    "portability": "Production editable JSON download/import and actual Godot ZIP export with CRC checks.",
+    "browser": "Not exercised by this script. Native UI interactions must be recorded separately."
+  },
+  "passed": true,
+  "sourceSize": [
+    320,
+    480
+  ],
+  "visibleLayers": 8,
+  "nodes": 9,
+  "clips": [
+    "idle",
+    "attack_01",
+    "attack_02",
+    "hit"
+  ],
+  "appearances": [
+    "normal",
+    "light",
+    "heavy"
+  ],
+  "sourcePixelPreservation": {
+    "normal": {
+      "pixels": 0,
+      "maxAlpha": 0,
+      "maxPremultiplied": 0
+    },
+    "light": {
+      "pixels": 0,
+      "maxAlpha": 0,
+      "maxPremultiplied": 0
+    },
+    "heavy": {
+      "pixels": 0,
+      "maxAlpha": 0,
+      "maxPremultiplied": 0
+    }
+  },
+  "damageAlphaSum": {
+    "normal": 8083709,
+    "light": 7945057,
+    "heavy": 7533943
+  },
+  "editableSamples": 20,
+  "roundTripVertexComparisons": 1700,
+  "portableTextureCount": 48,
+  "zipFiles": 9,
+  "runtimePlayerSha256": "eac0882efc7149ccf9b1bf26064c6806023b530caf6133055b1c1f3df3cf95a5",
+  "native": {
+    "executed": true,
+    "anchor_checks": 180,
+    "checks": 720,
+    "failures": [],
+    "max_vertex_error_px": 0.0000682393801980652,
+    "passed": true,
+    "samples": 20,
+    "vertex_checks": 1700
+  },
+  "limits": [
+    "Geometric fixture only: no anatomy, art direction, seam quality or professional animation judgement.",
+    "Scripted production-module calls do not prove the discoverability or speed of browser editing.",
+    "No change to runtime format or player implementation."
+  ]
+}

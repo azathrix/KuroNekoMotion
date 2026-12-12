@@ -1,0 +1,311 @@
+{
+  "version": "0.15.0",
+  "date": "2026-12-11",
+  "release_status": "private test build; not a production-readiness certification",
+  "final_validation_status": "completed_for_recorded_scope",
+  "javascript": {
+    "command": "npm test",
+    "status": "passed",
+    "tests": 559,
+    "passed": 559,
+    "failed": 0,
+    "skipped": 0,
+    "duration_ms": 8140.635,
+    "production_modules_syntax_checked": 47,
+    "syntax_check_command": "npm run check",
+    "syntax_check_status": "passed",
+    "syntax_check_exit_code": 0,
+    "diff_check_command": "git diff --check",
+    "diff_check_status": "passed",
+    "diff_check_exit_code": 0,
+    "provenance": "Final rerun on the current source, reported by the root agent after completion."
+  },
+  "browser": {
+    "environment": "Managed Chromium preview using actual visible editor controls, file downloads and reopening.",
+    "provenance": "Browser operations are recorded separately by the editing session. The export checker inspects the supplied bytes and does not generate browser authoring evidence.",
+    "project": "SELENE · 原画手工制作 v15",
+    "source_image": "hero.png",
+    "canvas": {
+      "width": 1024,
+      "height": 1536
+    },
+    "nodes": 14,
+    "visible_parts": 10,
+    "layers_total": 20,
+    "hidden_original_layers": 1,
+    "hidden_remainder_layers": 9,
+    "skinned_layers": 4,
+    "weighted_layer_details": [
+      {
+        "id": "part_effe69fe2f30",
+        "name": "左侧长发与头纱",
+        "cols": 6,
+        "rows": 6,
+        "vertices": 49
+      },
+      {
+        "id": "part_b50d68d77319",
+        "name": "右侧长发",
+        "cols": 4,
+        "rows": 8,
+        "vertices": 45
+      },
+      {
+        "id": "part_7aac8ac47773",
+        "name": "右衣摆",
+        "cols": 4,
+        "rows": 8,
+        "vertices": 45
+      },
+      {
+        "id": "part_a4aa053f4f63",
+        "name": "左衣摆",
+        "cols": 4,
+        "rows": 6,
+        "vertices": 35
+      }
+    ],
+    "authored_nonempty_clips": 4,
+    "clips_total": 5,
+    "clip_names": [
+      "静止 · 尚未制作动作",
+      "待机 · 呼吸",
+      "普攻一 · 试作",
+      "普攻二 · 试作",
+      "受击 · 停顿恢复"
+    ],
+    "easing_counts": {
+      "smooth": 51,
+      "bezier": 4,
+      "step": 4
+    },
+    "operations_recorded": [
+      "Manual polygon cutting from the original image.",
+      "Joint pivot/tip placement and parent adjustments.",
+      "Skin mesh row adjustments on selected weighted parts (left skirt and left long hair with veil), after four skinned parts were generated.",
+      "Step-key authoring and Bezier handle dragging.",
+      "Action duplication followed by five rotation-value changes while preserving timing and easing.",
+      "Generic emitter/ribbon creation and current-clip effect scheduling.",
+      "Save, reopen and unchanged editable/runtime downloads."
+    ],
+    "copied_attack": {
+      "all_easing_and_curve_signatures_match": true,
+      "pose_values_differ": true,
+      "pose_change_count": 5,
+      "effects_in_first_only": true
+    },
+    "appearances": {
+      "ids": [
+        "normal"
+      ],
+      "count": 1,
+      "damageArtworkAdded": false,
+      "note": "Single source appearance only. No light/heavy damage artwork was supplied or repainted in this example."
+    },
+    "occluded_region_repainting_completed": false,
+    "retained_source_metadata": {
+      "creation": {
+        "method": "source_pixels",
+        "motionStatus": "unanimated",
+        "preservesSourcePixels": true
+      },
+      "note": "creation.motionStatus remains unanimated although four nonempty clips are present. This pre-existing source metadata is preserved byte for byte."
+    },
+    "original_downloads": "examples/browser-manual-v15/README.md",
+    "screenshots": [
+      {
+        "file": "docs/atelier-editor-v15.jpg",
+        "status": "archived"
+      },
+      {
+        "file": "docs/atelier-easing-v15.jpg",
+        "status": "archived"
+      },
+      {
+        "file": "docs/atelier-particle-node-v15.jpg",
+        "status": "archived"
+      }
+    ]
+  },
+  "particle_authoring": {
+    "generic_nodes": [
+      "emitter",
+      "trail"
+    ],
+    "templates_initialize_parameters_only": true,
+    "emitter_modules": [
+      "basic",
+      "emission",
+      "motion",
+      "lifetime_appearance",
+      "rendering",
+      "current_clip_schedule"
+    ],
+    "builtin_shapes": [
+      "circle",
+      "glow",
+      "spark"
+    ],
+    "custom_particle_textures_supported": false,
+    "parameter_configuration_scope": "shared node configuration",
+    "effect_window_scope": "current animation clip",
+    "manual_example": {
+      "parent": "持剑手与剑",
+      "enabled_clip": "普攻一 · 试作",
+      "burst": {
+        "start": 0.375,
+        "end": 0.375,
+        "count": 24,
+        "life_seconds": 0.35
+      },
+      "ribbon": {
+        "start": 0.375,
+        "end": 0.6,
+        "life_seconds": 0.16
+      },
+      "other_clips_have_windows": false,
+      "particle_space": "asset",
+      "world_space_history": false
+    }
+  },
+  "onion_skin": {
+    "scope": "Paused editor preview only; not an authored or exported asset effect.",
+    "serialization_check": {
+      "projectOnionFieldPaths": [],
+      "runtimeOnionFieldPaths": [],
+      "notSerializedInEitherFile": true,
+      "scope": "Checks serialized fields in both documents; browser visual quality is recorded separately."
+    },
+    "pause_refresh_browser_retest": {
+      "status": "passed",
+      "passed": true,
+      "method": "Actual play/pause button clicks, reading the latest live page state after each action.",
+      "playing": {
+        "button_aria_label": "暂停",
+        "overlay_visible": false,
+        "status_hint": "播放时暂隐藏"
+      },
+      "paused": {
+        "button_aria_label": "播放",
+        "overlay_visible": true,
+        "status_hint": "间隔 3 帧"
+      },
+      "production_code_changed_for_this_check": false
+    }
+  },
+  "easing_native": {
+    "report": "examples/easing-v15/report.json",
+    "passed": true,
+    "godot_version": "4.7.2.stable.official.ed1daf0bf",
+    "runtime_sha256": "2cf22939a69ee151eacdf80809eecc3e2d817d8da38d4efba0518b49fcbabee4",
+    "samples": 294,
+    "easing_cases": 228,
+    "invalid_data_cases": 16,
+    "atomic_load_rejection": true,
+    "max_easing_error": 1.11022302462516e-16,
+    "max_geometry_error_px": 6.69945093186346e-05,
+    "max_effect_numeric_error": 2.62855053279054e-08,
+    "max_opacity_error": 2.84092622759857e-08,
+    "max_pose_channel_error": 2.67094062422757e-06,
+    "numeric_assertions": 148795,
+    "comparison_counts": {
+      "vertices_compared": 3822,
+      "anchors_compared": 2352,
+      "particles_compared": 2100,
+      "ribbon_points_compared": 977
+    },
+    "counting_note": "Assertions include repeated numeric comparisons, not independent feature or user tests."
+  },
+  "existing_native_regressions": {
+    "report": "examples/easing-v15/native-regressions.json",
+    "godot_version": "4.7.2.stable.official.ed1daf0bf",
+    "runtime_sha256": "2cf22939a69ee151eacdf80809eecc3e2d817d8da38d4efba0518b49fcbabee4",
+    "suites": 5,
+    "passed_checks": 237,
+    "failed_checks": 0,
+    "note": "Existing native regressions were rerun for the current interpolation runtime. The layers suite intentionally rejects an unsupported v1 document."
+  },
+  "game_consumer": {
+    "report": "examples/game-consumer-v15/report.json",
+    "checks": 390,
+    "failures": [],
+    "gameplay": {
+      "anchor_world_position": true,
+      "authored_event_to_projectile": true,
+      "game_target_and_lifetime": true,
+      "impact_destroy": true,
+      "independent_characters": 2,
+      "mid_animation_skin": true,
+      "projectile_pool_reuse": true
+    },
+    "max_geometry_error_px": 0.000386020226869732,
+    "max_particle_error_px": 1.4210854715202e-14,
+    "runtime_sha256": "2cf22939a69ee151eacdf80809eecc3e2d817d8da38d4efba0518b49fcbabee4",
+    "scope_note": "Separate game-consumer fixture; its multi-appearance coverage does not imply damage artwork in the manual original-image example."
+  },
+  "browser_export": {
+    "report": "docs/validation-v15-browser-export.json",
+    "passed": true,
+    "input_hashes": {
+      "editableSha256": "50970c0dd969646de212d93b5813c5d333456714dc4c5b18fb2d47d7665c0285",
+      "zipSha256": "29931b4338bcebd68ab89839135105f4e0cdbf1f6f1aa9fd5762db273fe97bab"
+    },
+    "original_files": [
+      {
+        "suppliedName": "selene-manual-v15.atelier.json",
+        "archivedName": "project.atelier.json",
+        "bytes": 21019638,
+        "sha256": "50970c0dd969646de212d93b5813c5d333456714dc4c5b18fb2d47d7665c0285",
+        "preservedByteForByte": true
+      },
+      {
+        "suppliedName": "selene-manual-v15-godot.zip",
+        "archivedName": "godot-export.zip",
+        "bytes": 21093352,
+        "sha256": "29931b4338bcebd68ab89839135105f4e0cdbf1f6f1aa9fd5762db273fe97bab",
+        "preservedByteForByte": true
+      }
+    ],
+    "editable_reimport": {
+      "passed": true,
+      "animationsPreserved": true,
+      "layersPreserved": true
+    },
+    "zip": {
+      "files": 9,
+      "crcVerified": true,
+      "matchesEditableRuntime": true
+    },
+    "runtime_files_match_distribution": true,
+    "runtime_files_compared": 8,
+    "embedded_texture_count": 20,
+    "native": {
+      "executed": true,
+      "version": "4.7.2.stable.official.ed1daf0bf",
+      "anchor_checks": 560,
+      "appearance_count": 1,
+      "checks": 1631,
+      "external_movement": true,
+      "failures": [],
+      "max_particle_error_px": 0,
+      "max_vertex_error_px": 0.000244140625,
+      "particle_checks": 48,
+      "passed": true,
+      "pause_resume": true,
+      "preset_type": "character",
+      "ribbon_point_checks": 48,
+      "samples": 40,
+      "vertex_checks": 9520
+    },
+    "counting_note": "Raw geometry comparisons include 10 hidden image layers in addition to the 10 visible parts; repeated samples are not independent feature cases."
+  },
+  "limitations": [
+    "Private test build; passing the recorded checks does not certify production readiness.",
+    "The manually authored poses are a workflow trial, not production combat-animation art.",
+    "The manual example has only normal appearance; no light/heavy damage art or occluded-region repainting was completed.",
+    "No AI generation-quality, independent-user, large-project performance or cross-device certification.",
+    "Headless numeric/model comparison does not certify GPU pixel parity or final rendered art quality.",
+    "No world-motion particle history, rope/chain physics, runtime IK, animation blending or native application installer is implied."
+  ],
+  "counting_note": "JavaScript tests, native assertions and repeated numeric comparisons are separate measurements. They are not summed into an independent feature-test or user-validation count."
+}

@@ -1,0 +1,32 @@
+.modal.ms-dialog{width:min(900px,96vw);max-height:94dvh}
+.ms-dialog .modal-body{padding:0}
+.ms-dialog .modal-footer{flex-wrap:wrap}
+.ms-note{color:#b9b6b3;font-size:13px;margin-right:auto}
+#ms-shell{display:grid;grid-template-columns:minmax(0,1fr) minmax(340px,43%);font-size:14px;line-height:1.5}
+#ms-shell .ms-stage,#ms-shell aside{display:flex;flex-direction:column;min-width:0;gap:12px;padding:20px}
+#ms-shell .ms-stage{background:#191b1f;justify-content:center}
+#ms-shell aside{border-left:1px solid var(--line);background:var(--panel-soft)}
+#ms-view{width:100%;height:clamp(230px,46dvh,465px);display:block;object-fit:contain;background:radial-gradient(ellipse at center,#34333c,#202126);border:1px solid #393c42;border-radius:8px}
+#ms-shell .ms-tabs,#ms-shell .ms-strip,#ms-shell .ms-head,#ms-shell .ms-row,#ms-shell .ms-choices{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#ms-shell .ms-tabs{background:#24262b;padding:3px;border-radius:7px;gap:4px}
+#ms-shell .ms-tabs button{background:none;border:1px solid transparent;color:#b6b4b0;border-radius:5px;height:33px;flex:1;font-size:13px}
+#ms-shell .ms-tabs button[aria-pressed=true]{background:#483932;border-color:#60493f;color:#f4b795}
+#ms-shell .ms-list{max-height:clamp(138px,31dvh,329px);overflow:auto;min-height:88px;border-block:1px solid var(--line);flex:1;overscroll-behavior:contain}
+#ms-shell .ms-row{padding:5px 4px 5px 0;color:#ccc9c6}
+#ms-shell .ms-row+.ms-row{border-top:1px solid #31343a}
+#ms-shell .ms-row span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#ms-shell .ms-row select{width:134px;min-height:32px;padding:4px 6px;flex:none;font-size:13px}
+#ms-shell .ms-choices label{display:flex;align-items:center;gap:4px;font-size:13px;white-space:nowrap;cursor:pointer}
+#ms-shell input{margin:0;accent-color:var(--accent)}
+#ms-shell input[type=range]{min-width:0}
+#ms-shell .ms-strip input{flex:1}
+#ms-shell output{font:13px var(--mono);color:var(--accent)}
+#ms-shell p{font-size:13px;color:#b0ada9;margin:0;line-height:1.65}
+@media(max-width:720px){
+  #ms-shell{grid-template-columns:100%}
+  #ms-shell .ms-stage,#ms-shell aside{gap:8px;padding:12px}
+  #ms-view{height:30dvh}
+  #ms-shell .ms-row select{max-width:48%}
+  .ms-note{display:none}
+  #ms-shell .ms-choices{flex-wrap:wrap}
+}

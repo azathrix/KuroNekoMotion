@@ -1,0 +1,493 @@
+{
+  "version": "0.11.0",
+  "passed": true,
+  "provenance": {
+    "kind": "Actual browser downloads",
+    "editableFile": "atelier-browser-manual-v11.atelier.json",
+    "zipFile": "atelier-browser-manual-godot-v11.zip",
+    "artwork": "New geometric technical fixture; not user artwork.",
+    "browserActions": "The browser QA operator created the two-key arm motion, downloaded both files and reopened the editable file. This script independently validates those unchanged downloads."
+  },
+  "inputHashes": {
+    "editableSha256": "840f3ebc6cb535b86f5ab4fb74797585a3a3d34b629dfd5304b0245b6c64d238",
+    "zipSha256": "7b108618a9d7f982a7c11a58beaf4c0ca9e0122468dc42fc8f2dbd7e0b5678c5"
+  },
+  "model": {
+    "name": "工坊守卫 · 新图制作验收",
+    "canvas": {
+      "width": 320,
+      "height": 480
+    },
+    "nodes": 9,
+    "layers": 16,
+    "visibleLayers": 8,
+    "clips": [
+      {
+        "id": "idle",
+        "name": "静止 · 尚未制作动作",
+        "duration": 1,
+        "events": 0
+      },
+      {
+        "id": "clip_1796914979972",
+        "name": "手工验收 · 抬臂",
+        "duration": 1.2,
+        "events": 0
+      }
+    ],
+    "authoredTrack": {
+      "clipId": "clip_1796914979972",
+      "boneId": "quick_6",
+      "keys": [
+        {
+          "time": 0,
+          "rotation": 0,
+          "x": 0,
+          "y": 0,
+          "easing": "smooth"
+        },
+        {
+          "time": 0.5322280548855874,
+          "rotation": -35,
+          "x": 0,
+          "y": 0,
+          "easing": "smooth"
+        }
+      ]
+    },
+    "sampleTimes": [
+      0,
+      0.2661140274427937,
+      0.5322280548855874
+    ],
+    "sampleRotations": [
+      0,
+      -17.5,
+      -35
+    ]
+  },
+  "editableReimport": {
+    "passed": true,
+    "animationsPreserved": true,
+    "layersPreserved": true
+  },
+  "zip": {
+    "files": 9,
+    "crcVerified": true,
+    "matchesEditableRuntime": true,
+    "members": [
+      {
+        "name": "project.godot",
+        "bytes": 543,
+        "sha256": "066617217139b3112c5740750ef5c83f212db21995cfb21cfe8b11e51abb4907"
+      },
+      {
+        "name": "demo_scene.tscn",
+        "bytes": 1876,
+        "sha256": "20ab763dcec87417e6afb9e704c89afdd7286d38bae49bf451e0bc911f2403fe"
+      },
+      {
+        "name": "demo.gd",
+        "bytes": 3256,
+        "sha256": "4ff5ce75726bb6e5352ffcdb3b6e3efdd0832eea025135d61f48afec711a4c15"
+      },
+      {
+        "name": "motion_player.gd",
+        "bytes": 63087,
+        "sha256": "eac0882efc7149ccf9b1bf26064c6806023b530caf6133055b1c1f3df3cf95a5"
+      },
+      {
+        "name": "demo.gd.uid",
+        "bytes": 19,
+        "sha256": "10cc11bf3e4c278887b7174d19f70428fc3faed9398ab718000b9a1b912550ed"
+      },
+      {
+        "name": "motion_player.gd.uid",
+        "bytes": 20,
+        "sha256": "9da4cebf3fc6e79ae5acf0e7e6ec6a9078c636f2df5670b6dbe4ace41359114a"
+      },
+      {
+        "name": "README.md",
+        "bytes": 2352,
+        "sha256": "4725a73b05e245e1995a482ec21ae2ee7023f5fbceff7b48278510097381841b"
+      },
+      {
+        "name": "GODOT_RUNTIME.md",
+        "bytes": 28516,
+        "sha256": "668858336e06ddd0d1f4d550dab02f971990af5c72bef74d5dacb5e7bc06b912"
+      },
+      {
+        "name": "character.motion.json",
+        "bytes": 250304,
+        "sha256": "7175d3b53072e0dd48b6757cc8028b244a4eab82a7e83a190c63e43e0a4a6eb3"
+      }
+    ]
+  },
+  "portableResources": {
+    "embeddedPngCount": 48,
+    "externalImageDependencies": 0,
+    "textureDimensionsVerified": true,
+    "textures": {
+      "normal": {
+        "bytes": 10570,
+        "width": 320,
+        "height": 480,
+        "sha256": "9740a3bc9c5b5a5c9b808168397231f798808605b18e3fffc663deb2e3d6292d"
+      },
+      "light": {
+        "bytes": 12675,
+        "width": 320,
+        "height": 480,
+        "sha256": "59d3e04a639a4035547aa6565a1c5e6eb1957db9620160926c8d38e8899274d4"
+      },
+      "heavy": {
+        "bytes": 13140,
+        "width": 320,
+        "height": 480,
+        "sha256": "9fce7e2fe58f3d3997ac35ba044863c1e73e2dda89e1d11d2693da505eae7e2d"
+      },
+      "texture_part_abc63b572a0b": {
+        "bytes": 1903,
+        "width": 64,
+        "height": 68,
+        "sha256": "0dc0ed0d2b1d92f3c24ef782de590c57902ff16ab453e7f6b179e752ea02ebcd"
+      },
+      "texture_remainder_4ef773a25bce": {
+        "bytes": 8036,
+        "width": 198,
+        "height": 353,
+        "sha256": "d9fc299c0987906bc5fed275417a6dc5b58a41c97918fe52dac487ed71a1c5f1"
+      },
+      "texture_part_4c4cf86cdceb": {
+        "bytes": 1903,
+        "width": 64,
+        "height": 68,
+        "sha256": "0dc0ed0d2b1d92f3c24ef782de590c57902ff16ab453e7f6b179e752ea02ebcd"
+      },
+      "texture_remainder_61be6f59ed36": {
+        "bytes": 10104,
+        "width": 198,
+        "height": 353,
+        "sha256": "4098d11ad60b3bda8a7bb53cd576cd74afc69af0edd206c6565e7c09c478d8d9"
+      },
+      "texture_part_3d2cc91f3674": {
+        "bytes": 1903,
+        "width": 64,
+        "height": 68,
+        "sha256": "0dc0ed0d2b1d92f3c24ef782de590c57902ff16ab453e7f6b179e752ea02ebcd"
+      },
+      "texture_remainder_cb1e361d04e1": {
+        "bytes": 10600,
+        "width": 198,
+        "height": 353,
+        "sha256": "64393041d79128dc815d7356153bd1e5b53a6377da66a5dd62223ef424eb68d9"
+      },
+      "texture_part_5aaab3b987c1": {
+        "bytes": 3267,
+        "width": 78,
+        "height": 131,
+        "sha256": "746cf641ed27a02bd0009fce2247c60edc4a8caa7cefcb430ec23dd62d3b4494"
+      },
+      "texture_remainder_5eeb473c3273": {
+        "bytes": 4754,
+        "width": 198,
+        "height": 353,
+        "sha256": "c6d5e1ee0c0c52234c074cb1948da69c153b7d7adb146735e88f322b5fe1688c"
+      },
+      "texture_part_3508a126227f": {
+        "bytes": 4596,
+        "width": 78,
+        "height": 131,
+        "sha256": "ee83433aa92f1e6cfadd4aef86665a4b53a081af9f14eedd84494db5651ade3c"
+      },
+      "texture_remainder_45079bc7e33c": {
+        "bytes": 5428,
+        "width": 198,
+        "height": 353,
+        "sha256": "f2f97a93171c16843ba8e4eafc07bf9c0941d4791a7fcecace5b657bc2efd77b"
+      },
+      "texture_part_c4f86a27e1d1": {
+        "bytes": 4845,
+        "width": 78,
+        "height": 131,
+        "sha256": "34c13c77a0fda4bd01a79152c2ab0d80696fb4c3ad65ec24f7f0417b170ef38a"
+      },
+      "texture_remainder_d9f23a7b69fd": {
+        "bytes": 5692,
+        "width": 198,
+        "height": 353,
+        "sha256": "be652d724b9f8d4b7bbd014dcfb5f160041f1059bb990c4c4c3fe469f6a22ac7"
+      },
+      "texture_part_5556168f89cb": {
+        "bytes": 617,
+        "width": 28,
+        "height": 94,
+        "sha256": "d8c3a7de36034dfb8d2df5b0bdda681bf8017442323c42f88f2e17f8376296f9"
+      },
+      "texture_remainder_f8a178ae0b30": {
+        "bytes": 4627,
+        "width": 187,
+        "height": 353,
+        "sha256": "d87a921c709fef15b1e5d3b229840e59c7c072671f8d325786f9d5becd74fd0a"
+      },
+      "texture_part_bad14879040a": {
+        "bytes": 617,
+        "width": 28,
+        "height": 94,
+        "sha256": "d8c3a7de36034dfb8d2df5b0bdda681bf8017442323c42f88f2e17f8376296f9"
+      },
+      "texture_remainder_52ade18c6058": {
+        "bytes": 5291,
+        "width": 187,
+        "height": 353,
+        "sha256": "d15a95c2900bf5d236b40ffb493f73266b92b09708a325ffbf272066352ce700"
+      },
+      "texture_part_373146afca57": {
+        "bytes": 617,
+        "width": 28,
+        "height": 94,
+        "sha256": "d8c3a7de36034dfb8d2df5b0bdda681bf8017442323c42f88f2e17f8376296f9"
+      },
+      "texture_remainder_8e7dea9f6ae0": {
+        "bytes": 5560,
+        "width": 187,
+        "height": 353,
+        "sha256": "847d8f095080c4e53bfb1542d2e997d8ca1baea71213f5db379616c462582956"
+      },
+      "texture_part_47ccf55fc6af": {
+        "bytes": 617,
+        "width": 28,
+        "height": 94,
+        "sha256": "d8c3a7de36034dfb8d2df5b0bdda681bf8017442323c42f88f2e17f8376296f9"
+      },
+      "texture_remainder_2694da11e9c4": {
+        "bytes": 4079,
+        "width": 187,
+        "height": 353,
+        "sha256": "458c17c9de1c26b1aaeedd6d50f5c76da8a1ab2bd9d72153eb01647299c914dc"
+      },
+      "texture_part_49091ca99d94": {
+        "bytes": 617,
+        "width": 28,
+        "height": 94,
+        "sha256": "d8c3a7de36034dfb8d2df5b0bdda681bf8017442323c42f88f2e17f8376296f9"
+      },
+      "texture_remainder_5639abd82c3a": {
+        "bytes": 4774,
+        "width": 187,
+        "height": 353,
+        "sha256": "bda6b2b75cb52a5436bcc29cbd4962d4b945ec6074ed3be8475c31b1d7ba4165"
+      },
+      "texture_part_1d70f705bf44": {
+        "bytes": 654,
+        "width": 28,
+        "height": 94,
+        "sha256": "533e404fb5dd1a2654932a008eb7ac07af4b5c0c1759d8deadc50741e108087b"
+      },
+      "texture_remainder_3300c20aabf9": {
+        "bytes": 5013,
+        "width": 187,
+        "height": 353,
+        "sha256": "83de4d94ec7b81d65c3dd11d57444dfb962f9d0d26926ee4082884280f4f9cf5"
+      },
+      "texture_part_1c7de9eec338": {
+        "bytes": 1673,
+        "width": 124,
+        "height": 73,
+        "sha256": "ef27edabc2fa356bb0671f33d7e26f8021726f480ca6da356683e83ff8aa1ef4"
+      },
+      "texture_remainder_e2687284d155": {
+        "bytes": 2340,
+        "width": 161,
+        "height": 353,
+        "sha256": "6dc9a1d5bbab8cc1cad901f8826b28bce72f4155f9842dbb92ec0c6335273410"
+      },
+      "texture_part_713ca1f5dd18": {
+        "bytes": 2323,
+        "width": 124,
+        "height": 73,
+        "sha256": "468658fdfe8c8aaf31c5b27c2d6a16f534280b8742e404246c4b894bd6edba08"
+      },
+      "texture_remainder_faedd64d1cf0": {
+        "bytes": 2340,
+        "width": 161,
+        "height": 353,
+        "sha256": "6dc9a1d5bbab8cc1cad901f8826b28bce72f4155f9842dbb92ec0c6335273410"
+      },
+      "texture_part_5723828ca2b8": {
+        "bytes": 2582,
+        "width": 124,
+        "height": 73,
+        "sha256": "e57c7e1a143337e9b7b8303b5d3c3cb6a3d8eeb613b62930864dffd3f114fa58"
+      },
+      "texture_remainder_260e83a674db": {
+        "bytes": 2340,
+        "width": 161,
+        "height": 353,
+        "sha256": "6dc9a1d5bbab8cc1cad901f8826b28bce72f4155f9842dbb92ec0c6335273410"
+      },
+      "texture_part_57081f31ec96": {
+        "bytes": 543,
+        "width": 30,
+        "height": 74,
+        "sha256": "5e5f2eab4cd3be4188ad3bc56689abd10b053fcc572d377792e8da8a421db956"
+      },
+      "texture_remainder_c3b038c413e2": {
+        "bytes": 1993,
+        "width": 118,
+        "height": 353,
+        "sha256": "6cf4bd04e0ccf52faebac8a008a15c38cec597872eb0fa0d6a26e17021f098b0"
+      },
+      "texture_part_f7c5f2175ec2": {
+        "bytes": 543,
+        "width": 30,
+        "height": 74,
+        "sha256": "5e5f2eab4cd3be4188ad3bc56689abd10b053fcc572d377792e8da8a421db956"
+      },
+      "texture_remainder_4258ec2df281": {
+        "bytes": 1993,
+        "width": 118,
+        "height": 353,
+        "sha256": "6cf4bd04e0ccf52faebac8a008a15c38cec597872eb0fa0d6a26e17021f098b0"
+      },
+      "texture_part_374ce74de772": {
+        "bytes": 543,
+        "width": 30,
+        "height": 74,
+        "sha256": "5e5f2eab4cd3be4188ad3bc56689abd10b053fcc572d377792e8da8a421db956"
+      },
+      "texture_remainder_79e3d220ab35": {
+        "bytes": 1993,
+        "width": 118,
+        "height": 353,
+        "sha256": "6cf4bd04e0ccf52faebac8a008a15c38cec597872eb0fa0d6a26e17021f098b0"
+      },
+      "texture_part_874c56742569": {
+        "bytes": 543,
+        "width": 30,
+        "height": 74,
+        "sha256": "5e5f2eab4cd3be4188ad3bc56689abd10b053fcc572d377792e8da8a421db956"
+      },
+      "texture_remainder_aacfd6dfc995": {
+        "bytes": 1034,
+        "width": 44,
+        "height": 255,
+        "sha256": "4d7448a515f6cb7eff4cb23ff09d0594d0174bc838f2643e8db74f866eb8f0ca"
+      },
+      "texture_part_44f44c9e74c0": {
+        "bytes": 543,
+        "width": 30,
+        "height": 74,
+        "sha256": "5e5f2eab4cd3be4188ad3bc56689abd10b053fcc572d377792e8da8a421db956"
+      },
+      "texture_remainder_a7b60a2082a8": {
+        "bytes": 1034,
+        "width": 44,
+        "height": 255,
+        "sha256": "4d7448a515f6cb7eff4cb23ff09d0594d0174bc838f2643e8db74f866eb8f0ca"
+      },
+      "texture_part_6a8fd9fa2791": {
+        "bytes": 543,
+        "width": 30,
+        "height": 74,
+        "sha256": "5e5f2eab4cd3be4188ad3bc56689abd10b053fcc572d377792e8da8a421db956"
+      },
+      "texture_remainder_3a1f59253ac7": {
+        "bytes": 1034,
+        "width": 44,
+        "height": 255,
+        "sha256": "4d7448a515f6cb7eff4cb23ff09d0594d0174bc838f2643e8db74f866eb8f0ca"
+      },
+      "texture_part_1c7cc0653919": {
+        "bytes": 1034,
+        "width": 44,
+        "height": 255,
+        "sha256": "4d7448a515f6cb7eff4cb23ff09d0594d0174bc838f2643e8db74f866eb8f0ca"
+      },
+      "texture_part_363e9ec3ee1e": {
+        "bytes": 1034,
+        "width": 44,
+        "height": 255,
+        "sha256": "4d7448a515f6cb7eff4cb23ff09d0594d0174bc838f2643e8db74f866eb8f0ca"
+      },
+      "texture_part_f52799d0e979": {
+        "bytes": 1034,
+        "width": 44,
+        "height": 255,
+        "sha256": "4d7448a515f6cb7eff4cb23ff09d0594d0174bc838f2643e8db74f866eb8f0ca"
+      }
+    },
+    "visibleAppearanceHashes": {
+      "normal": "d5bc37b97f303e4f4f48ed3ec944ff1948594bdff2104ed294996c20bec332b1",
+      "light": "a8b8d973e20cb051c8f222e50227b0e062f50f744400992ba39d2e8bffb24d1a",
+      "heavy": "42d31cc7a7511f5cfbf6bb38cce93caa92170e42961faec35292874433b184b4"
+    }
+  },
+  "runtime": {
+    "matchesDistribution": true,
+    "files": [
+      {
+        "name": "project.godot",
+        "bytes": 543,
+        "sha256": "066617217139b3112c5740750ef5c83f212db21995cfb21cfe8b11e51abb4907"
+      },
+      {
+        "name": "demo_scene.tscn",
+        "bytes": 1876,
+        "sha256": "20ab763dcec87417e6afb9e704c89afdd7286d38bae49bf451e0bc911f2403fe"
+      },
+      {
+        "name": "demo.gd",
+        "bytes": 3256,
+        "sha256": "4ff5ce75726bb6e5352ffcdb3b6e3efdd0832eea025135d61f48afec711a4c15"
+      },
+      {
+        "name": "motion_player.gd",
+        "bytes": 63087,
+        "sha256": "eac0882efc7149ccf9b1bf26064c6806023b530caf6133055b1c1f3df3cf95a5"
+      },
+      {
+        "name": "demo.gd.uid",
+        "bytes": 19,
+        "sha256": "10cc11bf3e4c278887b7174d19f70428fc3faed9398ab718000b9a1b912550ed"
+      },
+      {
+        "name": "motion_player.gd.uid",
+        "bytes": 20,
+        "sha256": "9da4cebf3fc6e79ae5acf0e7e6ec6a9078c636f2df5670b6dbe4ace41359114a"
+      },
+      {
+        "name": "README.md",
+        "bytes": 2352,
+        "sha256": "4725a73b05e245e1995a482ec21ae2ee7023f5fbceff7b48278510097381841b"
+      },
+      {
+        "name": "GODOT_RUNTIME.md",
+        "bytes": 28516,
+        "sha256": "668858336e06ddd0d1f4d550dab02f971990af5c72bef74d5dacb5e7bc06b912"
+      }
+    ]
+  },
+  "native": {
+    "executed": true,
+    "version": "4.7.2.stable.official.ed1daf0bf",
+    "anchor_checks": 27,
+    "appearances": [
+      "normal",
+      "light",
+      "heavy"
+    ],
+    "checks": 101,
+    "failures": [],
+    "max_vertex_error_px": 0.000030517578125,
+    "passed": true,
+    "pause_resume": true,
+    "samples": 3,
+    "vertex_checks": 255
+  },
+  "limits": [
+    "Validates the actual downloaded browser project and runtime, not anatomy or animation quality.",
+    "The new action has two rotation keys on one arm and no gameplay events; this targeted check does not claim a complete combat animation set.",
+    "The original idle clip is deliberately still unanimated."
+  ]
+}

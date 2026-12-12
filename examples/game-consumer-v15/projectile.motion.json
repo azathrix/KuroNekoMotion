@@ -1,0 +1,159 @@
+{
+  "format": "atelier-motion-runtime",
+  "version": 2,
+  "renderMode": "layers",
+  "id": "game_consumer_projectile_v14",
+  "name": "Game consumer · flying light",
+  "canvas": {
+    "width": 128,
+    "height": 128
+  },
+  "textures": {},
+  "bones": [
+    {
+      "id": "root",
+      "name": "特效根",
+      "kind": "group",
+      "parent": null,
+      "x": 0,
+      "y": 0,
+      "tipX": 20,
+      "tipY": 0,
+      "preset": {
+        "type": "effect"
+      },
+      "setupTransform": {
+        "x": 2,
+        "y": -3,
+        "rotation": 11,
+        "sx": 1.1,
+        "sy": 0.9
+      }
+    },
+    {
+      "id": "core",
+      "name": "Light core",
+      "kind": "emitter",
+      "parent": "root",
+      "x": 0,
+      "y": 0,
+      "tipX": 0,
+      "tipY": 12,
+      "emitter": {
+        "seed": 51,
+        "rate": 48,
+        "burst": 8,
+        "life": 0.22,
+        "speed": 16,
+        "speedRandom": 0.35,
+        "direction": 180,
+        "spread": 80,
+        "gravityX": 0,
+        "gravityY": 0,
+        "radius": 2,
+        "size": 26,
+        "endSize": 5,
+        "opacity": 0.85,
+        "color": "#fff0ce",
+        "endColor": "#d99e5a",
+        "blend": "add",
+        "shape": "glow",
+        "space": "local",
+        "z": 20
+      }
+    },
+    {
+      "id": "sparks",
+      "name": "Local sparks",
+      "kind": "emitter",
+      "parent": "root",
+      "x": 0,
+      "y": 0,
+      "tipX": 0,
+      "tipY": 12,
+      "emitter": {
+        "seed": 51,
+        "rate": 38,
+        "burst": 0,
+        "life": 0.28,
+        "speed": 82,
+        "speedRandom": 0.35,
+        "direction": 180,
+        "spread": 60,
+        "gravityX": 0,
+        "gravityY": 0,
+        "radius": 3,
+        "size": 7,
+        "endSize": 0,
+        "opacity": 0.9,
+        "color": "#f6b778",
+        "endColor": "#a45c67",
+        "blend": "add",
+        "shape": "spark",
+        "space": "local",
+        "z": 20
+      },
+      "setupTransform": {
+        "x": -5,
+        "y": 0,
+        "rotation": -6,
+        "sx": 1.2,
+        "sy": 0.8
+      }
+    }
+  ],
+  "layers": [],
+  "parts": [],
+  "references": [],
+  "mesh": {
+    "vertices": [],
+    "triangles": []
+  },
+  "appearance": "normal",
+  "appearances": {
+    "normal": {
+      "name": "默认外观",
+      "texture": null
+    }
+  },
+  "animations": [
+    {
+      "id": "flight",
+      "name": "Flight",
+      "duration": 10,
+      "loop": true,
+      "tracks": {
+        "root": [
+          {
+            "time": 0,
+            "rotation": -4
+          },
+          {
+            "time": 0.5,
+            "rotation": 4,
+            "easing": "smooth"
+          },
+          {
+            "time": 1,
+            "rotation": -4
+          }
+        ]
+      },
+      "events": [],
+      "effects": {
+        "core": [
+          {
+            "start": 0,
+            "end": 10
+          }
+        ],
+        "sparks": [
+          {
+            "start": 0,
+            "end": 10
+          }
+        ]
+      }
+    }
+  ]
+}

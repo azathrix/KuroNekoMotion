@@ -1,0 +1,24 @@
+{
+  "source": "Actual browser-downloaded Godot ZIP",
+  "name": "月蚀礼拜堂",
+  "nodes": 37,
+  "layers": 11,
+  "clips": [
+    "idle",
+    "veil"
+  ],
+  "runtime_matches_repository": true,
+  "scene_library_removed": true,
+  "editor_navigation_removed": true,
+  "scene_reference_metadata_removed": true,
+  "textures_embedded": true,
+  "native_draw_smoke": {
+    "passed": true,
+    "time": 0.5,
+    "particles": 127,
+    "ribbons": 4
+  },
+  "asset_parity": "scene-browser-asset-parity-v8.json",
+  "fx_parity": "scene-browser-fx-parity-v8.json",
+  "verification_limit": "Headless geometry, values and draw submission; no GPU pixel-equivalence claim"
+}

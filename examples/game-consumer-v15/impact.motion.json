@@ -1,0 +1,136 @@
+{
+  "format": "atelier-motion-runtime",
+  "version": 2,
+  "renderMode": "layers",
+  "id": "game_consumer_impact_v14",
+  "name": "Game consumer · impact burst",
+  "canvas": {
+    "width": 192,
+    "height": 192
+  },
+  "textures": {},
+  "bones": [
+    {
+      "id": "root",
+      "name": "特效根",
+      "kind": "group",
+      "parent": null,
+      "x": 0,
+      "y": 0,
+      "tipX": 0,
+      "tipY": 24,
+      "preset": {
+        "type": "effect"
+      },
+      "setupTransform": {
+        "x": 6,
+        "y": -4,
+        "rotation": -9,
+        "sx": 1.12,
+        "sy": 0.85
+      }
+    },
+    {
+      "id": "flash",
+      "name": "Impact flash",
+      "kind": "emitter",
+      "parent": "root",
+      "x": 0,
+      "y": 0,
+      "tipX": 0,
+      "tipY": 13.440000000000001,
+      "emitter": {
+        "seed": 51,
+        "rate": 0,
+        "burst": 8,
+        "life": 0.24,
+        "speed": 35,
+        "speedRandom": 0.35,
+        "direction": 0,
+        "spread": 360,
+        "gravityX": 0,
+        "gravityY": 0,
+        "radius": 2,
+        "size": 70,
+        "endSize": 0,
+        "opacity": 0.75,
+        "color": "#fff1dc",
+        "endColor": "#f4aa73",
+        "blend": "add",
+        "shape": "glow",
+        "space": "asset",
+        "z": 20
+      }
+    },
+    {
+      "id": "burst",
+      "name": "Impact sparks",
+      "kind": "emitter",
+      "parent": "root",
+      "x": 0,
+      "y": 0,
+      "tipX": 0,
+      "tipY": 13.440000000000001,
+      "emitter": {
+        "seed": 51,
+        "rate": 0,
+        "burst": 32,
+        "life": 0.6,
+        "speed": 170,
+        "speedRandom": 0.45,
+        "direction": 0,
+        "spread": 360,
+        "gravityX": 0,
+        "gravityY": 200,
+        "radius": 2,
+        "size": 9,
+        "endSize": 0,
+        "opacity": 0.9,
+        "color": "#ffe8c6",
+        "endColor": "#e06c5d",
+        "blend": "add",
+        "shape": "spark",
+        "space": "asset",
+        "z": 20
+      }
+    }
+  ],
+  "layers": [],
+  "parts": [],
+  "references": [],
+  "mesh": {
+    "vertices": [],
+    "triangles": []
+  },
+  "appearance": "normal",
+  "appearances": {
+    "normal": {
+      "name": "默认外观",
+      "texture": null
+    }
+  },
+  "animations": [
+    {
+      "id": "burst",
+      "name": "Burst",
+      "duration": 0.8,
+      "loop": false,
+      "tracks": {},
+      "events": [],
+      "effects": {
+        "flash": [
+          {
+            "start": 0,
+            "end": 0
+          }
+        ],
+        "burst": [
+          {
+            "start": 0,
+            "end": 0
+          }
+        ]
+      }
+    }
+  ]
+}

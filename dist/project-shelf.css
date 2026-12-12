@@ -1,0 +1,45 @@
+.modal.shelf-window { width:min(696px,100%); }
+.project-shelf { font-size:14px; color:var(--text); }
+.project-shelf .shelf-thumb { width:76px; height:82px; display:grid; place-items:center; background:radial-gradient(ellipse,#33333a,#23252a); border:1px solid var(--line); border-radius:7px; overflow:hidden; color:var(--text-secondary); }
+.project-shelf .shelf-thumb img { display:block; width:100%; height:100%; object-fit:contain; min-height:0; min-width:0; }
+.project-shelf article, .project-shelf [data-save] { display:grid; grid-template-columns:76px minmax(0,1fr); align-items:center; gap:15px; }
+.project-shelf [data-save] { padding:12px; border:1px solid #57483e; background:#2c2928; border-radius:10px; }
+.project-shelf [data-save] label { display:block; font-weight:500; margin-bottom:7px; text-overflow:ellipsis; white-space:nowrap; overflow:hidden; }
+.project-shelf .shelf-line, .project-shelf .shelf-actions, .project-shelf .shelf-confirm { display:flex; align-items:center; gap:6px; min-width:0; }
+.project-shelf .shelf-line input { flex:1; min-width:0; width:0; font-size:14px; }
+.project-shelf button { flex:none; }
+.project-shelf .shelf-note, .project-shelf .shelf-status { margin:10px 0 18px; font-size:13px; color:var(--text-secondary); line-height:1.7; }
+.project-shelf .shelf-status:empty { display:none; }
+.project-shelf .shelf-status.error, .project-shelf [data-action=remove], .project-shelf [data-action=confirm]:hover { color:#ffaf99; }
+.project-shelf .shelf-title, .project-shelf .shelf-filter { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+.project-shelf .shelf-filter { margin-bottom:10px; }
+.project-shelf .shelf-filter label { display:flex; align-items:center; gap:7px; color:var(--text-secondary); border:1px solid var(--line); background:var(--bg); border-radius:6px; padding:5px 10px; max-width:58%; }
+.project-shelf .shelf-filter label:focus-within { border-color:var(--accent); }
+.project-shelf .shelf-filter input { font-size:13px; width:160px; min-width:0; background:none; border:0; color:var(--text); outline:none; }
+.project-shelf .shelf-title strong, .project-shelf .shelf-card p { text-overflow:ellipsis; overflow:hidden; white-space:nowrap; }
+.project-shelf .shelf-title strong { font-size:15px; font-weight:500; }
+.project-shelf .shelf-card time { font-size:12px; white-space:nowrap; font-variant-numeric:tabular-nums; color:var(--text-secondary); }
+.project-shelf .shelf-card p { color:var(--text-secondary); font-size:13px; margin-bottom:6px; }
+.project-shelf .shelf-confirm, .project-shelf .shelf-actions { flex-wrap:wrap; }
+.project-shelf .shelf-confirm span { color:#ffb69f; font-size:13px; }
+.project-shelf article { padding:14px 0; border-top:1px solid var(--line); }
+.project-shelf article:last-child { padding-bottom:0; }
+.project-shelf [data-action=confirm] { margin-left:auto; }
+.project-shelf .shelf-empty { display:flex; align-items:center; justify-content:center; gap:12px; color:var(--text-secondary); padding:28px 18px; background:var(--panel); border:1px dashed #42434a; border-radius:8px; }
+@media(max-width:580px) {
+  .modal.shelf-window .modal-body { padding:14px; }
+  .project-shelf article,.project-shelf [data-save] { grid-template-columns:50px minmax(0,1fr); gap:10px; }
+  .project-shelf .shelf-thumb { width:50px; height:68px; }
+  .project-shelf .shelf-title { display:block; }
+  .project-shelf .shelf-title strong { display:block; }
+  .project-shelf .shelf-line { flex-wrap:wrap; }
+  .project-shelf .shelf-line input { flex:1 1 100%; width:100%; }
+  .project-shelf .shelf-actions button { padding-inline:6px; }
+  .project-shelf [data-action=confirm] { margin-left:0; }
+}
+
+.project-shelf .shelf-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin-top:18px;border-bottom:1px solid var(--line)}
+.project-shelf .shelf-tabs button{border:0;border-bottom:2px solid transparent;background:transparent;padding:10px 4px;color:var(--text-secondary);font:inherit;font-size:14px;cursor:pointer}
+.project-shelf .shelf-tabs button[aria-selected=true]{color:var(--accent);border-bottom-color:var(--accent)}
+.project-shelf .shelf-tabs button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.project-shelf .shelf-reason{white-space:normal;color:var(--text-secondary);font-size:12px}

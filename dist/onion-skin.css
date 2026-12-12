@@ -1,0 +1,4 @@
+.onion-legend{position:absolute;right:16px;top:16px;display:flex;align-items:center;gap:10px;padding:6px 9px;border:1px solid #51505a;background:#24242ce8;border-radius:5px;font-size:12px;pointer-events:none;color:#c9c5c0}
+.onion-legend[hidden]{display:none}.onion-legend .onion-before{color:#6dbde6}.onion-legend .onion-after{color:#ed9aa8}.onion-legend .onion-state{border-left:1px solid #53515b;padding-left:9px;color:#a5a1ac}
+.onion-settings-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.onion-settings-grid .field:last-child{grid-column:1/-1}.onion-settings-note{font-size:13px;line-height:1.7;color:var(--text-muted,#aaa6a1)}
+#onionSettingsBtn{width:22px;min-width:22px;margin-left:-4px}

@@ -1,0 +1,33 @@
+{
+  "format": "atelier-motion-game-consumer",
+  "version": 1,
+  "assets": [
+    "character.motion.json",
+    "projectile.motion.json",
+    "impact.motion.json"
+  ],
+  "validation_assets": [
+    "skin_placement.motion.json"
+  ],
+  "runtime_sha256": "2cf22939a69ee151eacdf80809eecc3e2d817d8da38d4efba0518b49fcbabee4",
+  "states": [
+    "normal",
+    "heavy"
+  ],
+  "character_actions": [
+    "idle",
+    "attack_01",
+    "hit"
+  ],
+  "capabilities": [
+    "independent_players",
+    "mid_animation_skin_switch",
+    "world_anchor",
+    "game_owned_projectile_motion",
+    "game_owned_impact",
+    "pause",
+    "destroy",
+    "pool_reuse",
+    "setup_transform"
+  ]
+}

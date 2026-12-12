@@ -1,0 +1,1439 @@
+{
+  "format": "atelier-motion",
+  "version": 2,
+  "renderMode": "layers",
+  "id": "moonchapel",
+  "name": "月蚀礼拜堂",
+  "canvas": {
+    "width": 1600,
+    "height": 900
+  },
+  "textures": {
+    "normal": {
+      "name": "玫瑰窗与祭坛",
+      "width": 1600,
+      "height": 900,
+      "src": "assets/night/normal.png"
+    },
+    "gold": {
+      "name": "暮金祭坛",
+      "width": 1600,
+      "height": 900,
+      "src": "assets/night/gold.png"
+    },
+    "ruby": {
+      "name": "绯月祭坛",
+      "width": 1600,
+      "height": 900,
+      "src": "assets/night/ruby.png"
+    },
+    "rays": {
+      "name": "月光 · 窗影",
+      "width": 980,
+      "height": 645,
+      "src": "assets/night/rays.png"
+    },
+    "haze": {
+      "name": "夜雾 · 远",
+      "width": 1600,
+      "height": 350,
+      "src": "assets/night/haze.png"
+    },
+    "ribs": {
+      "name": "拱顶与连廊",
+      "width": 1656,
+      "height": 753,
+      "src": "assets/night/ribs.png"
+    },
+    "fog": {
+      "name": "夜雾 · 近",
+      "width": 1672,
+      "height": 347,
+      "src": "assets/night/fog.png"
+    },
+    "lantern_l": {
+      "name": "吊灯 · 左",
+      "width": 412,
+      "height": 602,
+      "src": "assets/night/lantern_l.png"
+    },
+    "lantern_r": {
+      "name": "吊灯 · 右",
+      "width": 412,
+      "height": 602,
+      "src": "assets/night/lantern_r.png"
+    },
+    "motes": {
+      "name": "浮尘 · 金",
+      "width": 1600,
+      "height": 574,
+      "src": "assets/night/motes.png"
+    },
+    "ledge": {
+      "name": "断桥 · 石台",
+      "width": 1664,
+      "height": 425,
+      "src": "assets/night/ledge.png"
+    },
+    "edges": {
+      "name": "石柱与悬链",
+      "width": 1642,
+      "height": 932,
+      "src": "assets/night/edges.png"
+    },
+    "embers": {
+      "name": "余烬 · 深渊",
+      "width": 614,
+      "height": 395,
+      "src": "assets/night/embers.png"
+    }
+  },
+  "bones": [
+    {
+      "id": "root",
+      "kind": "group",
+      "name": "场景根",
+      "parent": null,
+      "x": 800,
+      "y": 450,
+      "tipX": 800,
+      "tipY": 496,
+      "locked": false,
+      "visible": true,
+      "preset": {
+        "type": "scene"
+      }
+    },
+    {
+      "id": "choir",
+      "kind": "group",
+      "name": "远景 · 祭坛",
+      "parent": "root",
+      "x": 800,
+      "y": 360,
+      "tipX": 800,
+      "tipY": 406,
+      "locked": false,
+      "visible": true
+    },
+    {
+      "id": "nave",
+      "kind": "group",
+      "name": "中景 · 拱廊",
+      "parent": "root",
+      "x": 800,
+      "y": 460,
+      "tipX": 800,
+      "tipY": 506,
+      "locked": false,
+      "visible": true
+    },
+    {
+      "id": "balcony",
+      "kind": "group",
+      "name": "前景 · 露台",
+      "parent": "root",
+      "x": 800,
+      "y": 727,
+      "tipX": 800,
+      "tipY": 773,
+      "locked": false,
+      "visible": true
+    },
+    {
+      "id": "stage_left",
+      "kind": "anchor",
+      "name": "左侧挂点",
+      "parent": "balcony",
+      "x": 397,
+      "y": 773,
+      "tipX": 397,
+      "tipY": 723,
+      "locked": false,
+      "visible": true
+    },
+    {
+      "id": "stage_right",
+      "kind": "anchor",
+      "name": "右侧挂点",
+      "parent": "balcony",
+      "x": 1203,
+      "y": 773,
+      "tipX": 1203,
+      "tipY": 723,
+      "locked": false,
+      "visible": true
+    },
+    {
+      "id": "normal",
+      "kind": "sprite",
+      "name": "玫瑰窗与祭坛",
+      "parent": "choir",
+      "x": 800,
+      "y": 450,
+      "tipX": 800,
+      "tipY": 496,
+      "locked": false,
+      "visible": true
+    },
+    {
+      "id": "rays",
+      "kind": "sprite",
+      "name": "月光 · 窗影",
+      "parent": "choir",
+      "x": 800,
+      "y": 200,
+      "tipX": 800,
+      "tipY": 246,
+      "locked": false,
+      "visible": true
+    },
+    {
+      "id": "haze",
+      "kind": "sprite",
+      "name": "夜雾 · 远",
+      "parent": "choir",
+      "x": 800,
+      "y": 575,
+      "tipX": 800,
+      "tipY": 621,
+      "locked": false,
+      "visible": true
+    },
+    {
+      "id": "ribs",
+      "kind": "sprite",
+      "name": "拱顶与连廊",
+      "parent": "nave",
+      "x": 800,
+      "y": 366.5,
+      "tipX": 800,
+      "tipY": 412.5,
+      "locked": false,
+      "visible": true
+    },
+    {
+      "id": "fog",
+      "kind": "sprite",
+      "name": "夜雾 · 近",
+      "parent": "nave",
+      "x": 800,
+      "y": 586.5,
+      "tipX": 800,
+      "tipY": 632.5,
+      "locked": false,
+      "visible": true
+    },
+    {
+      "id": "lantern_l",
+      "kind": "sprite",
+      "name": "吊灯 · 左",
+      "parent": "nave",
+      "x": 425,
+      "y": 0,
+      "tipX": 425,
+      "tipY": 321,
+      "locked": false,
+      "visible": true
+    },
+    {
+      "id": "lantern_r",
+      "kind": "sprite",
+      "name": "吊灯 · 右",
+      "parent": "nave",
+      "x": 1175,
+      "y": 0,
+      "tipX": 1175,
+      "tipY": 364,
+      "locked": false,
+      "visible": true
+    },
+    {
+      "id": "motes",
+      "kind": "sprite",
+      "name": "浮尘 · 金",
+      "parent": "nave",
+      "x": 800,
+      "y": 441,
+      "tipX": 800,
+      "tipY": 487,
+      "locked": false,
+      "visible": true
+    },
+    {
+      "id": "ledge",
+      "kind": "sprite",
+      "name": "断桥 · 石台",
+      "parent": "balcony",
+      "x": 800,
+      "y": 702.5,
+      "tipX": 800,
+      "tipY": 748.5,
+      "locked": false,
+      "visible": true
+    },
+    {
+      "id": "edges",
+      "kind": "sprite",
+      "name": "石柱与悬链",
+      "parent": "balcony",
+      "x": 800,
+      "y": 450,
+      "tipX": 800,
+      "tipY": 496,
+      "locked": false,
+      "visible": true
+    },
+    {
+      "id": "embers",
+      "kind": "sprite",
+      "name": "余烬 · 深渊",
+      "parent": "balcony",
+      "x": 807,
+      "y": 761.5,
+      "tipX": 807,
+      "tipY": 807.5,
+      "locked": false,
+      "visible": true
+    }
+  ],
+  "layers": [
+    {
+      "id": "normal",
+      "name": "玫瑰窗与祭坛",
+      "bone": "normal",
+      "z": 0,
+      "texture": "normal",
+      "visible": true,
+      "locked": false,
+      "appearanceLinked": false,
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "width": 1600,
+        "height": 900
+      },
+      "x": 0,
+      "y": 0,
+      "width": 1600,
+      "height": 900,
+      "rotation": 0,
+      "opacity": 1,
+      "textureOverrides": {
+        "light": "gold",
+        "heavy": "ruby"
+      }
+    },
+    {
+      "id": "rays",
+      "name": "月光 · 窗影",
+      "bone": "rays",
+      "z": 1,
+      "texture": "rays",
+      "visible": true,
+      "locked": false,
+      "appearanceLinked": false,
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "width": 980,
+        "height": 645
+      },
+      "x": 310,
+      "y": 0,
+      "width": 980,
+      "height": 645,
+      "rotation": 0,
+      "opacity": 1
+    },
+    {
+      "id": "haze",
+      "name": "夜雾 · 远",
+      "bone": "haze",
+      "z": 2,
+      "texture": "haze",
+      "visible": true,
+      "locked": false,
+      "appearanceLinked": false,
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "width": 1600,
+        "height": 350
+      },
+      "x": 0,
+      "y": 400,
+      "width": 1600,
+      "height": 350,
+      "rotation": 0,
+      "opacity": 1
+    },
+    {
+      "id": "ribs",
+      "name": "拱顶与连廊",
+      "bone": "ribs",
+      "z": 3,
+      "texture": "ribs",
+      "visible": true,
+      "locked": false,
+      "appearanceLinked": false,
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "width": 1656,
+        "height": 753
+      },
+      "x": -28,
+      "y": -10,
+      "width": 1656,
+      "height": 753,
+      "rotation": 0,
+      "opacity": 1
+    },
+    {
+      "id": "fog",
+      "name": "夜雾 · 近",
+      "bone": "fog",
+      "z": 4,
+      "texture": "fog",
+      "visible": true,
+      "locked": false,
+      "appearanceLinked": false,
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "width": 1672,
+        "height": 347
+      },
+      "x": -36,
+      "y": 413,
+      "width": 1672,
+      "height": 347,
+      "rotation": 0,
+      "opacity": 1
+    },
+    {
+      "id": "lantern_l",
+      "name": "吊灯 · 左",
+      "bone": "lantern_l",
+      "z": 5,
+      "texture": "lantern_l",
+      "visible": true,
+      "locked": false,
+      "appearanceLinked": false,
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "width": 412,
+        "height": 602
+      },
+      "x": 219,
+      "y": -20,
+      "width": 412,
+      "height": 602,
+      "rotation": 0,
+      "opacity": 1
+    },
+    {
+      "id": "lantern_r",
+      "name": "吊灯 · 右",
+      "bone": "lantern_r",
+      "z": 6,
+      "texture": "lantern_r",
+      "visible": true,
+      "locked": false,
+      "appearanceLinked": false,
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "width": 412,
+        "height": 602
+      },
+      "x": 969,
+      "y": -20,
+      "width": 412,
+      "height": 602,
+      "rotation": 0,
+      "opacity": 1
+    },
+    {
+      "id": "motes",
+      "name": "浮尘 · 金",
+      "bone": "motes",
+      "z": 7,
+      "texture": "motes",
+      "visible": true,
+      "locked": false,
+      "appearanceLinked": false,
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "width": 1600,
+        "height": 574
+      },
+      "x": 0,
+      "y": 154,
+      "width": 1600,
+      "height": 574,
+      "rotation": 0,
+      "opacity": 1
+    },
+    {
+      "id": "ledge",
+      "name": "断桥 · 石台",
+      "bone": "ledge",
+      "z": 8,
+      "texture": "ledge",
+      "visible": true,
+      "locked": false,
+      "appearanceLinked": false,
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "width": 1664,
+        "height": 425
+      },
+      "x": -32,
+      "y": 490,
+      "width": 1664,
+      "height": 425,
+      "rotation": 0,
+      "opacity": 1
+    },
+    {
+      "id": "edges",
+      "name": "石柱与悬链",
+      "bone": "edges",
+      "z": 9,
+      "texture": "edges",
+      "visible": true,
+      "locked": false,
+      "appearanceLinked": false,
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "width": 1642,
+        "height": 932
+      },
+      "x": -21,
+      "y": -16,
+      "width": 1642,
+      "height": 932,
+      "rotation": 0,
+      "opacity": 1
+    },
+    {
+      "id": "embers",
+      "name": "余烬 · 深渊",
+      "bone": "embers",
+      "z": 10,
+      "texture": "embers",
+      "visible": true,
+      "locked": false,
+      "appearanceLinked": false,
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "width": 614,
+        "height": 395
+      },
+      "x": 500,
+      "y": 564,
+      "width": 614,
+      "height": 395,
+      "rotation": 0,
+      "opacity": 1
+    }
+  ],
+  "animations": [
+    {
+      "id": "idle",
+      "name": "静夜 · 风灯",
+      "duration": 8,
+      "tracks": {
+        "nave": [
+          {
+            "time": 0,
+            "x": -4,
+            "y": 0,
+            "rotation": 0,
+            "easing": "smooth"
+          },
+          {
+            "time": 4,
+            "x": 4,
+            "y": 0,
+            "rotation": 0,
+            "easing": "smooth"
+          },
+          {
+            "time": 8,
+            "x": -4,
+            "y": 0,
+            "rotation": 0,
+            "easing": "smooth"
+          }
+        ],
+        "edges": [
+          {
+            "time": 0,
+            "x": 8,
+            "y": 0,
+            "rotation": 0,
+            "easing": "smooth"
+          },
+          {
+            "time": 4,
+            "x": -8,
+            "y": 0,
+            "rotation": 0,
+            "easing": "smooth"
+          },
+          {
+            "time": 8,
+            "x": 8,
+            "y": 0,
+            "rotation": 0,
+            "easing": "smooth"
+          }
+        ],
+        "haze": [
+          {
+            "time": 0,
+            "x": -64,
+            "y": 10,
+            "rotation": 0,
+            "easing": "smooth",
+            "opacity": 0.76
+          },
+          {
+            "time": 4,
+            "x": 62,
+            "y": -6,
+            "rotation": 0,
+            "easing": "smooth",
+            "opacity": 0.96
+          },
+          {
+            "time": 8,
+            "x": -64,
+            "y": 10,
+            "rotation": 0,
+            "easing": "smooth",
+            "opacity": 0.76
+          }
+        ],
+        "fog": [
+          {
+            "time": 0,
+            "x": 135,
+            "y": 0,
+            "rotation": 0,
+            "easing": "smooth",
+            "opacity": 0.98
+          },
+          {
+            "time": 4,
+            "x": -100,
+            "y": 0,
+            "rotation": 0,
+            "easing": "smooth",
+            "opacity": 0.47
+          },
+          {
+            "time": 8,
+            "x": 135,
+            "y": 0,
+            "rotation": 0,
+            "easing": "smooth",
+            "opacity": 0.98
+          }
+        ],
+        "lantern_l": [
+          {
+            "time": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": -3.3499,
+            "easing": "smooth"
+          },
+          {
+            "time": 1,
+            "x": 0,
+            "y": 0,
+            "rotation": 3.9772,
+            "easing": "smooth"
+          },
+          {
+            "time": 2,
+            "x": 0,
+            "y": 0,
+            "rotation": 3.3499,
+            "easing": "smooth"
+          },
+          {
+            "time": 3,
+            "x": 0,
+            "y": 0,
+            "rotation": -3.9772,
+            "easing": "smooth"
+          },
+          {
+            "time": 4,
+            "x": 0,
+            "y": 0,
+            "rotation": -3.3499,
+            "easing": "smooth"
+          },
+          {
+            "time": 5,
+            "x": 0,
+            "y": 0,
+            "rotation": 3.9772,
+            "easing": "smooth"
+          },
+          {
+            "time": 6,
+            "x": 0,
+            "y": 0,
+            "rotation": 3.3499,
+            "easing": "smooth"
+          },
+          {
+            "time": 7,
+            "x": 0,
+            "y": 0,
+            "rotation": -3.9772,
+            "easing": "smooth"
+          },
+          {
+            "time": 8,
+            "x": 0,
+            "y": 0,
+            "rotation": -3.3499,
+            "easing": "smooth"
+          }
+        ],
+        "lantern_r": [
+          {
+            "time": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 2.1921,
+            "easing": "smooth"
+          },
+          {
+            "time": 0.6667,
+            "x": 0,
+            "y": 0,
+            "rotation": 3.3459,
+            "easing": "smooth"
+          },
+          {
+            "time": 1.3333,
+            "x": 0,
+            "y": 0,
+            "rotation": -2.1921,
+            "easing": "smooth"
+          },
+          {
+            "time": 2,
+            "x": 0,
+            "y": 0,
+            "rotation": -3.3459,
+            "easing": "smooth"
+          },
+          {
+            "time": 2.6667,
+            "x": 0,
+            "y": 0,
+            "rotation": 2.1921,
+            "easing": "smooth"
+          },
+          {
+            "time": 3.3333,
+            "x": 0,
+            "y": 0,
+            "rotation": 3.3459,
+            "easing": "smooth"
+          },
+          {
+            "time": 4,
+            "x": 0,
+            "y": 0,
+            "rotation": -2.1921,
+            "easing": "smooth"
+          },
+          {
+            "time": 4.6667,
+            "x": 0,
+            "y": 0,
+            "rotation": -3.3459,
+            "easing": "smooth"
+          },
+          {
+            "time": 5.3333,
+            "x": 0,
+            "y": 0,
+            "rotation": 2.1921,
+            "easing": "smooth"
+          },
+          {
+            "time": 6,
+            "x": 0,
+            "y": 0,
+            "rotation": 3.3459,
+            "easing": "smooth"
+          },
+          {
+            "time": 6.6667,
+            "x": 0,
+            "y": 0,
+            "rotation": -2.1921,
+            "easing": "smooth"
+          },
+          {
+            "time": 7.3333,
+            "x": 0,
+            "y": 0,
+            "rotation": -3.3459,
+            "easing": "smooth"
+          },
+          {
+            "time": 8,
+            "x": 0,
+            "y": 0,
+            "rotation": 2.1921,
+            "easing": "smooth"
+          }
+        ],
+        "motes": [
+          {
+            "time": 0,
+            "x": 18,
+            "y": 29,
+            "rotation": 0,
+            "easing": "smooth",
+            "opacity": 0.65
+          },
+          {
+            "time": 2,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "easing": "smooth",
+            "opacity": 0.93
+          },
+          {
+            "time": 4,
+            "x": 28,
+            "y": -26,
+            "rotation": 0,
+            "easing": "smooth",
+            "opacity": 0.64
+          },
+          {
+            "time": 6,
+            "x": 9,
+            "y": 11,
+            "rotation": 0,
+            "easing": "smooth",
+            "opacity": 0.95
+          },
+          {
+            "time": 8,
+            "x": 18,
+            "y": 29,
+            "rotation": 0,
+            "easing": "smooth",
+            "opacity": 0.65
+          }
+        ],
+        "rays": [
+          {
+            "time": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "easing": "smooth",
+            "opacity": 0.85,
+            "sx": 0.9525,
+            "sy": 1
+          },
+          {
+            "time": 2,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "easing": "smooth",
+            "opacity": 0.44,
+            "sx": 0.85,
+            "sy": 1
+          },
+          {
+            "time": 4,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "easing": "smooth",
+            "opacity": 0.73,
+            "sx": 0.9225,
+            "sy": 1
+          },
+          {
+            "time": 6,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "easing": "smooth",
+            "opacity": 0.31,
+            "sx": 0.8175,
+            "sy": 1
+          },
+          {
+            "time": 8,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "easing": "smooth",
+            "opacity": 0.85,
+            "sx": 0.9525,
+            "sy": 1
+          }
+        ],
+        "embers": [
+          {
+            "time": 0,
+            "x": 15,
+            "y": -28,
+            "rotation": 0,
+            "easing": "linear",
+            "opacity": 0.95
+          },
+          {
+            "time": 1.6,
+            "x": 0,
+            "y": -66,
+            "rotation": 0,
+            "easing": "linear",
+            "opacity": 0.78
+          },
+          {
+            "time": 3.2,
+            "x": 7,
+            "y": -104,
+            "rotation": 0,
+            "easing": "linear",
+            "opacity": 0
+          },
+          {
+            "time": 4.8,
+            "x": 0,
+            "y": 48,
+            "rotation": 0,
+            "easing": "linear",
+            "opacity": 0
+          },
+          {
+            "time": 6.4,
+            "x": -8,
+            "y": 10,
+            "rotation": 0,
+            "easing": "linear",
+            "opacity": 0.86
+          },
+          {
+            "time": 8,
+            "x": 15,
+            "y": -28,
+            "rotation": 0,
+            "easing": "linear",
+            "opacity": 0.95
+          }
+        ]
+      },
+      "loop": true,
+      "events": []
+    },
+    {
+      "id": "veil",
+      "name": "暗涌 · 风起",
+      "duration": 5,
+      "tracks": {
+        "nave": [
+          {
+            "time": 0,
+            "x": -4,
+            "y": 0,
+            "rotation": 0,
+            "easing": "smooth"
+          },
+          {
+            "time": 2.5,
+            "x": 4,
+            "y": 0,
+            "rotation": 0,
+            "easing": "smooth"
+          },
+          {
+            "time": 5,
+            "x": -4,
+            "y": 0,
+            "rotation": 0,
+            "easing": "smooth"
+          }
+        ],
+        "edges": [
+          {
+            "time": 0,
+            "x": 8,
+            "y": 0,
+            "rotation": 0,
+            "easing": "smooth"
+          },
+          {
+            "time": 2.5,
+            "x": -8,
+            "y": 0,
+            "rotation": 0,
+            "easing": "smooth"
+          },
+          {
+            "time": 5,
+            "x": 8,
+            "y": 0,
+            "rotation": 0,
+            "easing": "smooth"
+          }
+        ],
+        "haze": [
+          {
+            "time": 0,
+            "x": -64,
+            "y": 10,
+            "rotation": 0,
+            "easing": "smooth",
+            "opacity": 0.76
+          },
+          {
+            "time": 2.5,
+            "x": 62,
+            "y": -6,
+            "rotation": 0,
+            "easing": "smooth",
+            "opacity": 0.96
+          },
+          {
+            "time": 5,
+            "x": -64,
+            "y": 10,
+            "rotation": 0,
+            "easing": "smooth",
+            "opacity": 0.76
+          }
+        ],
+        "fog": [
+          {
+            "time": 0,
+            "x": 135,
+            "y": 0,
+            "rotation": 0,
+            "easing": "smooth",
+            "opacity": 0.98
+          },
+          {
+            "time": 2.5,
+            "x": -100,
+            "y": 0,
+            "rotation": 0,
+            "easing": "smooth",
+            "opacity": 0.47
+          },
+          {
+            "time": 5,
+            "x": 135,
+            "y": 0,
+            "rotation": 0,
+            "easing": "smooth",
+            "opacity": 0.98
+          }
+        ],
+        "lantern_l": [
+          {
+            "time": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": -5.6949,
+            "easing": "smooth"
+          },
+          {
+            "time": 0.625,
+            "x": 0,
+            "y": 0,
+            "rotation": 6.7612,
+            "easing": "smooth"
+          },
+          {
+            "time": 1.25,
+            "x": 0,
+            "y": 0,
+            "rotation": 5.6949,
+            "easing": "smooth"
+          },
+          {
+            "time": 1.875,
+            "x": 0,
+            "y": 0,
+            "rotation": -6.7612,
+            "easing": "smooth"
+          },
+          {
+            "time": 2.5,
+            "x": 0,
+            "y": 0,
+            "rotation": -5.6949,
+            "easing": "smooth"
+          },
+          {
+            "time": 3.125,
+            "x": 0,
+            "y": 0,
+            "rotation": 6.7612,
+            "easing": "smooth"
+          },
+          {
+            "time": 3.75,
+            "x": 0,
+            "y": 0,
+            "rotation": 5.6949,
+            "easing": "smooth"
+          },
+          {
+            "time": 4.375,
+            "x": 0,
+            "y": 0,
+            "rotation": -6.7612,
+            "easing": "smooth"
+          },
+          {
+            "time": 5,
+            "x": 0,
+            "y": 0,
+            "rotation": -5.6949,
+            "easing": "smooth"
+          }
+        ],
+        "lantern_r": [
+          {
+            "time": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 3.7266,
+            "easing": "smooth"
+          },
+          {
+            "time": 0.4167,
+            "x": 0,
+            "y": 0,
+            "rotation": 5.6879,
+            "easing": "smooth"
+          },
+          {
+            "time": 0.8333,
+            "x": 0,
+            "y": 0,
+            "rotation": -3.7266,
+            "easing": "smooth"
+          },
+          {
+            "time": 1.25,
+            "x": 0,
+            "y": 0,
+            "rotation": -5.6879,
+            "easing": "smooth"
+          },
+          {
+            "time": 1.6667,
+            "x": 0,
+            "y": 0,
+            "rotation": 3.7266,
+            "easing": "smooth"
+          },
+          {
+            "time": 2.0833,
+            "x": 0,
+            "y": 0,
+            "rotation": 5.6879,
+            "easing": "smooth"
+          },
+          {
+            "time": 2.5,
+            "x": 0,
+            "y": 0,
+            "rotation": -3.7266,
+            "easing": "smooth"
+          },
+          {
+            "time": 2.9167,
+            "x": 0,
+            "y": 0,
+            "rotation": -5.6879,
+            "easing": "smooth"
+          },
+          {
+            "time": 3.3333,
+            "x": 0,
+            "y": 0,
+            "rotation": 3.7266,
+            "easing": "smooth"
+          },
+          {
+            "time": 3.75,
+            "x": 0,
+            "y": 0,
+            "rotation": 5.6879,
+            "easing": "smooth"
+          },
+          {
+            "time": 4.1667,
+            "x": 0,
+            "y": 0,
+            "rotation": -3.7266,
+            "easing": "smooth"
+          },
+          {
+            "time": 4.5833,
+            "x": 0,
+            "y": 0,
+            "rotation": -5.6879,
+            "easing": "smooth"
+          },
+          {
+            "time": 5,
+            "x": 0,
+            "y": 0,
+            "rotation": 3.7266,
+            "easing": "smooth"
+          }
+        ],
+        "motes": [
+          {
+            "time": 0,
+            "x": 18,
+            "y": 29,
+            "rotation": 0,
+            "easing": "smooth",
+            "opacity": 0.65
+          },
+          {
+            "time": 1.25,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "easing": "smooth",
+            "opacity": 0.93
+          },
+          {
+            "time": 2.5,
+            "x": 28,
+            "y": -26,
+            "rotation": 0,
+            "easing": "smooth",
+            "opacity": 0.64
+          },
+          {
+            "time": 3.75,
+            "x": 9,
+            "y": 11,
+            "rotation": 0,
+            "easing": "smooth",
+            "opacity": 0.95
+          },
+          {
+            "time": 5,
+            "x": 18,
+            "y": 29,
+            "rotation": 0,
+            "easing": "smooth",
+            "opacity": 0.65
+          }
+        ],
+        "rays": [
+          {
+            "time": 0,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "easing": "smooth",
+            "opacity": 0.2,
+            "sx": 0.79,
+            "sy": 1
+          },
+          {
+            "time": 0.625,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "easing": "smooth",
+            "opacity": 0.21,
+            "sx": 0.7925,
+            "sy": 1
+          },
+          {
+            "time": 1.25,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "easing": "smooth",
+            "opacity": 0.98,
+            "sx": 0.985,
+            "sy": 1
+          },
+          {
+            "time": 1.875,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "easing": "smooth",
+            "opacity": 0.47,
+            "sx": 0.8574999999999999,
+            "sy": 1
+          },
+          {
+            "time": 2.5,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "easing": "smooth",
+            "opacity": 0.89,
+            "sx": 0.9625,
+            "sy": 1
+          },
+          {
+            "time": 3.125,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "easing": "smooth",
+            "opacity": 0.96,
+            "sx": 0.98,
+            "sy": 1
+          },
+          {
+            "time": 3.75,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "easing": "smooth",
+            "opacity": 0.4,
+            "sx": 0.84,
+            "sy": 1
+          },
+          {
+            "time": 4.375,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "easing": "smooth",
+            "opacity": 0.88,
+            "sx": 0.96,
+            "sy": 1
+          },
+          {
+            "time": 5,
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "easing": "smooth",
+            "opacity": 0.2,
+            "sx": 0.79,
+            "sy": 1
+          }
+        ],
+        "embers": [
+          {
+            "time": 0,
+            "x": 15,
+            "y": -28,
+            "rotation": 0,
+            "easing": "linear",
+            "opacity": 0.95
+          },
+          {
+            "time": 1,
+            "x": 0,
+            "y": -66,
+            "rotation": 0,
+            "easing": "linear",
+            "opacity": 0.78
+          },
+          {
+            "time": 2,
+            "x": 7,
+            "y": -104,
+            "rotation": 0,
+            "easing": "linear",
+            "opacity": 0
+          },
+          {
+            "time": 3,
+            "x": 0,
+            "y": 48,
+            "rotation": 0,
+            "easing": "linear",
+            "opacity": 0
+          },
+          {
+            "time": 4,
+            "x": -8,
+            "y": 10,
+            "rotation": 0,
+            "easing": "linear",
+            "opacity": 0.86
+          },
+          {
+            "time": 5,
+            "x": 15,
+            "y": -28,
+            "rotation": 0,
+            "easing": "linear",
+            "opacity": 0.95
+          }
+        ]
+      },
+      "loop": true,
+      "events": []
+    }
+  ],
+  "appearance": "normal",
+  "appearances": {
+    "normal": {
+      "name": "月白",
+      "src": null,
+      "texture": "normal"
+    },
+    "light": {
+      "name": "暮金",
+      "src": null,
+      "texture": null
+    },
+    "heavy": {
+      "name": "绯月",
+      "src": null,
+      "texture": null
+    }
+  },
+  "mesh": {
+    "vertices": [],
+    "triangles": []
+  },
+  "parts": [],
+  "references": [],
+  "selectedBone": "lantern_l",
+  "selectedLayer": "lantern_l",
+  "asset": {
+    "src": "assets/night/normal.png",
+    "width": 1600,
+    "height": 900
+  }
+}

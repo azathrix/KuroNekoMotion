@@ -1,0 +1,54 @@
+{
+  "command": "node --experimental-vm-modules --test --test-timeout=30000 tests/*.test.mjs",
+  "exitCode": 0,
+  "testTimeoutMs": 30000,
+  "statistics": {
+    "tests": 642,
+    "suites": 0,
+    "pass": 642,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "todo": 0,
+    "duration_ms": 7807.832857
+  },
+  "nativeEvidence": [
+    "ℹ Node v17 checks: 87 passed, 0 failed",
+    "ℹ Godot 4.7.2.stable.official.ed1daf0bf · 72 native checks · 36 compared skin vertices · max error 0.00000539479651706642 px"
+  ],
+  "coveredRegressions": [
+    "Ready-project import runs actual app activation, controller, project model and store.",
+    "Closing an import during decoding leaves no imported asset/tab, does not replace the canvas, and does not close a newer dialog.",
+    "New document activation without a stored zoom refreshes hierarchy, inspector and timeline against the new document.",
+    "Scene desk inspector source-edit closure delegates to the project document hook.",
+    "Project instance duplication uses the real app insertLayers/record/capture path as one current-document edit; tabs, assets and animation context are preserved.",
+    "Native-generated inline PNG/JPEG/WebP resources round-trip with updated nested references without image preparation.",
+    "Queued inline save snapshots are isolated from subsequent canvas edits; backup strips copied history without mutating live undo.",
+    "External image resources still run real prepareWorkspace conversion and stored source/reference caches validate after conversion.",
+    "New untitled Node documents, first Save As, final-tab replacement and first save of a nonactive untitled document persist with consistent dirty state.",
+    "Animation preview, auto-key, manual K recording, setup transforms and appearance inspector use current mode semantics.",
+    "Transport loop is preview-only; actual clip settings control changes authored default loop.",
+    "Boot initialization and explicit recovery use real project controller and project store with a browser storage driver boundary."
+  ],
+  "scope": "Repository automated suite, including native checks invoked by that suite. Interactive browser QA is tracked separately by root.",
+  "phase": "post-fastpath-untitled-and-activation-fixes",
+  "version": "0.17.0",
+  "syntax": {
+    "modules": 54,
+    "result": "pass"
+  },
+  "browser": {
+    "viewport": [
+      1363,
+      936
+    ],
+    "result": "workflow verified; large-image interaction performance remains a limitation",
+    "screenshots": [
+      "atelier-workspace-v17.jpg",
+      "atelier-node-types-v17.jpg"
+    ],
+    "source_edit_restored": true,
+    "scenes_opened": 3,
+    "storage_format": "sha256-images-v1"
+  }
+}

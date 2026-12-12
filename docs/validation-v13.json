@@ -1,0 +1,62 @@
+{
+  "version": "0.13.0",
+  "date": "2026-12-10",
+  "passed": true,
+  "scope": "Canonical universal presets; strict roots, nested appearances, current editor workflow and Godot consumption. No legacy migration or physics implementation.",
+  "javascript": {
+    "command": "npm test",
+    "tests": 474,
+    "pass": 474,
+    "fail": 0,
+    "skipped": 0,
+    "cancelled": 0,
+    "durationMs": 4969.124123
+  },
+  "syntax": {
+    "command": "npm run check",
+    "modules": 44,
+    "exitCode": 0
+  },
+  "diffCheck": {
+    "command": "git diff --check",
+    "exitCode": 0
+  },
+  "browser": {
+    "environment": "Desktop Chromium, local managed preview of the final source",
+    "viewport": {
+      "width": 1363,
+      "height": 936
+    },
+    "actions": [
+      "Created an empty generic preset with one root, changed the root purpose to effect, added a standalone emitter without image layers or textures.",
+      "Authored root X keys at 0/1/2 seconds with values 0/120/0 and observed X=60 at 0.5 seconds.",
+      "Loaded the current character example, saved it, created an empty scene preset and imported the saved character as a shared source.",
+      "Created two instances of the same source with normal and heavy appearances; both remained independently addressable.",
+      "Added an environment emitter and downloaded the exact editable JSON and Godot ZIP for the mixed preset.",
+      "Reloaded the mixed preset and verified both instance placements in static view; selected only the second instance and observed its alpha-edge outline.",
+      "Converted the second instance to local content; its placement and independent appearance remained visible, then undid that conversion.",
+      "Switched the existing instance between light and heavy at 0.37 seconds; the final handler preserved both 0.37 seconds and animation preview mode.",
+      "Verified static position fields on branches containing referenced instances are disabled with an explanation to animate the root.",
+      "Resized the lower dock and used fit-to-view. No editor-origin console error was present in the final check."
+    ],
+    "screenshots": [
+      "atelier-editor-v13.jpg",
+      "atelier-static-preset-v13.jpg",
+      "atelier-local-preset-v13.jpg",
+      "atelier-root-particles-v13.jpg"
+    ]
+  },
+  "nativeReports": [
+    "validation-v13-browser-export.json",
+    "validation-v13-browser-mixed.json",
+    "validation-v13-native-regressions.json"
+  ],
+  "nativeEvidenceNote": "Browser reports preserve final downloaded bytes. Prior native outputs are reused only after exact equality of runtime asset JSON and executable runtime files; documentation-only changes are recorded. Sampling and assertion counts are not distinct feature-test counts.",
+  "knownLimits": [
+    "No chain/rope solver, physical secondary motion, external interaction input, or live world-space trails.",
+    "Nested appearances and purpose are independent; nested animations are compiled into the main timeline, without per-child animation clocks.",
+    "Static local branches support translation; branches containing shared instances cannot be dragged statically. Root transforms are available in animation editing.",
+    "No complete animation blending/tangent editor, native desktop/mobile package build, performance certification or independent-user acceptance.",
+    "AI integration and generated-art/animation quality are outside this release validation."
+  ]
+}

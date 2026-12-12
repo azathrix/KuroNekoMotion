@@ -1,0 +1,87 @@
+Atelier Motion 0.3 / frozen motion-r3: actual browser export validation
+Recorded at: 2026-12-10T13:15:55.493664+08:00
+Scope: actual downloaded ZIP files, data integrity, Godot 4.7.2 headless import/start, and JS/Godot numerical sampling.
+This is not a Godot window screenshot or a claim of finished animation/art quality. No external AI service was called.
+
+Godot ZIP: /opt/codex/downloads/a84ef972-511b-49b4-bbad-503bd6150f8c/830dad18-4bf4-4f0f-9d1f-ea54149c90ba
+  Bytes: 9632103; entries: 9; CRC: PASS
+  SHA256: 3d37c813a1a093e5a55d7817b6a3d50cdd7307d0dfea379b440bca01ff2a42bf
+  Extracted project: /workspace/scratch/b57ac6fbd683/runtime-r3-export
+  Runtime files match dist/runtime/godot byte-for-byte: 8 / 8 PASS
+Layer assets ZIP: /opt/codex/downloads/a84ef972-511b-49b4-bbad-503bd6150f8c/e179cc49-158d-4035-a991-facd0476834e
+  Bytes: 14011603; entries: 59; CRC: PASS
+  SHA256: 7cfcbfd03b30691bc18d01e740fc4907dd3c603c9657f8c51a9331d3f77603e6
+  PNG decode / RGBA / manifest dimensions: 57 / 57 PASS
+  PNG states: {"heavy": 19, "light": 19, "normal": 19}
+runtime document versus frozen source (runtime-only flags / empty editor collections normalized; image bytes hashed): PASS
+layers document versus frozen source (runtime-only flags / empty editor collections normalized; image bytes hashed): PASS
+Texture normal: 1254 x 1254, RGBA, decoded PASS
+Texture light: 1254 x 1254, RGBA, decoded PASS
+Texture heavy: 1254 x 1254, RGBA, decoded PASS
+Texture forearm_l_normal: 128 x 207, RGBA, decoded PASS
+Texture grip_hand: 84 x 103, RGBA, decoded PASS
+Texture forearm_l_light: 128 x 207, RGBA, decoded PASS
+Texture forearm_l_heavy: 128 x 207, RGBA, decoded PASS
+Character: 19 bones, 19 layers, 7 embedded textures, 9 animations
+Animations: idle, attack_01, attack_02, attack_03, attack_combo, heavy_attack, cast, hit, injured_idle
+Rigid weapon: source sword locked; sword parent hand_l; no sword-local animation keys in export: PASS
+DATA VALIDATION: PASS
+
+
+Godot version
+Command: godot --version
+Complete combined stdout/stderr (ANSI color removed):
+4.7.2.stable.official.ed1daf0bf
+Exit code: 0
+
+Godot actual exported project import
+Command: godot --headless --path /workspace/scratch/b57ac6fbd683/runtime-r3-export --editor --quit
+Complete combined stdout/stderr (ANSI color removed):
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+[   0% ] first_scan_filesystem | Started Project initialization (5 steps)
+[   0% ] first_scan_filesystem | Scanning file structure...
+[  16% ] first_scan_filesystem | Loading global class names...
+[  33% ] first_scan_filesystem | Verifying GDExtensions...
+[  50% ] first_scan_filesystem | Creating autoload scripts...
+[  66% ] first_scan_filesystem | Initializing plugins...
+[  83% ] first_scan_filesystem | Starting file scan...
+[ DONE ] first_scan_filesystem
+
+[   0% ] update_scripts_classes | Started Registering global classes... (2 steps)
+[   0% ] update_scripts_classes | 
+[  33% ] update_scripts_classes | AtelierMotionPlayer
+[ DONE ] update_scripts_classes
+
+[   0% ] loading_editor_layout | Started Loading editor (5 steps)
+[   0% ] loading_editor_layout | Loading editor layout...
+[  16% ] loading_editor_layout | Loading docks...
+[ DONE ] loading_editor_layout
+
+Exit code: 0
+
+Godot actual exported demo startup
+Command: godot --headless --path /workspace/scratch/b57ac6fbd683/runtime-r3-export --quit-after 12
+Complete combined stdout/stderr (ANSI color removed):
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+Exit code: 0
+
+JavaScript sampling of the actual exported JSON
+Command: node /workspace/scratch/b57ac6fbd683/runtime-r3-expected.mjs
+Complete combined stdout/stderr (ANSI color removed):
+{"samples":92,"corners":6992,"appearanceSelections":57}
+Exit code: 0
+
+Godot versus JavaScript sampling
+Command: godot --headless --path /workspace/scratch/b57ac6fbd683/runtime-r3-export --script /workspace/scratch/b57ac6fbd683/runtime-r3-parity.gd
+Complete combined stdout/stderr (ANSI color removed):
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+R3 JS/Godot parity: 92 animation samples, 6992 corners, maximum error 0.00044434 canvas pixels
+R3 appearance texture selection: 57 / 57 PASS
+R3 PARITY: PASS
+Exit code: 0
+
+R3 EXPORT / ENGINE VALIDATION: PASS
+Headless validation only: no final Canvas/Godot raster-pixel comparison or visual-quality acceptance is implied.

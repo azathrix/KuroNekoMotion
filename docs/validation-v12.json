@@ -1,0 +1,47 @@
+{
+  "version": "0.12.0",
+  "date": "2026-12-10",
+  "javascriptTests": {
+    "total": 433,
+    "pass": 433,
+    "fail": 0,
+    "skipped": 0
+  },
+  "syntaxModules": 44,
+  "browserChecks": [
+    "layered alpha contour selection",
+    "legacy weighted silhouette selection without triangle fill",
+    "six node type chooser and parent lock reason",
+    "empty Sprite2D creation keeps preview at 0.37 seconds",
+    "attachment edit and return",
+    "initial 1024x1536 texture becomes 200x300 without distortion",
+    "plain scrub does not create preview range",
+    "appearance switch preserves preview time",
+    "explicit animation edit and discard",
+    "legacy binding context",
+    "legacy original creates group root plus sprite with empty idle",
+    "editable JSON and Godot ZIP downloads"
+  ],
+  "browserArtifacts": [
+    "atelier-editor-v12.jpg",
+    "atelier-node-types-v12.jpg",
+    "atelier-node-types-legacy-v12.jpg",
+    "atelier-legacy-glow-v12.jpg"
+  ],
+  "knownLimits": [
+    "Legacy mesh has no lossless conversion; original image only creates a fresh scene.",
+    "Static group transforms currently support translation only.",
+    "No visual animation quality, scale performance, AI or mobile release acceptance."
+  ],
+  "nativeExportChecks": {
+    "report": "validation-v12-browser-export.json",
+    "godot": "4.7.2.stable.official.ed1daf0bf",
+    "checks": 24,
+    "sampleTimes": [
+      0.5
+    ],
+    "vertices": 4,
+    "anchors": 2,
+    "maxVertexErrorPx": 0
+  }
+}

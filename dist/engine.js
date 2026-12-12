@@ -1,0 +1,822 @@
+/* Atelier Motion — deterministic, dependency-free 2D preset runtime.
+ * Bind coordinates are global canvas coordinates. Rotations are local deltas,
+ * in degrees, with positive angles clockwise on the canvas.
+ */
+
+import { remapSkin } from './skin-weights.js';
+import {evaluateEffects,drawEffect,validateEffects,emitterDefaults,trailDefaults} from './fx.js';
+import {assertEditableNode,assertEditableLayer,assertCanRetime,assertCanChangeLoop,isSceneInstance,validateSceneStructure,isSpatialNode} from './scene-guards.js';
+import {validateSceneCache} from './scene-cache.js';
+import {EASING_TYPES,validCurve,evaluateEasing} from './easing.js';
+import {validatePropertyAnimations} from './property-animation.js';
+
+const DEG = Math.PI / 180;
+const EPS = 1e-8;
+const identity = () => [1, 0, 0, 1, 0, 0];
+const finite = (n, fallback = 0) => Number.isFinite(Number(n)) ? Number(n) : fallback;
+const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
+const clone = value => typeof structuredClone === 'function' ? structuredClone(value) : JSON.parse(JSON.stringify(value));
+// Avoid adding the duration to an already positive time. That extra addition
+// can round an exact emission boundary down and lose its first burst/particle.
+const mod = (n, m) => { const r=n%m;return r<0?r+m:r; };
+const shortArc = (a, b) => mod(b - a + 180, 360) - 180;
+
+export function multiplyMatrices(a, b) {
+  return [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1],
+    a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3],
+    a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
+}
+
+export function transformPoint(matrix, point) {
+  return { x: matrix[0] * point.x + matrix[2] * point.y + matrix[4],
+    y: matrix[1] * point.x + matrix[3] * point.y + matrix[5] };
+}
+
+/** Invert a finite 2D affine matrix. Used by editor placement and skin spaces. */
+export function inverseMatrix(matrix) {
+  const [a,b,c,d,x,y]=matrix,det=a*d-b*c;
+  if(!matrix.every(Number.isFinite)||!Number.isFinite(det)||det===0)
+    throw Error('节点变换不可逆，请检查缩放。');
+  return [d/det,-b/det,-c/det,a/det,(c*y-d*x)/det,(b*x-a*y)/det];
+}
+
+function pivotMatrix(node,value={}) {
+  const rad=finite(value.rotation)*DEG,c=Math.cos(rad),s=Math.sin(rad);
+  const x=finite(node.x),y=finite(node.y),sx=value.sx??1,sy=value.sy??1;
+  return [c*sx,s*sx,-s*sy,c*sy,
+    x+finite(value.x)-c*sx*x+s*sy*y,y+finite(value.y)-s*sx*x-c*sy*y];
+}
+
+/** Persistent setup is independent of animation keys and editor-only placement. */
+export function getSetupMatrix(node) { return isSpatialNode(node)?pivotMatrix(node,node?.setupTransform):identity(); }
+
+const skinMatrixContexts=new WeakMap();
+
+// Version 2 node channels are optional. Keep old authored poses sparse, so
+// editing a purely rigid clip never adds channels or implicit identity keys.
+const nodeChannels = ['sx','sy','opacity'];
+function sampleTrack(keys, time, duration, loop) {
+  if (!keys?.length) return { rotation: 0, x: 0, y: 0 };
+  const sorted = [...keys].sort((a, b) => a.time - b.time);
+  const value = k => {
+    const v = { rotation: finite(k.rotation), x: finite(k.x), y: finite(k.y) };
+    for (const property of nodeChannels) if (k[property] !== undefined) v[property] = k[property];
+    return v;
+  };
+  if (sorted.length === 1) return value(sorted[0]);
+  let left = sorted[0], right = sorted[sorted.length - 1], t = time;
+  if (t < sorted[0].time) {
+    if (!loop) return value(sorted[0]);
+    left = { ...sorted[sorted.length - 1], time: sorted[sorted.length - 1].time - duration };
+    right = sorted[0];
+  } else if (t >= sorted[sorted.length - 1].time) {
+    if (!loop || t === sorted[sorted.length - 1].time) return value(sorted[sorted.length - 1]);
+    left = sorted[sorted.length - 1];
+    right = { ...sorted[0], time: sorted[0].time + duration };
+  } else {
+    for (let i = 0; i < sorted.length - 1; i++) {
+      if (t >= sorted[i].time && t < sorted[i + 1].time) { left = sorted[i]; right = sorted[i + 1]; break; }
+    }
+  }
+  const span = right.time - left.time;
+  let u = span > EPS ? clamp((t - left.time) / span, 0, 1) : 0;
+  u = evaluateEasing(left,u);
+  const a = value(left), b = value(right);
+  const result = { rotation: a.rotation + shortArc(a.rotation, b.rotation) * u,
+    x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u };
+  for (const property of nodeChannels) {
+    if (a[property] === undefined && b[property] === undefined) continue;
+    const from = a[property] ?? 1, to = b[property] ?? 1;
+    result[property] = from + (to-from) * u;
+  }
+  return result;
+}
+
+export function samplePose(project, animationId, time = 0) {
+  const animation = typeof animationId === 'object' ? animationId : project.animations?.find(a => a.id === animationId);
+  const duration = Math.max(EPS, finite(animation?.duration, 1));
+  const t = animation?.loop ? mod(finite(time), duration) : clamp(finite(time), 0, duration);
+  return Object.fromEntries((project.bones || []).filter(isSpatialNode).map(b => [b.id,
+    sampleTrack(animation?.tracks?.[b.id], t, duration, Boolean(animation?.loop))]));
+}
+
+// Optional output map keeps alpha propagation in the same topological pass
+// as the transforms. A skinned sprite inherits alpha from its owning node,
+// irrespective of the mix of bones influencing individual vertices.
+export function computeBoneMatrices(project, pose = {}, opacity = null) {
+  return computeMatrices(project,pose,opacity);
+}
+
+function computeMatrices(project,pose,opacity=null,skipSetup=null) {
+  const matrices = Object.create(null);
+  const bones = new Map((project.bones || []).map(b => [b.id, b]));
+  const visiting = new Set();
+  function solve(id) {
+    if (matrices[id]) return matrices[id];
+    const bone = bones.get(id);
+    if (!bone) return identity();
+    if (visiting.has(id)) throw new Error(`Bone hierarchy cycle at ${id}`);
+    visiting.add(id);
+    // Still visit the logical parent to detect malformed hierarchy cycles.
+    const parent=bone.parent?solve(bone.parent):identity();
+    if(!isSpatialNode(bone)){
+      matrices[id]=identity();if(opacity)opacity[id]=1;
+      visiting.delete(id);return matrices[id];
+    }
+    const p = pose[id] || {};
+    let local=pivotMatrix(bone,p);
+    if(bone.setupTransform&&!skipSetup?.has(id))local=multiplyMatrices(getSetupMatrix(bone),local);
+    matrices[id] = multiplyMatrices(parent, local);
+    if (opacity) opacity[id] = (bone.parent ? opacity[bone.parent] ?? 1 : 1) * (p.opacity ?? 1);
+    visiting.delete(id);
+    return matrices[id];
+  }
+  for (const bone of project.bones || []) solve(bone.id);
+  if(!skipSetup&&project.bones?.some(node=>node.setupTransform))
+    skinMatrixContexts.set(matrices,{project,pose,bones,owners:new Map(),paths:new Map()});
+  return matrices;
+}
+
+// A skinned image belongs to its scene branch even when some weights refer to
+// bones outside that branch. Apply the owner's setup path exactly once around
+// the weighted deformation. For wholly internal weights this is algebraically
+// identical to the ordinary matrices. Animation channels remain unchanged.
+function skinMatricesForOwner(matrices,ownerId) {
+  const context=skinMatrixContexts.get(matrices);
+  if(!context)return matrices;
+  if(context.owners.has(ownerId))return context.owners.get(ownerId);
+  const skip=new Set();let cursor=context.bones.get(ownerId),placedId;
+  while(isSpatialNode(cursor)){if(cursor.setupTransform){placedId??=cursor.id;skip.add(cursor.id);}cursor=context.bones.get(cursor.parent);}
+  if(!skip.size){context.owners.set(ownerId,matrices);return matrices;}
+  const key=[...skip].sort().join('\u0000');
+  if(context.paths.has(key)){const result=context.paths.get(key);context.owners.set(ownerId,result);return result;}
+  const unplaced=computeMatrices(context.project,context.pose,null,skip);
+  // Descendants below the last placed ancestor share one correction, even
+  // when they have distinct animation tracks. Reuse it for the whole branch.
+  const correction=multiplyMatrices(matrices[placedId],inverseMatrix(unplaced[placedId]));
+  const result=Object.fromEntries(Object.entries(unplaced).map(([id,matrix])=>[id,multiplyMatrices(correction,matrix)]));
+  context.paths.set(key,result);context.owners.set(ownerId,result);return result;
+}
+
+export function nodeOpacity(project, pose, id) {
+  const opacity = Object.create(null);
+  computeBoneMatrices(project, pose || {}, opacity);
+  return opacity[id] ?? 1;
+}
+
+// Effects are evaluated from authored time, never from elapsed browser frames.
+// A missing animation produces an empty frame so bind-pose tools stay clean.
+export function sampleEffects(project,animationId,time=0){
+  const animation=typeof animationId==='object'?animationId:project.animations?.find(a=>a.id===animationId);
+  const duration=Math.max(EPS,finite(animation?.duration,1));
+  const t=animation?.loop?mod(finite(time),duration):clamp(finite(time),0,duration);
+  return evaluateEffects(project,animation,t,at=>{
+    const opacity=Object.create(null),matrices=computeBoneMatrices(project,samplePose(project,animation,at),opacity);
+    return {matrices,opacity};
+  });
+}
+
+export function getBoneWorld(project, pose, id) {
+  const bone = project.bones?.find(b => b.id === id);
+  if (!isSpatialNode(bone)) return null;
+  const matrix = computeBoneMatrices(project, pose)[id];
+  const start = transformPoint(matrix, bone);
+  const tip = transformPoint(matrix, { x: bone.tipX, y: bone.tipY });
+  return { id, ...start, tipX: tip.x, tipY: tip.y,
+    rotation: Math.atan2(tip.y - start.y, tip.x - start.x) / DEG, matrix };
+}
+
+export function getLayerAppearance(project, layer, appearance = project.appearance || 'normal') {
+  const owner=layer.appearanceRoot?project.bones?.find(node=>node.id===layer.appearanceRoot):null;
+  const scoped=owner?.parent ? owner.preset : null;
+  if(scoped)appearance=scoped.appearance||'normal';
+  const catalog=scoped?.appearances||project.appearances;
+  return {id:appearance,catalog:catalog||{},rootId:owner?.id||project.bones?.find(node=>!node.parent)?.id};
+}
+
+export function getLayerTextureId(project, layer, appearance = project.appearance || 'normal') {
+  const context=getLayerAppearance(project,layer,appearance),catalog=context.catalog;appearance=context.id;
+  return layer.textureOverrides?.[appearance] ||
+    (layer.appearanceLinked !== false ? catalog?.[appearance]?.texture : null) || layer.texture || 'normal';
+}
+
+function layerMatrix(layer, boneMatrix) {
+  const angle = finite(layer.rotation) * DEG, c = Math.cos(angle), s = Math.sin(angle);
+  const halfW = layer.width / 2, halfH = layer.height / 2;
+  return multiplyMatrices(boneMatrix || identity(), [c, s, -s, c,
+    layer.x + halfW - c * halfW + s * halfH, layer.y + halfH - s * halfW - c * halfH]);
+}
+
+export function getLayerMatrix(project, pose = {}, layerOrId) {
+  const layer = typeof layerOrId === 'string' ? project.layers?.find(item => item.id === layerOrId) : layerOrId;
+  if (!layer) return null;
+  return layerMatrix(layer, computeBoneMatrices(project, pose || {})[layer.bone]);
+}
+
+// Layer skins use a normalized, row-major grid. Geometry follows edits to the
+// layer rectangle, its static rotation and the artwork atlas independently.
+const gridCache = new Map();
+function gridFor({cols,rows}) {
+  const code = cols * 32 + rows;
+  if (gridCache.has(code)) return gridCache.get(code);
+  const uv = [], triangles = [], outline = [], stride = cols+1, bottom = rows*stride;
+  for (let row=0; row<=rows; row++) for (let col=0; col<=cols; col++) {
+    uv.push({x:col/cols, y:row/rows});
+    if (row===rows || col===cols) continue;
+    const i = row*stride+col;
+    triangles.push(Object.freeze([i,i+1,i+stride+1]), Object.freeze([i,i+stride+1,i+stride]));
+  }
+  for (let col=0; col<cols; col++) outline.push(col);
+  for (let row=0; row<rows; row++) outline.push(row*stride+cols);
+  for (let col=cols; col>0; col--) outline.push(bottom+col);
+  for (let row=rows; row>0; row--) outline.push(row*stride);
+  const grid = {uv,triangles:Object.freeze(triangles),outline,corners:[0,cols,bottom+cols,bottom]};
+  gridCache.set(code,grid);
+  return grid;
+}
+
+export function getLayerTriangles(skin) {
+  return gridFor(skin).triangles;
+}
+
+function layerVertices(layer, matrices) {
+  const {width,height,skin} = layer;
+  if (!skin) {
+    const matrix = layerMatrix(layer,matrices[layer.bone]);
+    return [{x:0,y:0},{x:width,y:0},{x:width,y:height},{x:0,y:height}].map(p => transformPoint(matrix,p));
+  }
+  matrices=skinMatricesForOwner(matrices,layer.bone);
+  const bind = layerMatrix(layer);
+  return gridFor(skin).uv.map((uv,i) => {
+    const point = transformPoint(bind,{x:uv.x*width,y:uv.y*height});
+    let x=0, y=0;
+    for (const {bone,weight} of skin.weights[i]) {
+      const world = transformPoint(matrices[bone],point);
+      x += world.x*weight;
+      y += world.y*weight;
+    }
+    return {x,y};
+  });
+}
+
+function selectVertices(project,pose,layerOrId,subset) {
+  const layer = typeof layerOrId === 'string' ? project.layers?.find(item => item.id === layerOrId) : layerOrId;
+  if (!layer) return [];
+  const vertices = layerVertices(layer,computeBoneMatrices(project,pose || {}));
+  return layer.skin && subset ? gridFor(layer.skin)[subset].map(i=>vertices[i]) : vertices;
+}
+
+export function getLayerVertices(project, pose = {}, layerOrId) {
+  return selectVertices(project,pose,layerOrId);
+}
+
+export function getLayerCorners(project, pose = {}, layerOrId) {
+  return selectVertices(project,pose,layerOrId,'corners');
+}
+
+export function getLayerOutline(project, pose = {}, layerOrId) {
+  return selectVertices(project,pose,layerOrId,'outline');
+}
+
+export function collectBounds(project, pose = null, padding = 0) {
+  let points;
+  if (Array.isArray(project)) points = project;
+  else if (project.renderMode === 'layers') {
+    const opacity = Object.create(null), matrices = computeBoneMatrices(project, pose || {}, opacity);
+    points = (project.layers || []).filter(layer => layer.visible !== false && finite(layer.opacity,1) * (opacity[layer.bone] ?? 1) > 0)
+      .flatMap(layer => layerVertices(layer,matrices));
+  } else throw new Error('只支持当前格式的预设。');
+  if (!points.length) {
+    const width = project.canvas?.width || 1, height = project.canvas?.height || 1;
+    return { x: 0, y: 0, width, height, minX: 0, minY: 0, maxX: width, maxY: height };
+  }
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const p of points) { minX = Math.min(minX, p.x); minY = Math.min(minY, p.y); maxX = Math.max(maxX, p.x); maxY = Math.max(maxY, p.y); }
+  minX -= padding; minY -= padding; maxX += padding; maxY += padding;
+  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY, minX, minY, maxX, maxY };
+}
+
+function drawTriangle(ctx, image, source, dest, width, height, canvas, seam = .32) {
+  const [a, b, c] = source, [p, q, r] = dest;
+  const sx1 = b.x - a.x, sy1 = b.y - a.y, sx2 = c.x - a.x, sy2 = c.y - a.y;
+  const det = sx1 * sy2 - sx2 * sy1;
+  if (Math.abs(det) < EPS) return false;
+  const dx1 = q.x - p.x, dy1 = q.y - p.y, dx2 = r.x - p.x, dy2 = r.y - p.y;
+  const m0 = (dx1 * sy2 - dx2 * sy1) / det, m2 = (dx2 * sx1 - dx1 * sx2) / det;
+  const m1 = (dy1 * sy2 - dy2 * sy1) / det, m3 = (dy2 * sx1 - dy1 * sx2) / det;
+  const tx = p.x - m0 * a.x - m2 * a.y, ty = p.y - m1 * a.x - m3 * a.y;
+  if (![m0, m1, m2, m3, tx, ty].every(Number.isFinite)) return false;
+  const cx = (p.x + q.x + r.x) / 3, cy = (p.y + q.y + r.y) / 3;
+  const expanded = dest.map(v => { const d = Math.hypot(v.x - cx, v.y - cy) || 1; return { x: v.x + (v.x - cx) / d * seam, y: v.y + (v.y - cy) / d * seam }; });
+  ctx.save();
+  ctx.beginPath(); ctx.moveTo(expanded[0].x, expanded[0].y); ctx.lineTo(expanded[1].x, expanded[1].y); ctx.lineTo(expanded[2].x, expanded[2].y); ctx.closePath(); ctx.clip();
+  ctx.transform(m0, m1, m2, m3, tx, ty);
+  // The source crop must cover the expanded clip as well as the original triangle.
+  // Sampling the original PNG preserves its alpha at the character silhouette.
+  const bleed = Math.max(1, seam * 3);
+  const minX = Math.max(0, Math.min(a.x, b.x, c.x) - bleed), minY = Math.max(0, Math.min(a.y, b.y, c.y) - bleed);
+  const maxX = Math.min(canvas.width, Math.max(a.x, b.x, c.x) + bleed), maxY = Math.min(canvas.height, Math.max(a.y, b.y, c.y) + bleed);
+  ctx.drawImage(image, minX / canvas.width * width, minY / canvas.height * height,
+    (maxX - minX) / canvas.width * width, (maxY - minY) / canvas.height * height,
+    minX, minY, maxX - minX, maxY - minY);
+  ctx.restore();
+  return true;
+}
+
+function drawBoneOverlay(ctx, project, matrices, opts) {
+  if (!opts.drawBones) return;
+  const hidden = new Set(opts.hiddenBones || []), selected = opts.selectedBone || project.selectedBone;
+  ctx.save(); ctx.lineWidth = opts.boneWidth || project.canvas.width * .002; ctx.lineCap = 'round';
+  for (const bone of project.bones) {
+    if (!isSpatialNode(bone) || hidden.has(bone.id) || (bone.visible === false && !opts.showHiddenBones)) continue;
+    const a = transformPoint(matrices[bone.id], bone), b = transformPoint(matrices[bone.id], { x: bone.tipX, y: bone.tipY });
+    ctx.strokeStyle = bone.id === selected ? '#dbcbff' : 'rgba(170,149,223,.65)'; ctx.fillStyle = ctx.strokeStyle;
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    ctx.beginPath(); ctx.arc(a.x, a.y, project.canvas.width * (bone.id === selected ? .006 : .004), 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+}
+
+// Drawing each triangle with a separate antialiased Canvas2D clip leaves
+// hairline cracks, or dark seams when translucent edges overlap. Rasterize
+// into a shared tile in device pixels and composite each layer exactly once.
+const skinImages = new WeakMap();
+let skinTile;
+function makeSurface(ctx,w,h) {
+  if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(w,h);
+  if (typeof document === 'undefined') return new ctx.canvas.constructor(w,h);
+  const surface = document.createElement('canvas');
+  surface.width=w; surface.height=h;
+  return surface;
+}
+function skinPixels(ctx,image,x,y,w,h) {
+  const key = [x,y,w,h].join(',');
+  let cache = skinImages.get(image);
+  if (!cache) skinImages.set(image,cache = new Map());
+  if (cache.has(key)) return cache.get(key);
+  const width=Math.max(1,Math.round(w)), height=Math.max(1,Math.round(h));
+  const crop=makeSurface(ctx,width,height);
+  const c=crop.getContext('2d',{willReadFrequently:true});
+  c.drawImage(image,x,y,w,h,0,0,width,height);
+  let data=null;
+  try { data=c.getImageData(0,0,width,height).data; }
+  catch (_) { /* Cross-origin readback blocked. Fallback uses the isolated crop. */ }
+  const result={width,height,data,crop:data?null:crop};
+  if (cache.size>=32) cache.delete(cache.keys().next().value);
+  if (typeof image.getContext !== 'function') cache.set(key,result);
+  return result;
+}
+
+function samplePixel(data,width,height,u,v,smooth,out,i) {
+  const fx=clamp(u*width-.5,0,width-1), fy=clamp(v*height-.5,0,height-1);
+  if (!smooth) {
+    const a=(Math.round(fy)*width+Math.round(fx))*4;
+    out[i]=data[a]; out[i+1]=data[a+1]; out[i+2]=data[a+2]; out[i+3]=data[a+3];
+    return;
+  }
+  const x=fx|0, y=fy|0, dx=fx-x, dy=fy-y;
+  const a=(y*width+x)*4, b=x+1<width?a+4:a, c=y+1<height?a+width*4:a, d=c+(b-a);
+  // Interpolate premultiplied color to avoid fringes at transparent edges.
+  const wa=(1-dx)*(1-dy)*data[a+3], wb=dx*(1-dy)*data[b+3];
+  const wc=(1-dx)*dy*data[c+3], wd=dx*dy*data[d+3];
+  const alpha=wa+wb+wc+wd;
+  out[i+3]=alpha;
+  if (alpha<=0) return;
+  const inv=1/alpha;
+  for (let ch=0;ch<3;ch++) out[i+ch]=(wa*data[a+ch]+wb*data[b+ch]+wc*data[c+ch]+wd*data[d+ch])*inv;
+}
+
+function drawSkin(ctx,skin,vertices,pixels) {
+  const {uv,triangles}=gridFor(skin);
+  const {width,height,data}=pixels;
+  const m=ctx.getTransform();
+  if (!data) {
+    const source=uv.map(p=>({x:p.x*width,y:p.y*height}));
+    const seam=1.65/Math.max(.01, Math.min(Math.hypot(m.a,m.b),Math.hypot(m.c,m.d)));
+    for (const tri of triangles) drawTriangle(ctx,pixels.crop,tri.map(i=>source[i]),tri.map(i=>vertices[i]),width,height,pixels,seam);
+    return;
+  }
+  const points=vertices.map(p=>({x:m.a*p.x+m.c*p.y+m.e,y:m.b*p.x+m.d*p.y+m.f}));
+  const bounds=collectBounds(points);
+  const left=Math.max(0,Math.floor(bounds.x)), top=Math.max(0,Math.floor(bounds.y));
+  const w=Math.min(ctx.canvas.width,Math.ceil(bounds.maxX))-left;
+  const h=Math.min(ctx.canvas.height,Math.ceil(bounds.maxY))-top;
+  if (w<=0 || h<=0) return;
+  const tw=Math.ceil(w/64)*64, th=Math.ceil(h/64)*64;
+  if (!skinTile || skinTile.surface.width<tw || skinTile.surface.height<th || skinTile.surface.width*skinTile.surface.height>Math.max(4194304,tw*th*16)) {
+    const growW=Math.max(tw,skinTile?.surface.width||0), growH=Math.max(th,skinTile?.surface.height||0);
+    const reuse=growW*growH<=Math.max(4194304,tw*th*2);
+    const surface=makeSurface(ctx,reuse?growW:tw,reuse?growH:th), g=surface.getContext('2d');
+    skinTile={surface,g,frame:g.createImageData(surface.width,surface.height)};
+  }
+  const {surface,g,frame}=skinTile, stride=surface.width, out=frame.data, smooth=ctx.imageSmoothingEnabled;
+  out.fill(0,0,stride*h*4);
+  for (const [i,j,k] of triangles) {
+    const p=points[i], q=points[j], r=points[k];
+    const dx=q.x-p.x, dy=q.y-p.y, ex=r.x-p.x, ey=r.y-p.y, det=dx*ey-dy*ex;
+    if (Math.abs(det)<EPS) continue;
+    const minX=Math.max(left,Math.ceil(Math.min(p.x,q.x,r.x)-.5-EPS));
+    const maxX=Math.min(left+w-1,Math.floor(Math.max(p.x,q.x,r.x)-.5+EPS));
+    const minY=Math.max(top,Math.ceil(Math.min(p.y,q.y,r.y)-.5-EPS));
+    const maxY=Math.min(top+h-1,Math.floor(Math.max(p.y,q.y,r.y)-.5+EPS));
+    const a=uv[i], b=uv[j], c=uv[k], db=ey/det, dc=-dy/det;
+    for (let y=minY;y<=maxY;y++) {
+      let beta=(minX+.5-p.x)*db-(y+.5-p.y)*ex/det;
+      let gamma=(minX+.5-p.x)*dc+(y+.5-p.y)*dx/det;
+      let offset=((y-top)*stride+minX-left)*4;
+      for (let x=minX;x<=maxX;x++,beta+=db,gamma+=dc,offset+=4) {
+        if (beta<-EPS || gamma<-EPS || beta+gamma>1+EPS) continue;
+        samplePixel(data,width,height,a.x+(b.x-a.x)*beta+(c.x-a.x)*gamma,
+          a.y+(b.y-a.y)*beta+(c.y-a.y)*gamma,smooth,out,offset);
+      }
+    }
+  }
+  g.putImageData(frame,0,0,0,0,w,h);
+  ctx.setTransform(1,0,0,1,0,0);
+  ctx.drawImage(surface,0,0,w,h,left,top,w,h);
+}
+
+function renderLayers(ctx, project, pose, opts) {
+  const opacity = Object.create(null), matrices = computeBoneMatrices(project, pose, opacity), layerMatrices = Object.create(null);
+  const appearance = opts.appearance || project.appearance || 'normal';
+  const layers = (project.layers || []).map((layer,index) => ({layer,index,
+      alpha:clamp(finite(layer.opacity,1) * (opacity[layer.bone] ?? 1),0,1)}))
+    .filter(({layer,alpha}) => layer.visible !== false && alpha > 0)
+    .sort((a,b) => finite(a.layer.z) - finite(b.layer.z) || a.index - b.index);
+  const vertices = [], missingTextures = new Set();
+  const effects=opts.effects===false?null:opts.fxFrame||(opts.animationId!==undefined?sampleEffects(project,opts.animationId,opts.time??0):null);
+  const order=new Map(project.bones.map((n,i)=>[n.id,i]));
+  const effectItems=effects?[...effects.particles,...effects.ribbons].sort((a,b)=>a.z-b.z||(order.get(a.node)??0)-(order.get(b.node)??0)):[];
+  let effectIndex=0;
+  let layersDrawn = 0, trianglesDrawn = 0;
+  ctx.save(); ctx.globalAlpha *= clamp(finite(opts.opacity,1),0,1); ctx.imageSmoothingEnabled = opts.smoothing !== false;
+  for (const {layer,alpha} of layers) {
+    while(effectIndex<effectItems.length&&effectItems[effectIndex].z<layer.z)drawEffect(ctx,effectItems[effectIndex++]);
+    const matrix = layerMatrix(layer,matrices[layer.bone]); layerMatrices[layer.id] = matrix;
+    const points = layerVertices(layer,matrices);
+    vertices.push(...points);
+    const textureId = getLayerTextureId(project,layer,appearance), texture = project.textures?.[textureId], image = opts.textureImages?.[textureId];
+    if (!texture || !image || !(image.naturalWidth || image.width) || image.complete === false) { missingTextures.add(textureId); continue; }
+    const width = image.naturalWidth || image.width, height = image.naturalHeight || image.height;
+    const scaleX = width / texture.width, scaleY = height / texture.height, rect = layer.rect;
+    const sx=rect.x*scaleX, sy=rect.y*scaleY, sw=rect.width*scaleX, sh=rect.height*scaleY;
+    ctx.save(); ctx.globalAlpha *= alpha;
+    const grid = layer.skin && gridFor(layer.skin);
+    // Preserve exact source pixels in bind pose, including during layer splits.
+    if (!grid || points.every((p,i)=>{
+      const uv=grid.uv[i], bind=transformPoint(matrix,{x:uv.x*layer.width,y:uv.y*layer.height});
+      return Math.abs(p.x-bind.x)<EPS && Math.abs(p.y-bind.y)<EPS;
+    })) {
+      ctx.transform(...matrix);
+      ctx.drawImage(image,sx,sy,sw,sh,0,0,layer.width,layer.height);
+    } else {
+      drawSkin(ctx,layer.skin,points,skinPixels(ctx,image,sx,sy,sw,sh));
+      trianglesDrawn+=grid.triangles.length;
+    }
+    ctx.restore(); layersDrawn++;
+    if (opts.wireframe) {
+      ctx.save();ctx.strokeStyle=opts.wireColor || 'rgba(172,146,255,.4)';ctx.lineWidth=opts.wireWidth || .8;
+      ctx.beginPath();
+      for (const face of grid ? grid.triangles : [[0,1,2,3]]) {
+        const first=points[face[0]];
+        ctx.moveTo(first.x,first.y);
+        for (let k=1;k<face.length;k++) ctx.lineTo(points[face[k]].x,points[face[k]].y);
+        ctx.closePath();
+      }
+      ctx.stroke();ctx.restore();
+    }
+  }
+  while(effectIndex<effectItems.length)drawEffect(ctx,effectItems[effectIndex++]);
+  ctx.restore(); drawBoneOverlay(ctx,project,matrices,opts);
+  const boundsPoints=effects?.bounds?[...vertices,{x:effects.bounds.minX,y:effects.bounds.minY},{x:effects.bounds.maxX,y:effects.bounds.maxY}]:vertices;
+  // A fully faded frame is valid and must export as transparent pixels.
+  return {ready:(layersDrawn>0 || !layers.length) && missingTextures.size===0,layersDrawn,trianglesDrawn,vertices,matrices,layerMatrices,
+    bounds:boundsPoints.length?collectBounds(boundsPoints):collectBounds(project,pose),appearance,effects,
+    particlesDrawn:effects?.particles.length??0,ribbonsDrawn:effects?.ribbons.length??0,
+    appearanceAvailable:layers.every(({layer}) => Boolean(project.textures?.[getLayerTextureId(project,layer,appearance)]?.src)),
+    missingTextures:[...missingTextures]};
+}
+
+export function renderCharacter(ctx, project, pose = {}, image = null, opts = {}) {
+  if(project?.version!==2 || project.renderMode!=='layers')throw new Error('只支持当前格式的预设；旧单图格式不能渲染。');
+  return renderLayers(ctx,project,pose,opts);
+}
+
+export function applyEdit(project, edit) {
+  if (!edit || typeof edit !== 'object') throw new Error('An edit object is required.');
+  const out = clone(project);
+  function perform(e) {
+    const type = e.type || e.op;
+    if (type === 'batch') { for (const item of e.edits || e.operations || []) perform(item); return; }
+    const boneId = e.boneId || e.bone || e.id;
+    const animationId = e.animationId || e.animation;
+    const bone = out.bones.find(b => b.id === boneId);
+    const animation = out.animations.find(a => a.id === animationId);
+    const requireAnimation = () => { if (!animation) throw new Error(`Unknown animation: ${animationId}`); return animation; };
+    switch (type) {
+      case 'update_bone': case 'set_bone': {
+        if (!bone) throw new Error(`Unknown bone: ${boneId}`);
+        assertEditableNode(out,bone);
+        if (bone.locked && !e.force && (e.values || e.patch || e.changes)?.locked !== false) throw new Error(`Bone is locked: ${boneId}`);
+        const patch = e.values || e.patch || e.changes || {};
+        if(!bone.parent && ((Object.hasOwn(patch,'parent') && patch.parent!==null) || (Object.hasOwn(patch,'kind') && !['node','group'].includes(patch.kind))))
+          throw new Error('预设根节点必须保留为无父级的 Node 或 Node2D。');
+        if(patch.kind!==undefined&&patch.kind!==bone.kind&&(patch.kind==='node'||bone.kind==='node'))
+          throw new Error('Node 与 Node2D 的空间语义不同，请新建所需类型并调整父子层级。');
+        if(!isSpatialNode(bone)&&['x','y','tipX','tipY','rotation','sx','sy','opacity','setupTransform'].some(key=>Object.hasOwn(patch,key)))
+          throw new Error('Node 不包含变换，请选择 Node2D 或其派生节点。');
+        if(patch.parent)assertEditableNode(out,patch.parent);
+        if(isSceneInstance(bone)&&patch.kind!==undefined&&patch.kind!=='group')throw new Error('引用场景的根节点必须保留为分组。');
+        for (const key of ['name', 'kind', 'parent', 'x', 'y', 'tipX', 'tipY', 'locked', 'visible']) if (key in patch) bone[key] = patch[key];
+        break;
+      }
+      case 'set_key': case 'set_bone_key': {
+        requireAnimation(); if (!bone) throw new Error(`Unknown bone: ${boneId}`);
+        assertEditableNode(out,bone);
+        if(!isSpatialNode(bone))throw new Error('Node 不接受姿势关键帧，请选择 Node2D 或其派生节点。');
+        if (bone.locked && !e.force) throw new Error(`Bone is locked: ${boneId}`);
+        const k = e.key || e.values || e;
+        const time = clamp(finite(k.time ?? e.time), 0, animation.duration);
+        const keys = animation.tracks[boneId] || (animation.tracks[boneId] = []);
+        const index = keys.findIndex(item => Math.abs(item.time - time) < 1e-5);
+        const old = index >= 0 ? keys[index] : sampleTrack(keys, time, animation.duration, animation.loop);
+        const next = { time, rotation: finite(k.rotation, old.rotation), x: finite(k.x, old.x), y: finite(k.y, old.y), easing: k.easing!==undefined?k.easing:old.easing??'smooth' };
+        if(next.easing==='bezier'){const curve=Object.hasOwn(k,'curve')?k.curve:old.curve;if(curve!==undefined)next.curve=clone(curve);}
+        else if(k.curve!==undefined&&k.easing===undefined)throw new Error('贝塞尔控制点需要使用贝塞尔插值。');
+        for (const property of nodeChannels) {
+          if (k[property] !== undefined) next[property] = k[property];
+          else if (old[property] !== undefined) next[property] = old[property];
+        }
+        if (index >= 0) keys[index] = next; else keys.push(next);
+        keys.sort((a, b) => a.time - b.time); break;
+      }
+      case 'set_emitter': case 'set_trail': {
+        requireAnimation();
+        const kind=type==='set_emitter'?'emitter':'trail',defaults=kind==='emitter'?emitterDefaults:trailDefaults;
+        if(!bone||bone.kind!==kind)throw new Error(`Expected ${kind} node: ${boneId}`);
+        assertEditableNode(out,bone);
+        if(bone.locked&&!e.force)throw new Error(`Node is locked: ${boneId}`);
+        const patch=e.values;
+        if(!patch||typeof patch!=='object'||Array.isArray(patch)||Object.keys(patch).some(k=>!Object.hasOwn(defaults,k)))throw new Error(`Invalid ${kind} patch.`);
+        bone[kind]={...bone[kind],...clone(patch)};break;
+      }
+      case 'set_effect_window': {
+        requireAnimation();
+        if(!bone||!['emitter','trail'].includes(bone.kind))throw new Error(`Expected effect node: ${boneId}`);
+        assertEditableNode(out,bone);
+        if(bone.locked&&!e.force)throw new Error(`Node is locked: ${boneId}`);
+        if(!Array.isArray(e.windows))throw new Error('Effect windows must be an array.');
+        (animation.effects??={})[boneId]=clone(e.windows);break;
+      }
+      case 'delete_key': {
+        requireAnimation(); const time = finite(e.time);
+        assertEditableNode(out,bone);
+        animation.tracks[boneId] = (animation.tracks[boneId] || []).filter(k => Math.abs(k.time - time) > 1e-5); break;
+      }
+      case 'retime': case 'set_duration': {
+        requireAnimation(); const old = animation.duration, duration = clamp(finite(e.duration, old * finite(e.factor, 1)), .05, 120);
+        if(duration!==old)assertCanRetime(out);
+        const factor = duration / old;
+        if (e.scaleKeys !== false) {
+          for (const keys of Object.values(animation.tracks)) for (const key of keys) key.time *= factor;
+          for (const properties of Object.values(animation.propertyTracks||{})) for (const keys of Object.values(properties)) for (const key of keys) key.time *= factor;
+          for (const event of animation.events || []) event.time *= factor;
+          for (const phase of animation.phases || []) phase.time *= factor;
+          for (const contact of animation.contactConstraints || []) { contact.start *= factor; contact.end *= factor; }
+          for (const windows of Object.values(animation.effects||{})) for (const window of windows) {
+            window.start*=factor;window.end*=factor;if(window.cutoff!==undefined)window.cutoff*=factor;
+          }
+        }
+        animation.duration = duration; break;
+      }
+      case 'set_appearance': out.appearance = e.appearance || e.value || 'normal'; break;
+      case 'set_appearance_asset': {
+        const id = e.appearance || e.id; if (!out.appearances[id]) throw new Error(`Unknown appearance: ${id}`);
+        out.appearances[id].src = e.src || null; break;
+      }
+      case 'set_asset': out.asset = { ...out.asset, ...(e.asset || e.values || { src: e.src }) }; break;
+      case 'rename_animation': requireAnimation(); animation.name = String(e.name || animation.name); break;
+      case 'set_loop': requireAnimation(); if(animation.loop!==Boolean(e.loop))assertCanChangeLoop(out);animation.loop = Boolean(e.loop); break;
+      case 'set_event': {
+        requireAnimation(); const event = { time: clamp(finite(e.time), 0, animation.duration), name: String(e.name || 'event') };
+        const index = (animation.events || []).findIndex(item => item.name === event.name && Math.abs(item.time - (e.oldTime ?? event.time)) < 1e-5);
+        if (!animation.events) animation.events = [];
+        if (index >= 0) animation.events[index] = event; else animation.events.push(event);
+        animation.events.sort((a, b) => a.time - b.time); break;
+      }
+      case 'select_bone': out.selectedBone = boneId; break;
+      case 'rebuild_mesh': throw new Error('请在图片附件上编辑蒙皮，整体图片网格命令已移除。');
+      case 'update_layer': case 'reorder_layer': case 'set_layer_texture': {
+        const layerId = e.layerId || e.layer || e.id, layer = out.layers?.find(item => item.id === layerId);
+        if (!layer) throw new Error(`Unknown layer: ${layerId}`);
+        assertEditableLayer(out,layer);
+        const patch = e.values || e.patch || e.changes || {};
+        if(patch.bone)assertEditableNode(out,patch.bone);
+        if (layer.locked && !e.force && !(type === 'update_layer' && patch.locked === false)) throw new Error(`Layer is locked: ${layerId}`);
+        if (type === 'update_layer') {
+          if (layer.skin && !('skin' in patch) && patch.bone && layer.bone !== patch.bone) {
+            layer.skin=remapSkin(layer.skin,layer.bone,patch.bone);
+          }
+          for (const key of ['name','bone','z','visible','locked','texture','x','y','width','height','rotation','opacity','appearanceLinked','textureOverrides']) if (key in patch) layer[key] = clone(patch[key]);
+          if ('skin' in patch) {
+            if (patch.skin === null) delete layer.skin;
+            else layer.skin = clone(patch.skin);
+          }
+          if (patch.rect) layer.rect = {...layer.rect,...clone(patch.rect)};
+        } else if (type === 'reorder_layer') {
+          if (Number.isFinite(e.z)) layer.z = e.z;
+          else {
+            if (!Number.isInteger(e.index)) throw new Error('Layer reordering requires a numeric z or integer index.');
+            const others = out.layers.filter(item => item !== layer).sort((a,b) => a.z-b.z);
+            const index = clamp(e.index,0,others.length), before = others[index-1], after = others[index];
+            layer.z = before && after ? (before.z+after.z)/2 : before ? before.z+1 : after ? after.z-1 : 0;
+            others.splice(index,0,layer); out.layers = others;
+          }
+        } else {
+          if (!out.textures?.[e.texture]) throw new Error(`Unknown texture: ${e.texture}`);
+          if (e.appearance) layer.textureOverrides = {...layer.textureOverrides,[e.appearance]:e.texture};
+          else layer.texture = e.texture;
+          if (typeof e.appearanceLinked === 'boolean') layer.appearanceLinked = e.appearanceLinked;
+        }
+        break;
+      }
+      default: throw new Error(`Unsupported edit: ${type}`);
+    }
+  }
+  perform(edit);
+  const errors = validateProject(out);
+  if (errors.length) throw new Error(errors.slice(0, 4).join('\n'));
+  return out;
+}
+
+function validSkin(skin,ids) {
+  if (!skin || typeof skin !== 'object' || Array.isArray(skin)) return false;
+  const {cols,rows,weights} = skin;
+  if (![cols,rows].every(n => Number.isInteger(n) && n>=2 && n<=16)) return false;
+  if (!Array.isArray(weights) || weights.length !== (cols+1)*(rows+1)) return false;
+  for (const influences of weights) {
+    if (!Array.isArray(influences) || influences.length<1 || influences.length>4) return false;
+    const seen = new Set();
+    let sum=0;
+    for (const influence of influences) {
+      if (!influence || typeof influence !== 'object' || Array.isArray(influence)) return false;
+      const {bone,weight} = influence;
+      if (typeof bone !== 'string' || !ids.has(bone) || seen.has(bone)) return false;
+      if (!Number.isFinite(weight) || weight<=0 || weight>1) return false;
+      seen.add(bone);
+      sum+=weight;
+    }
+    if (Math.abs(sum-1)>0.0001) return false;
+  }
+  return true;
+}
+
+export function validateProject(project) {
+  const errors = [];
+  if (!project || typeof project !== 'object' || Array.isArray(project)) return ['Project must be an object.'];
+  if (Object.hasOwn(project,'assetType')) errors.push('预设用途必须由根节点 preset.type 声明，顶层 assetType 已移除。');
+  if (project.format !== 'atelier-motion') errors.push('Unsupported project format.');
+  if (project.version !== 2 || project.renderMode !== 'layers') errors.push('只支持当前预设格式 version 2 / layers，旧工程不再兼容。');
+  if (!Number.isFinite(project.canvas?.width) || !Number.isFinite(project.canvas?.height) || project.canvas.width <= 0 || project.canvas.height <= 0) errors.push('Canvas dimensions must be positive finite numbers.');
+  if (!Array.isArray(project.bones) || !project.bones.length) return [...errors, '预设需要一个根节点。'];
+  const roots=project.bones.filter(node=>node&&!node.parent);
+  if(roots.length!==1) errors.push('预设必须有且仅有一个根节点。');
+  else if(!['node','group'].includes(roots[0].kind)||!['character','effect','scene','generic'].includes(roots[0].preset?.type))
+    errors.push('预设根必须是 Node 或 Node2D，并由 preset.type 声明用途。');
+  const ids = new Set();
+  for (const bone of project.bones) {
+    if (!bone || typeof bone !== 'object') { errors.push('Invalid bone record.'); continue; }
+    if (!['node','bone','sprite','group','anchor','emitter','trail'].includes(bone.kind)) errors.push(`Invalid node kind: ${bone.id}`);
+    if(bone.preset!==undefined&&(!['node','group'].includes(bone.kind)||!['character','effect','scene','generic'].includes(bone.preset?.type))) errors.push(`Invalid preset declaration: ${bone.id}`);
+    if(bone.kind==='node'&&['x','y','tipX','tipY','rotation','sx','sy','opacity','setupTransform','editorPlacement','emitter','trail','skin','mesh'].some(key=>Object.hasOwn(bone,key)))
+      errors.push(`Node ${bone.id} cannot contain spatial, mesh or effect fields.`);
+    if(bone.setupTransform!==undefined){
+      const setup=bone.setupTransform;
+      if(!setup||typeof setup!=='object'||Array.isArray(setup)||
+        Object.keys(setup).some(key=>!['x','y','rotation','sx','sy'].includes(key))||
+        ['x','y','rotation'].some(key=>setup[key]!==undefined&&!Number.isFinite(setup[key]))||
+        ['sx','sy'].some(key=>setup[key]!==undefined&&(!Number.isFinite(setup[key])||setup[key]<.001||setup[key]>100)))
+        errors.push(`Invalid setup transform: ${bone.id}`);
+    }
+    if(bone.editorPlacement!==undefined){
+      const placement=bone.editorPlacement;
+      if(bone.kind!=='group'||!placement||typeof placement!=='object'||Array.isArray(placement)||
+        ['x','y','rotation'].some(key=>!Number.isFinite(placement[key]))||
+        ['sx','sy'].some(key=>!Number.isFinite(placement[key])||placement[key]<.001||placement[key]>100)||
+        !Number.isFinite(placement.opacity)||placement.opacity<0||placement.opacity>1)errors.push(`Invalid editor placement: ${bone.id}`);
+    }
+    if (!bone.id || ids.has(bone.id)) errors.push(`Duplicate or missing bone id: ${bone.id}`);
+    ids.add(bone.id);
+    if(bone.kind!=='node')for (const key of ['x', 'y', 'tipX', 'tipY']) if (!Number.isFinite(bone[key])) errors.push(`Invalid ${key} for ${bone.id}.`);
+  }
+  for (const bone of project.bones) if (bone?.parent && !ids.has(bone.parent)) errors.push(`Missing parent ${bone.parent} for ${bone.id}.`);
+  try { computeBoneMatrices(project, {}); } catch (error) { errors.push(error.message); }
+  const animIds = new Set();
+  if (!Array.isArray(project.animations)||!project.animations.length) errors.push('预设至少需要一个动作；静态预设可使用不含关键帧的空动作。');
+  for (const animation of Array.isArray(project.animations) ? project.animations : []) {
+    if (!animation || typeof animation !== 'object') { errors.push('Invalid animation record.'); continue; }
+    if (!animation.id || animIds.has(animation.id)) errors.push(`Duplicate animation: ${animation.id}`);
+    animIds.add(animation.id);
+    if (!Number.isFinite(animation.duration) || animation.duration <= 0) errors.push(`Invalid duration: ${animation.id}`);
+    for (const [id, keys] of Object.entries(animation.tracks || {})) {
+      if (!ids.has(id)) errors.push(`Animation ${animation.id} references missing bone ${id}.`);
+      else if(!isSpatialNode(project.bones.find(node=>node?.id===id)))errors.push(`Node ${id} cannot have a pose track: ${animation.id}.`);
+      if (!Array.isArray(keys)) { errors.push(`Invalid track: ${animation.id}/${id}`); continue; }
+      let previous = -Infinity;
+      for (const key of keys) {
+        if (!key || typeof key !== 'object') { errors.push(`Invalid key: ${animation.id}/${id}`); continue; }
+        if (!Number.isFinite(key.time) || key.time < 0 || key.time > animation.duration + EPS || key.time < previous) errors.push(`Invalid key time: ${animation.id}/${id}`);
+        for (const property of ['rotation', 'x', 'y']) if (key[property] !== undefined && !Number.isFinite(key[property])) errors.push(`Invalid ${property}: ${animation.id}/${id}`);
+        for (const property of nodeChannels) {
+          if (key[property] === undefined) continue;
+          const [min,max] = property === 'opacity' ? [0,1] : [.001,100];
+          if (project.version !== 2 || !Number.isFinite(key[property]) || key[property]<min || key[property]>max)
+            errors.push(`Invalid ${property}: ${animation.id}/${id}`);
+        }
+        if (key.easing !== undefined && !EASING_TYPES.includes(key.easing)) errors.push(`Invalid easing: ${animation.id}/${id}`);
+        if ((key.easing==='bezier'&&!validCurve(key.curve))||(key.easing!=='bezier'&&key.curve!==undefined)) errors.push(`Invalid bezier curve: ${animation.id}/${id}`);
+        previous = key.time;
+      }
+    }
+    if (animation.events !== undefined && !Array.isArray(animation.events)) errors.push(`Invalid events: ${animation.id}`);
+    for (const event of Array.isArray(animation.events) ? animation.events : []) if (!event || !Number.isFinite(event.time) || event.time < 0 || event.time > animation.duration + EPS) errors.push(`Invalid event time: ${animation.id}`);
+  }
+  if (project.renderMode === 'layers') {
+    const textures = project.textures;
+    if (!textures || typeof textures !== 'object' || Array.isArray(textures)) errors.push('Layered projects need a textures map.');
+    for (const [id,texture] of Object.entries(textures || {})) {
+      if (!texture || typeof texture.src !== 'string' || !texture.src || !Number.isFinite(texture.width) || !Number.isFinite(texture.height) || texture.width <= 0 || texture.height <= 0) errors.push(`Invalid texture: ${id}.`);
+    }
+    for(const node of project.bones){
+      if(!node?.preset||!node.parent&&!node.preset.appearances&&!node.preset.appearance)continue;
+      const catalog=node.preset.appearances;
+      if(!catalog||typeof catalog!=='object'||Array.isArray(catalog)||!Object.keys(catalog).length){errors.push(`Invalid preset appearances: ${node.id}`);continue;}
+      if(typeof node.preset.appearance!=='string'||!Object.hasOwn(catalog,node.preset.appearance))errors.push(`Missing selected preset appearance: ${node.id}`);
+      for(const [id,value]of Object.entries(catalog)){
+        if(!value||typeof value!=='object'||Array.isArray(value)||value.texture&&!textures?.[value.texture])errors.push(`Invalid preset appearance texture: ${node.id}/${id}`);
+      }
+    }
+    if (!Array.isArray(project.layers)) errors.push('预设需要 layers 数组，可以为空。');
+    const layerIds = new Set(),spatialIds=new Set(project.bones.filter(isSpatialNode).map(node=>node.id));
+    for (const layer of Array.isArray(project.layers) ? project.layers : []) {
+      if (!layer || typeof layer !== 'object') { errors.push('Invalid layer record.'); continue; }
+      if (typeof layer.id !== 'string' || !layer.id || layerIds.has(layer.id)) errors.push(`Duplicate or missing layer id: ${layer.id}.`);
+      layerIds.add(layer.id);
+      if ('skin' in layer && !validSkin(layer.skin,spatialIds)) errors.push('Invalid skin grid or vertex weights: '+layer.id+'.');
+      if (!ids.has(layer.bone)) errors.push(`Missing bone ${layer.bone} for layer ${layer.id}.`);
+      else if(!spatialIds.has(layer.bone))errors.push(`Node ${layer.bone} cannot own an image or mesh attachment: ${layer.id}.`);
+      for (const key of ['x','y','width','height','z']) if (!Number.isFinite(layer[key])) errors.push(`Invalid ${key} for layer ${layer.id}.`);
+      if (layer.width <= 0 || layer.height <= 0) errors.push(`Invalid layer dimensions: ${layer.id}.`);
+      if (layer.rotation !== undefined && !Number.isFinite(layer.rotation)) errors.push(`Invalid layer rotation: ${layer.id}.`);
+      if (layer.opacity !== undefined && (!Number.isFinite(layer.opacity) || layer.opacity < 0 || layer.opacity > 1)) errors.push(`Invalid layer opacity: ${layer.id}.`);
+      if (layer.appearanceLinked !== undefined && typeof layer.appearanceLinked !== 'boolean') errors.push(`Invalid appearance linkage: ${layer.id}.`);
+      const appearanceOwner=layer.appearanceRoot?project.bones.find(node=>node?.id===layer.appearanceRoot):null;
+      if(layer.appearanceRoot!==undefined){
+        if(typeof layer.appearanceRoot!=='string'||!appearanceOwner?.preset||!['node','group'].includes(appearanceOwner.kind)||appearanceOwner.parent&&!appearanceOwner.preset.appearances)errors.push(`Invalid appearance root: ${layer.id}.`);
+        const seen=new Set();let cursor=project.bones.find(node=>node?.id===layer.bone);
+        while(cursor&&!seen.has(cursor.id)){seen.add(cursor.id);cursor=project.bones.find(node=>node?.id===cursor.parent);}
+        if(!seen.has(layer.appearanceRoot))errors.push(`Appearance root must contain its image: ${layer.id}.`);
+      }
+      const rect = layer.rect;
+      if (!rect || ['x','y','width','height'].some(key => !Number.isFinite(rect[key])) || rect.x < 0 || rect.y < 0 || rect.width <= 0 || rect.height <= 0) errors.push(`Invalid texture rectangle: ${layer.id}.`);
+      if (!textures?.[layer.texture]) errors.push(`Missing base texture ${layer.texture} for layer ${layer.id}.`);
+      if (layer.textureOverrides !== undefined && (!layer.textureOverrides || typeof layer.textureOverrides !== 'object' || Array.isArray(layer.textureOverrides))) errors.push(`Invalid texture overrides: ${layer.id}.`);
+      const referenced = new Set([layer.texture,...Object.values(layer.textureOverrides || {})]);
+      const appearanceCatalog=appearanceOwner?.parent?appearanceOwner.preset?.appearances:project.appearances;
+      if (layer.appearanceLinked !== false) for (const appearance of Object.values(appearanceCatalog || {})) if (appearance?.texture) referenced.add(appearance.texture);
+      for (const textureId of referenced) {
+        const texture = textures?.[textureId];
+        if (!texture) errors.push(`Missing texture ${textureId} for layer ${layer.id}.`);
+        else if (rect && (rect.x+rect.width > texture.width+EPS || rect.y+rect.height > texture.height+EPS)) errors.push(`Texture rectangle exceeds ${textureId}: ${layer.id}.`);
+      }
+    }
+    for (const [id,appearance] of Object.entries(project.appearances || {})) if (appearance?.texture && !textures?.[appearance.texture]) errors.push(`Appearance ${id} has a missing texture.`);
+  }
+  if(project.mesh?.vertices?.length||project.mesh?.triangles?.length)errors.push('整体图片网格已移除，请将蒙皮保存在具体图片附件上。');
+  if (project.appearance && !project.appearances?.[project.appearance]) errors.push('Selected appearance is missing.');
+  errors.push(...validateEffects(project));
+  errors.push(...validatePropertyAnimations(project));
+  errors.push(...validateSceneStructure(project));
+  errors.push(...validateSceneCache(project));
+  return [...new Set(errors)];
+}
+
+export function exportRuntime(project) {
+  if(project?.version!==2||project.renderMode!=='layers')throw new Error('只支持统一预设的 version 2 / layers 运行包，旧单图工程不能导出。');
+  const roots=Array.isArray(project.bones)?project.bones.filter(node=>!node?.parent):[];
+  if(roots.length!==1||!['node','group'].includes(roots[0].kind)||!['character','effect','scene','generic'].includes(roots[0].preset?.type))
+    throw new Error('导出需要唯一的 Node 或 Node2D 根节点与有效的 root.preset.type 用途声明。');
+  const errors = validateProject(project);
+  if (errors.length) throw new Error(errors.join('\n'));
+  const out = clone(project);
+  out.format = 'atelier-motion-runtime';
+  delete out.assetType;
+  delete out.selectedBone;
+  delete out.selectedLayer;
+  delete out.sceneLibrary;
+  delete out.sceneLibraryId;
+  out.bones = out.bones.map(({ locked, visible, instanceOwner, sceneInstance, sceneSourceLocked, editorPlacement, ...bone }) => bone);
+  if (out.layers) out.layers = out.layers.map(({locked,instanceOwner,sceneSourceLocked,...layer}) => layer);
+  if (out.textures) out.textures=Object.fromEntries(Object.entries(out.textures).map(([id,{instanceOwner,...texture}])=>[id,texture]));
+  return out;
+}

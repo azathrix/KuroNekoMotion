@@ -1,0 +1,107 @@
+{
+  "version": "0.10.0",
+  "date": "2026-12-10",
+  "scope": "Manual editor workflow, selection, timeline playback, resource library and dockable workspace",
+  "automated": {
+    "command": "npm run check && npm test",
+    "syntax_modules": 42,
+    "tests": 331,
+    "passed": 331,
+    "failed": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "diff_whitespace_check": "passed"
+  },
+  "browser": {
+    "engine": "Chromium",
+    "final_viewport": {
+      "width": 1363,
+      "height": 936
+    },
+    "method": "Native mouse and keyboard plus documented locator actions; visible DOM and screenshot checks",
+    "cases": [
+      {
+        "name": "Existing project recovery",
+        "result": "Previously saved chapel with two source instances loaded without resetting the browser database."
+      },
+      {
+        "name": "Ruler scrubbing",
+        "result": "Ordinary ruler drag paused playback and sought to 3.64 s on the 8 s clip without creating a range."
+      },
+      {
+        "name": "Playhead scrubbing",
+        "result": "Orange playhead drag sought to 1.50 s without creating a range."
+      },
+      {
+        "name": "Range preview",
+        "result": "Set 1.00–2.50 s; preview loop enabled. Later samples 1.43, 1.58, 1.95 and 2.03 s stayed within the selected interval across repeated loops."
+      },
+      {
+        "name": "Range dialog",
+        "result": "Final preview-range dialog showed only preview endpoints and actions; retiming remained separate."
+      },
+      {
+        "name": "Selection in layered scene",
+        "result": "Selected lantern and skirt showed canvas outline/pivot, synchronized tree row and inspector, even with the general bone display off."
+      },
+      {
+        "name": "Legacy single-image selection",
+        "result": "Imported the original monolithic mesh fixture and selected the skirt; selected bone, pivot and influence highlight remained visible. Unsupported branch operations showed disabled reasons."
+      },
+      {
+        "name": "Native node context menu",
+        "result": "Right-click on the hierarchy opened the node-specific menu inside the viewport."
+      },
+      {
+        "name": "Resource search",
+        "result": "Searching the chapel resource panel for 吊灯 returned 2 of 14 resources."
+      },
+      {
+        "name": "Resource placement and undo",
+        "result": "Dragging an existing texture to the canvas changed layers 11→12 and nodes 37→38 while resources stayed at 14. Undo restored 11 layers and 37 nodes."
+      },
+      {
+        "name": "Resource usage protection",
+        "result": "Used texture context menu disabled removal and showed the reason."
+      },
+      {
+        "name": "Resource import and removal",
+        "result": "Importing one PNG to the layered character library increased resources 7→8 while nodes stayed 21 and layers stayed 19. Removing that unused resource returned the count to 7."
+      },
+      {
+        "name": "Panel docking persistence",
+        "result": "Dragged Resources onto Animation, observed the shared tab group and preserved arrangement after reload."
+      },
+      {
+        "name": "Close and reopen panel",
+        "result": "Closed Resources and reopened it through Window/Layout in its existing dock group."
+      },
+      {
+        "name": "Panel maximize and restore",
+        "result": "Double-clicked a resource panel tab to maximize; Escape restored the original arrangement."
+      },
+      {
+        "name": "Reset layout",
+        "result": "Window/Layout reset restored the standard workspace; final capture shows hierarchy, scene, inspector, resources and animation."
+      }
+    ],
+    "screenshots": [
+      "atelier-editor-v10.jpg",
+      "atelier-legacy-selection-v10.jpg"
+    ]
+  },
+  "test_only_coverage": [
+    "Shift-ruler range creation, edge handles and cancellation in the actual timeline controller",
+    "Keyboard scoping and prevention of time/undo shortcuts during an active canvas drag",
+    "Long-running range-loop math and actual application tick",
+    "Texture deduplication, usage guards, source dependency hashes and source removal",
+    "Dock state validation, tab ordering and size persistence"
+  ],
+  "limits": [
+    "Window docking and maximization operate inside the webpage; native OS floating windows are not implemented.",
+    "No independent user study, multi-monitor, touch-device or complex-project performance certification was performed.",
+    "The Godot runtime and export renderer are unchanged; native Godot checks were not rerun this version.",
+    "AI integration and output quality were outside this revision.",
+    "Screenshots demonstrate selection and layout, not animation/art quality certification."
+  ]
+}

@@ -1,0 +1,313 @@
+import {icon} from './icons.js';
+import {openContextMenu} from './context-menu.js';
+
+export const PROJECT_ASSET_MIME='application/x-atelier-project-asset';
+const TAB_MIME='application/x-atelier-project-tab';
+const VIEW_KEY='atelier-motion-project-view';
+const listGlyph='<svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M8 5h13M8 12h13M8 19h13M3 5h1M3 12h1M3 19h1"/></svg>';
+const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const order=new Intl.Collator('zh-CN',{numeric:true,sensitivity:'base'});
+const pathOf=value=>String(value||'').replace(/\\/g,'/').replace(/^\/+|\/+$/g,'');
+const parentPath=value=>pathOf(value).split('/').slice(0,-1).join('/');
+const sceneType=scene=>scene?.bones?.find(node=>!node.parent)?.preset?.type || 'generic';
+const typeNames={character:'角色预设',effect:'特效预设',scene:'场景预设',generic:'通用预设',texture:'纹理',reference:'参考图',folder:'文件夹'};
+const typeIcon=type=>({character:'bone',effect:'sparkles',scene:'layers',texture:'image',reference:'image',folder:'folder'}[type]||'file');
+const rootFolder=project=>Object.values(project?.folders||{}).find(folder=>!pathOf(folder.path))?.id || 'root';
+const parentId=(project,folder)=>folder.parentId??(folder.id===rootFolder(project)?null:Object.values(project?.folders||{}).find(value=>pathOf(value.path)===parentPath(folder.path))?.id??rootFolder(project));
+const itemKey=item=>`${item.kind}:${item.id}`;
+const placeable=item=>item?.kind==='preset'&&item.projectAsset || item?.kind==='texture'&&typeof item.sourceAssetId==='string'&&typeof item.textureId==='string';
+const projectShortcut=event=>(event.ctrlKey||event.metaKey)&&(['s','n','o','w'].includes(event.key.toLowerCase())||event.key==='Tab');
+
+export function projectTabItems(project){
+  return (project?.openTabIds||[]).filter(id=>project.assets?.[id]).map(id=>({id,name:project.assets[id].name||id,path:project.assets[id].path||'',type:sceneType(project.documents?.[id]?.scene||project.assets[id].scene),dirty:!!project.documents?.[id]?.dirty,active:id===project.activeAssetId}));
+}
+export function reorderProjectTabs(ids,movingId,targetId,after=false){
+  if(!ids.includes(movingId)||!ids.includes(targetId)||movingId===targetId)return [...ids];
+  const next=ids.filter(id=>id!==movingId),index=next.indexOf(targetId)+(after?1:0);
+  next.splice(index,0,movingId);return next;
+}
+export function projectFolderTrail(project,folderId){
+  const trail=[],seen=new Set();let current=project?.folders?.[folderId];
+  while(current&&!seen.has(current.id)){trail.unshift(current);seen.add(current.id);current=project.folders[parentId(project,current)];}
+  return trail;
+}
+export function projectFolderRows(project,expanded=new Set()){
+  const folders=Object.values(project?.folders||{}),rows=[],seen=new Set();
+  function visit(folder,depth){
+    if(seen.has(folder.id))return;seen.add(folder.id);
+    const children=folders.filter(value=>value.id!==folder.id&&parentId(project,value)===folder.id).sort((a,b)=>order.compare(a.name,b.name));
+    rows.push({...folder,depth,hasChildren:children.length>0,expanded:expanded.has(folder.id)});
+    if(expanded.has(folder.id))for(const child of children)visit(child,depth+1);
+  }
+  for(const folder of folders.filter(value=>parentId(project,value)===null))visit(folder,0);
+  return rows;
+}
+export function projectAssetItems(project,extras=[]){
+  const values=new Map();
+  for(const asset of Object.values(project?.assets||{})){
+    const scene=project.documents?.[asset.id]?.scene || asset.scene;
+    const item={...asset,kind:asset.kind||'preset',type:sceneType(scene),nodeCount:scene?.bones?.length||0,animationCount:scene?.animations?.length||0,width:scene?.canvas?.width,height:scene?.canvas?.height,projectAsset:true};
+    values.set(itemKey(item),item);
+  }
+  for(const extra of Array.isArray(extras)?extras:[]){
+    if(!extra||typeof extra.id!=='string'||!extra.kind)continue;
+    const key=itemKey(extra),existing=values.get(key);
+    values.set(key,existing?{...existing,...extra,projectAsset:true}:{...extra,type:extra.type||extra.kind,projectAsset:false});
+  }
+  return [...values.values()].map(item=>({...item,key:itemKey(item),folderId:item.folderId||Object.values(project?.folders||{}).find(folder=>pathOf(folder.path)===parentPath(item.path))?.id||rootFolder(project)}));
+}
+export function projectFolderItems(project,folderId,{query='',kind='all',extras=[],sort='name',direction='ascending'}={}){
+  const folder=project?.folders?.[folderId];if(!folder)return [];
+  const text=String(query).trim().toLocaleLowerCase(),folderPath=pathOf(folder.path);
+  const within=item=>!folderPath || pathOf(item.path).startsWith(folderPath+'/');
+  const folders=Object.values(project.folders).filter(value=>value.id!==folderId&&(text?within(value):parentId(project,value)===folderId)).map(value=>({...value,kind:'folder',type:'folder',key:'folder:'+value.id}));
+  const assets=projectAssetItems(project,extras).filter(value=>(text?within(value):value.folderId===folderId)&&(kind==='all'||value.kind===kind));
+  return [...folders,...assets].filter(item=>!text||`${item.name||''} ${item.path||''} ${item.id} ${typeNames[item.type]||item.type}`.toLocaleLowerCase().includes(text)).sort((a,b)=>{
+    if(a.kind==='folder'&&b.kind!=='folder')return -1;if(a.kind!=='folder'&&b.kind==='folder')return 1;
+    const value=sort==='type'?order.compare(typeNames[a.type]||a.type,typeNames[b.type]||b.type):order.compare(a.name||a.id,b.name||b.id);
+    return value*(direction==='descending'?-1:1)||order.compare(a.path||a.id,b.path||b.id);
+  });
+}
+
+/** UI owns only navigation/selection. Every project mutation is a host callback.
+ * onOpen/onSave/onClose use assetId. New/import/saveBranch receive {folderId}.
+ * onRename receives {kind:'asset'|'folder',id}. Return false from onClose to cancel
+ * a close-others sequence. getAssetItems supplies optional real texture entries.
+ */
+export function createProjectUI(api={}){
+  const {tabsHost,resourcesHost,getProject=()=>null,getActiveScene=()=>null,getAssetItems=()=>[],contextMenu=openContextMenu,toast=()=>{}}=api;
+  if(!tabsHost&&!resourcesHost)throw Error('项目界面需要标签栏或资源容器。');
+  const doc=(tabsHost||resourcesHost).ownerDocument,controller=new AbortController(),signal=controller.signal;
+  let folderId='root',projectId='',selection='',query='',kind='all',view='list',sort='name',direction='ascending',busy=false,destroyed=false,signature='',visible=[],tabDrag=null,lastActive='';
+  const expanded=new Set();
+  const imageStamps=new Map();let nextImageStamp=0;
+  try{const saved=doc.defaultView?.localStorage?.getItem(VIEW_KEY);if(saved==='grid')view=saved;}catch(_){}
+  const listen=(element,event,callback,options={})=>element?.addEventListener(event,callback,{...options,signal});
+  const writable=()=>!busy&&api.canEdit?.()!==false;
+  const actionButton=(action,label,glyph,extra='')=>`<button type="button" data-pu-action="${action}" title="${esc(label)}" aria-label="${esc(label)}" ${extra}>${icon(glyph,14)}<span>${esc(label)}</span></button>`;
+  const readProject=()=>getProject()||null;
+  const findItem=key=>visible.find(item=>item.key===key)||null;
+  const snapshot=()=>{const project=readProject();return {project,extras:project?(getAssetItems(project)||[]):[]};};
+  function imageStamp(item){
+    const source=item.thumbnail||item.src||'',previous=imageStamps.get(item.key);
+    if(previous?.source===source)return previous.stamp;
+    const stamp=++nextImageStamp;imageStamps.set(item.key,{source,stamp});return stamp;
+  }
+  function selectElement(host,attribute,value){return [...(host?.querySelectorAll(`[${attribute}]`)||[])].find(element=>element.getAttribute(attribute)===value);}
+  async function run(callback,...args){
+    if(typeof callback!=='function'||busy||destroyed)return false;
+    busy=true;render(true);
+    try{return await callback(...args);}catch(error){toast(error?.message||String(error),true);return false;}
+    finally{busy=false;if(!destroyed)render(true);}
+  }
+  function menu(items,label,event){if(!items.length)return;contextMenu({items,label,x:event.clientX??event.x??0,y:event.clientY??event.y??0});}
+  function newItems(targetFolder=folderId){
+    const items=[];
+    if(api.onNew)items.push({label:'新建预设…',disabled:!writable(),action:()=>run(api.onNew,{folderId:targetFolder})});
+    if(api.onNewFolder)items.push({label:'新建文件夹…',disabled:!writable(),action:()=>run(api.onNewFolder,targetFolder)});
+    if(api.onImport)items.push({label:'导入预设或资源…',disabled:!writable(),action:()=>run(api.onImport,{folderId:targetFolder})});
+    if(api.onSaveBranch)items.push({label:'将选中分支保存为预设…',disabled:!writable()||!getActiveScene(),action:()=>run(api.onSaveBranch,{folderId:targetFolder})});
+    return items;
+  }
+  function assetMenu(item,event){
+    const items=[],project=readProject();
+    if(item?.kind==='folder'){
+      items.push({label:'打开文件夹',action:()=>showFolder(item.id)},...newItems(item.id));
+      if(api.onRename&&item.id!==rootFolder(project))items.push({label:'重命名文件夹…',shortcut:'F2',disabled:!writable(),action:()=>run(api.onRename,{kind:'folder',id:item.id})});
+    }else if(item){
+      if(['preset','texture'].includes(item.kind)&&api.onOpen)items.push({label:item.kind==='preset'?'打开预设':'打开贴图',shortcut:'Enter',action:()=>run(api.onOpen,item.id)});
+      if(placeable(item)&&api.onInstantiate)items.push({label:item.kind==='preset'?'实例化到当前预设':'放入当前预设',disabled:!writable()||!getActiveScene()||item.id===project?.activeAssetId,reason:item.id===project?.activeAssetId?'当前预设不能引用自身。':'先打开需要接收资源的预设。',action:()=>run(api.onInstantiate,item.id)});
+      if(!['preset','texture'].includes(item.kind)&&api.onSelectResource)items.push({label:'查看资源',action:()=>api.onSelectResource(item)});
+      if(api.onRename&&item.projectAsset)items.push({label:'重命名…',shortcut:'F2',disabled:!writable(),action:()=>run(api.onRename,{kind:'asset',id:item.id})});
+    }else items.push(...newItems());
+    menu(items,item?.name||'项目资源',event);
+  }
+  function tabMenu(id,event){
+    const project=readProject(),asset=project?.assets?.[id],items=[];if(!asset)return;
+    if(api.onSave)items.push({label:'保存预设',shortcut:'Ctrl S',disabled:!writable(),action:()=>run(api.onSave,id)});
+    if(api.onSaveAs)items.push({label:'预设另存为…',disabled:!writable(),action:()=>run(api.onSaveAs,id,{folderId})});
+    if(api.onClose){
+      if(items.length)items.push({separator:true});
+      items.push({label:'关闭预设',action:()=>run(api.onClose,id)});
+      if(project.openTabIds.length>1)items.push({label:'关闭其他预设',action:()=>run(async()=>{
+        for(const other of [...project.openTabIds])if(other!==id){if(readProject()?.id!==project.id)return false;if(await api.onClose(other)===false)return false;}
+        return true;
+      })});
+    }
+    menu(items,asset.name||id,event);
+  }
+  if(tabsHost){tabsHost.classList.add('project-document-tabs');tabsHost.innerHTML='<div class="pu-tabs-scroll" role="tablist" aria-label="打开的预设"></div><div class="pu-tab-tools"></div>';}
+  if(resourcesHost){
+    resourcesHost.classList.add('project-assets');
+    resourcesHost.innerHTML=`<div class="pu-toolbar"><div class="pu-file-actions">${api.onImport?actionButton('import','导入','upload'):''}${api.onNew||api.onNewFolder?actionButton('new','新建','plus'):''}</div><label class="pu-search">${icon('search',14)}<input type="search" aria-label="搜索当前目录及子目录" placeholder="搜索资源" autocomplete="off" spellcheck="false"></label><div class="pu-views" aria-label="项目资源视图"><button type="button" data-pu-view="list" title="详细列表" aria-label="详细列表">${listGlyph}</button><button type="button" data-pu-view="grid" title="缩略图" aria-label="缩略图">${icon('layers',14)}</button></div></div><div class="pu-browser"><aside class="pu-folders"><div class="pu-folder-heading">项目目录</div><div class="pu-folder-tree" role="tree" aria-label="项目文件夹"></div></aside><div class="pu-files"><div class="pu-address"><nav class="pu-breadcrumbs" aria-label="资源路径"></nav><select class="pu-filter" aria-label="筛选资源类型"></select></div><div class="pu-file-list" tabindex="0" aria-label="项目资源列表"></div></div></div><div class="pu-footer"><span class="pu-summary" aria-live="polite"></span><span class="pu-selection-name"></span></div>`;
+  }
+  const tablist=tabsHost?.querySelector('.pu-tabs-scroll'),tabtools=tabsHost?.querySelector('.pu-tab-tools');
+  const tree=resourcesHost?.querySelector('.pu-folder-tree'),fileList=resourcesHost?.querySelector('.pu-file-list'),crumbs=resourcesHost?.querySelector('.pu-breadcrumbs'),search=resourcesHost?.querySelector('input[type=search]'),filter=resourcesHost?.querySelector('.pu-filter');
+  function renderTabs(project){
+    if(!tablist)return;const tabs=projectTabItems(project);
+    tablist.innerHTML=tabs.map(tab=>`<div class="pu-document-tab ${tab.active?'is-active':''}" role="presentation" data-pu-tab-id="${esc(tab.id)}" draggable="${!!api.onReorder}"><button type="button" class="pu-tab-button" role="tab" data-pu-open-tab="${esc(tab.id)}" aria-selected="${tab.active}" tabindex="${tab.active?0:-1}" title="${esc(tab.path||tab.name)}${tab.dirty?' · 未保存':''}" aria-label="${esc(tab.name)}${tab.dirty?'，未保存':''}"><span class="pu-preset-icon pu-type-${esc(tab.type)}">${icon(typeIcon(tab.type),14)}</span><span class="pu-tab-name">${esc(tab.name)}</span>${tab.dirty?'<span class="pu-dirty-dot" aria-hidden="true"></span>':''}</button>${api.onClose?`<button type="button" class="pu-tab-close" data-pu-close-tab="${esc(tab.id)}" aria-label="关闭 ${esc(tab.name)}" title="关闭预设" tabindex="-1">${icon('x',12)}</button>`:''}</div>`).join('')||'<span class="pu-no-document">未打开预设</span>';
+    tabtools.innerHTML=api.onNew?actionButton('new-tab','新建预设','plus',writable()?'':'disabled'):'';
+    tabsHost.setAttribute('aria-busy',String(busy));
+    if(project?.activeAssetId!==lastActive){lastActive=project?.activeAssetId||'';selectElement(tablist,'data-pu-open-tab',lastActive)?.scrollIntoView({block:'nearest',inline:'nearest'});}
+  }
+  function thumb(item){
+    const source=item.thumbnail||item.src;
+    return `<span class="pu-resource-icon pu-type-${esc(item.type)}">${typeof source==='string'&&source?`<img src="${esc(source)}" alt="" loading="lazy" draggable="false">`:icon(typeIcon(item.type),view==='grid'?30:17)}</span>`;
+  }
+  function contents(item){
+    if(item.kind==='folder')return '';
+    if(item.kind==='preset')return `${item.nodeCount} 节点 · ${item.animationCount} 动作`;
+    return item.width&&item.height?`${Math.round(item.width)} × ${Math.round(item.height)}`:'';
+  }
+  function renderResources(project,extras){
+    if(!resourcesHost)return;
+    const folders=projectFolderRows(project,expanded);
+    tree.innerHTML=folders.map(folder=>`<div class="pu-folder-row ${folder.id===folderId?'is-selected':''}" role="treeitem" data-pu-folder="${esc(folder.id)}" aria-level="${folder.depth+1}" aria-selected="${folder.id===folderId}" ${folder.hasChildren?`aria-expanded="${expanded.has(folder.id)}"`:''} tabindex="${folder.id===folderId?0:-1}" style="--folder-depth:${Math.min(folder.depth,20)}">${folder.hasChildren?`<button type="button" class="pu-folder-toggle" data-pu-expand="${esc(folder.id)}" tabindex="-1" aria-label="${expanded.has(folder.id)?'折叠':'展开'} ${esc(folder.name)}">${icon('chevron-down',11)}</button>`:'<span class="pu-folder-spacer"></span>'}${icon('folder',14)}<span title="${esc(folder.path||project?.name||folder.name)}">${esc(folder.id===rootFolder(project)?(project.name||folder.name):folder.name)}</span></div>`).join('')||'<div class="pu-tree-empty">尚未打开工程</div>';
+    crumbs.innerHTML=projectFolderTrail(project,folderId).map((folder,index,trail)=>`${index?'<span aria-hidden="true">/</span>':''}<button type="button" data-pu-breadcrumb="${esc(folder.id)}" ${index===trail.length-1?'aria-current="location"':''} title="${esc(folder.path||project.name)}">${esc(index===0?project.name||folder.name:folder.name)}</button>`).join('');
+    const all=projectAssetItems(project,extras),kinds=[...new Set(all.map(item=>item.kind))];
+    if(kind!=='all'&&!kinds.includes(kind))kind='all';
+    filter.innerHTML='<option value="all">全部类型</option>'+kinds.map(value=>`<option value="${esc(value)}" ${kind===value?'selected':''}>${esc(({preset:'预设',texture:'纹理',reference:'参考图',scene:'预设引用'})[value]||value)}</option>`).join('');
+    visible=projectFolderItems(project,folderId,{query,kind,extras,sort,direction});
+    if(!visible.some(item=>item.key===selection))selection='';
+    fileList.dataset.view=view;fileList.setAttribute('role',view==='list'?'grid':'listbox');fileList.setAttribute('aria-multiselectable','false');
+    const head=view==='list'?`<div class="pu-columns" role="row">${[['name','名称'],['type','类型']].map(([key,label])=>`<div role="columnheader" aria-sort="${sort===key?direction:'none'}"><button type="button" data-pu-sort="${key}" aria-label="按${label}${sort===key&&direction==='ascending'?'降序':'升序'}排列">${label}<span aria-hidden="true">${sort===key?(direction==='ascending'?'↑':'↓'):''}</span></button></div>`).join('')}<div role="columnheader" class="pu-content-heading">内容</div></div>`:'';
+    const empty=project?'当前目录没有匹配资源':'打开或新建工程，开始管理预设';
+    const rows=visible.map(item=>`<div class="pu-file-row ${selection===item.key?'is-selected':''}" role="${view==='list'?'row':'option'}" data-pu-item="${esc(item.key)}" tabindex="-1" aria-selected="${selection===item.key}" draggable="${!!placeable(item)&&!!api.onInstantiate&&writable()}" title="${esc(item.path||item.name)}"><span class="pu-file-name" ${view==='list'?'role="gridcell"':''}>${thumb(item)}<span><strong>${esc(item.name||item.id)}</strong>${query?`<small>${esc(item.path||'')}</small>`:''}</span></span><span class="pu-file-type" ${view==='list'?'role="gridcell"':''}>${esc(typeNames[item.type]||item.type||item.kind)}</span><span class="pu-file-content" ${view==='list'?'role="gridcell"':''}>${esc(contents(item))}</span></div>`).join('');
+    fileList.innerHTML=head+(rows||`<div class="pu-empty" ${view==='list'?'role="row"':''}><div ${view==='list'?'role="gridcell" aria-colspan="3"':''}>${icon(query?'search':'folder',24)}<strong>${empty}</strong><span>${query?'搜索当前目录与子目录，可按名称或路径查找。':project?'新建预设、文件夹，或导入已有文件。':'预设与目录会随项目一起保存。'}</span></div></div>`);
+    for(const button of resourcesHost.querySelectorAll('[data-pu-view]'))button.setAttribute('aria-pressed',String(button.dataset.puView===view));
+    for(const button of resourcesHost.querySelectorAll('.pu-file-actions button'))button.disabled=!writable();
+    resourcesHost.setAttribute('aria-busy',String(busy));
+    const count=visible.filter(item=>item.kind==='folder').length;
+    resourcesHost.querySelector('.pu-summary').textContent=`${count} 个文件夹 · ${visible.length-count} 个资源${query?' · 搜索结果':''}`;
+    updateSelection();
+  }
+  function updateSelection(){
+    if(!resourcesHost)return;
+    for(const row of fileList.querySelectorAll('[data-pu-item]')){const picked=row.dataset.puItem===selection;row.classList.toggle('is-selected',picked);row.setAttribute('aria-selected',String(picked));}
+    const item=findItem(selection);resourcesHost.querySelector('.pu-selection-name').textContent=item?.name||'';
+  }
+  function render(force=false){
+    if(destroyed)return;
+    const {project,extras}=snapshot();
+    if(project?.id!==projectId){projectId=project?.id||'';folderId=rootFolder(project);selection='';expanded.clear();expanded.add(folderId);signature='';}
+    if(!project?.folders?.[folderId])folderId=rootFolder(project);
+    const allItems=projectAssetItems(project,extras),keys=new Set(allItems.map(item=>item.key));
+    for(const key of imageStamps.keys())if(!keys.has(key))imageStamps.delete(key);
+    const marker=JSON.stringify([project?.id,project?.name,project?.activeAssetId,projectTabItems(project),Object.values(project?.folders||{}),allItems.map(item=>[item.key,item.name,item.path,item.type,item.nodeCount,item.animationCount,item.width,item.height,imageStamp(item)]),folderId,[...expanded],query,kind,sort,direction,view,busy,api.canEdit?.()]);
+    if(!force&&marker===signature)return;signature=marker;
+    const focus=doc.activeElement,focusedTab=focus?.dataset?.puOpenTab,focusedItem=focus?.dataset?.puItem,focusedFolder=focus?.closest?.('[data-pu-folder]')?.dataset.puFolder;
+    renderTabs(project);renderResources(project,extras);
+    if(focusedTab)selectElement(tablist,'data-pu-open-tab',focusedTab)?.focus({preventScroll:true});
+    if(focusedItem)selectElement(fileList,'data-pu-item',focusedItem)?.focus({preventScroll:true});
+    if(focusedFolder)selectElement(tree,'data-pu-folder',focusedFolder)?.focus({preventScroll:true});
+  }
+  function showFolder(id){
+    const project=readProject(),folder=project?.folders?.[id]||Object.values(project?.folders||{}).find(value=>value.path===id);
+    if(!folder)return false;
+    folderId=folder.id;query='';if(search)search.value='';selection='';for(const ancestor of projectFolderTrail(project,folderId))expanded.add(ancestor.id);render(true);return true;
+  }
+  function selectItem(item,{focus=false}={}){
+    selection=item?.key||'';updateSelection();
+    if(item&&item.kind!=='folder')api.onSelectResource?.(item);
+    if(focus){const row=selectElement(fileList,'data-pu-item',selection);row?.focus({preventScroll:true});row?.scrollIntoView({block:'nearest',inline:'nearest'});}
+  }
+  function openItem(item){if(item?.kind==='folder')showFolder(item.id);else if(item&&['preset','texture'].includes(item.kind)&&api.onOpen)run(api.onOpen,item.id);else if(item)api.onSelectResource?.(item);}
+  function eventItem(event){return findItem(event.target.closest('[data-pu-item]')?.dataset.puItem);}
+  listen(tabsHost,'click',event=>{
+    const close=event.target.closest('[data-pu-close-tab]');if(close){run(api.onClose,close.dataset.puCloseTab);return;}
+    const tab=event.target.closest('[data-pu-open-tab]');if(tab){run(api.onOpen,tab.dataset.puOpenTab);return;}
+    if(event.target.closest('[data-pu-action="new-tab"]'))run(api.onNew,{folderId});
+  });
+  listen(tabsHost,'auxclick',event=>{const tab=event.target.closest('[data-pu-tab-id]');if(event.button===1&&tab&&api.onClose){event.preventDefault();run(api.onClose,tab.dataset.puTabId);}});
+  listen(tabsHost,'mousedown',event=>{if(event.button===1&&event.target.closest('[data-pu-tab-id]'))event.preventDefault();});
+  listen(tabsHost,'contextmenu',event=>{const tab=event.target.closest('[data-pu-tab-id]');if(tab){event.preventDefault();event.stopPropagation();tabMenu(tab.dataset.puTabId,event);}});
+  listen(tabsHost,'keydown',event=>{
+    if(projectShortcut(event))return;
+    event.stopPropagation();
+    const buttons=[...(tablist?.querySelectorAll('[role=tab]')||[])],at=buttons.indexOf(event.target),id=event.target.dataset?.puOpenTab;if(at<0)return;
+    if(['ArrowLeft','ArrowRight','Home','End'].includes(event.key)){
+      event.preventDefault();event.stopPropagation();const index=event.key==='Home'?0:event.key==='End'?buttons.length-1:(at+(event.key==='ArrowRight'?1:-1)+buttons.length)%buttons.length;
+      if(event.altKey&&api.onReorder){const ids=readProject().openTabIds;run(api.onReorder,reorderProjectTabs(ids,id,buttons[index].dataset.puOpenTab,index>at));}
+      else{buttons[index]?.focus();run(api.onOpen,buttons[index]?.dataset.puOpenTab);}return;
+    }
+    if(event.key==='Delete'&&api.onClose){event.preventDefault();event.stopPropagation();run(api.onClose,id);}
+    if(event.key==='ContextMenu'||event.key==='F10'&&event.shiftKey){event.preventDefault();event.stopPropagation();const box=event.target.getBoundingClientRect();tabMenu(id,{clientX:box.left,clientY:box.bottom});}
+  });
+  listen(tablist,'wheel',event=>{if(Math.abs(event.deltaY)>Math.abs(event.deltaX)&&tablist.scrollWidth>tablist.clientWidth){event.preventDefault();tablist.scrollLeft+=event.deltaY;}},{passive:false});
+  listen(tablist,'dragstart',event=>{
+    const tab=event.target.closest('[data-pu-tab-id]');if(!tab||!api.onReorder||!event.dataTransfer){event.preventDefault();return;}
+    tabDrag={projectId:readProject()?.id,assetId:tab.dataset.puTabId};event.dataTransfer.setData(TAB_MIME,JSON.stringify(tabDrag));event.dataTransfer.effectAllowed='move';tab.classList.add('is-dragging');
+  });
+  listen(tablist,'dragover',event=>{
+    const tab=event.target.closest('[data-pu-tab-id]');if(!tab||!tabDrag||tabDrag.projectId!==readProject()?.id)return;
+    event.preventDefault();for(const el of tablist.querySelectorAll('.pu-document-tab'))el.classList.remove('drop-before','drop-after');
+    const box=tab.getBoundingClientRect();tab.classList.add(event.clientX>box.left+box.width/2?'drop-after':'drop-before');
+  });
+  listen(tablist,'drop',event=>{
+    const tab=event.target.closest('[data-pu-tab-id]');if(!tab||!tabDrag||tabDrag.projectId!==readProject()?.id)return;
+    event.preventDefault();event.stopPropagation();const box=tab.getBoundingClientRect(),ids=reorderProjectTabs(readProject().openTabIds,tabDrag.assetId,tab.dataset.puTabId,event.clientX>box.left+box.width/2);tabDrag=null;run(api.onReorder,ids);
+  });
+  listen(tablist,'dragend',()=>{tabDrag=null;render(true);});
+  listen(search,'input',()=>{query=search.value;selection='';render(true);});
+  listen(filter,'change',()=>{kind=filter.value;selection='';render(true);});
+  listen(resourcesHost,'click',event=>{
+    const toggle=event.target.closest('[data-pu-expand]');if(toggle){const id=toggle.dataset.puExpand;expanded.has(id)?expanded.delete(id):expanded.add(id);render(true);selectElement(tree,'data-pu-folder',id)?.focus({preventScroll:true});return;}
+    const folder=event.target.closest('[data-pu-folder]');if(folder){const id=folder.dataset.puFolder;showFolder(id);selectElement(tree,'data-pu-folder',id)?.focus({preventScroll:true});return;}
+    const crumb=event.target.closest('[data-pu-breadcrumb]');if(crumb){showFolder(crumb.dataset.puBreadcrumb);return;}
+    const viewButton=event.target.closest('[data-pu-view]');if(viewButton){view=viewButton.dataset.puView;try{doc.defaultView?.localStorage?.setItem(VIEW_KEY,view);}catch(_){}render(true);return;}
+    const sortButton=event.target.closest('[data-pu-sort]');if(sortButton){const next=sortButton.dataset.puSort;direction=sort===next&&direction==='ascending'?'descending':'ascending';sort=next;render(true);selectElement(fileList,'data-pu-sort',next)?.focus();return;}
+    const action=event.target.closest('[data-pu-action]');if(action){
+      if(action.dataset.puAction==='import')run(api.onImport,{folderId});
+      if(action.dataset.puAction==='new'){const box=action.getBoundingClientRect();menu(newItems(),'新建',{clientX:box.left,clientY:box.bottom});}return;
+    }
+    const item=eventItem(event);if(item)selectItem(item);else if(event.target===fileList){selection='';updateSelection();}
+  });
+  listen(fileList,'dblclick',event=>{const item=eventItem(event);if(item)openItem(item);});
+  listen(resourcesHost,'contextmenu',event=>{
+    if(event.target.closest('input,select'))return;event.preventDefault();event.stopPropagation();
+    const folder=event.target.closest('[data-pu-folder]'),project=readProject();
+    if(folder){const value=project?.folders?.[folder.dataset.puFolder];if(value)assetMenu({...value,kind:'folder'},event);return;}
+    const item=eventItem(event);if(item)selectItem(item);assetMenu(item,event);
+  });
+  listen(resourcesHost,'keydown',event=>{
+    if(projectShortcut(event))return;
+    event.stopPropagation();
+    if(event.target.closest('input,select')){event.stopPropagation();return;}
+    if(event.target.closest('[data-pu-sort]')){event.stopPropagation();return;}
+    const folder=event.target.closest('[data-pu-folder]');
+    if(folder&&(event.key==='ContextMenu'||event.key==='F10'&&event.shiftKey)){
+      event.preventDefault();const value=readProject()?.folders?.[folder.dataset.puFolder],box=folder.getBoundingClientRect();if(value)assetMenu({...value,kind:'folder'},{clientX:box.left,clientY:box.bottom});return;
+    }
+    if(folder&&['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End','Enter','F2'].includes(event.key)){
+      event.preventDefault();event.stopPropagation();const project=readProject(),rows=projectFolderRows(project,expanded),index=rows.findIndex(row=>row.id===folder.dataset.puFolder),current=rows[index];if(!current)return;
+      let target=current.id;
+      if(event.key==='ArrowDown')target=rows[Math.min(rows.length-1,index+1)].id;
+      if(event.key==='ArrowUp')target=rows[Math.max(0,index-1)].id;
+      if(event.key==='Home')target=rows[0].id;if(event.key==='End')target=rows.at(-1).id;
+      if(event.key==='ArrowRight'){if(current.hasChildren&&!expanded.has(current.id)){expanded.add(current.id);render(true);return;}if(current.hasChildren)target=rows[index+1]?.id||current.id;}
+      if(event.key==='ArrowLeft'){if(expanded.has(current.id)&&current.hasChildren){expanded.delete(current.id);render(true);return;}target=parentId(project,current)||current.id;}
+      if(event.key==='F2'){if(current.id!==rootFolder(project)&&writable())run(api.onRename,{kind:'folder',id:current.id});return;}
+      showFolder(target);selectElement(tree,'data-pu-folder',target)?.focus();return;
+    }
+    if(!fileList?.contains(event.target))return;
+    event.stopPropagation();
+    if(['ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Home','End'].includes(event.key)){
+      event.preventDefault();const index=visible.findIndex(item=>item.key===selection),first=fileList.querySelector('[data-pu-item]'),step=view==='grid'&&first?Math.max(1,Math.floor(fileList.clientWidth/Math.max(1,first.offsetWidth+4))):1;
+      const delta=event.key==='ArrowDown'?step:event.key==='ArrowUp'?-step:event.key==='ArrowLeft'?-1:1,next=event.key==='Home'?0:event.key==='End'?visible.length-1:Math.max(0,Math.min(visible.length-1,index<0?0:index+delta));if(visible[next])selectItem(visible[next],{focus:true});return;
+    }
+    const item=findItem(selection);
+    if(event.key==='Enter'){event.preventDefault();openItem(item);}
+    if(event.key==='F2'&&item&&api.onRename&&writable()){event.preventDefault();if(item.kind==='folder'||item.projectAsset)run(api.onRename,{kind:item.kind==='folder'?'folder':'asset',id:item.id});}
+    if(event.key==='Escape'){event.preventDefault();selection='';updateSelection();}
+    if(event.key==='ContextMenu'||event.key==='F10'&&event.shiftKey){event.preventDefault();const box=event.target.getBoundingClientRect();assetMenu(item,{clientX:box.left,clientY:box.bottom});}
+  });
+  listen(fileList,'dragstart',event=>{
+    const item=eventItem(event),project=readProject();if(!event.dataTransfer||!placeable(item)||!writable()||!api.onInstantiate){event.preventDefault();return;}
+    selectItem(item);event.dataTransfer.setData(PROJECT_ASSET_MIME,JSON.stringify({projectId:project.id,assetId:item.id}));event.dataTransfer.setData('text/plain',item.path||item.name);event.dataTransfer.effectAllowed='copy';event.target.closest('[data-pu-item]')?.classList.add('is-dragging');
+  });
+  listen(fileList,'dragend',()=>render(true));
+  render(true);
+  return {render,showFolder,getFolder:()=>folderId,getSelection:()=>findItem(selection),focusSearch(){search?.focus();},
+    focusAsset(id){const {project,extras}=snapshot(),item=projectAssetItems(project,extras).find(value=>value.id===id);if(!item)return false;showFolder(item.folderId);const current=visible.find(value=>value.key===item.key);if(current)selectItem(current,{focus:true});return !!current;},
+    destroy(){destroyed=true;controller.abort();tabsHost?.replaceChildren();resourcesHost?.replaceChildren();tabsHost?.classList.remove('project-document-tabs');resourcesHost?.classList.remove('project-assets');}};
+}

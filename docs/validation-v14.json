@@ -1,0 +1,105 @@
+{
+  "version": "0.14.0",
+  "date": "2026-12-11",
+  "release_status": "private test build; not a production-readiness certification",
+  "javascript": {
+    "command": "npm test",
+    "tests": 516,
+    "passed": 516,
+    "failed": 0,
+    "skipped": 0,
+    "production_modules_syntax_checked": 44
+  },
+  "browser": {
+    "environment": "managed preview, Chromium desktop, 1363 x 936",
+    "project": "通用预设 · 双角色与粒子",
+    "nodes": 50,
+    "layers": 38,
+    "skinned_layers": 8,
+    "checks": [
+      "Reference root initial rotation and nonuniform scale fields are editable and do not modify animation tracks.",
+      "Dragging artwork translates the reference root; undo restores its position and keeps its initial rotation/scale.",
+      "Scale handle changes both axes from 80% to 96.4984199537%; rotation ring changes 15 degrees to about -15.07 degrees.",
+      "Undo/redo changes one rotation gesture while preserving the preceding scale gesture.",
+      "Animation trial x=20 survives switching rotate, scale and pan tools; recording creates one group key at time 0.",
+      "Reload preserves initial rotation 15 degrees, scale 96.4984199537% and the separately recorded animation key.",
+      "Actual editable JSON and Godot ZIP downloaded using page controls; originals preserved byte for byte.",
+      "Editor-origin errors absent from 72 captured error entries; all captured entries came from a browser extension."
+    ],
+    "selection_regressions": "Additional automated controller/render-handler tests cover non-primary multi-selection dragging, ancestor pivots, Alt deep selection and preview read-only behavior. These are not independent user tests.",
+    "screenshot": "docs/atelier-editor-v14.jpg",
+    "original_downloads": "examples/browser-layout-v14/"
+  },
+  "browser_export": {
+    "report": "docs/validation-v14-browser-export.json",
+    "input_hashes": {
+      "editableSha256": "2eba27f63369952f6e7f1a954b99c4dd2984afb09ea4d377364f2a8be5ae25ce",
+      "zipSha256": "6d0a58d4a60ed16aa82df63e33560a31f7cdd6079164b3d280a99c371a7153c0"
+    },
+    "native": {
+      "executed": true,
+      "version": "4.7.2.stable.official.ed1daf0bf",
+      "anchor_checks": 18250,
+      "appearance_count": 1,
+      "checks": 44285,
+      "external_movement": true,
+      "failures": [],
+      "max_particle_error_px": 0,
+      "max_vertex_error_px": 0.000428334606112912,
+      "particle_checks": 10692,
+      "passed": true,
+      "pause_resume": true,
+      "preset_type": "scene",
+      "ribbon_point_checks": 0,
+      "samples": 365,
+      "vertex_checks": 208050
+    }
+  },
+  "game_consumer": {
+    "report": "examples/game-consumer-v14/report.json",
+    "checks": 390,
+    "failures": [],
+    "compared_vertices": 1470,
+    "compared_anchors": 154,
+    "compared_particles": 182,
+    "max_geometry_error_px": 0.000386020226869732,
+    "runtime_sha256": "20468d0ec89fa7e334d28eab61880168f62169d96950261d85f61158b30dcbdd"
+  },
+  "existing_native_regressions": {
+    "suites": 5,
+    "passed_checks": 237,
+    "failed_checks": 0,
+    "note": "layers_test includes an expected rejection/error for unsupported legacy v1 input. Detailed commands and output are in the game consumer report."
+  },
+  "storage": {
+    "new_tests": 11,
+    "scope": "Transactional IndexedDB simulation: orphan shared image collection, reference preservation, cleanup failure fallback and save rollback. No new real-browser quota exhaustion claim."
+  },
+  "static_separation": {
+    "source": "actual downloaded document",
+    "checks": [
+      "remove group animation track",
+      "structuredClone",
+      "JSON serialization/reload"
+    ],
+    "vertex_comparisons_per_case": 570,
+    "node_pivot_and_tip_comparisons_per_case": 50,
+    "max_difference": 0
+  },
+  "example_archive": {
+    "file": "dist/downloads/godot-game-consumer-v14.zip",
+    "bytes": 3274312,
+    "entries": 16,
+    "crc_verified": true,
+    "sha256": "a5718f6ef56a3a21d7fb787032d56ebc2e22af88d52f6965303b96e2a5f919c3"
+  },
+  "limitations": [
+    "No independent user study or long editing session certification.",
+    "No large-project performance, GPU pixel parity or cross-browser/device certification.",
+    "Managed preview was tested; authenticated production-page interaction is not implied by deployment status.",
+    "AI creation, rope/chain physics and world-motion history trails remain deferred.",
+    "Nested preset animations still compile into the parent timeline; independently controlled actors/projectiles/impacts use separate players.",
+    "Positive setup scales only; game-side transform can mirror a complete player."
+  ],
+  "counting_note": "Native assertions and repeated numeric comparisons are reported separately; they are not summed into a feature-test or user-validation count."
+}
