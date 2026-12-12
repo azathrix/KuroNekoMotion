@@ -1,0 +1,30 @@
+{
+  "appId": "com.ateliermotion.editor",
+  "productName": "Atelier Motion",
+  "directories": {
+    "output": "release"
+  },
+  "files": [
+    "desktop/electron/main.cjs",
+    "desktop/electron/preload.cjs",
+    "desktop/electron/icon.png",
+    "desktop/electron/icon.ico",
+    "dist/**/*",
+    "!dist/downloads/**",
+    "package.json"
+  ],
+  "asar": true,
+  "win": {
+    "target": [
+      {
+        "target": "portable",
+        "arch": ["x64"]
+      }
+    ],
+    "icon": "desktop/electron/icon.ico",
+    "artifactName": "Atelier-Motion-${version}-Portable.exe"
+  },
+  "portable": {
+    "artifactName": "Atelier-Motion-${version}-Portable.exe"
+  }
+}

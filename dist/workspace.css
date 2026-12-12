@@ -58,13 +58,18 @@
 .ws-tabstrip {display:flex;align-items:center;gap:2px;min-height:32px;height:32px;flex:none;background:#24262a;border-bottom:1px solid #373b41;user-select:none}
 .ws-tabs {display:flex;align-items:stretch;flex:1;min-width:0;height:100%;overflow:auto hidden;scrollbar-width:none}
 .ws-tabs::-webkit-scrollbar {display:none}
-.ws-dock-tab {display:flex;align-items:center;gap:6px;flex:none;max-width:170px;min-width:70px;border:0;border-right:1px solid #30343a;border-radius:0;position:relative;background:#24262a;color:#9298a0;font-size:12px;font-weight:500;padding:0 11px;cursor:grab;touch-action:none;white-space:nowrap}
-.ws-dock-tab span {overflow:hidden;text-overflow:ellipsis}
+.ws-dock-tab {display:flex;align-items:center;gap:5px;flex:none;max-width:220px;min-width:0;border:0;border-right:1px solid #30343a;border-radius:0;position:relative;background:#24262a;color:#9298a0;font-size:12px;font-weight:500;padding:0 9px;cursor:default;touch-action:none;white-space:nowrap}
+.ws-dock-tab:is(.active,:hover,:focus-within) {padding-right:5px}
+.ws-dock-tab-label {display:inline-flex;align-items:center;gap:5px;min-width:0;flex:1;overflow:hidden}
+.ws-dock-tab-label span {overflow:hidden;text-overflow:ellipsis}
+.ws-tab-actions {display:none;align-items:center;gap:1px;flex:none;margin-left:1px}
+.ws-dock-tab:is(.active,:hover,:focus-within) .ws-tab-actions {display:inline-flex}
+.ws-tab-btn {display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;min-height:18px;padding:0;border:0;border-radius:2px;background:transparent;color:inherit;opacity:.68;cursor:pointer}
+.ws-tab-btn:hover {opacity:1;background:#4a3d33;color:#ffe4ca}
 .ws-dock-tab:hover {color:#f0ded0;background:#2c2f34}
 .ws-dock-tab.active {color:#f1d6c2;background:#1d1f23}
 .ws-dock-tab.active:before {content:"";position:absolute;top:0;left:0;right:0;height:2px;background:var(--accent)}
 .ws-dock-tab:focus-visible {outline-offset:-3px}
-.ws-panel-actions {display:flex;align-items:center;padding-inline:2px;flex:none}
 .ws-panel-button {border:0;border-radius:3px;width:22px;height:24px;display:flex;align-items:center;justify-content:center;background:transparent;color:#8f969e;font-size:18px;padding:0;line-height:1}
 .ws-panel-button:hover {background:#3a3d43;color:#f0d4bd}
 #app.ws-docked .left-panel .panel-heading {padding:5px 10px 2px;min-height:34px}

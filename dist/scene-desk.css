@@ -40,6 +40,10 @@
 .sc-panel-heading{display:flex;align-items:center;gap:8px;color:#bfa2cb}
 .sc-panel-heading h3{font-size:14px;font-weight:500;margin:0;flex:1}
 .sc-source-name{font-size:15px;color:#dac4e0;margin:14px 0 4px}
+.sc-source-path{font:11px/1.5 var(--mono);color:#9f9a94;margin:0 0 10px;overflow-wrap:anywhere}
+.sc-override-list{display:flex;flex-wrap:wrap;gap:5px;margin:8px 0 10px}
+.sc-override-chip{font-size:11px;padding:2px 7px;border-radius:3px;border:1px solid #6b533e;background:#3a2c2055;color:#ebc49e}
+.sc-override-chip.is-default{border-color:#3f4146;background:#26282d;color:#9b9790}
 .sc-instance-buttons{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:17px 0}
 .sc-instance-buttons .btn{font-size:14px;padding:8px 6px;min-height:34px}
 .sc-instance-buttons #sc-binding,.sc-instance-buttons #sc-open-source,.sc-instance-buttons #sc-replace-source{grid-column:1/-1}

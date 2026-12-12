@@ -1,5 +1,8 @@
-import {createProject,createDocument,activateDocument,addPreset,openDocument,updateDocument,saveDocument,saveDocumentAs,closeDocument,reorderDocuments,createFolder,renameAsset,renameFolder,getAssetList,extractBranchPreset,instantiateProjectAsset,resolveProjectScene,refreshProjectReferences,validateProjectWorkspace,normalizeProjectWorkspace} from './project-model.js';
-import {saveProjectWorkspace,loadProjectWorkspace} from './project-store.js';
+import {createProject,createDocument,activateDocument,addPreset,openDocument,updateDocument,saveDocument,saveDocumentAs,closeDocument,reorderDocuments,createFolder,renameAsset,renameFolder,getAssetList,extractBranchPreset,extractAndReplaceBranch,instantiateProjectAsset,resolveProjectScene,refreshProjectReferences,validateProjectWorkspace,normalizeProjectWorkspace} from './project-model.js';
+import {saveProjectWorkspace,loadProjectWorkspace,listProjectWorkspaces,deleteProjectWorkspace} from './project-store.js';
+import {nodeTypeCatalog,findNodeTypes,nodeInheritanceChain,assetNames,selectedBranchRoots,branchEditError,nodeIcons} from './asset-model.js';
+import {renderNodeTypeTreeHTML} from './asset-desk.js';
+import {icon} from './icons.js';
 
 const copy=value=>structuredClone(value);
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -95,19 +98,22 @@ export function createProjectController(api){
   async function openExistingDocument(id){return perform(async()=>{if(id===active())return true;capture();await install(id);await persist();return true;});}
   async function openAsset(id){return perform(async()=>{capture();project=openDocument(project,id);await install(active());await persist();return true;});}
   function open(id){return project?.documents[id]?openExistingDocument(id):openAsset(id);}
-  async function add(scene,{folderId='',untitled=false,open=true,assertCurrent}={}){
+  async function add(scene,{folderId='',untitled=false,open=true,assertCurrent,path}={}){
     return perform(async()=>{
       assertCurrent?.();
-      capture();const folder=folderPath(folderId)||'预设';
+      capture();const folder=folderPath(folderId);
       if(untitled){
         if(!open)throw Error('未保存文档需要在标签页中打开。');
         project=createDocument(project,scene,{suggestedFolder:folder});const id=active();
         await install(id,{assertCurrent});await persist();render();return id;
       }
       const oldIds=new Set(Object.keys(project.assets));
-      project=addPreset(project,scene,{path:uniquePath(folder,scene.name),open});
+      const targetPath=path||uniquePath(folder,scene.name);
+      project=addPreset(project,scene,{path:targetPath,open});
       const id=Object.keys(project.assets).find(key=>!oldIds.has(key)&&project.assets[key].scene?.id===scene.id);
-      if(open)await install(active(),{assertCurrent});else assertCurrent?.();await persist();render();return id;
+      if(open)await install(active(),{assertCurrent});else assertCurrent?.();await persist();render();
+      if(id)ui?.focusAsset?.(id);
+      return id;
     });
   }
   function uniquePath(folder,name){
@@ -117,10 +123,104 @@ export function createProjectController(api){
   function ensureOpenDocument(){
     if(!project.openTabIds.length)project=createDocument(project,api.newPreset('未命名场景','node'));
   }
+  function uniqueNameInFolder(folder,base){
+    const used=new Set(Object.values(project?.assets||{}).map(a=>a.path));
+    let name=cleanName(base),index=2;
+    while(used.has(join(folder,name)))name=cleanName(base)+' '+index++;
+    return name;
+  }
   async function create(options={}){
-    const name='未命名场景',scene=api.newPreset(name,options.rootKind||'node');
+    const name=String(options.name||'').trim()||'未命名场景',rootKind=options.rootKind||'node';
+    const scene=api.newPreset(name,rootKind,options);
     if(!ready)return recover(scene,{untitled:true});
-    return add(scene,{folderId:options.folderId,untitled:true});
+    return add(scene,{folderId:options.folderId,untitled:options.untitled!==false,path:options.path});
+  }
+  function newPresetDialog(options={}){
+    if(busy||api.canEdit?.()===false)return;
+    api.stop?.();
+    const initialKind=nodeTypeCatalog.some(t=>t.kind===options.rootKind)?options.rootKind:'group';
+    const targetFolderId=options.folderId!==undefined?options.folderId:(ui?.getFolder?.()||'root');
+    const directory=folderPath(targetFolderId);
+    api.modal('新建场景',
+      '<div id="newPresetEditor" class="an-node-creator">'+
+      '<div class="an-node-layout"><div class="an-node-browser">'+
+      '<label class="an-node-search">'+icon('search',15)+'<input id="newPresetTypeSearch" type="search" placeholder="搜索节点类型，如 Node2D、Sprite2D…" aria-label="搜索根节点类型" autocomplete="off"></label>'+
+      '<div id="newPresetTypeList" class="an-type-list" role="listbox" aria-label="根节点类型"></div>'+
+      '<p class="an-node-keyhint">↑ ↓ 选择类型 · 双击或按 Enter 创建</p>'+
+      '</div><div class="an-node-config">'+
+      '<input type="hidden" id="newPresetRootKind" value="'+escape(initialKind)+'">'+
+      '<div class="an-type-heading"><span id="newPresetTypeIcon" class="an-type-icon"></span><div><h3 id="newPresetTypeName"></h3><span id="newPresetTypeClass"></span></div></div>'+
+      '<p id="newPresetTypeDesc" class="an-type-description"></p>'+
+      '<label class="field"><span>场景名称</span><input class="input" id="newPresetName" value="'+escape(options.name||'')+'" placeholder="默认自动生成（同时作为根节点名称）" maxlength="80"></label>'+
+      '<p class="help-text">'+(directory?'将创建到目录：'+escape(directory)+'/':'将创建到当前项目根目录')+'。创建后即可在场景树中继续添加子节点或更改根节点类型。</p>'+
+      '</div></div></div>',
+      '<button id="newPresetCancel" class="btn ghost">取消</button><button id="newPresetAccept" class="btn primary">创建场景</button>');
+    const editorEl=document.getElementById('newPresetEditor');
+    editorEl?.closest?.('.modal')?.classList.add('an-node-dialog');
+    const nameInput=document.getElementById('newPresetName'),kindInput=document.getElementById('newPresetRootKind');
+    const searchInput=document.getElementById('newPresetTypeSearch'),listEl=document.getElementById('newPresetTypeList');
+    const iconEl=document.getElementById('newPresetTypeIcon'),titleEl=document.getElementById('newPresetTypeName'),classEl=document.getElementById('newPresetTypeClass'),descEl=document.getElementById('newPresetTypeDesc');
+    const acceptBtn=document.getElementById('newPresetAccept');
+    document.getElementById('newPresetCancel').onclick=api.closeDialog;
+    let visibleTypes=[];const foldedTypes=new Set();
+    const sync=()=>{
+      const kind=kindInput?.value||'group',type=nodeTypeCatalog.find(t=>t.kind===kind)||nodeTypeCatalog[1];
+      const chain=nodeInheritanceChain(type.kind);
+      if(titleEl)titleEl.textContent=type.className+' · '+type.name;
+      if(classEl)classEl.textContent=chain.length>1?'继承：'+chain.slice(1).join(' ◁ '):'基础根节点类';
+      if(iconEl){iconEl.innerHTML=icon(nodeIcons[type.kind],22);iconEl.className='an-type-icon an-'+type.kind;}
+      if(descEl)descEl.textContent=type.description;
+      if(acceptBtn)acceptBtn.textContent='创建 '+type.className+' 场景';
+      listEl?.querySelectorAll?.('[data-node-kind]')?.forEach(el=>{
+        const active=el.dataset.nodeKind===type.kind;el.classList.toggle('selected',active);el.setAttribute('aria-selected',String(active));el.tabIndex=active?0:-1;
+      });
+    };
+    const choose=kind=>{if(kindInput)kindInput.value=kind;sync();};
+    const confirm=()=>{
+      const enteredName=nameInput?.value.trim()||'';
+      const chosenName=enteredName?cleanName(enteredName):uniqueNameInFolder(directory,'未命名场景');
+      const targetPath=join(directory,chosenName);
+      if(enteredName&&Object.values(project?.assets||{}).some(asset=>asset.path===targetPath)){
+        api.toast('当前目录已存在同名场景，请更换名称：'+targetPath,true);
+        nameInput?.focus();nameInput?.select();return;
+      }
+      const chosenKind=kindInput?.value||'group';
+      api.closeDialog();
+      void create({name:chosenName,rootName:chosenName,rootOrigin:{x:0,y:0},rootKind:chosenKind,type:'generic',folderId:directory,path:targetPath,untitled:false});
+    };
+    const renderTypes=()=>{
+      const q=searchInput?.value||'';
+      visibleTypes=findNodeTypes(q,foldedTypes);
+      if(listEl){
+        listEl.innerHTML=renderNodeTypeTreeHTML(visibleTypes,{idPrefix:'new-root-type-',folded:foldedTypes,query:q});
+        if(visibleTypes.length&&!visibleTypes.some(t=>t.kind===kindInput?.value))kindInput.value=visibleTypes[0].kind;
+        listEl.querySelectorAll?.('[data-node-kind]')?.forEach(el=>{
+          el.onclick=e=>{
+            const fold=e?.target?.closest?.('[data-type-fold]');
+            if(fold?.dataset?.typeFold){e.stopPropagation?.();const k=fold.dataset.typeFold;foldedTypes.has(k)?foldedTypes.delete(k):foldedTypes.add(k);renderTypes();return;}
+            choose(el.dataset.nodeKind);
+          };
+          el.ondblclick=()=>{choose(el.dataset.nodeKind);confirm();};
+          el.onkeydown=e=>{
+            if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+              e.preventDefault();const i=visibleTypes.findIndex(t=>t.kind===el.dataset.nodeKind),next=visibleTypes[(i+(e.key==='ArrowDown'?1:-1)+visibleTypes.length)%visibleTypes.length];
+              choose(next.kind);document.getElementById('new-root-type-'+next.kind)?.focus();
+            }else if(e.key==='Enter'){e.preventDefault();confirm();}
+          };
+        });
+      }
+      sync();
+    };
+    if(searchInput){
+      searchInput.oninput=renderTypes;
+      searchInput.onkeydown=e=>{
+        if(e.key==='ArrowDown'&&visibleTypes.length){e.preventDefault();choose(visibleTypes[0].kind);document.getElementById('new-root-type-'+visibleTypes[0].kind)?.focus();}
+        else if(e.key==='Enter'&&visibleTypes.length){e.preventDefault();confirm();}
+      };
+    }
+    acceptBtn.onclick=confirm;
+    renderTypes();
+    if(nameInput){nameInput.onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();confirm();}};nameInput.focus();}
   }
   async function recover(value,{assertCurrent,untitled=false}={}){
     if(busy||ready||api.canRecover?.()!==true)return false;
@@ -157,11 +257,11 @@ export function createProjectController(api){
       const result=await perform(async()=>{
         if(project.id!==projectId||!project.documents[id])throw Error('原文档已关闭或项目已切换，请重新保存。');
         await saveNow(id,{...options,persistSave:!closeAfter});
-        if(closeAfter){await closeNow(id);api.toast('预设已保存并关闭');}
+        if(closeAfter){await closeNow(id);api.toast('场景已保存并关闭');}
         return true;
       });onComplete(result);return result;
     };
-    if(!doc.assetId){prompt('保存预设到项目资源',{name:doc.scene.name,folder:doc.suggestedFolder||'预设',onCancel},(name,folder)=>run({name,folder}));return false;}
+    if(!doc.assetId){prompt('保存场景到项目资源',{name:doc.scene.name,folder:doc.suggestedFolder||'',onCancel},(name,folder)=>run({name,folder}));return false;}
     return run({});
   }
   async function save(id=active()){
@@ -172,11 +272,11 @@ export function createProjectController(api){
     const document=project.documents[id];
     if(document&&!document.assetId)return requestSave(id);
     const asset=project.assets[document?.assetId||id];if(!asset)return;
-    prompt('预设另存为',{name:asset.name+' 副本',folder:options.folderId?folderPath(options.folderId):asset.path.split('/').slice(0,-1).join('/')},(name,folder)=>perform(async()=>{
+    prompt('场景另存为',{name:asset.name+' 副本',folder:options.folderId?folderPath(options.folderId):asset.path.split('/').slice(0,-1).join('/')},(name,folder)=>perform(async()=>{
       capture();
       if(!document){project=addPreset(project,{...asset.scene,id:'preset_'+crypto.randomUUID()},{name,path:join(folder,name),open:true});}
       else project=saveDocumentAs(project,id,{name,path:join(folder,name)});
-      await install(active());await persist();api.toast('新预设已保存，原资源保持独立');return true;
+      await install(active());await persist();api.toast('新场景已保存，原资源保持独立');return true;
     }));
   }
   async function closeNow(id,discard=false){
@@ -189,7 +289,7 @@ export function createProjectController(api){
     capture();const doc=project?.documents[id];if(!doc)return true;
     if(!doc.dirty)return perform(()=>closeNow(id));
     return new Promise(resolve=>{
-      api.modal('保存对“'+doc.scene.name+'”的修改？','<p class="help-text">'+(doc.assetId?'保存会更新项目里的预设及其引用。放弃只撤销这个标签页尚未保存的修改。':'首次保存会选择名称与目录，再创建预设资源。放弃会关闭草稿，不留下资源。')+'</p>',
+      api.modal('保存对“'+doc.scene.name+'”的修改？','<p class="help-text">'+(doc.assetId?'保存会更新项目里的场景及其引用。放弃只撤销这个标签页尚未保存的修改。':'首次保存会选择名称与目录，再创建场景资源。放弃会关闭草稿，不留下资源。')+'</p>',
         '<button id="closePresetCancel" class="btn ghost">取消</button><button id="closePresetDiscard" class="btn secondary">放弃修改</button><button id="closePresetSave" class="btn primary">保存并关闭</button>');
       let decided=false,unwatch=()=>{};
       const decide=fn=>{if(decided)return;decided=true;unwatch();api.closeDialog();fn();};
@@ -203,29 +303,84 @@ export function createProjectController(api){
   async function reorder(ids){return perform(async()=>{capture();project=reorderDocuments(project,ids);await persist();return true;});}
   async function instantiate(id,placement={}){
     return perform(async()=>{
-      capture();const target=active();if(id===current()?.assetId)throw Error('不能把预设实例化到自身。');
-      if(!project.assets[id])throw Error('请从资源库选择已保存的预设。');
+      capture();const target=active();if(id===current()?.assetId)throw Error('不能把场景实例化到自身。');
+      if(!project.assets[id])throw Error('请从资源库选择已保存的场景。');
       const scene=api.getScene(),clip=api.getAnimation(),sourceClip=project.assets[id].scene.animations[0];
-      const options={parent:placement.parent||api.getSelectedNode?.()||scene.bones.find(n=>!n.parent).id,x:placement.x??scene.canvas.width/2,y:placement.y??scene.canvas.height/2,clipId:clip.id,sourceClip:sourceClip.id,repeat:sourceClip.loop,at:0,scale:1,...placement};
+      const targetParentId=placement.parent||api.getSelectedNode?.()||scene.bones.find(n=>!n.parent).id;
+      const targetParent=scene.bones.find(n=>n.id===targetParentId);
+      const options={parent:targetParentId,x:placement.x??targetParent?.x??0,y:placement.y??targetParent?.y??0,clipId:clip.id,sourceClip:sourceClip.id,repeat:sourceClip.loop,at:0,scale:1,...placement};
       const result=instantiateProjectAsset(project,target,id,options);
       const next=result.project.documents[target].scene;
       // The canvas command records one undo transaction, then capture installs it.
-      await api.installSceneChange(next,'实例化预设 · '+project.assets[id].name,result.instanceId);
+      await api.installSceneChange(next,'实例化场景 · '+project.assets[id].name,result.instanceId);
       project=result.project;lastCapture=null;capture();await persist();api.toast('已创建引用实例 · '+project.assets[id].name);return result.instanceId;
     });
   }
   function saveBranch(options={}){
-    if(!ready)return;
-    const ids=api.getSelectedIds();if(!ids.length){api.toast('请先选择一个节点分支',true);return;}
-    const name=api.getScene().bones.find(n=>n.id===ids[0])?.name||'新预设';
-    prompt('将选中分支保存为预设',{name,folder:folderPath(options.folderId)||'预设',description:'保存节点、子节点及其动作和贴图依赖。原分支保留；可从资源库拖入新预设来复用。'},(name,folder)=>perform(async()=>{
-      capture();const scene=extractBranchPreset(api.getScene(),ids,{name});
-      project=addPreset(project,scene,{path:join(folder,name),open:false});await persist();render();api.toast('分支已保存到资源库 · '+name);return true;
-    }));
+    if(!ready||busy||api.canEdit?.()===false)return;
+    const scene=api.getScene();
+    const rawIds=Array.isArray(options.ids)&&options.ids.length?options.ids:api.getSelectedIds();
+    const ids=[...new Set(rawIds)].filter(id=>scene?.bones?.some(n=>n.id===id));
+    if(!ids.length){api.toast('请先选择要保存为场景的节点。',true);return;}
+    if(ids.some(id=>scene.bones.find(n=>n.id===id)?.instanceOwner)){api.toast('引用场景的只读子节点不能直接保存，请打开源场景或选择实例根节点。',true);return;}
+    const roots=selectedBranchRoots(scene,ids);
+    const single=roots.length===1?scene.bones.find(n=>n.id===roots[0]):null;
+    const isRoot=Boolean(single&&!single.parent);
+    const targetFolder=folderPath(options.folderId)||current()?.suggestedFolder||'';
+    const currentAsset=current()?.assetId?project.assets[current().assetId]:null;
+    let defaultName=isRoot?(currentAsset?.name||scene.name||'新场景'):(single?.name||'新场景');
+    if(Object.values(project.assets).some(asset=>asset.path===join(targetFolder,defaultName))){
+      defaultName=defaultName+' 副本';
+    }
+    const deleteReason=single&&!isRoot&&!single.sceneInstance?branchEditError(scene,[single.id],'delete'):'';
+    const canReplace=Boolean(single&&!isRoot&&!single.sceneInstance&&!deleteReason);
+    const description=isRoot?'将完整场景保存为项目资源库中的独立场景，不会覆盖当前文档或已有资源。':'将所选节点及其子节点、动作和贴图保存为可复用场景；拖回画布或节点树可创建引用实例。';
+    const replaceBlock=isRoot?'<p class="help-text">根节点始终保存为独立场景，不会替换当前文档根。</p>':
+      roots.length===1&&!single?.sceneInstance?
+        '<label class="sc-tick"><input id="projectAssetReplace" type="checkbox"'+(canReplace?'':' disabled')+'> 将当前场景中的原节点替换为引用实例</label>'+
+        (deleteReason?'<p class="help-text">暂不可替换原节点：'+escape(deleteReason)+'</p>':''):'';
+    api.stop?.();
+    api.modal('保存为场景',
+      '<p class="help-text">'+escape(description)+'</p>'+
+      '<label class="field"><span>场景名称</span><input class="input" id="projectAssetName" value="'+escape(defaultName)+'" maxlength="80"></label>'+
+      '<label class="field"><span>项目目录</span><input class="input" id="projectAssetFolder" value="'+escape(targetFolder)+'" placeholder="留空表示项目根目录，例如：角色 / 特效 / 场景"></label>'+
+      replaceBlock,
+      '<button id="projectAssetCancel" class="btn ghost">取消</button><button id="projectAssetAccept" class="btn primary">保存场景</button>');
+    const nameInput=document.getElementById('projectAssetName'),folderInput=document.getElementById('projectAssetFolder'),replaceInput=document.getElementById('projectAssetReplace');
+    document.getElementById('projectAssetCancel').onclick=api.closeDialog;
+    const confirm=()=>{
+      const value=cleanName(nameInput.value),directory=folderInput.value.trim(),replace=Boolean(replaceInput?.checked&&canReplace);
+      if(!nameInput.value.trim()){nameInput.focus();return;}
+      const targetPath=join(directory,value);
+      if(Object.values(project.assets).some(asset=>asset.path===targetPath)){
+        api.toast('该项目路径已存在，请使用其他名称或目录：'+targetPath,true);
+        nameInput.focus();nameInput.select();return;
+      }
+      api.closeDialog();
+      void perform(async()=>{
+        capture();
+        const result=extractAndReplaceBranch(project,active(),ids,{name:value,path:targetPath,replace,clipId:api.getAnimation?.()?.id});
+        if(result.replaced){
+          const nextScene=result.project.documents[active()].scene;
+          await api.installSceneChange(nextScene,'保存为场景并替换为引用实例 · '+value,result.instanceId);
+          project=result.project;lastCapture=null;capture();await persist();
+          ui?.focusAsset?.(result.assetId);
+          api.toast('已保存场景并替换为引用实例 · '+project.assets[result.assetId].path);
+        }else{
+          project=result.project;await persist();render();
+          ui?.focusAsset?.(result.assetId);
+          api.toast('已保存到项目资源 · '+project.assets[result.assetId].path);
+        }
+        return result.assetId;
+      });
+    };
+    document.getElementById('projectAssetAccept').onclick=confirm;
+    nameInput.onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();confirm();}};
+    nameInput.select();
   }
   function newFolder(parentId='root'){
     const base=folderPath(parentId);
-    prompt('新建资源目录',{name:'新建文件夹',folder:base,label:'创建'},(name,folder)=>perform(async()=>{capture();project=createFolder(project,[folder,name].filter(Boolean).join('/'));await persist();render();return true;}));
+    prompt('新建文件夹',{name:'新建文件夹',label:'创建',includeFolder:false},(name)=>perform(async()=>{capture();project=createFolder(project,[base,name].filter(Boolean).join('/'));await persist();render();return true;}));
   }
   function rename(item){
     if(item.kind==='folder'){
@@ -233,7 +388,7 @@ export function createProjectController(api){
       prompt('重命名 / 移动目录',{name:source.name,folder:source.path.split('/').slice(0,-1).join('/'),label:'应用'},(name,folder)=>perform(async()=>{capture();project=renameFolder(project,item.id,[folder,name].filter(Boolean).join('/'));await persist();render();return true;}));return;
     }
     const asset=project.assets[item.id];if(!asset)return;
-    prompt('重命名 / 移动预设',{name:asset.name,folder:asset.path.split('/').slice(0,-1).join('/'),label:'应用'},(name,folder)=>perform(async()=>{
+    prompt('重命名 / 移动场景',{name:asset.name,folder:asset.path.split('/').slice(0,-1).join('/'),label:'应用'},(name,folder)=>perform(async()=>{
       capture();project=renameAsset(project,item.id,{name,path:join(folder,name)});if(item.id===current()?.assetId)await install(active());await persist();render();return true;
     }));
   }
@@ -248,7 +403,73 @@ export function createProjectController(api){
   }
   async function openSource(resourceId){capture();const assetId=current()?.scene.sceneLibrary?.[resourceId]?.projectAssetId;if(!assetId||!project.assets[assetId]){api.toast('源预设尚未登记到项目资源，请先保存当前文档。',true);return false;}return openAsset(assetId);}
   async function backup(){return perform(async()=>{capture();const payload=await portable(snapshotWorkspace(project));api.download(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}),cleanName(project.name)+'.atelier-project.json');api.toast('完整项目备份已下载，包含预设、贴图和未保存文档');return true;});}
-  async function importBundle(value){if(!ready)return recover(value);return perform(async()=>{const next=normalizeProjectWorkspace(copy(value)),errors=validateProjectWorkspace(next);if(errors.length)throw Error(errors[0]);capture();await persist();project=next;ensureOpenDocument();await install(active());await persist();api.toast('项目已打开');return true;});}
+  async function importBundle(value){
+    if(!ready){
+      if(api.canRecover?.()===true)return recover(value);
+      if(busy)return false;
+      setBusy(true);const previous=project;
+      try{
+        const next=normalizeProjectWorkspace(copy(value)),errors=validateProjectWorkspace(next);
+        if(errors.length)throw Error(errors[0]);
+        project=next;ensureOpenDocument();await install(active());ready=true;await persist();
+        api.toast('项目已打开 · '+project.name);return true;
+      }catch(error){
+        if(!ready){project=previous;lastCapture=null;}
+        api.toast(error.message||String(error),true);return false;
+      }finally{setBusy(false);render();}
+    }
+    return perform(async()=>{const next=normalizeProjectWorkspace(copy(value)),errors=validateProjectWorkspace(next);if(errors.length)throw Error(errors[0]);capture();await persist();project=next;ensureOpenDocument();await install(active());await persist();api.toast('项目已打开');return true;});
+  }
+  async function listProjects(){return listProjectWorkspaces();}
+  async function switchProject(projectId){
+    if(busy)return false;
+    if(!ready){
+      setBusy(true);
+      try{
+        const loaded=await loadProjectWorkspace(projectId);
+        if(!loaded)throw Error('找不到所选项目。');
+        project=loaded;ensureOpenDocument();await install(active());ready=true;await persist();
+        api.toast('已打开项目 · '+project.name);return true;
+      }catch(error){
+        api.toast(error.message||String(error),true);return false;
+      }finally{setBusy(false);render();}
+    }
+    return perform(async()=>{
+      if(projectId===project?.id)return true;
+      capture();await persist();
+      const loaded=await loadProjectWorkspace(projectId);
+      if(!loaded)throw Error('找不到所选项目。');
+      project=loaded;ensureOpenDocument();await install(active());await persist();
+      api.toast('已切换项目 · '+project.name);return true;
+    });
+  }
+  async function createNewProject({name='未命名项目',rootKind='group',scene}={}){
+    const projectName=String(name||'').trim()||'未命名项目';
+    const initialScene=scene||api.newPreset('主场景',rootKind,{rootName:'主场景',rootOrigin:{x:0,y:0}});
+    if(busy)return false;
+    const makeProject=()=>scene?createDocument(createProject(undefined,{name:projectName}),initialScene):addPreset(createProject(undefined,{name:projectName}),initialScene,{name:'主场景',path:join('', '主场景'),open:true});
+    if(!ready){
+      setBusy(true);
+      try{
+        project=makeProject();
+        ensureOpenDocument();await install(active());ready=true;await persist();
+        api.toast('已创建项目 · '+project.name);return true;
+      }catch(error){
+        api.toast(error.message||String(error),true);return false;
+      }finally{setBusy(false);render();}
+    }
+    return perform(async()=>{
+      capture();await persist();
+      project=makeProject();
+      ensureOpenDocument();await install(active());await persist();
+      api.toast('已创建项目 · '+project.name);return true;
+    });
+  }
+  async function deleteProject(projectId){
+    if(ready&&projectId===project?.id)throw Error('不能删除当前正在打开的项目，请先切换到其他项目。');
+    await deleteProjectWorkspace(projectId);
+    return true;
+  }
   function assetItems(){
     if(!project)return[];
     const textures=[],seen=new Set();
@@ -274,7 +495,7 @@ export function createProjectController(api){
       }finally{setBusy(false);render();}
     },
     normalizeScene:scene=>ready?resolveProjectScene(project,scene,{allowEmbedded:true}):scene,
-    open,openDocument:openExistingDocument,openAsset,add,recover,newPreset:create,save,saveAs,close,reorder,instantiate,saveBranch,newFolder,rename,renameDocument,openSource,backup,importBundle,
+    open,openDocument:openExistingDocument,openAsset,add,recover,newPreset:create,newPresetDialog,save,saveAs,close,reorder,instantiate,saveBranch,createPresetFromNodes:saveBranch,newFolder,rename,renameDocument,openSource,backup,importBundle,listProjects,switchProject,createNewProject,deleteProject,
     status(){const doc=current(),asset=project?.assets[doc?.assetId];return{ready,dirty:!!doc?.dirty,unsaved:!!doc&&!asset,documentId:active(),assetId:doc?.assetId||null,path:asset?.path||'',name:doc?.scene.name||'',projectName:project?.name||''};}
   };
 }

@@ -10,8 +10,9 @@ const order=new Intl.Collator('zh-CN',{numeric:true,sensitivity:'base'});
 const pathOf=value=>String(value||'').replace(/\\/g,'/').replace(/^\/+|\/+$/g,'');
 const parentPath=value=>pathOf(value).split('/').slice(0,-1).join('/');
 const sceneType=scene=>scene?.bones?.find(node=>!node.parent)?.preset?.type || 'generic';
-const typeNames={character:'角色预设',effect:'特效预设',scene:'场景预设',generic:'通用预设',texture:'纹理',reference:'参考图',folder:'文件夹'};
-const typeIcon=type=>({character:'bone',effect:'sparkles',scene:'layers',texture:'image',reference:'image',folder:'folder'}[type]||'file');
+const typeNames={character:'场景',effect:'场景',scene:'场景',generic:'场景',texture:'纹理',reference:'参考图',folder:'文件夹'};
+const rootIcons={node:'layers',group:'folder',sprite:'image',bone:'bone',anchor:'fit',emitter:'sparkles',trail:'brush'};
+const typeIcon=type=>({character:'bone',effect:'sparkles',scene:'layers',texture:'image',reference:'image',folder:'folder'}[type]||'layers');
 const rootFolder=project=>Object.values(project?.folders||{}).find(folder=>!pathOf(folder.path))?.id || 'root';
 const parentId=(project,folder)=>folder.parentId??(folder.id===rootFolder(project)?null:Object.values(project?.folders||{}).find(value=>pathOf(value.path)===parentPath(folder.path))?.id??rootFolder(project));
 const itemKey=item=>`${item.kind}:${item.id}`;
@@ -48,8 +49,8 @@ export function projectFolderRows(project,expanded=new Set()){
 export function projectAssetItems(project,extras=[]){
   const values=new Map();
   for(const asset of Object.values(project?.assets||{})){
-    const scene=asset.scene;
-    const item={...asset,kind:asset.kind||'preset',type:sceneType(scene),nodeCount:scene?.bones?.length||0,animationCount:scene?.animations?.length||0,width:scene?.canvas?.width,height:scene?.canvas?.height,projectAsset:true};
+    const scene=asset.scene,rootKind=scene?.bones?.find(node=>!node.parent)?.kind||'group';
+    const item={...asset,kind:asset.kind||'preset',type:sceneType(scene),rootKind,nodeCount:scene?.bones?.length||0,animationCount:scene?.animations?.length||0,width:scene?.canvas?.width,height:scene?.canvas?.height,projectAsset:true};
     values.set(itemKey(item),item);
   }
   for(const extra of Array.isArray(extras)?extras:[]){
@@ -107,10 +108,9 @@ export function createProjectUI(api={}){
   function menu(items,label,event){if(!items.length)return;contextMenu({items,label,x:event.clientX??event.x??0,y:event.clientY??event.y??0});}
   function newItems(targetFolder=folderId){
     const items=[];
-    if(api.onNew)items.push({label:'新建场景…',disabled:!writable(),action:()=>run(api.onNew,{folderId:targetFolder})});
+    if(api.onNew)items.push({label:'新建场景…',disabled:!writable(),action:()=>run(api.onNew,{folderId:targetFolder,saveInResources:true})});
     if(api.onNewFolder)items.push({label:'新建文件夹…',disabled:!writable(),action:()=>run(api.onNewFolder,targetFolder)});
-    if(api.onImport)items.push({label:'导入预设或资源…',disabled:!writable(),action:()=>run(api.onImport,{folderId:targetFolder})});
-    if(api.onSaveBranch)items.push({label:'将选中分支保存为预设…',disabled:!writable()||!getActiveScene(),action:()=>run(api.onSaveBranch,{folderId:targetFolder})});
+    if(api.onImport)items.push({label:'导入场景或资源…',disabled:!writable(),action:()=>run(api.onImport,{folderId:targetFolder})});
     return items;
   }
   function assetMenu(item,event){
@@ -119,9 +119,9 @@ export function createProjectUI(api={}){
       items.push({label:'打开文件夹',action:()=>showFolder(item.id)},...newItems(item.id));
       if(api.onRename&&item.id!==rootFolder(project))items.push({label:'重命名文件夹…',shortcut:'F2',disabled:!writable(),action:()=>run(api.onRename,{kind:'folder',id:item.id})});
     }else if(item){
-      if(['preset','texture'].includes(item.kind)&&api.onOpen)items.push({label:item.kind==='preset'?'打开预设':'打开贴图',shortcut:'Enter',action:()=>run(api.onOpen,item.id)});
+      if(['preset','texture'].includes(item.kind)&&api.onOpen)items.push({label:item.kind==='preset'?'打开场景':'打开贴图',shortcut:'Enter',action:()=>run(api.onOpen,item.id)});
       if(placeable(item)&&api.onInstantiate){
-        const reason=!activeDocument||!getActiveScene()?'先新建或打开需要接收资源的场景。':item.kind==='preset'&&item.id===activeDocument.assetId?'当前预设不能引用自身。':!writable()?'当前场景暂不可编辑。':'';
+        const reason=!activeDocument||!getActiveScene()?'先新建或打开需要接收资源的场景。':item.kind==='preset'&&item.id===activeDocument.assetId?'当前场景不能引用自身。':!writable()?'当前场景暂不可编辑。':'';
         items.push({label:item.kind==='preset'?'实例化到当前场景':'放入当前场景',disabled:!!reason,reason,action:()=>run(api.onInstantiate,item.id)});
       }
       if(!['preset','texture'].includes(item.kind)&&api.onSelectResource)items.push({label:'查看资源',action:()=>api.onSelectResource(item)});
@@ -131,19 +131,19 @@ export function createProjectUI(api={}){
   }
   function tabMenu(id,event){
     const project=readProject(),document=project?.documents?.[id],items=[];if(!document)return;
-    if(api.onSave)items.push({label:'保存预设',shortcut:'Ctrl S',disabled:!writable(),action:()=>run(api.onSave,id)});
-    if(api.onSaveAs)items.push({label:'预设另存为…',disabled:!writable(),action:()=>run(api.onSaveAs,id,{folderId})});
+    if(api.onSave)items.push({label:'保存场景',shortcut:'Ctrl S',disabled:!writable(),action:()=>run(api.onSave,id)});
+    if(api.onSaveAs)items.push({label:'场景另存为…',disabled:!writable(),action:()=>run(api.onSaveAs,id,{folderId})});
     if(api.onClose){
       if(items.length)items.push({separator:true});
-      items.push({label:'关闭预设',action:()=>run(api.onClose,id)});
-      if(project.openTabIds.length>1)items.push({label:'关闭其他预设',action:()=>run(async()=>{
+      items.push({label:'关闭场景',action:()=>run(api.onClose,id)});
+      if(project.openTabIds.length>1)items.push({label:'关闭其他场景',action:()=>run(async()=>{
         for(const other of [...project.openTabIds])if(other!==id){if(readProject()?.id!==project.id)return false;if(await api.onClose(other)===false)return false;}
         return true;
       })});
     }
     menu(items,document.scene.name||id,event);
   }
-  if(tabsHost){tabsHost.classList.add('project-document-tabs');tabsHost.innerHTML='<div class="pu-tabs-scroll" role="tablist" aria-label="打开的预设"></div><div class="pu-tab-tools"></div>';}
+  if(tabsHost){tabsHost.classList.add('project-document-tabs');tabsHost.innerHTML='<div class="pu-tabs-scroll" role="tablist" aria-label="打开的场景"></div><div class="pu-tab-tools"></div>';}
   if(resourcesHost){
     resourcesHost.classList.add('project-assets');
     resourcesHost.innerHTML=`<div class="pu-toolbar"><div class="pu-file-actions">${api.onImport?actionButton('import','导入','upload'):''}${api.onNew||api.onNewFolder?actionButton('new','新建','plus'):''}</div><label class="pu-search">${icon('search',14)}<input type="search" aria-label="搜索当前目录及子目录" placeholder="搜索资源" autocomplete="off" spellcheck="false"></label><div class="pu-views" aria-label="项目资源视图"><button type="button" data-pu-view="list" title="详细列表" aria-label="详细列表">${listGlyph}</button><button type="button" data-pu-view="grid" title="缩略图" aria-label="缩略图">${icon('layers',14)}</button></div></div><div class="pu-browser"><aside class="pu-folders"><div class="pu-folder-heading">项目目录</div><div class="pu-folder-tree" role="tree" aria-label="项目文件夹"></div></aside><div class="pu-files"><div class="pu-address"><nav class="pu-breadcrumbs" aria-label="资源路径"></nav><select class="pu-filter" aria-label="筛选资源类型"></select></div><div class="pu-file-list" tabindex="0" aria-label="项目资源列表"></div></div></div><div class="pu-footer"><span class="pu-summary" aria-live="polite"></span><span class="pu-selection-name"></span></div>`;
@@ -152,14 +152,15 @@ export function createProjectUI(api={}){
   const tree=resourcesHost?.querySelector('.pu-folder-tree'),fileList=resourcesHost?.querySelector('.pu-file-list'),crumbs=resourcesHost?.querySelector('.pu-breadcrumbs'),search=resourcesHost?.querySelector('input[type=search]'),filter=resourcesHost?.querySelector('.pu-filter');
   function renderTabs(project){
     if(!tablist)return;const tabs=projectTabItems(project);
-    tablist.innerHTML=tabs.map(tab=>`<div class="pu-document-tab ${tab.active?'is-active':''}" role="presentation" data-pu-tab-id="${esc(tab.id)}" draggable="${!!api.onReorder}"><button type="button" class="pu-tab-button" role="tab" data-pu-open-tab="${esc(tab.id)}" aria-selected="${tab.active}" tabindex="${tab.active?0:-1}" title="${esc(tab.path||tab.name)}${tab.dirty?' · 未保存':''}" aria-label="${esc(tab.name)}${tab.dirty?'，未保存':''}"><span class="pu-preset-icon pu-type-${esc(tab.type)}">${icon(typeIcon(tab.type),14)}</span><span class="pu-tab-name">${esc(tab.name)}</span>${tab.dirty?'<span class="pu-dirty-dot" aria-hidden="true"></span>':''}</button>${api.onClose?`<button type="button" class="pu-tab-close" data-pu-close-tab="${esc(tab.id)}" aria-label="关闭 ${esc(tab.name)}" title="关闭预设" tabindex="-1">${icon('x',12)}</button>`:''}</div>`).join('')||'<span class="pu-no-document">未打开预设</span>';
+    tablist.innerHTML=tabs.map(tab=>`<div class="pu-document-tab ${tab.active?'is-active':''}" role="presentation" data-pu-tab-id="${esc(tab.id)}" draggable="${!!api.onReorder}"><button type="button" class="pu-tab-button" role="tab" data-pu-open-tab="${esc(tab.id)}" aria-selected="${tab.active}" tabindex="${tab.active?0:-1}" title="${esc(tab.path||tab.name)}${tab.dirty?' · 未保存':''}" aria-label="${esc(tab.name)}${tab.dirty?'，未保存':''}"><span class="pu-preset-icon pu-type-${esc(tab.type)}">${icon(typeIcon(tab.type),14)}</span><span class="pu-tab-name">${esc(tab.name)}</span>${tab.dirty?'<span class="pu-dirty-dot" aria-hidden="true"></span>':''}</button>${api.onClose?`<button type="button" class="pu-tab-close" data-pu-close-tab="${esc(tab.id)}" aria-label="关闭 ${esc(tab.name)}" title="关闭场景" tabindex="-1">${icon('x',12)}</button>`:''}</div>`).join('')||'<span class="pu-no-document">未打开场景</span>';
     tabtools.innerHTML=api.onNew?actionButton('new-tab','新建场景','plus',writable()?'':'disabled'):'';
     tabsHost.setAttribute('aria-busy',String(busy));
     if(project?.activeDocumentId!==lastActive){lastActive=project?.activeDocumentId||'';selectElement(tablist,'data-pu-open-tab',lastActive)?.scrollIntoView({block:'nearest',inline:'nearest'});}
   }
   function thumb(item){
     const source=item.thumbnail||item.src;
-    return `<span class="pu-resource-icon pu-type-${esc(item.type)}">${typeof source==='string'&&source?`<img src="${esc(source)}" alt="" loading="lazy" draggable="false">`:icon(typeIcon(item.type),view==='grid'?30:17)}</span>`;
+    const glyph=item.kind==='preset'?(rootIcons[item.rootKind]||typeIcon(item.type)):typeIcon(item.type);
+    return `<span class="pu-resource-icon pu-type-${esc(item.type)}">${typeof source==='string'&&source?`<img src="${esc(source)}" alt="" loading="lazy" draggable="false">`:icon(glyph,view==='grid'?26:16)}</span>`;
   }
   function contents(item){
     if(item.kind==='folder')return '';
@@ -173,14 +174,14 @@ export function createProjectUI(api={}){
     crumbs.innerHTML=projectFolderTrail(project,folderId).map((folder,index,trail)=>`${index?'<span aria-hidden="true">/</span>':''}<button type="button" data-pu-breadcrumb="${esc(folder.id)}" ${index===trail.length-1?'aria-current="location"':''} title="${esc(folder.path||project.name)}">${esc(index===0?project.name||folder.name:folder.name)}</button>`).join('');
     const all=projectAssetItems(project,extras),kinds=[...new Set(all.map(item=>item.kind))];
     if(kind!=='all'&&!kinds.includes(kind))kind='all';
-    filter.innerHTML='<option value="all">全部类型</option>'+kinds.map(value=>`<option value="${esc(value)}" ${kind===value?'selected':''}>${esc(({preset:'预设',texture:'纹理',reference:'参考图',scene:'预设引用'})[value]||value)}</option>`).join('');
+    filter.innerHTML='<option value="all">全部类型</option>'+kinds.map(value=>`<option value="${esc(value)}" ${kind===value?'selected':''}>${esc(({preset:'场景',texture:'纹理',reference:'参考图',scene:'场景引用'})[value]||value)}</option>`).join('');
     visible=projectFolderItems(project,folderId,{query,kind,extras,sort,direction});
     if(!visible.some(item=>item.key===selection))selection='';
     fileList.dataset.view=view;fileList.setAttribute('role',view==='list'?'grid':'listbox');fileList.setAttribute('aria-multiselectable','false');
     const head=view==='list'?`<div class="pu-columns" role="row">${[['name','名称'],['type','类型']].map(([key,label])=>`<div role="columnheader" aria-sort="${sort===key?direction:'none'}"><button type="button" data-pu-sort="${key}" aria-label="按${label}${sort===key&&direction==='ascending'?'降序':'升序'}排列">${label}<span aria-hidden="true">${sort===key?(direction==='ascending'?'↑':'↓'):''}</span></button></div>`).join('')}<div role="columnheader" class="pu-content-heading">内容</div></div>`:'';
-    const empty=project?'当前目录没有匹配资源':'打开或新建工程，开始管理预设';
+    const empty=project?'当前目录没有匹配资源':'打开或新建项目，开始管理场景';
     const rows=visible.map(item=>`<div class="pu-file-row ${selection===item.key?'is-selected':''}" role="${view==='list'?'row':'option'}" data-pu-item="${esc(item.key)}" tabindex="-1" aria-selected="${selection===item.key}" draggable="${!!placeable(item)&&!!api.onInstantiate&&writable()}" title="${esc(item.path||item.name)}"><span class="pu-file-name" ${view==='list'?'role="gridcell"':''}>${thumb(item)}<span><strong>${esc(item.name||item.id)}</strong>${query?`<small>${esc(item.path||'')}</small>`:''}</span></span><span class="pu-file-type" ${view==='list'?'role="gridcell"':''}>${esc(typeNames[item.type]||item.type||item.kind)}</span><span class="pu-file-content" ${view==='list'?'role="gridcell"':''}>${esc(contents(item))}</span></div>`).join('');
-    fileList.innerHTML=head+(rows||`<div class="pu-empty" ${view==='list'?'role="row"':''}><div ${view==='list'?'role="gridcell" aria-colspan="3"':''}>${icon(query?'search':'folder',24)}<strong>${empty}</strong><span>${query?'搜索当前目录与子目录，可按名称或路径查找。':project?'新建场景、文件夹，或导入已有文件。':'预设与目录会随项目一起保存。'}</span></div></div>`);
+    fileList.innerHTML=head+(rows||`<div class="pu-empty" ${view==='list'?'role="row"':''}><div ${view==='list'?'role="gridcell" aria-colspan="3"':''}>${icon(query?'search':'folder',24)}<strong>${empty}</strong><span>${query?'搜索当前目录与子目录，可按名称或路径查找。':project?'新建场景、文件夹，或导入已有文件。':'场景与目录会随项目一起保存。'}</span></div></div>`);
     for(const button of resourcesHost.querySelectorAll('[data-pu-view]'))button.setAttribute('aria-pressed',String(button.dataset.puView===view));
     for(const button of resourcesHost.querySelectorAll('.pu-file-actions button'))button.disabled=!writable();
     resourcesHost.setAttribute('aria-busy',String(busy));

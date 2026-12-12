@@ -87,8 +87,14 @@ export function createSceneDesk(api){
     if(b.instanceOwner)return `<section class="panel-section sc-inherited-note"><span>${icon('link',15)}共享源节点</span><p>这个节点来自「${esc(r.name)}」。进入源预设修改，所有引用实例会一起更新。</p><button id="sc-select-owner" class="btn secondary small full">选择实例根节点</button><button id="sc-open-source" class="btn ghost small full">编辑源预设</button></section>`;
     const binding=b.sceneInstance.bindings?.[animation().id],sourceClip=r.scene.animations.find(c=>c.id===binding?.sourceClip);
     const appearance=b.preset?.appearance||b.sceneInstance.appearance||r.scene.appearance||'normal',appearanceName=b.preset?.appearances?.[appearance]?.name||r.scene.appearances?.[appearance]?.name||appearance;
-    return `<section class="panel-section sc-instance-panel"><div class="sc-panel-heading">${icon('link',16)}<h3>预设实例</h3><span class="badge">版本 ${r.revision}</span></div><p class="sc-source-name">${esc(r.name)}</p><p class="help-text">外观 ${esc(appearanceName)}</p><p class="help-text">${binding?'来源动作 '+esc(sourceClip?.name||binding.sourceClip)+' · '+binding.at+' s 开始':'当前动作未启用这个实例'}</p>
-      <div class="sc-instance-buttons">${btn('binding','设置外观与动作','play')+btn('open-source','编辑源预设','settings')+(api.openProjectSource?'':btn('replace-source','从文件更新源预设','upload'))+btn('duplicate','复制实例','copy')+btn('local','转为本地','layers')+btn('delete','删除实例','trash')}</div><p class="help-text">${instances(b.sceneInstance.resourceId).length} 个实例共享源预设。${api.openProjectSource?'源预设在标签页中保存后，引用自动更新。':''}转为本地后可单独编辑子节点。</p></section>`;
+    const projectAsset=r.projectAssetId?api.getProjectAsset?.(r.projectAssetId):null;
+    const overrides=[];
+    if(b.setupTransform&&Object.keys(b.setupTransform).length)overrides.push('初始变换覆盖');
+    if(b.sceneInstance.appearance)overrides.push('外观覆盖 · '+appearanceName);
+    if(project().animations?.some(a=>a.tracks?.[b.id]?.length))overrides.push('根动画覆盖');
+    const overrideChips=overrides.length?overrides.map(label=>`<span class="sc-override-chip">${esc(label)}</span>`).join(''):'<span class="sc-override-chip is-default">跟随源预设默认</span>';
+    return `<section class="panel-section sc-instance-panel"><div class="sc-panel-heading">${icon('link',16)}<h3>预设实例</h3><span class="badge">版本 ${r.revision}</span></div><p class="sc-source-name">${esc(r.name)}</p>${projectAsset?.path?`<p class="sc-source-path">${esc(projectAsset.path)}</p>`:''}<div class="sc-override-list">${overrideChips}</div><p class="help-text">外观 ${esc(appearanceName)}</p><p class="help-text">${binding?'来源动作 '+esc(sourceClip?.name||binding.sourceClip)+' · '+binding.at+' s 开始':'当前动作未启用这个实例'}</p>
+      <div class="sc-instance-buttons">${btn('binding','设置外观与动作','play')+btn('open-source','编辑源预设','settings')+(api.openProjectSource?'':btn('replace-source','从文件更新源预设','upload'))+btn('duplicate','复制实例','copy')+btn('local','转为本地','layers')+btn('delete','删除实例','trash')}</div><p class="help-text">${instances(b.sceneInstance.resourceId).length} 个实例共享源预设。${api.openProjectSource?'源预设在标签页中保存后，引用自动更新并保留实例覆盖。':''}转为本地后可单独编辑子节点。</p></section>`;
   }
   function bindPanel(host,b){
     const root=owner(b);if(!root)return;

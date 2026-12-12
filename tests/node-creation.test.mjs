@@ -94,7 +94,7 @@ test('new-preset and save-branch commands delegate to the project host without e
   const h=creator(t,p,{hooks:{onNewPreset:value=>created.push(value),onSaveBranch:id=>saved.push(id),contextMenu:menu=>menus.push(menu)}});
   h.desk.hub();assert.deepEqual(created,[{type:'generic',rootKind:'node'}]);assert.equal(h.title,'');
   h.desk.nodeDialog();h.desk.context('root',{x:10,y:10});
-  const save=menus[0].items.find(item=>item.label==='保存分支为预设…');assert.ok(save);await save.action();
+  const save=menus[0].items.find(item=>item.label==='保存为场景…');assert.ok(save);await save.action();
   assert.deepEqual(saved,['root']);assert.deepEqual(h.project,before);assert.deepEqual(h.commits,[]);
 });
 
@@ -154,7 +154,7 @@ test('a mixed preset keeps its declared root purpose while bones, particles and 
 
 test('preset root settings change the export purpose without changing the content or active tool',async t=>{
   const p=scene(),h=creator(t,p,{stage:'assets'}),layers=structuredClone(p.layers),animations=structuredClone(p.animations);
-  h.desk.details();assert.equal(h.title,'预设根设置');assert.equal(h.controls.get('an-purpose').value,'scene');
+  h.desk.details();assert.equal(h.title,'节点设置');assert.equal(h.controls.get('an-purpose').value,'scene');
   h.controls.get('an-purpose').value='effect';await h.controls.get('an-ok').click();
   assert.equal(typeOf(h.project),'effect');assert.equal(h.project.bones[0].kind,'node');assert.equal(h.project.bones[0].name,'Node');
   assert.deepEqual(h.project.layers,layers);assert.deepEqual(h.project.animations,animations);assert.equal(h.state.stage,'assets');

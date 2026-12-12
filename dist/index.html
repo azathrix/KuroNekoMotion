@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#16181b">
   <meta name="description" content="Atelier Motion — 用场景与节点制作角色、特效和环境，支持共享实例、骨骼蒙皮、粒子刀光与 Godot 播放。">
-  <title>Atelier Motion · 通用预设编辑器</title>
+  <title>Atelier Motion · 2D 场景编辑器</title>
   <link rel="icon" href="./assets/app-icon.svg" type="image/svg+xml">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="stylesheet" href="./styles.css">
@@ -37,6 +37,7 @@
   <link rel="stylesheet" href="./project-ui.css">
   <link rel="stylesheet" href="./property-desk.css">
   <link rel="stylesheet" href="./editor-workbench.css">
+  <link rel="stylesheet" href="./specialist-desks.css">
   <link rel="stylesheet" href="./numeric-scrub.css">
   <link rel="stylesheet" href="./engine-ux.css">
 </head>
@@ -48,14 +49,14 @@
         <span class="brand-name">Atelier <span>Motion</span></span>
       </div>
       <nav id="appMenuBar" class="dcc-menubar" role="menubar" aria-label="应用菜单"></nav>
-      <div class="project-heading"><button id="fileName" class="project-name-button" title="重命名当前工程" aria-label="重命名当前工程">未命名预设</button><span id="saveState" class="save-state">尚未保存</span></div>
+      <div class="project-heading"><button id="fileName" class="project-name-button" title="重命名当前场景" aria-label="重命名当前场景">未命名场景</button><span id="saveState" class="save-state">尚未保存</span></div>
       <div class="header-history"><button id="undoBtn" class="icon-btn" aria-label="撤销" title="撤销 · Ctrl Z" data-icon="undo"></button><button id="redoBtn" class="icon-btn" aria-label="重做" title="重做 · Ctrl Shift Z" data-icon="redo"></button></div>
       <button id="commandPaletteBtn" class="dcc-command-button" aria-label="搜索命令" title="搜索命令 · Ctrl Shift P"><span data-icon="search"></span><span class="dcc-command-label">搜索命令</span><kbd>Ctrl ⇧ P</kbd></button>
       <div class="header-actions">
         <button class="btn ghost shelf-button dcc-command-source" id="shelfBtn" aria-label="工程管理" title="工程管理"><span data-icon="folder"></span><span class="wide-label">工程管理</span></button>
         <button id="createPipelineBtn" class="btn primary create-pipeline-button dcc-command-source"><span data-icon="sparkles"></span><span>新建场景</span></button>
         <button id="importBtn" class="btn ghost header-import dcc-command-source"><span data-icon="upload"></span><span>导入</span></button>
-        <button id="saveBtn" class="btn secondary" title="保存当前预设到项目资源 · Ctrl S"><span data-icon="save"></span><span>保存</span></button>
+        <button id="saveBtn" class="btn secondary" title="保存当前场景 · Ctrl S"><span data-icon="save"></span><span>保存</span></button>
         <button id="exportBtn" class="btn primary export-button"><span data-icon="download"></span><span>导出</span></button>
         <button id="settingsBtn" class="icon-btn dcc-command-source" aria-label="AI 服务设置" title="AI 服务设置" data-icon="settings"></button>
         <button id="helpBtn" class="icon-btn help-button dcc-command-source" aria-label="使用指南和快捷键" title="使用指南" data-icon="help"></button>
@@ -71,7 +72,7 @@
         <button id="animationWorkspaceBtn" class="btn ghost small" title="打开动画时间轴"><span data-icon="curve"></span><span class="shortcut-text">动画</span></button>
         <button id="propertyWorkspaceBtn" class="btn ghost small" title="给节点参数制作属性动画"><span data-icon="key"></span>属性动画</button>
       </div>
-      <span id="presetTypeBadge" class="preset-type-badge">通用预设</span><button id="sceneSettingsBtn" class="btn ghost small" title="画布尺寸、根节点用途与工程信息"><span data-icon="settings"></span>预设设置</button><button id="insertEffectBtn" class="btn ghost small" title="添加粒子、刀光或插入特效工程"><span data-icon="sparkles"></span>添加特效</button><div class="mc-links" id="mcLaunch" hidden>
+      <span id="presetTypeBadge" class="preset-type-badge" hidden>场景</span><button id="sceneSettingsBtn" class="btn ghost small" title="场景信息" hidden><span data-icon="settings"></span>场景设置</button><button id="insertEffectBtn" class="btn ghost small" title="添加粒子、刀光或插入特效场景"><span data-icon="sparkles"></span>添加特效</button><div class="mc-links" id="mcLaunch" hidden>
         <button class="btn small accent" id="topCut" title="从当前图层提取独立部件"><span data-icon="scissors"></span>精细拆层</button>
         <button class="btn small" id="topRepair" title="从透明边缘延展纹理">关节补绘</button>
         <button class="btn small" id="topRig" title="检查父级、方向和旋转中心">快速绑定</button>
@@ -83,16 +84,16 @@
 
     <main class="editor-grid">
       <aside id="leftPanel" class="side-panel left-panel" aria-label="场景层级">
-        <div class="panel-heading scene-tree-toolbar"><h1>节点树</h1><button id="addPartBtn" class="btn secondary small" aria-label="添加节点" title="在当前选中节点下创建子节点"><span data-icon="plus"></span>添加节点</button><button id="instanceSceneBtn" class="icon-btn" aria-label="实例化预设" title="把源预设放入当前节点树" data-icon="link"></button><button id="drawOrderBtn" class="icon-btn" aria-label="绘制顺序" title="查看图片的前后遮挡顺序" data-icon="layers"></button></div>
+        <div class="panel-heading scene-tree-toolbar"><h1>节点树</h1><button id="addPartBtn" class="btn secondary small" aria-label="添加节点" title="在当前选中节点下创建子节点"><span data-icon="plus"></span>添加节点</button><button id="instanceSceneBtn" class="icon-btn" aria-label="实例化场景" title="把已有场景放入当前节点树" data-icon="link"></button><button id="drawOrderBtn" class="icon-btn" aria-label="绘制顺序" title="查看图片的前后遮挡顺序" data-icon="layers"></button></div>
         <label class="search-box"><span data-icon="search"></span><input id="layerSearch" type="search" placeholder="搜索场景节点…" autocomplete="off" aria-label="搜索场景节点"></label>
-        <div id="treeList" class="tree-list" role="tree" aria-label="资产层级"><div class="empty-state compact-empty">正在准备资产结构…</div></div>
+        <div id="treeList" class="tree-list" role="tree" aria-label="场景节点树"><div class="empty-state compact-empty">正在准备场景结构…</div></div>
       </aside>
 
       <section class="viewport-section" aria-label="动画画布">
-        <div id="documentTabs" class="project-document-tabs" aria-label="打开的预设"></div>
+        <div id="documentTabs" class="project-document-tabs" aria-label="打开的场景"></div>
         <div id="sceneContext" class="sc-context" hidden></div>
         <div class="viewport-header">
-          <div class="viewport-heading"><button id="mobileLeftBtn" class="icon-btn mobile-panel-button" aria-label="打开预设树" title="场景树" data-icon="layers"></button><span id="stageLabel">预设编辑</span><span class="viewport-dimension">2D</span></div>
+          <div class="viewport-heading"><button id="mobileLeftBtn" class="icon-btn mobile-panel-button" aria-label="打开节点树" title="节点树" data-icon="layers"></button><span id="stageLabel">场景编辑</span><span class="viewport-dimension">2D</span></div>
           <div id="toolBar" class="tool-bar" role="toolbar" aria-label="画布工具">
             <button data-tool="select" class="icon-btn" aria-label="选择工具" aria-pressed="false" title="选择 · Q" data-icon="cursor"></button>
             <button data-tool="move" class="icon-btn active" aria-label="移动工具" aria-pressed="true" title="移动 · W" data-icon="move"></button>
@@ -116,18 +117,21 @@
       </section>
 
       <aside id="rightPanel" class="side-panel right-panel" aria-label="检查器">
-        <div class="panel-tabs right-tabs" role="tablist" aria-label="检查器内容"><button data-right="properties" role="tab" class="active" aria-selected="true"><span data-icon="settings"></span>属性</button><button data-right="ai" role="tab" aria-selected="false"><span data-icon="sparkles"></span>AI 助手<span class="ai-tab-dot"></span></button></div>
-        <div id="rightContent" class="right-content"><div class="empty-state"><span data-icon="sparkles"></span><h2>让动作，更接近你的想法</h2><p>描述想要的动作，或选中节点开始调整。</p></div></div>
+        <div class="panel-tabs right-tabs" role="tablist" aria-label="检查器内容" hidden><button data-right="properties" role="tab" class="active" aria-selected="true"><span data-icon="settings"></span>属性</button><button data-right="ai" role="tab" aria-selected="false"><span data-icon="sparkles"></span>AI 助手<span class="ai-tab-dot"></span></button></div>
+        <div id="rightContent" class="right-content"><div class="empty-state"><h2>选择需要编辑的对象</h2><p>在节点树或画布中选择节点。</p></div></div>
       </aside>
     </main>
 
     <section id="editorToolsPanel" class="editor-tool-panel" aria-label="编辑工具"><div id="editorToolsBody"></div></section>
     <section id="propertyAnimationPanel" class="property-animation-panel" aria-label="属性动画"><div id="propertyAnimationBody"></div></section>
+    <section id="skeletonPanel" class="skeleton-panel" aria-label="骨骼"><div id="skeletonBody"></div></section>
+    <section id="skinPanel" class="skin-panel" aria-label="蒙皮"><div id="skinBody"></div></section>
+    <section id="aiPanel" class="ai-panel" aria-label="AI 助手"><div id="aiPanelBody" class="ai-panel-body"></div></section>
 
     <section id="projectPanel" class="project-panel" aria-label="项目资源库">
       <div id="projectAssets" class="project-assets-host"></div>
-      <details class="project-dependencies"><summary>当前预设贴图与引用</summary><div id="resourcePanel" class="resource-panel"></div></details>
-      <details class="ws-reference-drawer">
+      <details class="project-dependencies" id="projectDependenciesDrawer" hidden><summary>当前场景贴图与引用</summary><div id="resourcePanel" class="resource-panel"></div></details>
+      <details class="ws-reference-drawer" id="referenceDrawer" hidden>
         <summary>原图与参考</summary>
         <section class="asset-section" aria-label="原图与参考"><div class="section-heading"><h2>查看原图与参考</h2><button id="uploadAssetBtn" class="icon-btn" aria-label="导入图片素材" title="导入图片" data-icon="upload"></button></div><div id="assetList" class="asset-list"></div></section>
       </details>
@@ -142,10 +146,10 @@
       <div id="phaseRail" class="phase-rail" aria-label="动作阶段" hidden></div><div id="timelineTracks" class="timeline-tracks" aria-label="关键帧轨道"></div>
     </section>
 
-    <footer class="status-bar"><span id="statusLeft">就绪</span><span id="statusMiddle">2D 预设与节点</span><span id="statusRight">选择工具</span></footer>
+    <footer class="status-bar"><span id="statusLeft">就绪</span><span id="statusMiddle">2D 场景与节点</span><span id="statusRight">选择工具</span></footer>
   </div>
   <section id="persistenceNotice" class="persistence-notice" role="alert" hidden></section>
-  <div id="documentBusy" class="document-busy" hidden role="status" aria-live="polite"><div>正在保存并打开预设…</div></div>
+  <div id="documentBusy" class="document-busy" hidden role="status" aria-live="polite"><div>正在保存并打开场景…</div></div>
   <div id="toastRegion" class="toast-region" aria-live="polite" aria-atomic="false"></div>
   <div id="dialogRoot"></div>
   <input id="fileInput" type="file" accept="image/*" multiple hidden>

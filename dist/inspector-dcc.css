@@ -54,7 +54,7 @@
 .dcc-inspector .selection-icon .icon{width:18px;height:18px}
 .dcc-inspector :is(.node-type-caption,.selected-heading .tiny){font-size:11px;line-height:15px;margin-top:1px;color:var(--dcc-label);overflow-wrap:anywhere}
 .dcc-inspector .node-actions{gap:4px}
-.dcc-inspector .node-actions .btn{font-size:var(--dcc-font,13px);white-space:normal}
+.dcc-inspector .node-actions .btn{font-size:12px;white-space:nowrap;padding-inline:6px}
 .dcc-inspector .an-node-settings{margin-top:2px}
 .dcc-inspector .inspector-back{min-height:27px;padding:4px 9px;border-radius:0;font-size:var(--dcc-font,13px);color:var(--dcc-label)}
 .dcc-inspector .node-image-list{gap:3px}

@@ -5,7 +5,7 @@
 
 import { remapSkin } from './skin-weights.js';
 import {evaluateEffects,drawEffect,validateEffects,emitterDefaults,trailDefaults} from './fx.js';
-import {assertEditableNode,assertEditableLayer,assertCanRetime,assertCanChangeLoop,isSceneInstance,validateSceneStructure,isSpatialNode} from './scene-guards.js';
+import {assertEditableNode,assertEditableLayer,assertCanRetime,assertCanChangeLoop,isSceneInstance,validateSceneStructure,isSpatialNode,VALID_NODE_KINDS} from './scene-guards.js';
 import {validateSceneCache} from './scene-cache.js';
 import {EASING_TYPES,validCurve,evaluateEasing} from './easing.js';
 import {validatePropertyAnimations} from './property-animation.js';
@@ -519,8 +519,8 @@ export function applyEdit(project, edit) {
         assertEditableNode(out,bone);
         if (bone.locked && !e.force && (e.values || e.patch || e.changes)?.locked !== false) throw new Error(`Bone is locked: ${boneId}`);
         const patch = e.values || e.patch || e.changes || {};
-        if(!bone.parent && ((Object.hasOwn(patch,'parent') && patch.parent!==null) || (Object.hasOwn(patch,'kind') && !['node','group'].includes(patch.kind))))
-          throw new Error('预设根节点必须保留为无父级的 Node 或 Node2D。');
+        if(!bone.parent && ((Object.hasOwn(patch,'parent') && patch.parent!==null) || (Object.hasOwn(patch,'kind') && !VALID_NODE_KINDS.includes(patch.kind))))
+          throw new Error('预设根节点必须保持无父级且为有效节点类型。');
         if(patch.kind!==undefined&&patch.kind!==bone.kind&&(patch.kind==='node'||bone.kind==='node'))
           throw new Error('Node 与 Node2D 的空间语义不同，请新建所需类型并调整父子层级。');
         if(!isSpatialNode(bone)&&['x','y','tipX','tipY','rotation','sx','sy','opacity','setupTransform'].some(key=>Object.hasOwn(patch,key)))
@@ -681,13 +681,13 @@ export function validateProject(project) {
   if (!Array.isArray(project.bones) || !project.bones.length) return [...errors, '预设需要一个根节点。'];
   const roots=project.bones.filter(node=>node&&!node.parent);
   if(roots.length!==1) errors.push('预设必须有且仅有一个根节点。');
-  else if(!['node','group'].includes(roots[0].kind)||!['character','effect','scene','generic'].includes(roots[0].preset?.type))
-    errors.push('预设根必须是 Node 或 Node2D，并由 preset.type 声明用途。');
+  else if(!VALID_NODE_KINDS.includes(roots[0].kind)||!['character','effect','scene','generic'].includes(roots[0].preset?.type))
+    errors.push('预设根必须是有效的节点类型，并由 preset.type 声明用途。');
   const ids = new Set();
   for (const bone of project.bones) {
     if (!bone || typeof bone !== 'object') { errors.push('Invalid bone record.'); continue; }
-    if (!['node','bone','sprite','group','anchor','emitter','trail'].includes(bone.kind)) errors.push(`Invalid node kind: ${bone.id}`);
-    if(bone.preset!==undefined&&(!['node','group'].includes(bone.kind)||!['character','effect','scene','generic'].includes(bone.preset?.type))) errors.push(`Invalid preset declaration: ${bone.id}`);
+    if (!VALID_NODE_KINDS.includes(bone.kind)) errors.push(`Invalid node kind: ${bone.id}`);
+    if(bone.preset!==undefined&&(!VALID_NODE_KINDS.includes(bone.kind)||!['character','effect','scene','generic'].includes(bone.preset?.type))) errors.push(`Invalid preset declaration: ${bone.id}`);
     if(bone.kind==='node'&&['x','y','tipX','tipY','rotation','sx','sy','opacity','setupTransform','editorPlacement','emitter','trail','skin','mesh'].some(key=>Object.hasOwn(bone,key)))
       errors.push(`Node ${bone.id} cannot contain spatial, mesh or effect fields.`);
     if(bone.setupTransform!==undefined){
@@ -772,7 +772,7 @@ export function validateProject(project) {
       if (layer.appearanceLinked !== undefined && typeof layer.appearanceLinked !== 'boolean') errors.push(`Invalid appearance linkage: ${layer.id}.`);
       const appearanceOwner=layer.appearanceRoot?project.bones.find(node=>node?.id===layer.appearanceRoot):null;
       if(layer.appearanceRoot!==undefined){
-        if(typeof layer.appearanceRoot!=='string'||!appearanceOwner?.preset||!['node','group'].includes(appearanceOwner.kind)||appearanceOwner.parent&&!appearanceOwner.preset.appearances)errors.push(`Invalid appearance root: ${layer.id}.`);
+        if(typeof layer.appearanceRoot!=='string'||!appearanceOwner?.preset||!VALID_NODE_KINDS.includes(appearanceOwner.kind)||appearanceOwner.parent&&!appearanceOwner.preset.appearances)errors.push(`Invalid appearance root: ${layer.id}.`);
         const seen=new Set();let cursor=project.bones.find(node=>node?.id===layer.bone);
         while(cursor&&!seen.has(cursor.id)){seen.add(cursor.id);cursor=project.bones.find(node=>node?.id===cursor.parent);}
         if(!seen.has(layer.appearanceRoot))errors.push(`Appearance root must contain its image: ${layer.id}.`);
@@ -804,8 +804,8 @@ export function validateProject(project) {
 export function exportRuntime(project) {
   if(project?.version!==2||project.renderMode!=='layers')throw new Error('只支持统一预设的 version 2 / layers 运行包，旧单图工程不能导出。');
   const roots=Array.isArray(project.bones)?project.bones.filter(node=>!node?.parent):[];
-  if(roots.length!==1||!['node','group'].includes(roots[0].kind)||!['character','effect','scene','generic'].includes(roots[0].preset?.type))
-    throw new Error('导出需要唯一的 Node 或 Node2D 根节点与有效的 root.preset.type 用途声明。');
+  if(roots.length!==1||!VALID_NODE_KINDS.includes(roots[0].kind)||!['character','effect','scene','generic'].includes(roots[0].preset?.type))
+    throw new Error('导出需要唯一的有效根节点与有效的 root.preset.type 用途声明。');
   const errors = validateProject(project);
   if (errors.length) throw new Error(errors.join('\n'));
   const out = clone(project);

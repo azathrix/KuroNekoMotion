@@ -1,5 +1,5 @@
 import {validateProject} from './engine.js';
-import {fresh, typeOf, subtree, selectedBranchRoots} from './asset-model.js';
+import {fresh, typeOf, subtree, selectedBranchRoots, isSpatialNode, deleteBranches, branchEditError} from './asset-model.js';
 import {instantiateScene, refreshSceneInstances} from './scene-model.js';
 import {sceneEditSignature} from './scene-session.js';
 
@@ -231,7 +231,7 @@ function directAssetDependencies(scene) {
     return entry.projectAssetId;
   }))];
 }
-function checkAssetGraph(project) {
+function checkAssetGraph(project, {includeDocuments = false} = {}) {
   const visited = new Set(), visiting = [];
   function visit(id) {
     check(own(project.assets, id), '引用的项目资源已不存在：' + id);
@@ -239,7 +239,17 @@ function checkAssetGraph(project) {
     if (visited.has(id)) return;
     check(visiting.length < 9, '预设嵌套超过 8 层，请减少引用层级。');
     visiting.push(id);
-    for (const dependency of directAssetDependencies(project.assets[id].scene)) visit(dependency);
+    const deps = new Set(directAssetDependencies(project.assets[id].scene));
+    if (includeDocuments) {
+      const openDoc = getDocumentForAsset(project, id);
+      if (openDoc?.scene) {
+        for (const node of localRefs(openDoc.scene)) {
+          const depId = openDoc.scene.sceneLibrary?.[node.sceneInstance.resourceId]?.projectAssetId;
+          if (depId && own(project.assets, depId)) deps.add(depId);
+        }
+      }
+    }
+    for (const dependency of deps) visit(dependency);
     visiting.pop(); visited.add(id);
   }
   for (const id of Object.keys(project.assets)) visit(id);
@@ -446,21 +456,32 @@ export function instantiateProjectAsset(project, targetDocumentId, sourceAssetId
   if (!resourceId) { resourceId = fresh(Object.keys(scene.sceneLibrary), 'resource'); scene.sceneLibrary[resourceId] = {projectAssetId:sourceAssetId, name:source.name, revision:source.revision, scene:definition(source.scene)}; }
   const resolved = resolveProjectScene(project, scene, {allowEmbedded:true});
   const instanceId = instantiateScene(resolved, resourceId, options);
-  // A source may already depend on the target through another preset.
-  if (document.assetId) { const probe = shallowProject(project); probe.assets[document.assetId] = {...probe.assets[document.assetId], scene:resolved}; checkAssetGraph(probe); }
+  // A source may already depend on the target through another saved or open preset.
+  if (document.assetId) {
+    const probe = shallowProject(project);
+    probe.assets[document.assetId] = {...probe.assets[document.assetId], scene:resolved};
+    probe.documents[targetDocumentId] = {...document, scene:resolved};
+    checkAssetGraph(probe, {includeDocuments:true});
+  }
   return {project:updateDocument(project, targetDocumentId, {scene:resolved}), instanceId, resourceId};
 }
 
 /** Save only: the caller decides whether to replace the original branch.
- * Nonvisual ancestor nodes retain animated world transforms exactly. External
+ * Nonvisual ancestor nodes retain animated world transforms by default. When
+ * detachRoot is enabled for a single non-instance branch, that branch becomes
+ * the new preset root directly (optionally centered on canvas). External
  * weighted bones and partial constraints are rejected instead of being lost.
  */
-export function extractBranchPreset(scene, nodeIds, {name, id = uid('preset')} = {}) {
-  sceneChecked(scene); check(Array.isArray(nodeIds) && nodeIds.length, '请先选择要保存为预设的节点分支。');
+export function extractBranchPreset(scene, nodeIds, {name, id = uid('preset'), detachRoot = false, centerPivot = false, resetRootSetup = false} = {}) {
+  sceneChecked(scene); check(Array.isArray(nodeIds) && nodeIds.length, '请先选择要保存为预设的节点。');
   const byId = new Map(scene.bones.map(node => [node.id, node]));
   for (const nodeId of nodeIds) check(byId.has(nodeId) && !byId.get(nodeId).instanceOwner, '请选本地节点或完整的预设实例根；引用内部节点请打开源预设后保存。');
   const roots = selectedBranchRoots(scene, nodeIds), selected = new Set(roots.flatMap(root => [...subtree(scene, root)])), retained = new Set(selected);
-  for (const rootId of roots) { let node = byId.get(rootId); while (node?.parent) { retained.add(node.parent); node = byId.get(node.parent); } }
+  const singleBranch = roots.length === 1 ? byId.get(roots[0]) : null;
+  const promote = Boolean(detachRoot && singleBranch && singleBranch.parent && !singleBranch.sceneInstance);
+  if (!promote) {
+    for (const rootId of roots) { let node = byId.get(rootId); while (node?.parent) { retained.add(node.parent); node = byId.get(node.parent); } }
+  }
   const result = cleanScene(scene); result.id = id; result.name = named(name, roots.length === 1 ? byId.get(roots[0]).name : '选中分支');
   result.bones = result.bones.filter(node => retained.has(node.id)).map(node => {
     if (!selected.has(node.id)) {
@@ -470,10 +491,22 @@ export function extractBranchPreset(scene, nodeIds, {name, id = uid('preset')} =
     }
     return node;
   });
-  const root = result.bones.find(node => !node.parent); root.name = result.name;
-  if (!selected.has(root.id)) root.preset = {...root.preset, type:'generic'};
+  let root;
+  if (promote) {
+    root = result.bones.find(node => node.id === singleBranch.id);
+    root.parent = null;
+    root.name = result.name;
+    root.preset = {...(root.preset || {}), type: root.preset?.type || 'generic'};
+    if (resetRootSetup) { delete root.setupTransform; delete root.editorPlacement; }
+  } else {
+    root = result.bones.find(node => !node.parent); root.name = result.name;
+    if (!selected.has(root.id)) root.preset = {...root.preset, type:'generic'};
+  }
   result.layers = result.layers.filter(layer => selected.has(layer.bone));
-  for (const layer of result.layers) for (const row of layer.skin?.weights || []) for (const influence of row) check(retained.has(influence.bone), '「' + layer.name + '」的蒙皮引用了分支外骨骼「' + (byId.get(influence.bone)?.name || influence.bone) + '」。请一并选择该骨骼的完整分支后保存。');
+  for (const layer of result.layers) {
+    if (layer.appearanceRoot && !retained.has(layer.appearanceRoot)) delete layer.appearanceRoot;
+    for (const row of layer.skin?.weights || []) for (const influence of row) check(retained.has(influence.bone), '「' + layer.name + '」的蒙皮引用了分支外骨骼「' + (byId.get(influence.bone)?.name || influence.bone) + '」。请一并选择该骨骼的完整分支后保存。');
+  }
   const chains = Object.entries(result.rig?.chains || {}), keptChains = {};
   for (const [key, chain] of chains) {
     const ids = [chain.upper, chain.lower, chain.end].filter(Boolean), count = ids.filter(nodeId => retained.has(nodeId)).length;
@@ -488,6 +521,18 @@ export function extractBranchPreset(scene, nodeIds, {name, id = uid('preset')} =
     if (animation.contactConstraints) animation.contactConstraints = animation.contactConstraints.filter(contact => retained.has(contact.bone));
     if (animation.derivedTracks) animation.derivedTracks = animation.derivedTracks.filter(nodeId => retained.has(nodeId));
   }
+  if (promote && centerPivot && isSpatialNode(root)) {
+    const dx = result.canvas.width / 2 - root.x, dy = result.canvas.height / 2 - root.y;
+    if (Math.abs(dx) > 1e-12 || Math.abs(dy) > 1e-12) {
+      for (const node of result.bones) if (isSpatialNode(node)) { node.x += dx; node.y += dy; node.tipX += dx; node.tipY += dy; }
+      for (const layer of result.layers) { layer.x += dx; layer.y += dy; }
+      for (const animation of result.animations) for (const contact of animation.contactConstraints || []) {
+        if (contact.target && Number.isFinite(contact.target.x) && Number.isFinite(contact.target.y)) {
+          contact.target = {...contact.target, x: contact.target.x + dx, y: contact.target.y + dy};
+        }
+      }
+    }
+  }
   const textures = new Set();
   for (const layer of result.layers) { textures.add(layer.texture); for (const texture of Object.values(layer.textureOverrides || {})) textures.add(texture); }
   for (const appearance of Object.values(result.appearances || {})) if (appearance.texture) textures.add(appearance.texture);
@@ -499,6 +544,60 @@ export function extractBranchPreset(scene, nodeIds, {name, id = uid('preset')} =
   result.selectedBone = roots[0]; if (!result.layers.some(layer => layer.id === result.selectedLayer)) delete result.selectedLayer;
   if (localRefs(result).length) refreshSceneInstances(result);
   return sceneChecked(result, '选中分支');
+}
+
+/** Create a reusable preset from selected node(s) (including root) without ever
+ * silently overwriting existing assets. Optionally replaces a single non-root
+ * local branch with a linked instance at its exact parent, placement and depth.
+ */
+export function extractAndReplaceBranch(project, targetDocumentId, nodeIds, {name, path, replace = false, assetId = uid('asset'), clipId} = {}) {
+  const document = requireDocument(project, targetDocumentId);
+  const scene = document.scene;
+  check(Array.isArray(nodeIds) && nodeIds.length, '请先选择要保存为预设的节点。');
+  const byId = new Map(scene.bones.map(node => [node.id, node]));
+  for (const nodeId of nodeIds) check(byId.has(nodeId) && !byId.get(nodeId).instanceOwner, '请选择本地节点或完整的预设实例根；引用内部节点请打开源预设后保存。');
+  const roots = selectedBranchRoots(scene, nodeIds);
+  const single = roots.length === 1 ? byId.get(roots[0]) : null;
+  const isRoot = Boolean(single && !single.parent);
+  const canDetach = Boolean(single && !isRoot && !single.sceneInstance);
+  if (replace) {
+    check(canDetach, isRoot ? '预设根节点不能在当前文档中替换为自身的引用实例。' : '仅单个本地非根节点分支支持替换为引用实例。');
+    const deleteReason = branchEditError(scene, [single.id], 'delete');
+    check(!deleteReason, deleteReason);
+  }
+  const presetName = named(name, single ? single.name : '新预设');
+  const extracted = extractBranchPreset(scene, nodeIds, {name:presetName, detachRoot:canDetach, centerPivot:canDetach, resetRootSetup:Boolean(replace && canDetach)});
+  let next = addPreset(project, extracted, {name:presetName, path, assetId, open:false});
+  if (!replace) return {project:next, assetId, replaced:false, instanceId:null};
+  const branchIds = subtree(scene, single.id);
+  const depths = [
+    ...(scene.layers || []).filter(layer => !layer.carrier && branchIds.has(layer.bone)).map(layer => layer.z),
+    ...(scene.bones || []).filter(node => branchIds.has(node.id) && (node.emitter || node.trail)).map(node => (node.emitter ?? node.trail).z ?? 0)
+  ].filter(Number.isFinite);
+  const minZ = depths.length ? Math.min(...depths) - 0.5 : undefined;
+  const origParent = single.parent;
+  const origX = isSpatialNode(single) ? single.x : scene.canvas.width / 2;
+  const origY = isSpatialNode(single) ? single.y : scene.canvas.height / 2;
+  const origSetup = single.setupTransform ? clone(single.setupTransform) : null;
+  const origName = single.name;
+  const working = cleanScene(next.documents[targetDocumentId].scene);
+  deleteBranches(working, [single.id]);
+  const updatedWithDelete = updateDocument(next, targetDocumentId, {scene:working});
+  const sourceClip = extracted.animations[0];
+  const instantiated = instantiateProjectAsset(updatedWithDelete, targetDocumentId, assetId, {
+    parent:origParent, x:origX, y:origY, clipId:clipId || working.animations[0]?.id,
+    sourceClip:sourceClip?.id, at:0, repeat:Boolean(sourceClip?.loop), scale:1
+  });
+  const finalScene = cleanScene(instantiated.project.documents[targetDocumentId].scene);
+  const instanceRoot = finalScene.bones.find(node => node.id === instantiated.instanceId);
+  instanceRoot.name = origName;
+  if (origSetup) instanceRoot.setupTransform = origSetup;
+  if (minZ !== undefined) {
+    instanceRoot.sceneInstance.z = minZ;
+    refreshSceneInstances(finalScene);
+  }
+  const finalProject = updateDocument(instantiated.project, targetDocumentId, {scene:finalScene});
+  return {project:finalProject, assetId, replaced:true, instanceId:instantiated.instanceId, resourceId:instantiated.resourceId};
 }
 
 /** Data-only validation shared with IndexedDB. Browser state belongs in view,

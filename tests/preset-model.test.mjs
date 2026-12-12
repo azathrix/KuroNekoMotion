@@ -16,9 +16,14 @@ test('a blank preset contains no implicit reference image and node creation pres
     assert.deepEqual(p,before);
   }
   const empty=structuredClone(p);empty.bones=[];
-  for(const kind of ['sprite','bone','anchor','emitter','trail']){
-    assert.throws(()=>addNode(empty,kind,null,'Invalid root','root',10,20),/根节点必须是 Node 或 Node2D/);
+  for(const invalid of ['camera','',null,'constructor']){
+    assert.throws(()=>addNode(empty,invalid,null,'Invalid root','root',10,20),/无效节点/);
     assert.deepEqual(empty.bones,[]);
+  }
+  for(const kind of ['node','group','sprite','bone','anchor','emitter','trail']){
+    const candidate=structuredClone(empty);
+    const root=addNode(candidate,kind,null,'Root','root',10,20);root.preset={type:'generic'};
+    assert.equal(root.parent,null);assert.equal(root.kind,kind);assert.deepEqual(validateProject(candidate),[]);
   }
   const root=addNode(empty,'group',null,'Root','root',10,20);root.preset={type:'generic'};
   assert.equal(root.parent,null);assert.deepEqual(validateProject(empty),[]);

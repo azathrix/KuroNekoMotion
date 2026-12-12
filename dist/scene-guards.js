@@ -9,6 +9,7 @@ export const isSceneInstance=value=>record(value?.sceneInstance)&&!isInstanceChi
 // from Node2D; a Node in between starts an independent CanvasItem transform and
 // modulation chain, matching Godot's direct CanvasItem-parent semantics.
 export const SPATIAL_NODE_KINDS=Object.freeze(['group','sprite','bone','anchor','emitter','trail']);
+export const VALID_NODE_KINDS=Object.freeze(['node',...SPATIAL_NODE_KINDS]);
 export const isSpatialNode=node=>!!node&&SPATIAL_NODE_KINDS.includes(node.kind??'bone');
 export const isNode2D=isSpatialNode;
 export const nodeClassName=value=>({node:'Node',group:'Node2D',sprite:'Sprite2D',bone:'Bone2D',anchor:'Marker2D',emitter:'Particles2D',trail:'Trail2D'})[typeof value==='string'?value:value?.kind??'bone']||'Node';

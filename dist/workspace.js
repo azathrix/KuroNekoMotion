@@ -115,12 +115,10 @@ export function setupWorkspace({fit=()=>{},onPanelActivated=()=>{}}={}) {
   for(const zone of workspaceZones){
     const root=el('section','ws-zone ws-zone-'+zone,zone==='project'||zone==='bottom'?lower:grid);
     root.dataset.dockZone=zone;root.id='dockZone-'+zone;root.setAttribute('aria-label',zoneNames[zone]+'停靠组');
-    const bar=el('div','ws-tabstrip',root),tabs=el('div','ws-tabs',bar),actions=el('div','ws-panel-actions',bar),host=el('div','ws-panelhost',root);
+    const bar=el('div','ws-tabstrip',root),tabs=el('div','ws-tabs',bar),host=el('div','ws-panelhost',root);
     tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label',zoneNames[zone]+'窗口');
-    const menu=button(actions,'窗口停靠选项',icon('more',14),e=>{const rect=e.currentTarget.getBoundingClientRect();panelMenu(layout.active[zone],rect.right-210,rect.bottom+3);});
-    const maximize=button(actions,'最大化当前窗口',icon('fit',13),()=>setMaximized(layout.active[zone]));
-    const close=button(actions,'关闭当前窗口','×',()=>hidePanel(layout.active[zone]));
-    zones[zone]={root,tabs,host,menu,maximize,close};
+    tabs.addEventListener?.('wheel',e=>{if(Math.abs(e.deltaY)>Math.abs(e.deltaX))tabs.scrollLeft+=e.deltaY;},{passive:true});
+    zones[zone]={root,tabs,host};
   }
 
   for(const [id,def] of Object.entries(workspacePanels)){
@@ -183,14 +181,26 @@ export function setupWorkspace({fit=()=>{},onPanelActivated=()=>{}}={}) {
       group.root.dataset.activePanel=layout.active[zone]||'';
       for(const id of layout.zones[zone]){
         const active=layout.active[zone]===id,panel=panels[id],def=workspacePanels[id];
-        const tab=el('button','ws-dock-tab'+(active?' active':''),group.tabs);tab.type='button';tab.dataset.dockTab=id;tab.id='dockTab-'+id;
-        tab.innerHTML=icon(def.icon,14)+'<span>'+def.title+'</span>';tab.title=def.title+' · 拖动标签停靠，双击最大化';
+        const tab=el('div','ws-dock-tab'+(active?' active':''),group.tabs);tab.dataset.dockTab=id;tab.id='dockTab-'+id;
+        const label=el('span','ws-dock-tab-label',tab);label.innerHTML=icon(def.icon,13)+'<span>'+def.title+'</span>';
+        const actions=el('span','ws-tab-actions',tab);
+        const addTabAction=(kind,titleText,html,fn)=>{
+          const btn=el('button','ws-tab-btn ws-tab-'+kind,actions);btn.type='button';btn.dataset.tabAction=kind;
+          btn.tabIndex=-1;btn.title=titleText;btn.setAttribute('aria-label',titleText);btn.innerHTML=html;
+          btn.addEventListener('pointerdown',e=>e.stopPropagation());
+          btn.addEventListener('dblclick',e=>e.stopPropagation());
+          btn.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();fn(e,btn);});
+        };
+        addTabAction('menu',def.title+'窗口选项',icon('more',12),(_e,btn)=>{const rect=btn.getBoundingClientRect();panelMenu(id,Math.max(8,rect.right-210),rect.bottom+3);});
+        addTabAction('maximize',maximized===id?'恢复'+def.title+'窗口':'最大化'+def.title+'窗口',icon('fit',11),()=>setMaximized(id));
+        addTabAction('close','关闭'+def.title+'窗口',icon('x',11),()=>hidePanel(id));
+        tab.title=def.title+' · 拖动标签停靠，双击最大化';
         tab.setAttribute('role','tab');tab.setAttribute('aria-selected',String(active));tab.setAttribute('aria-controls',def.element);tab.tabIndex=active?0:-1;
         panel.classList.add('ws-panel');panel.setAttribute('role','tabpanel');panel.setAttribute('aria-labelledby',tab.id);panel.hidden=!active;group.host.append(panel);
-        tab.addEventListener('click',()=>{if(suppressClick){suppressClick=false;return;}if(layout.active[zone]===id){onPanelActivated(id);return;}layout.active[zone]=id;save();render();$('dockTab-'+id).focus({preventScroll:true});onPanelActivated(id);});
-        tab.addEventListener('dblclick',()=>setMaximized(id));
+        tab.addEventListener('click',e=>{if(e.target?.closest?.('[data-tab-action]'))return;if(suppressClick){suppressClick=false;return;}if(layout.active[zone]===id){onPanelActivated(id);return;}layout.active[zone]=id;save();render();$('dockTab-'+id).focus({preventScroll:true});onPanelActivated(id);});
+        tab.addEventListener('dblclick',e=>{if(e.target?.closest?.('[data-tab-action]'))return;setMaximized(id);});
         tab.addEventListener('contextmenu',e=>{e.preventDefault();panelMenu(id,e.clientX,e.clientY);});
-        tab.addEventListener('pointerdown',e=>beginDock(e,id,tab));
+        tab.addEventListener('pointerdown',e=>{if(e.target?.closest?.('[data-tab-action]'))return;beginDock(e,id,tab);});
         tab.addEventListener('lostpointercapture',e=>{if(docking?.pointerId===e.pointerId)cancelDock();});
         tab.addEventListener('keydown',e=>{
           if(e.key===' '||e.key==='Enter'){e.preventDefault();e.stopPropagation();tab.click();return;}
@@ -199,10 +209,8 @@ export function setupWorkspace({fit=()=>{},onPanelActivated=()=>{}}={}) {
           const next=e.key==='ArrowRight'?order[(index+1)%order.length]:e.key==='ArrowLeft'?order[(index+order.length-1)%order.length]:e.key==='Home'?order[0]:e.key==='End'?order.at(-1):null;
           if(next){e.preventDefault();e.stopPropagation();layout.active[zone]=next;save();render();$('dockTab-'+next).focus({preventScroll:true});onPanelActivated(next);}
         });
+        if(active)queueMicrotask?.(()=>tab.scrollIntoView?.({block:'nearest',inline:'nearest'}));
       }
-      const title=workspacePanels[layout.active[zone]]?.title||'窗口';
-      group.close.setAttribute('aria-label','关闭'+title+'窗口');group.close.title='关闭'+title+' · 可在“窗口 / 布局”重新打开';
-      group.maximize.setAttribute('aria-label',maximized===layout.active[zone]?'恢复'+title+'窗口':'最大化'+title+'窗口');
     }
     for(const id of Object.keys(layout.floating)){
       const panel=panels[id],group=floats[id];panel.classList.add('ws-panel');panel.setAttribute('role','group');panel.setAttribute('aria-labelledby',group.title.id);panel.hidden=false;

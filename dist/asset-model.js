@@ -2,8 +2,8 @@ import {samplePose,validateProject} from './engine.js';
 import {sliceEasing} from './easing.js';
 import {compileInsertedPropertyTracks,assertPropertyTrackLimits} from './property-timing.js';
 import {emitterDefaults,trailDefaults} from './fx.js';
-import {assertEditableNode,assertEditableLayer,isInstanceChild,isSceneInstance,isSpatialNode,nodeClassName} from './scene-guards.js';
-export {isSpatialNode,isNode2D,nodeClassName} from './scene-guards.js';
+import {assertEditableNode,assertEditableLayer,isInstanceChild,isSceneInstance,isSpatialNode,nodeClassName,VALID_NODE_KINDS} from './scene-guards.js';
+export {isSpatialNode,isNode2D,nodeClassName,VALID_NODE_KINDS} from './scene-guards.js';
 export const assetNames={character:'角色',scene:'场景',effect:'特效',generic:'通用'};
 export const presetRootNames={character:'角色根',scene:'场景根',effect:'特效根',generic:'预设根'};
 export const presetRoot=p=>Array.isArray(p?.bones)?p.bones.find(node=>!node.parent):undefined;
@@ -13,7 +13,7 @@ export const typeOf=p=>{
 };
 export function isPresetProject(p){
   const roots=Array.isArray(p?.bones)?p.bones.filter(node=>!node.parent):[];
-  return p?.version===2&&p.renderMode==='layers'&&Array.isArray(p.layers)&&roots.length===1&&['node','group'].includes(roots[0].kind)&&Object.hasOwn(assetNames,roots[0].preset?.type);
+  return p?.version===2&&p.renderMode==='layers'&&Array.isArray(p.layers)&&roots.length===1&&VALID_NODE_KINDS.includes(roots[0].kind)&&Object.hasOwn(assetNames,roots[0].preset?.type);
 }
 export function setPresetType(p,type){
   if(!Object.hasOwn(assetNames,type))throw Error('请选择有效的预设用途。');
@@ -57,9 +57,23 @@ export const nodeTypeCatalog=Object.freeze([
   {kind:'emitter',name:'粒子节点',className:'Particles2D',summary:'制作火花、烟雾、尘埃等粒子效果',description:'创建粒子发射器，并在当前动作中添加发射时段。可在检查器调整数量、速度、颜色与随机种子。',keywords:'发射器 烟雾 火花 特效 vfx emitter'},
   {kind:'trail',name:'刀光 / 光带',className:'Trail2D',summary:'沿节点的运动留下连续光带',description:'跟随节点运动生成光带。通常添加在武器或挂点下，将位置放在刀尖，再通过动作驱动它移动。',keywords:'拖尾 轨迹 丝带 特效 vfx ribbon slash'}
 ].map(type=>type.parentKind!==undefined?type:{...type,parentKind:'group',extends:'Node2D'}));
-export function findNodeTypes(query=''){
+export function findNodeTypes(query='',folded=null){
   const terms=String(query).trim().toLowerCase().split(/\s+/).filter(Boolean);
-  return nodeTypeCatalog.filter(type=>terms.every(term=>[type.kind,type.name,type.className,type.summary,type.keywords].join(' ').toLowerCase().includes(term)));
+  const matched=nodeTypeCatalog.filter(type=>terms.every(term=>[type.kind,type.name,type.className,type.summary,type.keywords].join(' ').toLowerCase().includes(term)));
+  if(terms.length||!folded?.size)return matched;
+  return matched.filter(type=>{
+    let parent=type.parentKind;
+    while(parent){
+      if(folded.has(parent))return false;
+      parent=nodeTypeCatalog.find(item=>item.kind===parent)?.parentKind??null;
+    }
+    return true;
+  });
+}
+export function nodeInheritanceChain(kind){
+  const chain=[];let current=nodeTypeCatalog.find(item=>item.kind===kind);
+  while(current){chain.push(current.className);current=current.parentKind?nodeTypeCatalog.find(item=>item.kind===current.parentKind):null;}
+  return chain;
 }
 export function nodeCreationSupport(p,kind,parentId){
   const fail=reason=>({allowed:false,reason});
@@ -106,14 +120,16 @@ export function orderedNodes(p,query='',folded=new Set()){
   p.bones.filter(n=>!n.parent).forEach(n=>visit(n,0));
   return items;
 }
-export function newAsset(type,name,width,height,empty,{rootKind='node'}={}){
+export function newAsset(type,name,width,height,empty,{rootKind='node',rootName,rootOrigin}={}){
   if(!Object.hasOwn(assetNames,type)||![width,height].every(n=>Number.isInteger(n)&&n>0&&n<=8192))throw Error('画布宽高需要在 1 至 8192 像素之间。');
-  if(!['node','group'].includes(rootKind))throw Error('预设根请选择 Node 或 Node2D。');
+  if(!VALID_NODE_KINDS.includes(rootKind))throw Error('请选择有效的预设根节点类型。');
   const p={format:'atelier-motion',version:2,renderMode:'layers',id:'preset_'+crypto.randomUUID(),name:String(name??'').trim()||'未命名'+assetNames[type]+'预设',
       canvas:{width,height},textures:{},
       bones:[],layers:[],parts:[],references:[],mesh:{vertices:[],triangles:[]},appearance:'normal',appearances:{normal:{name:'默认外观',texture:null}},
       animations:[{id:'idle',name:'空动画',duration:type==='scene'?6:2,loop:true,tracks:{},events:[]}]};
-  addNode(p,rootKind,null,rootKind==='node'?'Node':'Node2D','root',width/2,height/2).preset={type};
+  const label=typeof rootName==='string'&&rootName.trim()?rootName.trim():nodeClassName(rootKind);
+  const rx=Number.isFinite(rootOrigin?.x)?rootOrigin.x:width/2,ry=Number.isFinite(rootOrigin?.y)?rootOrigin.y:height/2;
+  addNode(p,rootKind,null,label,'root',rx,ry).preset={type};
   return p;
 }
 export const newPreset=newAsset;
@@ -121,7 +137,7 @@ export function addNode(p,kind,parent,name,id,x,y){
   const hasParent=parent!==null&&parent!==undefined;
   if(!Object.hasOwn(nodeNames,kind)||hasParent&&!nodeOf(p,parent))throw Error('无效节点或父级。');
   if(!hasParent&&p.bones.length)throw Error('预设只能有一个根节点。请为新节点选择父节点。');
-  if(!p.bones.length&&!['node','group'].includes(kind))throw Error('预设根节点必须是 Node 或 Node2D。');
+  if(!p.bones.length&&!VALID_NODE_KINDS.includes(kind))throw Error('预设根节点必须是有效的节点类型。');
   if(hasParent)assertEditableNode(p,parent);
   if(id&&(fresh(p.bones,id)!==id||!id.trim()))throw Error('节点 ID 需以字母开头，仅含英文、数字或下划线且不能重复。');
   if(kind!=='node'&&(!Number.isFinite(x)||!Number.isFinite(y)))throw Error('请填写有效坐标。');
@@ -236,6 +252,110 @@ export function setNodesLocked(p,ids,locked){
   return atomicAssetChange(p,next=>{
     const nodes=selectionNodes(next,ids);nodes.forEach(node=>{assertEditableNode(next,node);node.locked=!!locked;});
     return nodes.map(node=>node.id);
+  });
+}
+export function previewNodeTypeChange(p,id,toKind){
+  const fail=reason=>({allowed:false,changed:false,destructive:false,fromKind:null,toKind,fromClass:'',toClass:VALID_NODE_KINDS.includes(toKind)?nodeClassName(toKind):'',kept:[],removed:[],warnings:[],blockers:[reason]});
+  if(!isPresetProject(p))return fail('请打开有效的当前格式预设。');
+  const node=nodeOf(p,id);
+  if(!node)return fail('节点已不存在，请重新选择。');
+  if(!VALID_NODE_KINDS.includes(toKind))return fail('请选择有效的目标节点类型。');
+  const fromKind=node.kind||'bone',fromClass=nodeClassName(fromKind),toClass=nodeClassName(toKind);
+  if(fromKind===toKind)return {allowed:true,changed:false,destructive:false,fromKind,toKind,fromClass,toClass,kept:['节点当前已是 '+toClass],removed:[],warnings:[],blockers:[]};
+  const blockers=[],removed=[],warnings=[],kept=['节点标识、名称与父子层级'];
+  if(!node.parent)kept.push('预设用途声明（'+assetNames[typeOf(p)]+'）');
+  if(isInstanceChild(node))blockers.push('这是引用预设的只读子节点，请打开源预设或先解除引用后再更改类型。');
+  if(isSceneInstance(node))blockers.push('引用实例根节点必须保持为 Node2D；请先解除引用后再更改类型。');
+  if(node.locked||hasLockedAncestor(p,node))blockers.push('节点或上级已锁定，请先解锁后再更改类型。');
+  const ownLayers=(p.layers||[]).filter(layer=>layer.bone===id&&!layer.carrier);
+  const externalWeights=(p.layers||[]).filter(layer=>layer.bone!==id&&layer.skin?.weights?.some(row=>row.some(weight=>weight.bone===id)));
+  const contactClips=(p.animations||[]).filter(a=>a.contactConstraints?.some(c=>c.bone===id));
+  const rigChains=Object.entries(p.rig?.chains||{}).filter(([,c])=>[c.upper,c.lower,c.end].includes(id)).map(([k])=>k);
+  const poseTrackClips=(p.animations||[]).filter(a=>a.tracks?.[id]?.length);
+  const poseKeyCount=poseTrackClips.reduce((sum,a)=>sum+a.tracks[id].length,0);
+  const effectClips=(p.animations||[]).filter(a=>a.effects?.[id]?.length);
+  const effectWindowCount=effectClips.reduce((sum,a)=>sum+a.effects[id].length,0);
+  const propTrackEntries=(p.animations||[]).flatMap(a=>Object.keys(a.propertyTracks?.[id]||{}));
+  const spatialChildren=(p.bones||[]).filter(child=>child.parent===id&&isSpatialNode(child));
+  const fromSpatial=isSpatialNode(node),toSpatial=toKind!=='node';
+  if((contactClips.length||rigChains.length)&&toKind!=='bone'){
+    blockers.push('此节点正被接地约束或骨架链引用，无法更改为非骨骼节点。');
+  }
+  if(fromSpatial&&!toSpatial){
+    if(ownLayers.length)blockers.push('此节点拥有 '+ownLayers.length+' 个图片附件，无法直接转为非空间 Node；请先移动或删除图片附件。');
+    if(externalWeights.length)blockers.push('其他图层（'+externalWeights.map(l=>l.name).slice(0,3).join('、')+'）的蒙皮权重正在引用此节点，无法转为非空间 Node。');
+    if(node.setupTransform)removed.push('初始二维变换（位移、旋转、缩放）');
+    if(node.editorPlacement)removed.push('编辑器摆放偏移');
+    if(poseKeyCount)removed.push(poseTrackClips.length+' 个动作中的 '+poseKeyCount+' 个姿势关键帧');
+    if(spatialChildren.length)warnings.push('Node 会断开父子间的二维变换与透明度继承；下方的 '+spatialChildren.length+' 个空间节点将独立计算变换。');
+    else warnings.push('Node 不包含二维坐标与变换，也不接受姿势关键帧。');
+  }else if(!fromSpatial&&toSpatial){
+    warnings.push('节点将获得二维变换与透明度能力，默认轴心位于父节点或画布中心。');
+    if(spatialChildren.length)warnings.push('转换后，下方的 '+spatialChildren.length+' 个空间子节点将开始继承该节点的变换与透明度。');
+  }else if(fromSpatial&&toSpatial){
+    kept.push('轴心坐标与二维变换');
+    if(node.setupTransform)kept.push('初始二维变换');
+    if(ownLayers.length)kept.push(ownLayers.length+' 个图片附件');
+    if(poseKeyCount)kept.push(poseTrackClips.length+' 个动作的 '+poseKeyCount+' 个姿势关键帧');
+    if(externalWeights.length)kept.push(externalWeights.length+' 个图层的蒙皮权重引用');
+    if(node.editorPlacement&&toKind!=='group')removed.push('Node2D 专用的编辑器摆放偏移');
+  }
+  if(fromKind==='emitter'&&toKind!=='emitter'){
+    removed.push('粒子发射器参数配置');
+    if(effectWindowCount)removed.push(effectClips.length+' 个动作中的 '+effectWindowCount+' 个发射时段');
+    if(propTrackEntries.length)removed.push(propTrackEntries.length+' 条粒子属性动画轨道');
+  }
+  if(fromKind==='trail'&&toKind!=='trail'){
+    removed.push('刀光 / 光带参数配置');
+    if(effectWindowCount)removed.push(effectClips.length+' 个动作中的 '+effectWindowCount+' 个光带时段');
+    if(propTrackEntries.length)removed.push(propTrackEntries.length+' 条光带属性动画轨道');
+  }
+  if((toKind==='emitter'||toKind==='trail')&&fromKind!==toKind){
+    warnings.push('将初始化默认的'+(toKind==='emitter'?'粒子发射器':'刀光 / 光带')+'参数。');
+  }
+  return {allowed:!blockers.length,changed:true,destructive:removed.length>0,fromKind,toKind,fromClass,toClass,kept,removed,warnings,blockers};
+}
+export function changeNodeType(p,id,toKind,{allowDestructive=false}={}){
+  const preview=previewNodeTypeChange(p,id,toKind);
+  if(!preview.allowed)throw Error(preview.blockers[0]);
+  if(!preview.changed)return preview;
+  if(preview.destructive&&!allowDestructive)throw Error('更改节点类型将移除不兼容的属性（'+preview.removed.join('、')+'），请确认后再执行。');
+  return atomicAssetChange(p,next=>{
+    const node=nodeOf(next,id),fromKind=node.kind||'bone',fromSpatial=isSpatialNode(node),toSpatial=toKind!=='node';
+    const wasDefaultName=node.name===nodeClassName(fromKind);
+    node.kind=toKind;
+    if(wasDefaultName)node.name=nodeClassName(toKind);
+    if(fromSpatial&&!toSpatial){
+      for(const key of ['x','y','tipX','tipY','rotation','sx','sy','opacity','setupTransform','editorPlacement','emitter','trail','skin','mesh'])delete node[key];
+      for(const a of next.animations||[]){
+        if(a.tracks)delete a.tracks[id];
+        if(a.effects)delete a.effects[id];
+        if(a.propertyTracks)delete a.propertyTracks[id];
+      }
+    }else if(!fromSpatial&&toSpatial){
+      const parent=nodeOf(next,node.parent);
+      const x=isSpatialNode(parent)&&Number.isFinite(parent.x)?parent.x:next.canvas.width/2;
+      const y=isSpatialNode(parent)&&Number.isFinite(parent.y)?parent.y:next.canvas.height/2;
+      Object.assign(node,{x,y,tipX:x,tipY:y+Math.max(12,next.canvas.height*.07)});
+    }
+    if(fromKind==='emitter'&&toKind!=='emitter'){
+      delete node.emitter;
+      for(const a of next.animations||[]){
+        if(a.effects)delete a.effects[id];
+        if(a.propertyTracks)delete a.propertyTracks[id];
+      }
+    }
+    if(fromKind==='trail'&&toKind!=='trail'){
+      delete node.trail;
+      for(const a of next.animations||[]){
+        if(a.effects)delete a.effects[id];
+        if(a.propertyTracks)delete a.propertyTracks[id];
+      }
+    }
+    if(toKind!=='group'&&node.editorPlacement)delete node.editorPlacement;
+    if(toKind==='emitter'&&!node.emitter)node.emitter={...emitterDefaults};
+    if(toKind==='trail'&&!node.trail)node.trail={...trailDefaults};
+    return preview;
   });
 }
 export function duplicateBranches(p,ids){

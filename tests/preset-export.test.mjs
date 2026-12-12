@@ -112,7 +112,7 @@ test('the outer root controls a nested package purpose and flattened geometry ke
 
 test('old single-image documents and undeclared or invalid roots are rejected without mutation or partial downloads',async()=>{
   const cases=[createLegacyProject(png(),64,64)];
-  for(const change of [p=>delete p.bones[0].preset,p=>p.bones[0].kind='bone',p=>p.bones[0].preset.type='missile',p=>p.assetType='character',p=>p.bones.push({...p.bones[0],id:'second_root'}),p=>p.animations=[]]){
+  for(const change of [p=>delete p.bones[0].preset,p=>p.bones[0].kind='invalid_kind',p=>p.bones[0].preset.type='missile',p=>p.assetType='character',p=>p.bones.push({...p.bones[0],id:'second_root'}),p=>p.animations=[]]){
     const p=fixture();change(p);cases.push(p);
   }
   for(const p of cases){

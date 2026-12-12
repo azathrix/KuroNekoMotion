@@ -1,5 +1,6 @@
 /* Portable project storage and dependency-free exports for Atelier Motion. */
 import { exportRuntime, validateProject, samplePose, renderCharacter, collectBounds, getLayerTextureId, sampleEffects } from './engine.js';
+import {VALID_NODE_KINDS} from './scene-guards.js';
 import {refreshSceneInstances,flattenScene} from './scene-model.js';
 import {assertGodotExportSupported} from './build-diagnostics.js';
 
@@ -29,8 +30,8 @@ function checkedProject(value) {
     throw new Error('只支持统一预设格式（version 2 / layers）。旧单图工程不再导入，请使用新的预设文件。');
   }
   const roots=Array.isArray(value.bones)?value.bones.filter(node=>!node?.parent):[];
-  if(roots.length!==1||!['node','group'].includes(roots[0].kind)||!['character','effect','scene','generic'].includes(roots[0].preset?.type))
-    throw new Error('预设需要唯一的 Node 或 Node2D 根节点，并保留有效的预设用途声明。');
+  if(roots.length!==1||!VALID_NODE_KINDS.includes(roots[0].kind)||!['character','effect','scene','generic'].includes(roots[0].preset?.type))
+    throw new Error('预设需要唯一的有效根节点，并保留有效的预设用途声明。');
   let errors;
   try { errors = validateProject(value.format === 'atelier-motion-runtime' ? { ...value, format: 'atelier-motion' } : value); }
   catch (error) { throw new Error(`工程结构不完整：${error.message}`); }
@@ -111,7 +112,8 @@ async function portableImage(source) {
     let url;
     try { url = new URL(source, document.baseURI); }
     catch (_) { throw new Error('图片地址格式无效。'); }
-    if (!['https:', 'http:', 'data:', 'blob:'].includes(url.protocol)) {
+    const sameAppOrigin = typeof globalThis.location === 'object' && globalThis.location?.protocol === 'app:' && url.origin === globalThis.location.origin;
+    if (!['https:', 'http:', 'data:', 'blob:'].includes(url.protocol) && !sameAppOrigin) {
       throw new Error('请先把本地图片导入编辑器，再保存或导出工程。');
     }
     let response;
