@@ -1,10 +1,10 @@
 import {getBoneWorld,getLayerOutline,getLayerVertices,collectBounds,nodeOpacity,renderCharacter,sampleEffects} from './engine.js';
-import {drawEffect} from './fx.js';
+import {drawEffect,emitterDefaults} from './fx.js';
 
 const MAX_GLOW_PIXELS=2097152,MAX_GLOW_SIDE=2048;
 
 function selectedBranches(project,ids){
-  const selected=new Set(ids||[]),groups=new Set((project.bones||[]).filter(node=>selected.has(node.id)&&(['node','group'].includes(node.kind)||!node.parent)).map(node=>node.id));
+  const selected=new Set(ids||[]),groups=new Set((project.bones||[]).filter(node=>selected.has(node.id)&&['node','group'].includes(node.kind)).map(node=>node.id));
   for(const parent of groups)for(const node of project.bones||[])if(node.parent===parent){groups.add(node.id);selected.add(node.id);}
   return selected;
 }
@@ -42,25 +42,28 @@ export function createSelectionGlow({createCanvas}={}){
       const w=Math.max(1,Math.floor(width*scale)),h=Math.max(1,Math.floor(height*scale));
       const selected=selectedBranches(project,selectedIds),exactLayers=layerIds===null?null:new Set(layerIds);
       const nodes=(project.bones||[]).filter(node=>selected.has(node.id));
-      const color=opts.color||(nodes.length&&nodes.every(node=>node.locked||node.instanceOwner)?'#b3c9ed':'#ffbf88');
+      const color=opts.color||(nodes.length&&nodes.every(node=>node.locked||node.instanceOwner)?'#aaa196':'#efa45e');
+      const items=project.layers.map((layer,index)=>({kind:'layer',layer,index,z:Number(layer.z)||0,
+        selected:!layer.carrier&&(exactLayers?exactLayers.has(layer.id):selected.has(layer.bone))}))
+        .filter(item=>item.layer.visible!==false&&nodeOpacity(project,pose,item.layer.bone)*(item.layer.opacity??1)>.005);
+      const selectedLayers=items.filter(item=>item.selected).map(item=>item.layer.id);
+      // A particle effect is selected through its emitter guide. Outlining all
+      // live particles changes the effect's appearance and costs a raster pass
+      // every frame even when no image is selected.
+      if(!selectedLayers.length){last=null;return{drawn:false,cacheHit:false,width:w,height:h,paintedPixels:0,selectedLayers:[]};}
       const signature=JSON.stringify([opts.revision,project.appearance,opts.appearance,selectedIds,layerIds,pose,opts.animationId,opts.time,opts.effects!==false,opts.pixelRatio,opts.smoothing,color,width,height,w,h,view.a,view.b,view.c,view.d,view.e,view.f]);
       const cacheable=opts.cache!==false&&Number.isFinite(opts.revision);
       const cacheHit=!!(cacheable&&last?.project===project&&last.textureImages===textureImages&&last.signature===signature);
-      let selectedLayers=[];
       if(!cacheHit){
         mask=surface(ctx,mask,w,h);ink=surface(ctx,ink,w,h);
         const g=clearSurface(mask),i=clearSurface(ink);
         const setView=target=>target.setTransform(view.a*scale,view.b*scale,view.c*scale,view.d*scale,view.e*scale,view.f*scale);
         const renderOptions={textureImages,appearance:opts.appearance,effects:false,smoothing:opts.smoothing!==false};
         let drawn=false;const selectedPoints=[];
-          const items=project.layers.map((layer,index)=>({kind:'layer',layer,index,z:Number(layer.z)||0,
-            selected:!layer.carrier&&(exactLayers?exactLayers.has(layer.id):selected.has(layer.bone))}))
-            .filter(item=>item.layer.visible!==false&&nodeOpacity(project,pose,item.layer.bone)*(item.layer.opacity??1)>.005);
-          selectedLayers=items.filter(item=>item.selected).map(item=>item.layer.id);
           for(const item of items)if(item.selected)selectedPoints.push(...getLayerVertices(project,pose,item.layer));
           const frame=opts.effects===false?null:opts.fxFrame||(opts.animationId!==undefined?sampleEffects(project,opts.animationId,opts.time??0):null);
           const boneOrder=new Map((project.bones||[]).map((node,index)=>[node.id,index]));
-          if(frame)for(const effect of [...(frame.particles||[]),...(frame.ribbons||[])])items.push({kind:'effect',effect,z:effect.z,index:boneOrder.get(effect.node)||0,selected:exactLayers===null&&selected.has(effect.node)});
+          if(frame)for(const effect of [...(frame.particles||[]),...(frame.ribbons||[])])items.push({kind:'effect',effect,z:effect.z,index:boneOrder.get(effect.node)||0,selected:false});
           // Equal-depth images precede effects; their array order is the exact
           // tie-breaker used by renderCharacter(). Later ink occludes selection.
           items.sort((a,b)=>a.z-b.z||(a.kind===b.kind?a.index-b.index:a.kind==='layer'?-1:1));
@@ -76,24 +79,15 @@ export function createSelectionGlow({createCanvas}={}){
               }
               at=end;continue;
             }
-            if(item.selected){
-              setView(g);drawEffect(g,{...item.effect,blend:'normal'});drawn=true;
-              const effect=item.effect;
-              if(effect.quads)for(const quad of effect.quads)selectedPoints.push(...quad.points);
-              else{
-                const radius=effect.size/2;
-                for(const x of [-radius,radius])for(const y of [-radius,radius])selectedPoints.push({x:effect.a*x+effect.c*y+effect.x,y:effect.b*x+effect.d*y+effect.y});
-              }
-            }
-            else if(drawn&&item.effect.blend!=='add'){
+            if(drawn&&item.effect.blend!=='add'){
               clearSurface(ink);setView(i);drawEffect(i,item.effect);
               g.setTransform(1,0,0,1,0,0);g.globalCompositeOperation='destination-out';g.drawImage(ink,0,0);
             }
             at++;
           }
-        const unit=Math.max(.45,(Number(opts.pixelRatio)||1)*scale),radius=1.25*unit;
+        const unit=Math.max(.45,(Number(opts.pixelRatio)||1)*scale),radius=1*unit;
         const transformed=selectedPoints.map(p=>({x:(view.a*p.x+view.c*p.y+view.e)*scale,y:(view.b*p.x+view.d*p.y+view.f)*scale}));
-        const bounds=transformed.length?collectBounds(transformed,null,20*unit):{minX:0,minY:0,maxX:0,maxY:0};
+        const bounds=transformed.length?collectBounds(transformed,null,7*unit):{minX:0,minY:0,maxX:0,maxY:0};
         const left=Math.max(0,Math.floor(bounds.minX)),top=Math.max(0,Math.floor(bounds.minY));
         const region={x:left,y:top,width:Math.max(0,Math.min(w,Math.ceil(bounds.maxX))-left),height:Math.max(0,Math.min(h,Math.ceil(bounds.maxY))-top)};
         // Keep the blur target itself cropped. A clipped draw on a viewport
@@ -104,7 +98,7 @@ export function createSelectionGlow({createCanvas}={}){
         g.setTransform(1,0,0,1,0,0);g.globalCompositeOperation='source-in';g.fillStyle=color;g.fillRect(0,0,w,h);g.globalCompositeOperation='source-over';
         // The soft pass and the narrow outer rim are independent of zoom.
         // destination-out leaves original opaque pixels completely untouched.
-        o.shadowColor=color;o.shadowBlur=9*unit;o.globalAlpha=.7;copyRegion(o,mask);o.shadowBlur=0;o.globalAlpha=.92;
+        o.shadowColor=color;o.shadowBlur=2.5*unit;o.globalAlpha=.2;copyRegion(o,mask);o.shadowBlur=0;o.globalAlpha=.9;
         for(let angle=0;angle<Math.PI*2;angle+=Math.PI/4)copyRegion(o,mask,Math.cos(angle)*radius,Math.sin(angle)*radius);
         o.globalAlpha=1;o.globalCompositeOperation='destination-out';copyRegion(o,mask);o.globalCompositeOperation='source-over';
         last={signature,project,textureImages,drawn:drawn&&!!region.width&&!!region.height,selectedLayers,region};
@@ -128,21 +122,52 @@ export function selectionGeometry(project, pose, id, layerId, {layerIds=null} = 
     nodeOpacity(project,pose,item.bone) * (item.opacity ?? 1) > .005 &&
     (branch.has(item.bone) || item.id === layerId && item.skin?.weights.some(row => row.some(w => w.bone === id && w.weight > .01))));
   const outlines = layers.map(item => ({id:item.id,points:getLayerOutline(project,pose,item)}));
-  const points = [...outlines.flatMap(item => item.points),
-    {x:world.x,y:world.y},{x:world.tipX,y:world.tipY}];
+  const points = [...outlines.flatMap(item => item.points),{x:world.x,y:world.y}];
+  if(!node.kind||node.kind==='bone')points.push({x:world.tipX,y:world.tipY});
+  if(node.kind==='emitter')points.push(...emitterRange(world,{...emitterDefaults,...node.emitter}));
   return {node,world,outlines,bounds:collectBounds(points)};
 }
 
-export function drawSelectionOverlay(ctx, geometry, {zoom = 1, tool = 'select', stage = 'animate',primary=true,showBones=false,showLabel=false} = {}) {
+function emitterRange(world,config){
+  const m=world.matrix||[1,0,0,1,0,0],radius=Math.max(0,Number(config.radius)||0),points=[];
+  for(let i=0;i<48;i++){
+    const angle=i*Math.PI/24,x=Math.cos(angle)*radius,y=Math.sin(angle)*radius;
+    points.push({x:world.x+m[0]*x+m[2]*y,y:world.y+m[1]*x+m[3]*y});
+  }
+  return points;
+}
+
+function drawEmitterGuide(ctx,world,config,unit,color){
+  const points=emitterRange(world,config),matrix=world.matrix||[1,0,0,1,0,0];
+  ctx.strokeStyle=color;ctx.lineWidth=unit;ctx.globalAlpha=.6;ctx.setLineDash([3*unit,3*unit]);
+  if(config.radius>0){ctx.beginPath();points.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath();ctx.stroke();}
+  ctx.setLineDash([]);
+  const direction=(Number(config.direction)||0)*Math.PI/180,spread=Math.min(360,Math.max(0,Number(config.spread)||0))*Math.PI/180;
+  const vector=angle=>{
+    const x=matrix[0]*Math.cos(angle)+matrix[2]*Math.sin(angle),y=matrix[1]*Math.cos(angle)+matrix[3]*Math.sin(angle),length=Math.hypot(x,y)||1;
+    return{x:x/length,y:y/length};
+  };
+  const axis=vector(direction),length=34*unit,end={x:world.x+axis.x*length,y:world.y+axis.y*length};
+  if(spread>0&&spread<Math.PI*2){
+    ctx.globalAlpha=.3;ctx.beginPath();
+    for(const angle of [direction-spread/2,direction+spread/2]){const v=vector(angle);ctx.moveTo(world.x+v.x*9*unit,world.y+v.y*9*unit);ctx.lineTo(world.x+v.x*length,world.y+v.y*length);}ctx.stroke();
+  }
+  ctx.globalAlpha=.8;ctx.beginPath();ctx.moveTo(world.x+axis.x*10*unit,world.y+axis.y*10*unit);ctx.lineTo(end.x,end.y);
+  for(const side of [-1,1]){ctx.moveTo(end.x,end.y);ctx.lineTo(end.x-axis.x*5*unit-axis.y*side*3*unit,end.y-axis.y*5*unit+axis.x*side*3*unit);}ctx.stroke();ctx.globalAlpha=1;
+}
+
+export function drawSelectionOverlay(ctx, geometry, {zoom = 1, tool = 'select', stage = 'animate',primary=true,showBones=false,showLabel=false,showOrigin=true,emitter=null} = {}) {
   if (!geometry) return;
   const {node,world} = geometry;
   const scale = 1 / Math.max(.001,zoom), locked = node.locked || node.instanceOwner;
-  const color = locked ? '#aebfe0' : '#ffc69f';
+  const color = locked ? '#aaa196' : '#efa45e';
   const boneTools=showBones||stage==='rig'||tool==='weights';
   if(stage==='states')return;
   ctx.save();
   // Real alpha edges are drawn by createSelectionGlow(). This pass contains
-  // only manipulation controls, never atlas rectangles or influence fills.
+  // only bone endpoints, emitter guides and an optional small origin marker.
+  // W/E/R handles are drawn once by transform-gizmo.js, above these guides.
+  if(node.kind==='emitter')drawEmitterGuide(ctx,world,{...emitterDefaults,...node.emitter,...emitter},scale,color);
   if (boneTools&&(!node.kind || node.kind === 'bone')) {
     ctx.beginPath(); ctx.moveTo(world.x,world.y); ctx.lineTo(world.tipX,world.tipY);
     ctx.strokeStyle = '#151822dd'; ctx.lineWidth = 5 * scale; ctx.stroke();
@@ -150,20 +175,11 @@ export function drawSelectionOverlay(ctx, geometry, {zoom = 1, tool = 'select', 
     ctx.beginPath(); ctx.arc(world.tipX,world.tipY,4 * scale,0,Math.PI * 2);
     ctx.fillStyle = '#252631'; ctx.fill(); ctx.lineWidth = 1.5 * scale; ctx.stroke();
   }
-  if (tool === 'rotate' && !locked && ['animate','assets'].includes(stage)&&primary) {
-    ctx.beginPath(); ctx.arc(world.x,world.y,32 * scale,0,Math.PI * 2);
-    ctx.strokeStyle='#17191ddd';ctx.lineWidth=4*scale;ctx.stroke();
-    ctx.strokeStyle=color;ctx.lineWidth=1.5*scale;ctx.stroke();
-    ctx.beginPath();ctx.arc(world.x+32*scale,world.y,3.5*scale,0,Math.PI*2);ctx.fillStyle=color;ctx.fill();
+  if(showOrigin){
+    ctx.beginPath();ctx.arc(world.x,world.y,4.5*scale,0,Math.PI*2);
+    ctx.fillStyle='#282624';ctx.fill();ctx.strokeStyle=color;ctx.lineWidth=1.2*scale;ctx.stroke();
+    ctx.beginPath();ctx.arc(world.x,world.y,1.4*scale,0,Math.PI*2);ctx.fillStyle=color;ctx.fill();
   }
-  if (tool === 'scale' && !locked && ['animate','assets'].includes(stage)&&primary) {
-    const x=world.x+32*scale,y=world.y-32*scale;
-    ctx.beginPath();ctx.moveTo(world.x,world.y);ctx.lineTo(x,y);ctx.strokeStyle='#ffc69f99';ctx.lineWidth=1.5*scale;ctx.stroke();
-    ctx.fillStyle='#292b31';ctx.fillRect(x-4*scale,y-4*scale,8*scale,8*scale);ctx.strokeStyle=color;ctx.strokeRect(x-4*scale,y-4*scale,8*scale,8*scale);
-  }
-  ctx.beginPath(); ctx.arc(world.x,world.y,6 * scale,0,Math.PI * 2);
-  ctx.fillStyle = '#252631'; ctx.fill(); ctx.strokeStyle = color; ctx.lineWidth = 2 * scale; ctx.stroke();
-  ctx.beginPath(); ctx.arc(world.x,world.y,2 * scale,0,Math.PI * 2); ctx.fillStyle = color; ctx.fill();
   if(primary&&(showLabel||boneTools)){
     const label = node.name || node.id;
     ctx.font = `${11 * scale}px sans-serif`; ctx.textBaseline = 'middle';

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
 import {projectTabItems,reorderProjectTabs,projectFolderTrail,projectFolderRows,projectAssetItems,projectFolderItems} from '../dist/project-ui.js';
 
 const scene=(type='generic',nodes=1,animations=1)=>({
@@ -19,7 +20,7 @@ function fixture(){
     other:{id:'other',kind:'preset',path:'Characters2/Hero.atelier.json',name:'Hero Two',scene:scene('character')},
     room:{id:'room',kind:'preset',path:'Scenes/Room.atelier.json',name:'Room',scene:scene('scene')},
     spell:{id:'spell',kind:'preset',path:'Spell.atelier.json',name:'Spell',scene:scene('effect')}
-  },documents:{hero:{assetId:'hero',scene:scene('character',4,3),dirty:true},room:{assetId:'room',scene:scene('scene'),dirty:false}},openTabIds:['hero','room'],activeAssetId:'hero'};
+  },documents:{hero:{id:'hero',assetId:'hero',scene:{...scene('character',4,3),name:'Hero'},dirty:true},room:{id:'room',assetId:'room',scene:{...scene('scene'),name:'Room'},dirty:false}},openTabIds:['hero','room'],activeDocumentId:'hero'};
 }
 
 test('UI selectors render an unopened project without inventing folders or resources',()=>{
@@ -30,7 +31,7 @@ test('UI selectors render an unopened project without inventing folders or resou
   assert.deepEqual(projectFolderItems(null,'root'),[]);
 });
 
-test('tabs follow document order and dirty state, use stable IDs, and omit missing assets',()=>{
+test('tabs follow document order and dirty state, use stable IDs, and omit missing documents',()=>{
   const project=fixture();project.openTabIds=['room','missing','hero'];
   const tabs=projectTabItems(project);
   assert.deepEqual(tabs.map(tab=>tab.id),['room','hero']);
@@ -75,12 +76,12 @@ test('directory listing shows direct contents and search traverses only that dir
   assert.deepEqual(projectFolderItems(project,'skins',{query:'hero'}),[]);
 });
 
-test('current document counts and actual source texture descriptors coexist without fake assets',()=>{
+test('saved resource counts and actual source texture descriptors coexist without fake assets',()=>{
   const project=fixture(),before=structuredClone(project),texture={id:'texture:hero:cloth',kind:'texture',name:'Cloth.png',path:'Characters/Cloth.png',src:'data:image/png;base64,real',width:128,height:256,sourceAssetId:'hero',textureId:'cloth'};
   const items=projectAssetItems(project,[texture]);
   assert.equal(items.length,6);
   const hero=items.find(item=>item.id==='hero'),image=items.find(item=>item.id===texture.id);
-  assert.equal(hero.nodeCount,4);assert.equal(hero.animationCount,3);assert.equal(hero.projectAsset,true);
+  assert.equal(hero.nodeCount,2);assert.equal(hero.animationCount,1);assert.equal(hero.projectAsset,true);
   assert.equal(image.folderId,'actors');assert.equal(image.sourceAssetId,'hero');assert.equal(image.textureId,'cloth');assert.equal(image.projectAsset,false);assert.equal(image.width,128);
   assert.deepEqual(projectFolderItems(project,'actors',{kind:'texture',extras:[texture]}).map(item=>item.id),['skins',texture.id]);
   assert.deepEqual(project,before,'navigation does not mutate scene or project data');
@@ -91,7 +92,7 @@ test('actual resource metadata can enrich an existing item without duplication o
   assert.equal(items.length,Object.keys(project.assets).length);
   const hero=items.find(item=>item.id==='hero');
   assert.equal(hero.projectAsset,true);assert.equal(hero.thumbnail,'data:image/png;base64,thumb');assert.equal(hero.name,'Hero');
-  assert.equal(hero.nodeCount,4);assert.equal(hero.folderId,'actors');
+  assert.equal(hero.nodeCount,2);assert.equal(hero.folderId,'actors');
 });
 
 test('list sorting is numeric, reversible, and keeps folders first for navigation',()=>{
@@ -100,4 +101,24 @@ test('list sorting is numeric, reversible, and keeps folders first for navigatio
   const asc=projectFolderItems(project,'actors'),desc=projectFolderItems(project,'actors',{direction:'descending'});
   assert.deepEqual(asc.map(item=>item.id),['skins','hero2','hero']);
   assert.deepEqual(desc.map(item=>item.id),['skins','hero','hero2']);
+});
+
+test('resource placement menus accept unsaved documents without a misleading disabled tooltip',async()=>{
+  const source=await readFile(new URL('../dist/project-ui.js',import.meta.url),'utf8');
+  const start=source.indexOf('  function assetMenu('),end=source.indexOf('\n  function tabMenu(',start),placeable=source.match(/^const placeable=.*;$/m)?.[0];
+  assert.ok(start>=0&&end>start&&placeable,'real project context menu observation boundary changed');
+  const build=new Function('project','item','writeAllowed','hasScene','onInstantiate',`
+    const api={onInstantiate},readProject=()=>project,writable=()=>writeAllowed,getActiveScene=()=>hasScene;
+    const run=(callback,...args)=>callback(...args);let result;
+    const menu=items=>{result=items;};
+    ${placeable}
+    ${source.slice(start,end)}
+    assetMenu(item,{});return result.find(entry=>entry.label.includes('当前场景'));
+  `);
+  const project=fixture(),item=projectAssetItems(project).find(asset=>asset.id==='hero'),calls=[];
+  project.documents.draft={id:'draft',assetId:null,scene:scene(),dirty:true};project.openTabIds.push('draft');project.activeDocumentId='draft';
+  let entry=build(project,item,true,true,id=>calls.push(id));assert.equal(entry.disabled,false);assert.equal(entry.reason,'');entry.action();assert.deepEqual(calls,['hero']);
+  project.activeDocumentId='hero';entry=build(project,item,true,true,()=>{});assert.equal(entry.disabled,true);assert.match(entry.reason,/不能引用自身/);
+  project.activeDocumentId='draft';entry=build(project,item,false,true,()=>{});assert.equal(entry.disabled,true);assert.match(entry.reason,/暂不可编辑/);
+  project.activeDocumentId=null;entry=build(project,item,true,true,()=>{});assert.equal(entry.disabled,true);assert.match(entry.reason,/新建或打开.*场景/);
 });

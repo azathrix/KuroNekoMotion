@@ -6,6 +6,9 @@ import {assetDesk} from '../dist/asset-desk.js';
 import {getSceneBindPose} from '../dist/scene-model.js';
 import {validateProject,applyEdit,samplePose} from '../dist/engine.js';
 import {canEditPose,createPosePreview,syncNodeSelection,clearLayerSelection} from '../dist/editor-interaction.js';
+import {getNodeLocalTransform,setNodeLocalTransform,sampleEditorPose} from '../dist/node-transform.js';
+import {getNodeSetupTransform} from '../dist/scene-authoring.js';
+import {formatCurveValue,dragCurveValue} from '../dist/timeline.js';
 
 const [app,desk]=await Promise.all([
   readFile(new URL('../dist/app.js',import.meta.url),'utf8'),
@@ -31,7 +34,7 @@ function loader(initial,options={}){
     excerpt(desk,'async function swap(','\n  function hub(')
   ].join('\n');
   const build=new Function('initial','ready','started','validateProject','typeOf','assetNames','presetRoot','createPosePreview','clearLayerSelection','options',`
-    let project=initial,drag=null,trackDrag=null,projectLoadToken=0,imageLoadToken=0,workspaceBusy=null,recoveryIssue=null,saveTimer=null;
+    let project=initial,drag=null,trackDrag=null,numericTransaction=null,numericScrubber=null,projectLoadToken=0,imageLoadToken=0,workspaceBusy=null,recoveryIssue=null,saveTimer=null;
     // This harness exercises bootstrap and explicit scene-navigation replacement.
     // The project controller is absent at that production lifecycle boundary.
     const projectController=null;
@@ -134,16 +137,62 @@ test('obsolete documents cannot open a partial properties editor or mutate their
   assert.deepEqual(initial,before);
 });
 
-test('scale and opacity inputs convert percentages, allow zero alpha and reject nonnumeric changes',()=>{
-  const source=excerpt(app,"  [['poseSx','sx'],['poseSy','sy'],['poseAlpha','opacity']].forEach", "\n  $('propertyKeyBtn')");
-  const fields=Object.fromEntries(['poseSx','poseSy','poseAlpha'].map(id=>[id,{events:{},addEventListener(name,handler){this.events[name]=handler;}}]));
-  const keys=[];let renders=0;
-  new Function('$','editPose','clamp','renderRight',source)(id=>fields[id],value=>keys.push(value),(v,min,max)=>Math.max(min,Math.min(max,v)),()=>renders++);
-  for(const [id,raw,expected] of [['poseSx',150,{sx:1.5}],['poseSy',75,{sy:.75}],['poseAlpha',0,{opacity:0}],['poseSx',0,{sx:.001}],['poseSy',100000,{sy:100}],['poseAlpha',110,{opacity:1}]]){
-    fields[id].valueAsNumber=raw;fields[id].events.change();assert.deepEqual(keys.at(-1),expected);
+// Run the current inspector's real bindings and transaction function against the
+// real local-transform model. Only DOM fields and rendering are observation hooks.
+function numericInspector(initial,{recording=false}={}){
+  const fields=Object.fromEntries(['nodeSceneX','nodeSceneY','nodeSceneRotation','nodeSceneSx','nodeSceneSy'].map(id=>[id,{
+    id,type:'number',value:'',min:'',max:'',step:'.1',disabled:false,
+    get valueAsNumber(){return this.value===''?NaN:Number(this.value);},
+    closest(){return {querySelector:()=>({classList:{add(){}},title:''})};}
+  }]));
+  const source=[excerpt(app,'function commit(','\nasync function autoSave('),
+    excerpt(app,'function prepareTransformEdit(){','\nfunction renderEditingContext('),
+    excerpt(app,'function bindNumeric(','\nfunction installNumericScrubbing('),
+    excerpt(app,"  for(const [id,key]of [['nodeSceneX','x']", "\n  area.querySelectorAll('[data-open-attachment]')")].join('\n');
+  const build=new Function('initial','$','recording','validateProject','setNodeLocalTransform','getNodeSetupTransform','createPosePreview',`
+    let project=structuredClone(initial),renders=0;
+    const clone=structuredClone,numericBindings=new WeakMap(),history=[],messages=[],b=project.bones[0],positionReadonly=false;
+    const state={stage:recording?'animate':'assets',autoKey:recording,animation:project.animations[0].id,time:0,playing:false};
+    const options={recording,animationId:project.animations[0].id,time:0},posePreview=createPosePreview();
+    const canEdit=()=>true,renderRight=()=>renders++,toast=(message,error)=>messages.push({message,error});
+    const record=(label,before)=>history.push({label,before}),isAnimationPreview=()=>state.stage==='preview';
+    const renderEditingContext=()=>{},renderPoseControls=()=>{},updateTransport=()=>{};
+    ${source}
+    return {get:()=>project,history,messages,renders:()=>renders,bindings:()=>numericBindings};
+  `);
+  const inspector=build(initial,id=>fields[id],recording,validateProject,setNodeLocalTransform,getNodeSetupTransform,createPosePreview);
+  return {...inspector,fields,change(id,value){fields[id].value=String(value);fields[id].onchange();}};
+}
+
+test('the unified node inspector converts scale percentages and rejects zero, out-of-range or nonnumeric values atomically',()=>{
+  const initial=blank('effect',{rootKind:'group'}),editor=numericInspector(initial),initialTracks=structuredClone(initial.animations);
+  for(const [id,raw,key,expected]of [['nodeSceneSx',150,'sx',1.5],['nodeSceneSy',75,'sy',.75],['nodeSceneSx',.1,'sx',.001],['nodeSceneSy',10000,'sy',100]]){
+    const count=editor.history.length;editor.change(id,raw);assert.equal(getNodeLocalTransform(editor.get(),'root')[key],expected);assert.equal(editor.history.length,count+1);
   }
-  const count=keys.length;fields.poseAlpha.valueAsNumber=NaN;fields.poseAlpha.events.change();
-  assert.equal(keys.length,count);assert.equal(renders,1);
+  const before=structuredClone(editor.get()),count=editor.history.length;
+  for(const [id,raw]of [['nodeSceneSx',0],['nodeSceneSy',100000],['nodeSceneSx',NaN],['nodeSceneSy','']])editor.change(id,raw);
+  assert.deepEqual(editor.get(),before);assert.equal(editor.history.length,count);assert.equal(editor.renders(),4);assert.equal(editor.messages.filter(item=>item.error).length,4);
+  assert.deepEqual(editor.get().animations,initialTracks,'base transform editing must not write pose keys');assert.deepEqual(validateProject(editor.get()),[]);
+});
+
+test('recording through the same inspector preserves position, rotation and zero opacity, and respects setup-relative scale limits',()=>{
+  const initial=blank('effect',{rootKind:'group'});initial.bones[0].setupTransform={sx:2,sy:.5};
+  initial.animations[0].tracks.root=[{time:0,rotation:15,x:10,y:20,sx:1.5,sy:.75,opacity:0}];
+  const setup=structuredClone(initial.bones),editor=numericInspector(initial,{recording:true});
+  assert.equal(editor.fields.nodeSceneSx.min,'0.2');assert.equal(editor.fields.nodeSceneSy.max,'5000');
+  editor.change('nodeSceneSx',400);editor.change('nodeSceneSy',100);
+  assert.deepEqual(editor.messages.filter(item=>item.error),[],'valid changes must target the live selected animation');
+  assert.deepEqual(samplePose(editor.get(),'idle',0).root,{rotation:15,x:10,y:20,sx:2,sy:2,opacity:0});assert.equal(editor.history.length,2);
+  assert.deepEqual(editor.get().bones,setup,'recording must not change the skeleton setup');
+  const before=structuredClone(editor.get());editor.change('nodeSceneSx',.1);editor.change('nodeSceneSy',6000);assert.deepEqual(editor.get(),before);assert.equal(editor.history.length,2);
+  assert.deepEqual(validateProject(editor.get()),[]);
+});
+
+test('the opacity curve still displays percentages and reaches both zero and full opacity',()=>{
+  const source={opacity:.8};assert.equal(formatCurveValue(source.opacity,'opacity'),'80%');
+  assert.equal(dragCurveValue(source,'opacity',80,1,100),0);assert.equal(formatCurveValue(0,'opacity'),'0%');
+  assert.equal(dragCurveValue(source,'opacity',200,1,100),0);assert.equal(dragCurveValue(source,'opacity',-200,1,100),1);assert.equal(formatCurveValue(1,'opacity'),'100%');
+  assert.deepEqual(source,{opacity:.8});
 });
 
 test('manual parameter edits preserve existing rotation, translation, scale and opacity channels',()=>{
@@ -155,7 +204,7 @@ test('manual parameter edits preserve existing rotation, translation, scale and 
     excerpt(app,'function setKey(values={}){','\nfunction applyBatchTransform('),
     excerpt(app,'function ensureAnimationContext(){','\nfunction seek(')
   ].join('\n');
-  const panel=new Function('samplePose','applyEdit','createPosePreview','syncNodeSelection','canEditPose','getSceneBindPose','isSpatialNode','api',`
+  const panel=new Function('samplePose','sampleEditorPose','applyEdit','createPosePreview','syncNodeSelection','canEditPose','getSceneBindPose','isSpatialNode','api',`
     let project=api.get();
     const state={time:0,revision:0,stage:'animate',selected:'root',autoKey:false,playing:false},posePreview=createPosePreview();
     const canEdit=()=>true,hasAutomaticContact=()=>false,toast=()=>{},animation=()=>project.animations[0];
@@ -163,7 +212,7 @@ test('manual parameter edits preserve existing rotation, translation, scale and 
     const editCommands=edits=>{project=applyEdit(project,{type:'batch',edits});api.set(project);state.revision++;return true;};
     ${source}
     return {editPose,setKey,preview:()=>posePreview.entries(poseContext())};
-  `)(samplePose,applyEdit,createPosePreview,syncNodeSelection,canEditPose,getSceneBindPose,isSpatialNode,{get:()=>project,set:value=>project=value});
+  `)(samplePose,sampleEditorPose,applyEdit,createPosePreview,syncNodeSelection,canEditPose,getSceneBindPose,isSpatialNode,{get:()=>project,set:value=>project=value});
   const before=structuredClone(project);
   panel.editPose({opacity:0});
   assert.deepEqual(project,before,'a property trial must not write the document before recording');

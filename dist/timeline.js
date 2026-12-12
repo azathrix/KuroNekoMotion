@@ -94,7 +94,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
   const bars=$('phaseRail');
   $('togglePhases').onclick=()=>{showPhases=!showPhases;phases();stats();};
   function halt(){state.playing=false;updateTransport();}
-  const editHint='将写入目标切换为“当前动画”，或选择动作、拖动时间尺后编辑。';
+  const editHint='请先完成骨骼绑定或当前操作，再选择动作进行编辑。';
   function requireEditing(){if(editable())return true;toast(editHint,true);return false;}
   function commitEditing(label,change){if(!requireEditing())return false;return commit(label,change);}
   const guarded=id=>{const node=project().bones.find(b=>b.id===id);return isInstanceChild(node)||node?.locked||(

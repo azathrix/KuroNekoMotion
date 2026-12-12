@@ -1,0 +1,57 @@
+{
+  "version": "0.19.0",
+  "date": "2026-12-11",
+  "release_status": "private_test",
+  "automated": {
+    "command": "node --experimental-vm-modules --test --test-reporter=tap --test-timeout=20000 tests/*.test.mjs",
+    "tests": 806,
+    "passed": 806,
+    "failed": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "duration_ms": 8709.256082
+  },
+  "syntax": {
+    "command": "npm run check",
+    "modules": 65,
+    "passed": true
+  },
+  "diff_check": true,
+  "browser": {
+    "viewport": {
+      "width": 1363,
+      "height": 936
+    },
+    "screenshot": "atelier-editor-v19.jpg",
+    "checks": [
+      "Created an editable unsaved Node2D scene with no new resource entry; root shows the common Transform inspector and W gizmo.",
+      "Scrubbed root X from 512 to 572 and undid the complete gesture once; Y remained 512.",
+      "Dragged the root X axis with an off-axis pointer movement: only X changed. E displayed the rotation ring; R changed X scale while Y scale remained 100%.",
+      "Cancelled first save with no resource created; then saved the same tab as effect/embers with its transforms and particle child retained.",
+      "Opened the saved resource directory and instantiated that preset into another unsaved scene through its context menu.",
+      "Recorded instance X=40 at 0.52068 s and X=60 at 1.28956 s using the same inspector after seeking; timeline showed two keys.",
+      "Disabled recording: inspector returned to base X=0. Entering X=10 exited preview, updated base and left the same two animation keys.",
+      "Saved the nested scene and animation as a new scene resource; active tab remained in place and save status confirmed success.",
+      "Returned to the existing character, finished its previously open binding tool, hid bone controls and selected cloth and sword nodes; inspected actual alpha outline and the new gizmo.",
+      "Opened the idle clip, returned to base editing and switched resource thumbnails; captured the real editor screenshot."
+    ],
+    "logs": {
+      "recent_entries_checked": 80,
+      "application_warning_or_error_entries": 0,
+      "extension_entries_excluded": true,
+      "claim": "Only the retrieved recent entries were inspected."
+    }
+  },
+  "regression_notes": [
+    "Extracted-function test harnesses now inject the real shared sampler and current animation identity; production imports are checked by the application load tests.",
+    "Controller async tests wait on the real onBusy(false) host notification; a five-second deadline only detects a genuinely unfinished transaction.",
+    "Exact loop-end editing uses one shared editor sampler for the canvas and inspector, preserving the authored final key while runtime loop behavior stays unchanged."
+  ],
+  "limits": [
+    "Private UX iteration; not independent user acceptance, large-project performance or a production-ready certification.",
+    "Property animation remains editor-only; Godot export of affected direct or nested presets is explicitly blocked.",
+    "No GPU renderer, universal shader, Bank/SDK/plugin, physics runtime, AI quality validation or desktop package added in this iteration.",
+    "Numeric label scrubbing covers registered transform, bind, attachment and basic FX fields; property animation and FX time interval fields are not yet unified.",
+    "On the large existing workspace some save/switch actions exceeded the browser interaction tool response threshold; subsequent UI confirmed completion. No latency benchmark claimed."
+  ]
+}

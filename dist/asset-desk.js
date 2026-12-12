@@ -68,7 +68,7 @@ export function assetDesk(api){
     };
   }
   function focusSelection(ids,id=ids[0],stage=state.stage){
-    state.selected=id;state.tree='bones';state.stage=stage;state.tool='select';state.right='properties';state.isolate=false;state.cut=[];
+    state.selected=id;state.tree='bones';state.stage=stage;state.tool=stage==='rig'?'select':'move';state.right='properties';state.isolate=false;state.cut=[];
     const item=project().layers?.find(l=>l.bone===id&&!l.carrier);
     state.selectedLayer=item?.id||null;
     if(api.selectNodes)api.selectNodes(ids,{primary:id,refresh:false});else state.selectedIds=ids.slice();

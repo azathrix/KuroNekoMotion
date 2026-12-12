@@ -72,15 +72,15 @@ test('context menus fit both lower and right viewport boundaries',()=>{
 test('actual canvas drag keyboard scope blocks playback, undo, deletion, seeking and saving until release',async()=>{
   const source=await readFile(new URL('../dist/app.js',import.meta.url),'utf8');
   const start=source.indexOf("document.addEventListener('keydown',e=>{"),end=source.indexOf("$('canvasWrap').addEventListener('dragover'",start);
-  const make=new Function(`let handler,cancelled=0,saved=0;const workspaceBusy=null,writer={writable:true},recoveryIssue=null,projectController=null;
+  const make=new Function(`let handler,cancelled=0,saved=0;const workspaceBusy=null,writer={writable:true},recoveryIssue=null,projectController=null,numericScrubber=null;
     let drag={kind:'pose'};const document={addEventListener:(type,fn)=>handler=fn},isContextMenuOpen=()=>false;
     const $=id=>id==='dialogRoot'?{firstElementChild:null}:{click(){saved++;}};
     const cancelCanvasDrag=()=>{cancelled++;drag=null;};
     ${source.slice(start,end)};return{press:handler,cancelled:()=>cancelled,saved:()=>saved};`);
   const app=make();let prevented=0;
-  for(const [key,ctrlKey] of [[' ',false],['ArrowRight',false],['Delete',false],['z',true],['s',true]]){
+  for(const [key,ctrlKey] of [[' ',false],['ArrowRight',false],['Delete',false],['z',true],['s',true],['w',false],['e',false],['r',false]]){
     assert.doesNotThrow(()=>app.press({key,ctrlKey,code:key===' '?'Space':key,target:{tagName:'CANVAS'},preventDefault(){prevented++;}}));
   }
-  assert.equal(prevented,5);assert.equal(app.saved(),0);assert.equal(app.cancelled(),0);
+  assert.equal(prevented,8);assert.equal(app.saved(),0);assert.equal(app.cancelled(),0);
   app.press({key:'Escape',target:{tagName:'CANVAS'},preventDefault(){}});assert.equal(app.cancelled(),1);
 });

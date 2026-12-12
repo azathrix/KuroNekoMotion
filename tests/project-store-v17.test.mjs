@@ -1,7 +1,7 @@
 import test, {before, after, beforeEach} from 'node:test';
 import assert from 'node:assert/strict';
 import {newAsset, addImageNode} from '../dist/asset-model.js';
-import {createProject, addPreset, updateDocument, instantiateProjectAsset} from '../dist/project-model.js';
+import {createProject, createDocument, addPreset, updateDocument, instantiateProjectAsset,normalizeProjectWorkspace} from '../dist/project-model.js';
 import {saveProjectWorkspace, loadProjectWorkspace, listProjectWorkspaces, deleteProjectWorkspace} from '../dist/project-store.js';
 
 const previous = globalThis.indexedDB, records = new Map();
@@ -119,4 +119,25 @@ test('quota failures retain the browser error and attach one origin usage estima
     });
     assert.equal(calls,1); assert.deepEqual([...records],before);
   } finally { if (oldNavigator) Object.defineProperty(globalThis,'navigator',oldNavigator); else delete globalThis.navigator; }
+});
+
+test('a workspace containing only unsaved documents restores all image data, tab IDs and saved-resource absence',async()=>{
+  const scene=newAsset('generic','Draft artwork',200,200);addImageNode(scene,'root',{src:'data:image/png;base64,draft-only',width:8,height:8,name:'Draft art'},50,60);
+  let project=createDocument(createProject(undefined,{id:'draft-workspace'}),scene,{documentId:'draft-one'});
+  project=createDocument(project,structuredClone(scene),{documentId:'draft-two'});
+  await saveProjectWorkspace(project);const restored=await loadProjectWorkspace();
+  assert.deepEqual(restored,project);assert.deepEqual(restored.assets,{});assert.deepEqual(restored.openTabIds,['draft-one','draft-two']);
+  assert.equal([...records.values()].filter(record=>record.id.startsWith('image:sha256:')).length,1);
+  assert.equal((await listProjectWorkspaces())[0].assetCount,0);
+});
+
+test('raw v1 untitled workspaces migrate on load without rewriting the original record until the next save',async()=>{
+  const source=newAsset('generic','Old draft',200,200);addImageNode(source,'root',{src:'data:image/png;base64,legacy-draft',width:8,height:8,name:'Art'},50,60);
+  const legacy=createProject(source,{id:'legacy-v1',assetId:'legacy-draft'});legacy.version=1;legacy.activeAssetId=legacy.activeDocumentId;delete legacy.activeDocumentId;
+  legacy.assets['legacy-draft'].untitled=true;delete legacy.documents['legacy-draft'].id;legacy.documents['legacy-draft'].dirty=true;
+  const record={id:'project:legacy-v1',project:structuredClone(legacy),savedAt:'2026-01-01T00:00:00.000Z'};
+  records.set(record.id,record);records.set('current',{id:'current',projectId:'legacy-v1'});
+  const expected=normalizeProjectWorkspace(legacy),restored=await loadProjectWorkspace();assert.deepEqual(restored,expected);assert.deepEqual(records.get(record.id),record);
+  assert.equal(restored.documents['legacy-draft'].assetId,null);assert.deepEqual(restored.assets,{});
+  await saveProjectWorkspace(restored);assert.equal(records.get(record.id).project.version,2);assert.deepEqual(await loadProjectWorkspace(),expected);
 });

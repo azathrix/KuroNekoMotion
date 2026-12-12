@@ -132,7 +132,7 @@ function decoder() {
 function harness(initial, options = {}) {
   const decode = decoder();
   const build = new Function('initial', 'Image', 'validateProject', 'createSourceLayerProject', 'applyEdit', 'rebakeContacts', 'isActiveSource', 'createPosePreview', 'clearLayerSelection', 'createProjectController', 'prepareWorkspace', 'newPreset', 'isSpatialNode', 'options', `
-    let project=initial, image=null, appearances={}, textureImages={}, drag=null, trackDrag=null;
+    let project=initial, image=null, appearances={}, textureImages={}, drag=null, trackDrag=null, numericTransaction=null, numericScrubber=null;
     let projectLoadToken=0,imageLoadToken=0,workspaceBusy=null,recoveryIssue=null,workspaceReady=false,pendingSaves=0,saveTimer=null;
     let projectController=null,selectionViewKey=null;
     const state={revision:0,dirty:false,savePending:false,stage:'assets',animation:initial.animations[0].id,time:0,selected:initial.bones[0].id}, imageCache=new Map(), records=[], messages=[], elements=new Map(),history=[],future=[];
@@ -293,7 +293,7 @@ test('failed initial image decoding leaves source records intact, releases the s
   assert.equal(editor.events.includes('load-saved'),false);assert.equal(editor.get().animationFrames,1);
 });
 
-test('initial storage reads wait for ownership, adopt the saved legacy preset and persist a real project without loading the demo', async()=>{
+test('initial storage reads wait for ownership and recover a legacy preset as a draft without publishing a resource or loading the demo', async()=>{
   const acquired=deferred(),saved=fixture(7),editor=harness(fixture(9),{
     acquire:()=>acquired.promise,loadSavedProject:async()=>saved
   });
@@ -305,7 +305,8 @@ test('initial storage reads wait for ownership, adopt the saved legacy preset an
   assert.equal(editor.events.includes('restore-context'),false);assert.equal(editor.events.includes('load-demo'),false);
   assert.equal(editor.saves.length,0);assert.equal(editor.checkpoints.length,0);assert.equal(editor.get().animationFrames,1);
   assert.equal(storeEvents.filter(event=>event==='write-complete').length,1);
-  const storedProject=await loadProjectWorkspace();assert.equal(storedProject.assets[storedProject.activeAssetId].scene.id,saved.id);
+  const storedProject=await loadProjectWorkspace(),document=storedProject.documents[storedProject.activeDocumentId];
+  assert.equal(document.scene.id,saved.id);assert.equal(document.assetId,null);assert.equal(document.dirty,true);assert.deepEqual(storedProject.assets,{});
 });
 
 test('a project-store read failure blocks editing and autosave without replacing saved records or falling back to a demo', async()=>{
@@ -330,7 +331,9 @@ test('a project draft takes precedence over legacy navigation and restores its o
   const loading=editor.init();editor.decode.releaseProject(saved);await loading;
   assertResources(editor,draft,{sameObject:false});assert.equal(editor.get().project.layers[0].width,7);assert.equal(editor.get().recoveryIssue,null);
   assert.equal(editor.controller.getDocument().dirty,true);assert.equal(editor.controller.getProject().assets.actor.scene.layers[0].width,4);
-  assert.equal(editor.controller.getDocument().view.stage,'animate');assert.equal(editor.controller.getDocument().view.time,.4);
+  assert.equal(editor.controller.getDocument().view.stage,'preview','legacy animation browsing without recording restores as preview');
+  assert.equal(editor.controller.getDocument().view.autoKey,false);assert.equal(editor.controller.getDocument().view.time,.4);
+  assert.deepEqual(editor.get().project.animations,draft.animations,'restoring a preview must not create animation keys');
   assert.equal(editor.events.includes('load-saved'),false);assert.equal(editor.events.includes('load-navigation'),false);assert.equal(editor.events.includes('load-demo'),false);
   assert.equal(editor.saves.length,0);assert.equal(editor.checkpoints.length,0);
 });
@@ -338,6 +341,7 @@ test('a project draft takes precedence over legacy navigation and restores its o
 test('the actual project transaction blocks later tab loads and asynchronous edits while persistence is pending', async()=>{
   const initial=fixture(16),next=fixture(17),late=fixture(18),editor=harness(initial,{loadSavedProject:async()=>initial});
   const starting=editor.init();editor.decode.releaseProject(initial);await starting;
+  const initialDocumentId=editor.controller.getActiveDocumentId();
   const previous=structuredClone([...stored]),saving=deferred(),finish=deferred(),oldContext=editor.captureContext();
   storeFault.entered=saving;storeFault.gate=finish;
   const loading=editor.replaceProject(next,'Committed scene');editor.decode.releaseProject(next);await saving.promise;
@@ -347,17 +351,18 @@ test('the actual project transaction blocks later tab loads and asynchronous edi
   const applied=await Promise.resolve().then(()=>editor.editCommands([{type:'set_bone',boneId:'root',values:{name:'Late AI edit'}}]));
   assert.equal(applied,false);assert.equal(editor.commit('Late manual edit',value=>{value.name='Late change';}),false);
   finish.resolve();assert.ok(await loading);assertResources(editor,next,{sameObject:false});assert.equal(editor.canEdit(),true);assert.equal(editor.controller.busy,false);
-  const persisted=await loadProjectWorkspace();assert.equal(persisted.assets[persisted.activeAssetId].scene.id,next.id);assert.equal(Object.keys(persisted.assets).length,2);
+  const persisted=await loadProjectWorkspace();assert.equal(persisted.assets[persisted.documents[persisted.activeDocumentId].assetId].scene.id,next.id);assert.equal(Object.keys(persisted.assets).length,1);
+  assert.equal(persisted.documents[initialDocumentId].assetId,null);assert.equal(persisted.documents[initialDocumentId].scene.id,initial.id);assert.equal(persisted.openTabIds.length,2,'importing the saved resource preserves the recovered draft tab');
   assert.equal(editor.checkpoints.length,0);assert.equal(editor.saves.length,0);
 });
 
 test('a failed project transaction restores the active scene and images and preserves the complete stored workspace', async()=>{
   const initial=fixture(19),next=fixture(21),editor=harness(initial,{loadSavedProject:async()=>initial});
   const starting=editor.init();editor.decode.releaseProject(initial);await starting;
-  const previous=structuredClone([...stored]),assetId=editor.controller.getActiveId();storeFault.writeError=Error('project quota exceeded');
+  const previous=structuredClone([...stored]),documentId=editor.controller.getActiveDocumentId();storeFault.writeError=Error('project quota exceeded');
   const loading=editor.replaceProject(next);editor.decode.releaseProject(next);assert.equal(await loading,false);
-  assertResources(editor,initial,{sameObject:false});assert.equal(editor.controller.getActiveId(),assetId);assert.deepEqual([...stored],previous);
-  assert.equal(Object.keys(editor.controller.getProject().assets).length,1);assert.match(editor.get().saveError,/quota exceeded/);
+  assertResources(editor,initial,{sameObject:false});assert.equal(editor.controller.getActiveDocumentId(),documentId);assert.deepEqual([...stored],previous);
+  assert.deepEqual(editor.controller.getProject().assets,{});assert.equal(editor.controller.getActiveAssetId(),null);assert.deepEqual(editor.controller.getProject().openTabIds,[documentId]);assert.match(editor.get().saveError,/quota exceeded/);
   assert.equal(editor.controller.busy,false);assert.equal(editor.saves.length,0);assert.equal(editor.checkpoints.length,0);
 });
 
@@ -369,7 +374,7 @@ test('explicit recovery preserves a bad project record and creates a functioning
   assertResources(editor,next,{sameObject:false});assert.deepEqual(stored.get('project:broken'),broken);
   assert.equal(editor.controller.ready,true);assert.equal(editor.get().recoveryIssue,null);assert.equal(editor.canEdit(),true);
   assert.notEqual(editor.controller.getProject().id,'broken');assert.equal(editor.commit('Recovered edit',value=>{value.layers[0].width=8;}),true);
-  assert.equal(await editor.controller.save(),true);const persisted=await loadProjectWorkspace();assert.equal(persisted.assets[persisted.activeAssetId].scene.layers[0].width,8);
+  assert.equal(await editor.controller.save(),true);const persisted=await loadProjectWorkspace();assert.equal(persisted.assets[persisted.documents[persisted.activeDocumentId].assetId].scene.layers[0].width,8);
   assert.equal(editor.saves.length,0);assert.equal(editor.checkpoints.length,0);
 });
 

@@ -1,5 +1,6 @@
 const paths = {
   cursor: '<path d="m5 3 14 9-7 1-3 7L5 3Z"/><path d="m12 13 4 7"/>',
+  move: '<path d="M12 3v18M3 12h18m-12-6 3-3 3 3m-6 12 3 3 3-3M6 9l-3 3 3 3m12-6 3 3-3 3"/>',
   rotate: '<path d="M4 8a8 8 0 1 1-1 7"/><path d="M4 3v5h5"/><path d="m12 8 3 4-3 4"/>',
   scale: '<rect x="3" y="13" width="8" height="8" rx="1"/><path d="M13 3h8v8M21 3 9 15"/>',
   hand: '<path d="M8 12V6a1.5 1.5 0 0 1 3 0v5-7a1.5 1.5 0 0 1 3 0v7-5a1.5 1.5 0 0 1 3 0v5-2a1.5 1.5 0 0 1 3 0v5c0 5-2 7-6 7h-1c-3 0-4-1-6-4l-3-4a1.5 1.5 0 0 1 2-2l2 1Z"/>',

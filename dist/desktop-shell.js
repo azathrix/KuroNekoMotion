@@ -24,7 +24,7 @@ export function createDesktopShell({workspace,canEdit=()=>true,toast=()=>{},extr
   setDensity(density);
   const button=(id,label,group,options={})=>({id,label,group,selector:'#'+id,...options});
   const commands=[
-    button('createPipelineBtn','新建预设…','文件',{shortcut:'Ctrl N',keywords:'new node preset character effect scene',mutates:true}),
+    button('createPipelineBtn','新建场景','文件',{shortcut:'Ctrl N',keywords:'new node preset character effect scene',mutates:true}),
     button('shelfBtn','项目资源','文件',{keywords:'project assets 资源 目录'}),
     button('importBtn','导入图片 / 工程…','文件',{keywords:'import png json psd',mutates:true}),
     button('saveBtn','保存当前预设','文件',{shortcut:'Ctrl S',keywords:'save 保存',mutates:true}),

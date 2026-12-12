@@ -53,10 +53,17 @@ export function createFxDesk(api){
   function bindPanel(host,b,a){
     if(!isFx(b))return;
     for(const el of host.querySelectorAll('[data-fx-section]'))el.ontoggle=()=>el.open?sections.add(el.dataset.fxSection):sections.delete(el.dataset.fxSection);
-    for(const input of host.querySelectorAll('[id^="fx-param-"]'))input.onchange=()=>{
-      const key=input.id.slice(9),value=input.type==='number'?input.valueAsNumber:input.value;
-      edit('调整'+(b.kind==='emitter'?'粒子':'拖尾')+'参数',doc=>{const n=nodeOf(doc,b.id);locked(n);n[b.kind]={...n[b.kind],[key]:value};});
-    };
+    for(const input of host.querySelectorAll('[id^="fx-param-"]')){
+      const key=input.id.slice(9),kind=b.kind,id=b.id,label='调整'+(kind==='emitter'?'粒子':'拖尾')+'参数';
+      const apply=(doc,value)=>{
+        const n=nodeOf(doc,id);if(!n||n.kind!==kind)throw Error('特效节点已改变，请重新选择。');
+        locked(n);n[kind]={...n[kind],[key]:value};
+      };
+      if(input.type==='number'&&api.bindNumeric){
+        const [min,max,step]=kind==='trail'&&key==='life'?[.01,5,.01]:ranges[key];
+        api.bindNumeric(input,{label,min,max,step,apply});
+      }else input.onchange=()=>edit(label,doc=>apply(doc,input.type==='number'?input.valueAsNumber:input.value));
+    }
     const changeWindow=(i,key,value)=>edit('调整特效时段',doc=>{
       locked(nodeOf(doc,b.id));const windows=doc.animations.find(v=>v.id===a.id).effects[b.id];
       windows[i][key]=value;windows.sort((l,r)=>l.start-r.start);

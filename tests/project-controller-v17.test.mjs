@@ -29,7 +29,7 @@ function excerpt(source,from,to){
   return source.slice(start,end);
 }
 
-const copy = value => structuredClone(value), records = new Map();
+const copy = value => structuredClone(value), records = new Map(), idleListeners = new WeakMap();
 const oldIndexedDB = globalThis.indexedDB, oldDocument = globalThis.document;
 let failNextWrite = false, elements = new Map(), modalTitles = [];
 const decode = text => text.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
@@ -70,9 +70,9 @@ function scene(name) {
   addImageNode(value, 'root', {src:'data:image/png;base64,art',width:20,height:30,name:'Art'},200,150);
   return value;
 }
-function harness(prepareScene = async value => copy(value)) {
+function harness(prepareScene = async value => copy(value), {savedFixture=true} = {}) {
   let current = null, revision = 0, view = {}, history = {past:[],future:[]}, selected = ['root'];
-  const toasts = [], downloads = [], activated = [], changes = [];
+  const toasts = [], downloads = [], activated = [], changes = [], idleWaiters = new Set();
   const modal = (title, body, footer) => {
     modalTitles.push(title); elements = new Map();
     for (const tag of (body + footer + '<button id="closeDialogBtn"></button>').matchAll(/<(?:input|button)\b[^>]*>/g)) {
@@ -84,7 +84,7 @@ function harness(prepareScene = async value => copy(value)) {
     getScene:() => current, getRevision:() => revision, captureView:() => copy(view), captureHistory:() => copy(history),
     getAnimation:() => current.animations.find(clip => clip.id === view.animation) || current.animations[0],
     getSelectedNode:() => selected[0] || current.bones[0].id, getSelectedIds:() => [...selected],
-    canEdit:() => true, stop(){}, onBusy(){}, renderStatus(){}, modal, closeDialog:() => { elements.clear(); },
+    canEdit:() => true, stop(){}, onBusy(value){if(!value)for(const resolve of [...idleWaiters])resolve();}, renderStatus(){}, modal, closeDialog:() => { elements.clear(); },
     toast:(message, error = false) => toasts.push({message,error}), prepareScene,
     newPreset:(name, rootKind) => newAsset('generic',name,400,300,undefined,{rootKind}),
     download:(blob, name) => downloads.push({blob,name}),
@@ -99,6 +99,11 @@ function harness(prepareScene = async value => copy(value)) {
     }
   };
   const controller = createProjectController(api);
+  idleListeners.set(controller,idleWaiters);
+  // Existing v17 cases start from an explicitly imported, saved resource.
+  // v19 draft tests pass {draft:true} to exercise the new default separately.
+  const initialize = controller.initialize;
+  if (savedFixture) controller.initialize = (fallback, options = {draft:false}) => initialize(fallback, options);
   function edit(fn, label = 'Local edit') { history.past.push({label,project:copy(current)}); history.future = []; current = copy(current); fn(current); revision++; }
   return {controller,toasts,downloads,activated,changes,
     scene:() => current,view:() => copy(view),history:() => copy(history),
@@ -107,8 +112,18 @@ function harness(prepareScene = async value => copy(value)) {
     setView:patch => { view = {...view,...patch}; }, select:ids => { selected = [...ids]; }, edit};
 }
 async function idle(controller) {
-  for (let attempt = 0; attempt < 100; attempt++) { if (!controller.busy) return; await new Promise(resolve => setImmediate(resolve)); }
-  assert.fail('controller did not finish its transaction');
+  if(!controller.busy)return;
+  const listeners=idleListeners.get(controller);assert.ok(listeners,'controller must expose the host idle observation hook');
+  // The real controller signals idle only after activation and durable storage
+  // complete. Image hashing may take many event-loop turns under suite load;
+  // counting setImmediate turns mistakes normal pending work for a leaked task.
+  await new Promise((resolve,reject)=>{
+    const done=()=>{clearTimeout(deadline);listeners.delete(done);resolve();};
+    const deadline=setTimeout(()=>{listeners.delete(done);reject(Error('controller did not finish its transaction within 5 seconds'));},5000);
+    listeners.add(done);
+    if(!controller.busy)done();
+  });
+  assert.equal(controller.busy,false,'the completed transaction must release its busy state');
 }
 async function click(controller, id) { const element = elements.get(id); assert.ok(element, 'missing modal control ' + id); element.onclick?.({target:element}); await idle(controller); }
 async function confirm(controller, name, folder) {
@@ -123,7 +138,7 @@ function appImport(app){
   const effects={closed:0,focused:[],fit:0,installed:0,refreshes:[],dialog:null};
   const build=new Function('projectController','initial','effects','helpers',`
     const {assetNames,typeOf,presetRoot,isSpatialNode,validateProject,createPosePreview}=helpers;
-    let project=initial,projectLoadToken=0,drag=null,trackDrag=null,workspaceBusy=null,decodeGate=null;
+    let project=initial,projectLoadToken=0,drag=null,trackDrag=null,numericTransaction=null,numericScrubber=null,workspaceBusy=null,decodeGate=null;
     let imageLoadToken=0,saveTimer=null,recoveryIssue=null,selectionViewKey=null;
     const state={revision:0},history=[],future=[],clone=structuredClone,posePreview=createPosePreview();
     const field={value:''},$=()=>field,poseContext=()=>({project,revision:state.revision,animationId:project.animations[0].id,time:state.time,stage:state.stage});
@@ -154,7 +169,7 @@ function appSceneEditing(app,selected){
   const initialState={revision:app.getRevision(),stage:'animate',animation:app.scene().animations[0].id,time:.65,selected,selectedIds:[selected],inspectLayer:false,playing:false,cut:[]};
   const build=new Function('projectController','initial','initialState','historyState','$','helpers',`
     const {createSceneDesk,createPosePreview,validateProject}=helpers;
-    let project=initial,drag=null,trackDrag=null,projectLoadToken=0,imageLoadToken=0,workspaceBusy=null,recoveryIssue=null,saveTimer=null;
+    let project=initial,drag=null,trackDrag=null,numericTransaction=null,projectLoadToken=0,imageLoadToken=0,workspaceBusy=null,recoveryIssue=null,saveTimer=null;
     const state=initialState,clone=structuredClone,history=historyState.past,future=historyState.future,posePreview=createPosePreview(),writer={writable:true};
     const setTimeout=()=>1,clearTimeout=()=>{},autoSave=()=>{},renderSaveStatus=()=>{},refresh=()=>{},fit=()=>{},stopForDialog=()=>{},closeDialog=()=>{};
     const modal=()=>{throw Error('Unexpected scene edit dialog.');},toast=(message,error)=>{if(error)throw Error(message);};
@@ -181,7 +196,7 @@ test('the real app import control adds a ready-project document and preserves th
   assert.notEqual(active,hero);assert.equal(project.openTabIds.length,2);assert.ok(project.openTabIds.includes(hero));
   assert.equal(app.scene().id,imported.id);assert.equal(project.documents[hero].scene.layers[0].width,47);
   assert.equal(project.documents[hero].view.time,.6);assert.equal(project.documents[hero].dirty,true);
-  const stored=await loadProjectWorkspace();assert.equal(stored.activeAssetId,active);assert.equal(stored.documents[hero].scene.layers[0].width,47);
+  const stored=await loadProjectWorkspace();assert.equal(stored.activeDocumentId,active);assert.equal(stored.documents[hero].scene.layers[0].width,47);
   assert.equal(controls.effects.closed,1);assert.deepEqual(controls.effects.focused,['root']);assert.equal(controls.effects.installed,1);
   assert.equal(project.documents[active].view.zoom,undefined,'this must exercise a new document without saved camera state');
   assert.equal(controls.effects.fit,2,'activation fits the new document and the import control fits its result');
@@ -287,31 +302,32 @@ test('duplicating a project instance runs one real app edit transaction in its c
   const before=copy(app.controller.getProject()),historyCount=controls.history.length,oldInstances=controls.scene().bones.filter(node=>node.sceneInstance&&!node.instanceOwner).map(node=>node.id);
   await controls.field('sc-duplicate').onclick();
   const project=app.controller.getProject(),instances=controls.scene().bones.filter(node=>node.sceneInstance&&!node.instanceOwner);
-  assert.deepEqual(project.openTabIds,before.openTabIds);assert.deepEqual(Object.keys(project.assets),Object.keys(before.assets));assert.equal(project.activeAssetId,room);
+  assert.deepEqual(project.openTabIds,before.openTabIds);assert.deepEqual(Object.keys(project.assets),Object.keys(before.assets));assert.equal(project.activeDocumentId,room);
   assert.equal(instances.length,oldInstances.length+1);const added=instances.find(node=>!oldInstances.includes(node.id));assert.ok(added);
   assert.equal(added.sceneInstance.resourceId,root.sceneInstance.resourceId);assert.equal(controls.state.selected,added.id);
   assert.equal(controls.history.length,historyCount+1);assert.equal(controls.history.at(-1).label,'复制预设实例');
   assert.deepEqual(controls.history.at(-1).project,before.documents[room].scene);
   assert.equal(controls.state.stage,'animate');assert.equal(controls.state.inspectLayer,false);assert.equal(controls.state.animation,'idle');assert.equal(controls.state.time,.65);
   assert.deepEqual(project.assets[room],before.assets[room]);assert.equal(project.documents[room].dirty,true);
-  await app.controller.persistDraft();const stored=await loadProjectWorkspace();assert.equal(stored.activeAssetId,room);
+  await app.controller.persistDraft();const stored=await loadProjectWorkspace();assert.equal(stored.activeDocumentId,room);
   assert.equal(stored.documents[room].scene.bones.filter(node=>node.sceneInstance&&!node.instanceOwner).length,instances.length);assert.deepEqual(validateProjectWorkspace(stored),[]);
 });
 
-test('a new untitled Node document persists as dirty and its first Save As creates a valid named asset',async()=>{
+test('a new untitled Node document has no resource and its first Save As binds the same tab',async()=>{
   const app=harness();await app.controller.initialize(scene('Original'));
+  const assetIds=Object.keys(app.controller.getProject().assets);
   const draft=await app.controller.newPreset();assert.ok(draft);assert.equal(app.scene().bones[0].kind,'node');
-  await app.controller.persistDraft();let stored=await loadProjectWorkspace();assert.equal(stored.assets[draft].untitled,true);assert.equal(stored.documents[draft].dirty,true);
+  await app.controller.persistDraft();let stored=await loadProjectWorkspace();assert.deepEqual(Object.keys(stored.assets),assetIds);assert.equal(stored.documents[draft].assetId,null);assert.equal(stored.documents[draft].dirty,true);
   assert.deepEqual(validateProjectWorkspace(stored),[]);app.controller.saveAs(draft);await confirm(app.controller,'Named Node','Objects');
-  const saved=app.controller.getActiveId();assert.notEqual(saved,draft);stored=await loadProjectWorkspace();
-  assert.equal(stored.assets[saved].path,'Objects/Named Node.atelier.json');assert.equal(!!stored.assets[saved].untitled,false);assert.equal(stored.documents[saved].dirty,false);
-  assert.equal(stored.assets[draft].untitled,true);assert.equal(stored.documents[draft].dirty,true);assert.deepEqual(validateProjectWorkspace(stored),[]);
+  assert.equal(app.controller.getActiveDocumentId(),draft);stored=await loadProjectWorkspace();const saved=stored.documents[draft].assetId;assert.ok(saved);assert.notEqual(saved,draft);
+  assert.equal(stored.assets[saved].path,'Objects/Named Node.atelier.json');assert.equal(stored.documents[draft].dirty,false);
+  assert.equal(Object.keys(stored.assets).length,assetIds.length+1);assert.deepEqual(validateProjectWorkspace(stored),[]);
 });
 
 test('closing the last clean tab creates and persists a valid dirty untitled Node document',async()=>{
   const app=harness();await app.controller.initialize(scene('Last'));const last=app.controller.getActiveId();
   assert.equal(await app.controller.close(last),true);const next=app.controller.getActiveId(),stored=await loadProjectWorkspace();
-  assert.notEqual(next,last);assert.deepEqual(stored.openTabIds,[next]);assert.equal(stored.assets[next].untitled,true);assert.equal(stored.documents[next].dirty,true);
+  assert.notEqual(next,last);assert.deepEqual(stored.openTabIds,[next]);assert.equal(stored.documents[next].assetId,null);assert.equal(stored.documents[next].dirty,true);assert.deepEqual(Object.keys(stored.assets),[last]);
   assert.equal(stored.documents[next].scene.bones[0].kind,'node');assert.equal(app.scene().id,stored.documents[next].scene.id);assert.deepEqual(validateProjectWorkspace(stored),[]);
 });
 
@@ -321,7 +337,7 @@ test('first-saving a nonactive untitled document clears only its dirty status an
   const current=copy(app.scene()),view=app.view(),history=app.history();assert.equal(await app.controller.save(draft),false);
   await confirm(app.controller,'Saved Background Node','Objects');
   assert.equal(app.controller.getActiveId(),hero);assert.deepEqual(app.scene(),current);assert.deepEqual(app.view(),view);assert.deepEqual(app.history(),history);
-  const stored=await loadProjectWorkspace();assert.equal(stored.assets[draft].untitled,false);assert.equal(stored.documents[draft].dirty,false);assert.equal(stored.assets[draft].path,'Objects/Saved Background Node.atelier.json');
+  const stored=await loadProjectWorkspace();const saved=stored.documents[draft].assetId;assert.ok(saved);assert.notEqual(saved,draft);assert.equal(stored.documents[draft].dirty,false);assert.equal(stored.assets[saved].path,'Objects/Saved Background Node.atelier.json');
   assert.equal(stored.documents[hero].dirty,true);assert.equal(stored.documents[hero].scene.layers[0].width,63);assert.deepEqual(validateProjectWorkspace(stored),[]);
 });
 
@@ -406,4 +422,61 @@ test('a failed save preserves the last stored asset and reports unsaved state un
   assert.ok(app.toasts.slice(toastStart).some(toast => toast.error)); assert.ok(!app.toasts.slice(toastStart).some(toast => !toast.error && toast.message.includes('已保存')));
   assert.equal(await app.controller.save(),true); assert.equal((await loadProjectWorkspace()).assets[hero].scene.layers[0].width,88);
   assert.equal(app.controller.status().dirty,false); assert.equal(app.downloads.length,0);
+});
+
+test('default initialization restores a pure draft with images without publishing a resource',async()=>{
+  const app=harness(undefined,{savedFixture:false});await app.controller.initialize(scene('Draft'));
+  const documentId=app.controller.getActiveDocumentId();assert.equal(app.controller.getActiveAssetId(),null);assert.deepEqual(app.controller.getProject().assets,{});
+  app.edit(value=>{value.layers[0].width=46;},'Draft edit');app.setView({time:.7,stage:'animate'});await app.controller.persistDraft();
+  const restored=harness(undefined,{savedFixture:false});assert.equal(await restored.controller.initialize(()=>assert.fail('Expected recovery')),true);
+  assert.equal(restored.controller.getActiveDocumentId(),documentId);assert.equal(restored.controller.getActiveAssetId(),null);assert.equal(restored.scene().layers[0].width,46);
+  assert.equal(restored.scene().textures[restored.scene().layers[0].texture].src,'data:image/png;base64,art');assert.equal(restored.view().time,.7);
+  assert.equal(restored.controller.getAssetItems().length,0);assert.equal(restored.controller.status().unsaved,true);assert.deepEqual(validateProjectWorkspace(restored.controller.getProject()),[]);
+});
+
+test('canceling first save publishes no path or resource, then saving binds the original tab and keeps undo',async()=>{
+  const app=harness(undefined,{savedFixture:false});await app.controller.initialize(scene('Draft'));
+  const id=app.controller.getActiveDocumentId();app.edit(value=>{value.layers[0].width=58;},'Draft resize');app.setView({time:.3});await app.controller.persistDraft();
+  const history=app.history(),view=app.view();assert.equal(await app.controller.save(),false);assert.ok(elements.has('projectAssetName'));
+  elements.get('projectAssetFolder').value='Not Created/Nested';await click(app.controller,'projectAssetCancel');
+  assert.deepEqual(app.controller.getProject().assets,{});assert.deepEqual(Object.keys(app.controller.getProject().folders),['root']);assert.equal(app.controller.getActiveDocumentId(),id);
+  await app.controller.save();await confirm(app.controller,'Hero','Characters');const assetId=app.controller.getActiveAssetId();
+  assert.ok(assetId);assert.notEqual(assetId,id);assert.equal(app.controller.getActiveDocumentId(),id);assert.deepEqual(app.controller.getProject().openTabIds,[id]);assert.deepEqual(app.history(),history);assert.deepEqual(app.view(),view);
+  assert.equal(app.controller.getProject().assets[assetId].scene.layers[0].width,58);assert.equal(app.controller.status().dirty,false);
+  const other=await app.controller.newPreset();await app.controller.openAsset(assetId);assert.equal(app.controller.getActiveDocumentId(),id);assert.deepEqual(app.controller.getProject().openTabIds,[id,other]);
+});
+
+test('save and close of a pure draft requests a name; cancel keeps it and a confirmed save leaves one named resource',async()=>{
+  const app=harness(undefined,{savedFixture:false});await app.controller.initialize(scene('Draft'));const id=app.controller.getActiveDocumentId();
+  let closing=app.controller.close(id);await click(app.controller,'closePresetSave');assert.ok(elements.has('projectAssetName'));assert.equal(app.controller.getProject().documents[id].assetId,null);
+  await click(app.controller,'projectAssetCancel');assert.equal(await closing,false);assert.equal(app.controller.getActiveDocumentId(),id);assert.deepEqual(app.controller.getProject().assets,{});
+  closing=app.controller.close(id);await click(app.controller,'closePresetSave');await confirm(app.controller,'Saved on Close','Scenes');assert.equal(await closing,true);
+  const project=app.controller.getProject();assert.equal(project.documents[id],undefined);const assets=Object.values(project.assets);assert.equal(assets.length,1);assert.equal(assets[0].path,'Scenes/Saved on Close.atelier.json');
+  assert.equal(project.documents[project.activeDocumentId].assetId,null,'the replacement canvas is an unbound document');assert.equal(project.openTabIds.length,1);assert.deepEqual(validateProjectWorkspace(await loadProjectWorkspace()),[]);
+});
+
+test('discarding a never-saved draft removes the tab and does not create assets or directories',async()=>{
+  const app=harness(undefined,{savedFixture:false});await app.controller.initialize(scene('First'));const first=app.controller.getActiveDocumentId(),second=await app.controller.newPreset({folderId:'Missing/Folder'});
+  let closing=app.controller.close(second);await click(app.controller,'closePresetDiscard');assert.equal(await closing,true);
+  assert.equal(app.controller.getActiveDocumentId(),first);assert.equal(app.controller.getProject().documents[second],undefined);assert.deepEqual(app.controller.getProject().assets,{});assert.deepEqual(Object.keys(app.controller.getProject().folders),['root']);
+  closing=app.controller.close(first);await click(app.controller,'closePresetDiscard');assert.equal(await closing,true);assert.notEqual(app.controller.getActiveDocumentId(),first);
+  const stored=await loadProjectWorkspace();assert.deepEqual(stored.assets,{});assert.equal(stored.documents[first],undefined);assert.equal(stored.documents[second],undefined);assert.equal(stored.openTabIds.length,1);
+});
+
+test('a failed first save rolls back provisional resources and directories while preserving draft content for retry',async()=>{
+  const app=harness(undefined,{savedFixture:false});await app.controller.initialize(scene('Draft'));const id=app.controller.getActiveDocumentId();
+  app.edit(value=>{value.layers[0].width=89;});await app.controller.persistDraft();failNextWrite=true;
+  await app.controller.save();await confirm(app.controller,'First Save','Characters/New');
+  assert.deepEqual(app.controller.getProject().assets,{});assert.deepEqual(Object.keys(app.controller.getProject().folders),['root']);assert.equal(app.controller.getActiveDocumentId(),id);assert.equal(app.controller.getActiveAssetId(),null);assert.equal(app.scene().layers[0].width,89);
+  assert.equal(app.controller.status().dirty,true);assert.deepEqual((await loadProjectWorkspace()).assets,{});
+  await app.controller.save();await confirm(app.controller,'First Save','Characters/New');assert.equal(app.controller.getActiveDocumentId(),id);assert.equal(Object.keys(app.controller.getProject().assets).length,1);assert.equal(app.controller.status().dirty,false);
+});
+
+test('an existing resource can be instantiated into a pure draft and draft-only textures stay out of resources',async()=>{
+  const app=harness(undefined,{savedFixture:false});await app.controller.initialize(newAsset('generic','Room',400,300));const target=app.controller.getActiveDocumentId();
+  const source=await app.controller.add(scene('Hero'));await app.controller.openDocument(target);const instance=await app.controller.instantiate(source,{x:80,y:110});assert.ok(instance);
+  assert.equal(app.controller.getActiveAssetId(),null);assert.equal(Object.keys(app.controller.getProject().assets).length,1);assert.equal(app.controller.getDocument().scene.bones.find(node=>node.id===instance).x,80);
+  const before=app.controller.getAssetItems().map(item=>item.src);app.edit(value=>{addImageNode(value,'root',{src:'data:image/png;base64,only-draft',width:8,height:8,name:'Unsaved'},10,10);});app.controller.capture();
+  assert.deepEqual(app.controller.getAssetItems().map(item=>item.src),before);await app.controller.save();await confirm(app.controller,'Room','Scenes');
+  assert.ok(app.controller.getAssetItems().some(item=>item.src==='data:image/png;base64,only-draft'));assert.equal(app.controller.getActiveDocumentId(),target);
 });

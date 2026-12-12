@@ -51,7 +51,8 @@ test('glow uses the current appearance alpha and invalidates a cached normal ski
   data.project.appearance='heavy';
   const heavy=render(data,{},glow);
   assert.equal(heavy.result.cacheHit,false);
-  assert.ok(alpha(heavy.canvas,35,55)>8,'the real cut-out in the damaged texture gains an alpha edge');
+  assert.ok(alpha(heavy.canvas,35,50)>8,'the real cut-out in the damaged texture gains a narrow alpha edge');
+  assert.ok(alpha(heavy.canvas,35,55)<8,'a thin outline must not flood the middle of a transparent cut-out');
 });
 
 test('glow follows posed images, and a steady frame reuses its bounded raster',()=>{
@@ -121,4 +122,47 @@ test('manipulation overlay draws no influence polygons, hides bone segments outs
   assert.ok(calls.some(([type])=>type==='lineTo'));assert.equal(calls.some(([type])=>type==='fillText'),false);
   calls.length=0;drawSelectionOverlay(context,geometry,{zoom:1,stage:'rig',primary:true});
   assert.ok(calls.some(([type])=>type==='fillText'));
+});
+
+test('particle-only selection uses emitter guides without a halo allocation or a particle sample',()=>{
+  const data=fixture();data.project.layers=[];data.project.bones=[{id:'fx',kind:'emitter',parent:null,x:60,y:60,tipX:1000,tipY:1000,emitter:{radius:20,direction:-90,spread:40}}];
+  let allocations=0;
+  const glow=createSelectionGlow({createCanvas:()=>{allocations++;throw new Error('Particle selection cannot allocate an alpha mask');}});
+  const canvas=createCanvas(120,120),result=glow.draw(canvas.getContext('2d'),{...data,selectedIds:['fx'],get fxFrame(){throw new Error('Particle selection cannot sample the live effect');}});
+  assert.equal(result.drawn,false);assert.equal(allocations,0);assert.equal(total(canvas),0);
+  const geometry=selectionGeometry(data.project,{},'fx');
+  assert.equal(geometry.bounds.minX,40);assert.equal(geometry.bounds.maxX,80);
+  assert.equal(geometry.bounds.minY,40);assert.equal(geometry.bounds.maxY,80,'legacy bone tips cannot enlarge an emitter selection');
+  drawSelectionOverlay(canvas.getContext('2d'),geometry,{showOrigin:false});
+  assert.ok(total(canvas)>0,'emitter range, direction and spread remain visible with the transform center owned by Gizmo');
+  assert.equal(alpha(canvas,10,100),0,'guides only describe the emitter, not live particle positions');
+});
+
+test('selected particles do not acquire individual orange rims alongside selected image nodes',()=>{
+  const data=fixture();data.project.bones.push({id:'fx',kind:'emitter',parent:'root',x:100,y:85,tipX:100,tipY:85,emitter:{radius:0}});
+  const frame={particles:[{node:'fx',x:100,y:85,a:1,b:0,c:0,d:1,size:16,color:[1,.5,0,1],shape:'circle',blend:'add',z:100}],ribbons:[]};
+  const result=render(data,{selectedIds:['blade','fx'],effects:true,fxFrame:frame});
+  assert.ok(alpha(result.canvas,30,55)>10,'the selected image keeps its contour');
+  assert.equal(alpha(result.canvas,108,85),0,'a live particle edge must not gain a second outline');
+  assert.deepEqual(result.result.selectedLayers,['blade_pic']);
+});
+
+test('root role alone cannot change descendant highlighting; root and child emitters have identical selection semantics',()=>{
+  const rootData=fixture();rootData.project.bones[0].kind='emitter';rootData.project.bones[0].emitter={radius:5};
+  const rootSelection=render(rootData,{selectedIds:['root']});
+  assert.equal(rootSelection.result.drawn,false,'an emitter must not implicitly select all its children just because it is the root');
+  const nestedData=fixture();nestedData.project.bones[0]={...rootData.project.bones[0],parent:'container'};
+  nestedData.project.bones.unshift({id:'container',kind:'node',parent:null});
+  const childSelection=render(nestedData,{selectedIds:['root']});
+  assert.equal(childSelection.result.drawn,rootSelection.result.drawn);
+  assert.deepEqual(childSelection.result.selectedLayers,rootSelection.result.selectedLayers);
+});
+
+test('selection overlay does not duplicate the dedicated rotation ring or scale handles',()=>{
+  const data=fixture(),geometry=selectionGeometry(data.project,{},'blade'),calls=[];
+  const context=new Proxy({measureText:text=>({width:text.length*6})},{get:(target,key)=>target[key]||((...args)=>calls.push([key,...args]))});
+  for(const tool of ['move','rotate','scale']){
+    calls.length=0;drawSelectionOverlay(context,geometry,{tool,showOrigin:false});
+    assert.equal(calls.some(([type])=>['arc','lineTo','fillRect','strokeRect'].includes(type)),false,'primary transform handles belong to transform-gizmo.js');
+  }
 });

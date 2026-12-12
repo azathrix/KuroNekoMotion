@@ -6,6 +6,7 @@ import {rebakeContacts} from '../dist/kinematics.js';
 import {getSceneBindPose} from '../dist/scene-model.js';
 import {canEditPose,createPosePreview,syncNodeSelection} from '../dist/editor-interaction.js';
 import {isSpatialNode} from '../dist/asset-model.js';
+import {sampleEditorPose} from '../dist/node-transform.js';
 
 const source=fs.readFileSync(new URL('../dist/app.js',import.meta.url),'utf8');
 const demo=JSON.parse(fs.readFileSync(new URL('../dist/assets/layered/project.json',import.meta.url)));
@@ -16,7 +17,7 @@ const propertyCode=[
   excerpt('function ensureAnimationContext(){','\nfunction seek('),
   excerpt('function setKey(','function renderTimeline()')
 ].join('\n');
-const propertyPanel=new Function('project','state','animation','bone','samplePose','editCommands','hasAutomaticContact','toast','createPosePreview','syncNodeSelection','canEditPose','getSceneBindPose','isSpatialNode',
+const propertyPanel=new Function('project','state','animation','bone','samplePose','editCommands','hasAutomaticContact','toast','createPosePreview','syncNodeSelection','canEditPose','getSceneBindPose','isSpatialNode','sampleEditorPose',
   'const posePreview=createPosePreview(),canEdit=()=>true,updateTransport=()=>{};\n'+propertyCode+'\nreturn {setKey,deleteKey}');
 
 test('editing a retimed impact changes one existing key and deleting it leaves both neighbors intact',()=>{
@@ -24,7 +25,7 @@ test('editing a retimed impact changes one existing key and deleting it leaves b
   const initial=find(demo),duration=1.8,state={time:.74*duration/initial.duration,revision:0,stage:'animate',selected:boneId,playing:false};
   let p=rebakeContacts(applyEdit(demo,{type:'retime',animationId:id,duration}),id);
   const panel=()=>propertyPanel(p,state,()=>find(p),()=>p.bones.find(b=>b.id===boneId),samplePose,
-    edits=>{p=rebakeContacts(applyEdit(p,{type:'batch',edits}),id);state.revision++;return true;},()=>false,assert.fail,createPosePreview,syncNodeSelection,canEditPose,getSceneBindPose,isSpatialNode);
+    edits=>{p=rebakeContacts(applyEdit(p,{type:'batch',edits}),id);state.revision++;return true;},()=>false,assert.fail,createPosePreview,syncNodeSelection,canEditPose,getSceneBindPose,isSpatialNode,sampleEditorPose);
   const before=find(p).tracks[boneId];
   assert.equal(before.length,11);
   panel().setKey({rotation:11});

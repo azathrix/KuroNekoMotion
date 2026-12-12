@@ -1,5 +1,5 @@
 import test from 'node:test';
-import {assertCanTransformNodes,transformSceneNodes} from '../dist/scene-authoring.js';
+import {assertCanTransformNodes,transformSceneNodes,getNodeSetupTransform} from '../dist/scene-authoring.js';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {setNodeSelection,syncNodeSelection,setLayerSelection,syncLayerSelection,clearLayerSelection,clickedSelection,localPoseDelta,localSetupVector,localAttachmentDelta,transformGesture,transformSelection,createPosePreview,canEditPose} from '../dist/editor-interaction.js';
@@ -7,6 +7,9 @@ import {newAsset,addNode,selectedBranchRoots,subtree,isSpatialNode} from '../dis
 import {applyEdit,samplePose,getBoneWorld,validateProject} from '../dist/engine.js';
 import {rebakeContacts} from '../dist/kinematics.js';
 import {getSceneBindPose} from '../dist/scene-model.js';
+import {getGizmo,hitGizmo,gizmoGesture} from '../dist/transform-gizmo.js';
+import {getNodeLocalTransform,sampleEditorPose} from '../dist/node-transform.js';
+import {playbackStart} from '../dist/playback.js';
 
 const EMPTY='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==';
 function fixture(){
@@ -96,47 +99,53 @@ function excerpt(from,to){const start=app.indexOf(from),end=app.indexOf(to,start
 // Install only the real canvas/key handlers and their actual pose-write helpers.
 // Rendering, hit testing and persistence are observation boundaries; no copied
 // preview, selection or edit implementation is substituted for production code.
-function canvasHarness({stage='animate',autoKey=false,selected=['left'],hit='left'}={}){
+function canvasHarness({stage='assets',autoKey=false,selected=['left'],hit='left',tool='move'}={}){
   const source=[
     excerpt('const poseContext=','function hasAutomaticContact('),
     excerpt('function editCommands(','const ai='),
+    excerpt('function isAnimationPreview(','function renderEditingContext('),
     excerpt('function requirePoseEdit(','function renderPoseControls('),
     excerpt('function setKey(','function applyBatchTransform('),
     excerpt('function selectNodes(','function boxSelection('),
     excerpt('function selectedLayerIds(','function orderSelectedLayers('),
     excerpt('function setTool(',"canvas.addEventListener('pointerdown'"),
     excerpt("canvas.addEventListener('pointerdown'",'function finishCut('),
+    excerpt('function togglePlay(',"$('playBtn').onclick="),
     excerpt("document.addEventListener('keydown',e=>{", "$('canvasWrap').addEventListener('dragover'")
   ].join('\n');
   const build=new Function('initial','options','helpers',`
-    const {setNodeSelection,syncNodeSelection,setLayerSelection,syncLayerSelection,clearLayerSelection,clickedSelection,localPoseDelta,localSetupVector,localAttachmentDelta,transformGesture,transformSelection,createPosePreview,canEditPose,applyEdit,samplePose,getBoneWorld,validateProject,assertCanTransformNodes,transformSceneNodes,rebakeContacts,selectedBranchRoots,subtree,getSceneBindPose,isSpatialNode}=helpers;
+    const {setNodeSelection,syncNodeSelection,setLayerSelection,syncLayerSelection,clearLayerSelection,clickedSelection,localPoseDelta,localSetupVector,localAttachmentDelta,transformGesture,transformSelection,createPosePreview,canEditPose,applyEdit,samplePose,getBoneWorld,validateProject,assertCanTransformNodes,transformSceneNodes,getNodeSetupTransform,rebakeContacts,selectedBranchRoots,subtree,getSceneBindPose,isSpatialNode,getGizmo,hitGizmo,gizmoGesture,getNodeLocalTransform,sampleEditorPose,playbackStart}=helpers;
     let project=initial,drag=null,writable=true,hitId=options.hit,trackDrag=null;
-    const state={stage:options.stage,autoKey:options.autoKey,time:.5,revision:0,animation:'idle',tool:'select',tree:'bones',right:'properties',zoom:1,panX:0,panY:0,cut:[],selected:null,selectedIds:[],playing:false};
+    const state={stage:options.stage,autoKey:options.autoKey,time:.5,revision:0,animation:'idle',tool:options.tool,tree:'bones',right:'properties',zoom:1,panX:0,panY:0,cut:[],selected:null,selectedIds:[],playing:false};
     setNodeSelection(project,state,options.selected,{primary:options.selected.at(-1)});
     const posePreview=createPosePreview(),clone=structuredClone,num=n=>Math.round(n*100)/100,clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
     const handlers={},history=[],messages=[],propertyTicks=[],elements=new Map();let keyHandler;
     const element=id=>{if(!elements.has(id))elements.set(id,{firstElementChild:null,classList:{remove(){}},querySelector(){return null;},querySelectorAll(){return[];}});return elements.get(id);};
-    const $=element,canvas={tagName:'CANVAS',focus(){},setPointerCapture(){},closest(){return null;},addEventListener:(type,handler)=>handlers[type]=handler};
-    const document={addEventListener:(type,handler)=>{if(type==='keydown')keyHandler=handler;}};
-    const window={addEventListener(){}},writer={writable:true},workspaceBusy=null,recoveryIssue=null,projectController=null;
+    const $=element,canvas={tagName:'CANVAS',style:{},focus(){},setPointerCapture(){},closest(){return null;},addEventListener:(type,handler)=>handlers[type]=handler};
+    const document={activeElement:null,addEventListener:(type,handler)=>{if(type==='keydown')keyHandler=handler;}};
+    const window={addEventListener(){}},writer={writable:true},workspaceBusy=null,recoveryIssue=null,projectController=null,numericScrubber=null;
     const animation=()=>project.animations.find(a=>a.id===state.animation),bone=()=>project.bones.find(b=>b.id===state.selected),isLayered=()=>project.renderMode==='layers';
-    const screenPoint=(x,y)=>({x,y}),sceneHit=()=>hitId?{b:project.bones.find(b=>b.id===hitId),w:getBoneWorld(project,pose(),hitId),tip:false}:null;
+    const screenPoint=(x,y)=>({x,y}),sceneHit=(p,{deep=false}={})=>{
+      const gizmo=activeGizmo(),handle=!deep&&hitGizmo(gizmo,p);
+      if(handle){const effective=transformSelection(project,state.selectedIds,state.selected);return{b:project.bones.find(b=>b.id===effective.primary),w:getBoneWorld(project,pose(),effective.primary),gizmo,handle,tip:false};}
+      return hitId?{b:project.bones.find(b=>b.id===hitId),w:getBoneWorld(project,pose(),hitId),tip:false}:null;
+    };
     const canEdit=()=>writable,hasAutomaticContact=()=>false,closeContextMenu=()=>{},isContextMenuOpen=()=>false;
-    const refresh=()=>{},draw=()=>{},renderRight=()=>{},renderPoseControls=()=>{},renderSaveStatus=()=>{},updateTransport=()=>{};
-    const timeline={clearKeys(){},position(){},shortcut(){return false;},step(){return 1/24;}};
+    const refresh=()=>{},draw=()=>{},renderRight=()=>{},renderEditingContext=()=>{},renderPoseControls=()=>{},renderSaveStatus=()=>{},updateTransport=()=>{};
+    const timeline={clearKeys(){},position(){},shortcut(){return false;},step(){return 1/24;},playRange(){return null;}};
     const propertyDesk={tick(){propertyTicks.push({time:state.time,animation:state.animation});}};
     const desk={reveal(){},duplicateSelected(){},removeSelected(){},details(){}};
     const toast=(message,error)=>messages.push({message,error});
-    const record=(label,before)=>{history.push({label,before});state.revision++;state.dirty=true;};
-    const sceneContextMenu=()=>{},finishCut=()=>{},boxSelection=()=>[],togglePlay=()=>{},frameSelection=()=>{},fit=()=>{},undo=()=>{},closeDialog=()=>{};
+    const record=(label,before)=>{posePreview.clear();history.push({label,before});state.revision++;state.dirty=true;};
+    const sceneContextMenu=()=>{},finishCut=()=>{},boxSelection=()=>[],frameSelection=()=>{},fit=()=>{},undo=()=>{},closeDialog=()=>{};
     ${source}
     const event=(type,x=20,y=55,extra={})=>handlers[type]({button:0,pointerId:1,clientX:x,clientY:y,preventDefault(){},...extra});
     return {state,history,messages,propertyTicks,event,get:()=>project,preview:()=>posePreview.entries(poseContext()),frame:pose,
       drag:()=>drag,select:ids=>selectNodes(ids,{primary:ids.at(-1)}),setStage,setTool,seek,editPose,setKey,
       writable:value=>writable=value,hit:id=>hitId=id,
-      press:(key,extra={})=>keyHandler({key,code:key,target:canvas,preventDefault(){},...extra})};
+      press:(key,extra={})=>keyHandler({key,code:key===' '?'Space':key,target:canvas,preventDefault(){},...extra})};
   `);
-  return build(fixture(),{stage,autoKey,selected,hit},{setNodeSelection,syncNodeSelection,setLayerSelection,syncLayerSelection,clearLayerSelection,clickedSelection,localPoseDelta,localSetupVector,localAttachmentDelta,transformGesture,transformSelection,createPosePreview,canEditPose,applyEdit,samplePose,getBoneWorld,validateProject,assertCanTransformNodes,transformSceneNodes,rebakeContacts,selectedBranchRoots,subtree,getSceneBindPose,isSpatialNode});
+  return build(fixture(),{stage,autoKey,selected,hit,tool},{setNodeSelection,syncNodeSelection,setLayerSelection,syncLayerSelection,clearLayerSelection,clickedSelection,localPoseDelta,localSetupVector,localAttachmentDelta,transformGesture,transformSelection,createPosePreview,canEditPose,applyEdit,samplePose,getBoneWorld,validateProject,assertCanTransformNodes,transformSceneNodes,getNodeSetupTransform,rebakeContacts,selectedBranchRoots,subtree,getSceneBindPose,isSpatialNode,getGizmo,hitGizmo,gizmoGesture,getNodeLocalTransform,sampleEditorPose,playbackStart});
 }
 
 test('appearance inspection preserves default editing context and its canvas drag changes setup without animation keys',()=>{
@@ -150,91 +159,142 @@ test('appearance inspection preserves default editing context and its canvas dra
   assert.deepEqual(ui.get().animations,before.animations);assert.deepEqual(ui.preview(),{});assert.equal(ui.history.length,1);
 });
 
-test('the real preview command enters animation posing and records only after the explicit K command',()=>{
-  const ui=canvasHarness({stage:'assets'}),before=structuredClone(ui.get());
-  ui.setStage('preview');assert.equal(ui.state.stage,'animate');
-  ui.event('pointerdown');ui.event('pointermove',40,70);ui.event('pointerup',40,70);
-  assert.deepEqual(ui.get(),before);assert.equal(ui.history.length,0);assert.equal(ui.preview().left.x,20);
-  ui.press('k');assert.equal(ui.history.length,1);assert.deepEqual(ui.preview(),{});
-  const key=ui.get().animations[0].tracks.left.find(value=>value.time===ui.state.time);
-  assert.equal(key.x,20);assert.equal(key.y,15);
-});
-
-test('actual unrecorded drag changes only preview until the real K command writes a key at the captured time',()=>{
+test('the real preview command and ruler seeks only sample animation without changing base values or adding keys',()=>{
   const ui=canvasHarness(),before=structuredClone(ui.get());
-  ui.event('pointerdown');ui.event('pointermove',40,70);ui.event('pointerup',40,70);
-  assert.deepEqual(ui.get(),before);assert.equal(ui.history.length,0);assert.equal(ui.state.revision,0);
-  assert.equal(ui.preview().left.x,20);assert.equal(ui.preview().left.y,15);
-  ui.press('k');
-  assert.equal(ui.history.length,1);assert.deepEqual(ui.preview(),{});
-  const key=ui.get().animations[0].tracks.left.find(k=>k.time===.5);
-  assert.equal(key.x,20);assert.equal(key.y,15);assert.deepEqual(ui.history[0].before,before);
+  ui.setStage('preview');assert.equal(ui.state.stage,'preview');
+  ui.seek(.8);assert.equal(ui.state.stage,'preview');near(ui.state.time,.8);
+  assert.deepEqual(ui.frame(),samplePose(ui.get(),'idle',.8));
+  ui.event('pointerdown');assert.equal(ui.drag()?.kind,'preview-gesture');ui.event('pointerup');
+  assert.equal(ui.state.stage,'preview','a selection click must not exit animation preview');
+  assert.deepEqual(ui.get(),before);assert.equal(ui.history.length,0);assert.deepEqual(ui.preview(),{});
 });
 
-test('move, rotate, scale and pan tools preserve an unrecorded pose until K records all channels',()=>{
+test('ordinary movement exits preview and edits the base transform once without writing animation keys',()=>{
+  const ui=canvasHarness({stage:'preview'});
+  ui.get().animations[0].tracks.left=[{time:0,x:45,y:20,rotation:0},{time:2,x:45,y:20,rotation:0}];
+  const before=structuredClone(ui.get()),base=getBoneWorld(before,getSceneBindPose(before),'left'),visible=getBoneWorld(before,ui.frame(),'left');
+  ui.event('pointerdown',visible.x,visible.y);assert.equal(ui.drag()?.kind,'preview-gesture');
+  ui.event('pointermove',visible.x+20,visible.y+15);assert.equal(ui.state.stage,'assets');assert.equal(ui.drag()?.kind,'scene');
+  assert.equal(ui.history.length,0,'a gesture is provisional until pointer-up');
+  ui.event('pointerup',visible.x+20,visible.y+15);
+  const moved=getBoneWorld(ui.get(),ui.frame(),'left');near(moved.x-base.x,20);near(moved.y-base.y,15);
+  assert.equal(ui.history.length,1);assert.deepEqual(ui.history[0].before,before);
+  assert.deepEqual(ui.get().animations,before.animations);assert.deepEqual(ui.preview(),{});
+});
+
+test('Q selects without moving; W E R select real transform tools and never steal an input keystroke',()=>{
   const ui=canvasHarness(),before=structuredClone(ui.get());
-  ui.editPose({x:17,y:-6});
-  for(const tool of ['rotate','pan','scale','select','select']){
-    ui.setTool(tool);assert.equal(ui.preview().left.x,17);assert.equal(ui.preview().left.y,-6);
-    assert.deepEqual(ui.get(),before);assert.equal(ui.history.length,0);
-  }
-  ui.editPose({rotation:27,sx:1.2,sy:.8});ui.press('k');
-  const key=ui.get().animations[0].tracks.left.find(k=>k.time===.5);
-  assert.equal(key.x,17);assert.equal(key.y,-6);assert.equal(key.rotation,27);assert.equal(key.sx,1.2);assert.equal(key.sy,.8);
-  assert.equal(ui.history.length,1);assert.deepEqual(ui.preview(),{});
+  ui.press('q');assert.equal(ui.state.tool,'select');
+  ui.event('pointerdown');ui.event('pointermove',50,75);ui.event('pointerup');
+  assert.equal(ui.drag(),null);assert.deepEqual(ui.get(),before);assert.equal(ui.history.length,0);
+  for(const [key,tool] of [['w','move'],['e','rotate'],['r','scale']]){ui.press(key);assert.equal(ui.state.tool,tool);}
+  ui.press('w',{target:{tagName:'INPUT'}});assert.equal(ui.state.tool,'scale');
+  ui.press('e',{target:{tagName:'TEXTAREA'}});assert.equal(ui.state.tool,'scale');
+  assert.deepEqual(ui.get(),before);
 });
 
-test('animation dragging compensates the node initial rotation and nonuniform scale',()=>{
-  const ui=canvasHarness();
-  ui.get().bones.find(n=>n.id==='left').setupTransform={x:5,y:8,rotation:90,sx:2,sy:.5};
-  const initial=getBoneWorld(ui.get(),ui.frame(),'left');
-  ui.event('pointerdown');ui.event('pointermove',40,70);ui.event('pointerup');
-  const moved=getBoneWorld(ui.get(),ui.frame(),'left');
-  assert.ok(Math.abs(moved.x-initial.x-20)<1e-7);assert.ok(Math.abs(moved.y-initial.y-15)<1e-7);
-  assert.equal(ui.history.length,0);ui.press('k');assert.equal(ui.history.length,1);
-});
-
-test('actual auto-key drag records once on release and cancellation restores the pre-drag document',()=>{
-  const ui=canvasHarness({autoKey:true}),before=structuredClone(ui.get());
-  ui.event('pointerdown');ui.event('pointermove',40,70);assert.notDeepEqual(ui.get(),before);assert.equal(ui.history.length,0);
-  ui.event('pointercancel');assert.deepEqual(ui.get(),before);assert.equal(ui.history.length,0);
-  ui.event('pointerdown');ui.event('pointermove',45,65);ui.event('pointerup',45,65);
-  assert.equal(ui.history.length,1);assert.equal(ui.get().animations[0].tracks.left[0].time,.5);assert.equal(ui.get().animations[0].tracks.left[0].x,25);
-});
-
-test('actual property edits and seeks discard unrecorded poses without creating history or resurrecting an old-time draft',()=>{
+test('Space previews and pauses without enabling recording or changing the document',()=>{
   const ui=canvasHarness(),before=structuredClone(ui.get());
-  ui.editPose({rotation:18});assert.equal(ui.preview().left.rotation,18);assert.deepEqual(ui.get(),before);
-  ui.seek(.8);assert.deepEqual(ui.preview(),{});ui.seek(.5);assert.deepEqual(ui.preview(),{});
-  assert.deepEqual(ui.propertyTicks,[{time:.8,animation:'idle'},{time:.5,animation:'idle'}],'property preview observes each committed seek time');
-  ui.editPose({x:12});ui.setStage('assets');assert.deepEqual(ui.preview(),{});ui.setStage('animate');assert.deepEqual(ui.preview(),{});
+  ui.press(' ');assert.equal(ui.state.stage,'preview');assert.equal(ui.state.playing,true);assert.equal(ui.state.autoKey,false);
+  ui.press(' ',{repeat:true});assert.equal(ui.state.playing,true,'holding Space must not repeatedly toggle playback');
+  ui.press(' ');assert.equal(ui.state.playing,false);assert.equal(ui.state.autoKey,false);
   assert.deepEqual(ui.get(),before);assert.equal(ui.history.length,0);
+  const recording=canvasHarness({stage:'animate',autoKey:true});
+  recording.press(' ');assert.equal(recording.state.stage,'animate');assert.equal(recording.state.autoKey,true);
+  recording.press(' ');assert.equal(recording.state.playing,false);assert.equal(recording.state.autoKey,true);
 });
 
-test('opening appearance properties preserves the editing context and pending pose without creating history',()=>{
-  const ui=canvasHarness(),before=structuredClone(ui.get());ui.editPose({x:12});
-  const pending=structuredClone(ui.preview()),time=ui.state.time;
-  ui.setStage('states');
-  assert.equal(ui.state.stage,'animate');assert.equal(ui.state.right,'appearance');assert.equal(ui.state.time,time);
-  assert.deepEqual(ui.preview(),pending);assert.deepEqual(ui.get(),before);assert.equal(ui.history.length,0);
+test('animation movement compensates setup rotation and nonuniform scale while recording only the animation',()=>{
+  const ui=canvasHarness({stage:'animate',autoKey:true});
+  ui.get().bones.find(n=>n.id==='left').setupTransform={x:5,y:8,rotation:90,sx:2,sy:.5};
+  const before=structuredClone(ui.get()),initial=getBoneWorld(ui.get(),ui.frame(),'left');
+  ui.event('pointerdown',initial.x,initial.y);ui.event('pointermove',initial.x+20,initial.y+15);ui.event('pointerup');
+  const moved=getBoneWorld(ui.get(),ui.frame(),'left');near(moved.x-initial.x,20);near(moved.y-initial.y,15);
+  assert.equal(ui.history.length,1);assert.deepEqual(ui.get().bones,before.bones);assert.notDeepEqual(ui.get().animations,before.animations);
 });
 
-test('actual drag cancellation preserves earlier pending changes, and locked or read-only objects remain unwritable',()=>{
+test('recording drag creates one undo entry on release and Escape restores the complete pre-drag document',()=>{
+  const ui=canvasHarness({stage:'animate',autoKey:true}),before=structuredClone(ui.get());
+  ui.event('pointerdown');ui.event('pointermove',40,70);assert.notDeepEqual(ui.get(),before);assert.equal(ui.history.length,0);
+  ui.press('Escape');assert.equal(ui.drag(),null);assert.deepEqual(ui.get(),before);assert.equal(ui.history.length,0);
+  ui.event('pointerdown');ui.event('pointermove',35,62);ui.event('pointermove',45,65);ui.event('pointerup',45,65);
+  assert.equal(ui.history.length,1);assert.deepEqual(ui.history[0].before,before);
+  const key=ui.get().animations[0].tracks.left.find(k=>k.time===.5);assert.equal(key.x,25);assert.equal(key.y,10);
+  assert.deepEqual(ui.preview(),{});
+});
+
+test('the same X handle moves a Node2D root and a Node2D child under rotated, nonuniform parents',()=>{
+  for(const id of ['root','same_type']){
+    const ui=canvasHarness({selected:['root'],hit:'root'});
+    Object.assign(ui.get().bones.find(n=>n.id==='root'),{kind:'group',x:0,y:0,tipX:0,tipY:10});
+    addNode(ui.get(),'group','root','Child Node2D','same_type',20,30);
+    if(id==='same_type')ui.get().bones.find(n=>n.id==='root').setupTransform={x:0,y:0,rotation:90,sx:2,sy:.5};
+    ui.select([id]);ui.hit(id);
+    const before=getBoneWorld(ui.get(),ui.frame(),id),animations=structuredClone(ui.get().animations);
+    ui.event('pointerdown',before.x+32,before.y);assert.equal(ui.drag()?.handle,'x');
+    ui.event('pointermove',before.x+57,before.y+31);ui.event('pointerup');
+    const after=getBoneWorld(ui.get(),ui.frame(),id);near(after.x-before.x,25);near(after.y-before.y,0);
+    assert.equal(ui.history.length,1);assert.deepEqual(ui.get().animations,animations);
+  }
+});
+
+test('rotation works from the ring and from selected artwork beyond it, preserving the pivot',()=>{
+  for(const radius of [48,85]){
+    const ui=canvasHarness({tool:'rotate'}),before=getBoneWorld(ui.get(),ui.frame(),'left');
+    ui.event('pointerdown',before.x+radius,before.y);assert.equal(ui.drag()?.handle,'rotate');
+    ui.event('pointermove',before.x,before.y+radius);ui.event('pointerup');
+    const after=getBoneWorld(ui.get(),ui.frame(),'left');near(after.x,before.x);near(after.y,before.y);
+    near(ui.get().bones.find(n=>n.id==='left').setupTransform.rotation,90);assert.equal(ui.history.length,1);
+  }
+});
+
+test('the uniform scale handle stays proportional at both final-scale bounds without cancelling the drag',()=>{
+  for(const [distance,factor] of [[1000,50],[-1000,.002]]){
+    const ui=canvasHarness({tool:'scale'}),node=ui.get().bones.find(n=>n.id==='left');
+    node.setupTransform={x:0,y:0,rotation:0,sx:2,sy:.5};
+    const before=getBoneWorld(ui.get(),ui.frame(),'left');
+    ui.event('pointerdown',before.x,before.y);assert.equal(ui.drag()?.handle,'xy');
+    ui.event('pointermove',before.x+distance,before.y-distance);assert.ok(ui.drag(),'reaching a limit must keep the live gesture');
+    ui.event('pointerup');
+    const setup=ui.get().bones.find(n=>n.id==='left').setupTransform;
+    near(setup.sx,2*factor);near(setup.sy,.5*factor);near(setup.sx/setup.sy,4);
+    assert.equal(ui.history.length,1);assert.deepEqual(ui.messages,[]);
+  }
+});
+
+test('ruler seeking and tool changes do not author a transform or dirty the scene',()=>{
   const ui=canvasHarness(),before=structuredClone(ui.get());
-  ui.editPose({rotation:13});const pending=structuredClone(ui.preview());
-  ui.event('pointerdown');ui.event('pointermove',50,75);ui.event('pointercancel');assert.deepEqual(ui.preview(),pending);assert.deepEqual(ui.get(),before);
-  ui.get().bones.find(n=>n.id==='left').locked=true;
-  ui.event('pointerdown');assert.equal(ui.drag(),null);assert.equal(ui.setKey(),false);assert.equal(ui.history.length,0);
-  ui.get().bones.find(n=>n.id==='left').locked=false;ui.writable(false);
-  ui.event('pointerdown');assert.equal(ui.drag(),null);assert.equal(ui.setKey(),false);assert.equal(ui.history.length,0);
+  ui.seek(.8);ui.seek(.5);ui.setTool('rotate');ui.setTool('scale');ui.setTool('move');
+  assert.equal(ui.state.stage,'preview');assert.equal(ui.state.autoKey,false);
+  assert.deepEqual(ui.propertyTicks.at(-1),{time:.5,animation:'idle'});
+  ui.setStage('assets');assert.deepEqual(ui.preview(),{});assert.deepEqual(ui.get(),before);assert.equal(ui.history.length,0);
 });
 
-test('actual multi-node movement does not double-transform a child selected together with its ancestor',()=>{
-  const ui=canvasHarness({selected:['body','left'],hit:'body'});
-  const initial=ui.frame(),before=getBoneWorld(ui.get(),initial,'left');
-  ui.event('pointerdown',40,50);ui.event('pointermove',55,59);ui.event('pointerup',55,59);
-  assert.deepEqual(Object.keys(ui.preview()),['body']);
-  const after=getBoneWorld(ui.get(),ui.frame(),'left');near(after.x-before.x,15);near(after.y-before.y,9);
-  ui.press('k');assert.equal(ui.history.length,1);
-  const final=getBoneWorld(ui.get(),ui.frame(),'left');near(final.x-before.x,15);near(final.y-before.y,9);
+test('appearance inspection preserves the normal edit context and frame without turning on recording',()=>{
+  const ui=canvasHarness({stage:'preview'}),before=structuredClone(ui.get()),time=ui.state.time;
+  ui.setStage('states');assert.equal(ui.state.stage,'preview');assert.equal(ui.state.right,'appearance');assert.equal(ui.state.time,time);
+  assert.equal(ui.state.autoKey,false);assert.deepEqual(ui.get(),before);assert.equal(ui.history.length,0);
+});
+
+test('cancelled base drags, locked objects and a read-only document keep data and undo unchanged',()=>{
+  const ui=canvasHarness(),before=structuredClone(ui.get());
+  ui.event('pointerdown');ui.event('pointermove',50,75);ui.event('pointercancel');
+  assert.deepEqual(ui.get(),before);assert.equal(ui.history.length,0);
+  ui.get().bones.find(n=>n.id==='left').locked=true;
+  ui.event('pointerdown');assert.equal(ui.drag(),null);assert.equal(ui.history.length,0);
+  ui.get().bones.find(n=>n.id==='left').locked=false;ui.writable(false);
+  ui.event('pointerdown');assert.equal(ui.drag(),null);assert.equal(ui.history.length,0);
+});
+
+test('actual multi-node movement transforms a selected parent and its selected child exactly once',()=>{
+  for(const recording of [false,true]){
+    const ui=canvasHarness({stage:recording?'animate':'assets',autoKey:recording,selected:['body','left'],hit:'body'});
+    const initial=ui.frame(),before=getBoneWorld(ui.get(),initial,'left'),animations=structuredClone(ui.get().animations);
+    ui.event('pointerdown',40,50);assert.deepEqual(ui.drag()?.ids,['body']);
+    ui.event('pointermove',55,59);ui.event('pointerup',55,59);
+    const after=getBoneWorld(ui.get(),ui.frame(),'left');near(after.x-before.x,15);near(after.y-before.y,9);
+    assert.equal(ui.history.length,1);assert.deepEqual(ui.preview(),{});
+    if(recording)assert.deepEqual(Object.keys(ui.get().animations[0].tracks),['body']);
+    else assert.deepEqual(ui.get().animations,animations);
+  }
 });

@@ -1,5 +1,5 @@
 /* Project documents and real asset directories. No document rendering styles. */
-.project-document-tabs,.project-assets{--pu-hover:color-mix(in srgb,var(--panel) 91%,var(--text));--pu-selected:color-mix(in srgb,var(--panel) 80%,var(--accent));--pu-muted:var(--muted);--pu-folder:#b5ab92;--pu-character:#9abfcd;--pu-effect:#cbb27e;--pu-scene:#a4bfb3;color:var(--text);font:var(--dcc-font,13px) var(--font)}
+.project-document-tabs,.project-assets{--pu-hover:color-mix(in srgb,var(--panel) 91%,var(--text));--pu-selected:color-mix(in srgb,var(--panel) 80%,var(--accent));--pu-muted:var(--muted);--pu-folder:#b5ab92;--pu-character:#c5b9a5;--pu-effect:#cbb27e;--pu-scene:#a8b29b;color:var(--text);font:var(--dcc-font,13px) var(--font)}
 .project-document-tabs{display:flex;align-items:stretch;flex:none;min-height:33px;height:33px;min-width:0;background:color-mix(in srgb,var(--bg) 80%,var(--panel));border-bottom:1px solid var(--line)}
 .pu-tabs-scroll{display:flex;align-items:stretch;min-width:0;flex:1;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
 .pu-tabs-scroll::-webkit-scrollbar{height:3px}
@@ -96,7 +96,7 @@
 @container project-assets (max-width:410px){.pu-toolbar{gap:4px;padding-inline:5px}.pu-file-actions{gap:1px}.pu-file-actions button{padding-inline:3px}.pu-browser{grid-template-columns:100px minmax(0,1fr)}.pu-folder-row{font-size:11px}.pu-filter{max-width:73px}.pu-breadcrumbs button{font-size:10px}}
 @container project-assets (max-width:300px){.pu-file-actions button>span{display:none}.pu-file-actions button{width:25px;justify-content:center}.pu-browser{grid-template-columns:88px minmax(0,1fr)}.pu-filter{max-width:58px}.pu-folder-heading{padding-inline:6px}.pu-summary{font-size:10px}}
 
-.project-texture-preview{display:block;width:100%;max-height:240px;object-fit:contain;margin:12px 0;border:1px solid var(--line);border-radius:3px;background:repeating-conic-gradient(#20272f 0% 25%,#29313a 0% 50%) 0 0 / 16px 16px}
+.project-texture-preview{display:block;width:100%;max-height:240px;object-fit:contain;margin:12px 0;border:1px solid var(--line);border-radius:3px;background:repeating-conic-gradient(#202023 0% 25%,#2b2b2e 0% 50%) 0 0 / 16px 16px}
 .project-assets.pu-branch-drop{outline:2px solid var(--accent);outline-offset:-2px;background:color-mix(in srgb,var(--panel) 85%,var(--accent))}
 @container project-assets (max-width:520px){.pu-file-list{--pu-columns:minmax(90px,1fr) 66px}.pu-file-content,.pu-content-heading{display:none}}
 @container project-assets (max-width:360px){.pu-file-list{--pu-columns:minmax(90px,1fr)}.pu-file-type,.pu-columns>div:nth-child(2){display:none}.pu-filter{max-width:65px}.pu-folder-tree{font-size:11px}}

@@ -1,4 +1,4 @@
-import {validateProjectWorkspace} from './project-model.js';
+import {validateProjectWorkspace,normalizeProjectWorkspace} from './project-model.js';
 
 export const PROJECT_DATABASE = 'atelier-motion-project-workspaces';
 const STORE = 'workspaces', CURRENT = 'current';
@@ -26,7 +26,7 @@ function plainData(value, path = '项目', ancestors = new Set()) {
 function checkedSnapshot(project, stripHistory = true) {
   const input = stripHistory ? {...project, documents:Object.fromEntries(Object.entries(project.documents || {}).map(([id, document]) => [id, {...document, history:{past:[], future:[]}}]))} : project;
   plainData(input);
-  const snapshot = copy(input), errors = validateProjectWorkspace(snapshot);
+  const snapshot = normalizeProjectWorkspace(copy(input)), errors = validateProjectWorkspace(snapshot);
   if (errors.length) throw Error('项目保存失败：' + errors[0]);
   return snapshot;
 }

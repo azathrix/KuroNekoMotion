@@ -49,7 +49,7 @@ function harness(initial){
   const build=new Function('initial','validateProject','createSceneDesk','createPosePreview','clearLayerSelection',`
     const clone=structuredClone,history=[],future=[],messages=[],writes=[],checkpoints=[],events=[],writer={writable:true},projectController=null;
     const $=id=>document.getElementById(id);
-    let project=initial.project,navigation=initial.navigation,workspaceBusy=null,recoveryIssue=null,projectLoadToken=0,imageLoadToken=0,drag=null,trackDrag=null,saveTimer=null,scenes;
+    let project=initial.project,navigation=initial.navigation,workspaceBusy=null,recoveryIssue=null,projectLoadToken=0,imageLoadToken=0,drag=null,trackDrag=null,numericTransaction=null,numericScrubber=null,saveTimer=null,scenes;
     let failure=null,writeGate=null,database=clone(initial);
     const state={revision:0,dirty:false,animation:project.animations[0].id,selected:'root',time:.4,playing:false,stage:'animate'};
     const animation=()=>project.animations.find(a=>a.id===state.animation)||project.animations[0],isLayered=()=>project.renderMode==='layers';

@@ -7,8 +7,10 @@ import {readFile} from 'node:fs/promises';
 import {newAsset,addImageNode,selectedBranchRoots,subtree,isSpatialNode} from '../dist/asset-model.js';
 import {samplePose,getBoneWorld,validateProject} from '../dist/engine.js';
 import {rebakeContacts} from '../dist/kinematics.js';
-import {assertCanTransformNodes,transformSceneNodes} from '../dist/scene-authoring.js';
+import {assertCanTransformNodes,transformSceneNodes,getNodeSetupTransform} from '../dist/scene-authoring.js';
 import {getSceneBindPose} from '../dist/scene-model.js';
+import {getGizmo,hitGizmo,gizmoGesture} from '../dist/transform-gizmo.js';
+import {sampleEditorPose} from '../dist/node-transform.js';
 import {setNodeSelection,syncNodeSelection,setLayerSelection,syncLayerSelection,clickedSelection,localPoseDelta,localSetupVector,localAttachmentDelta,transformGesture,transformSelection,createPosePreview,canEditPose} from '../dist/editor-interaction.js';
 
 const app=await readFile(new URL('../dist/app.js',import.meta.url),'utf8');
@@ -17,6 +19,7 @@ const source=[
   excerpt('const poseContext=','function hasAutomaticContact('),
   excerpt('function record(','async function downloadCurrentWorkspace('),
   excerpt('function commit(','async function undo('),
+  excerpt('function isAnimationPreview()','function renderEditingContext('),
   excerpt('function requirePoseEdit(','function discardPosePreview('),
   excerpt('function selectNodes(','function boxSelection('),
   excerpt('function selectedLayerIds(','function orderSelectedLayers('),
@@ -31,19 +34,19 @@ function harness(options){
   // scene and attachment gestures target the ordinary Sprite2D image node.
   if(options.stage==='rig')initial.bones.find(n=>n.id===selected).kind='bone';
   const build=new Function('initial','options','selected','helpers',`
-    const {samplePose,getBoneWorld,validateProject,rebakeContacts,assertCanTransformNodes,transformSceneNodes,selectedBranchRoots,subtree,setNodeSelection,syncNodeSelection,setLayerSelection,syncLayerSelection,clickedSelection,localPoseDelta,localSetupVector,localAttachmentDelta,transformGesture,transformSelection,createPosePreview,canEditPose,getSceneBindPose,isSpatialNode}=helpers;
-    let project=initial,drag=null,trackDrag=null,workspaceBusy=null,recoveryIssue=null,saveTimer=null,pendingSaves=0,nextTimer=0;
-    const state={stage:options.stage,inspectLayer:!!options.inspectLayer,autoKey:!!options.autoKey,animation:'idle',selected,time:.5,revision:0,dirty:false,savePending:false,playing:false,tool:options.tool||'select',zoom:1,panX:0,panY:0,cut:[]};
+    const {samplePose,sampleEditorPose,getBoneWorld,validateProject,rebakeContacts,assertCanTransformNodes,transformSceneNodes,getNodeSetupTransform,getGizmo,hitGizmo,gizmoGesture,selectedBranchRoots,subtree,setNodeSelection,syncNodeSelection,setLayerSelection,syncLayerSelection,clickedSelection,localPoseDelta,localSetupVector,localAttachmentDelta,transformGesture,transformSelection,createPosePreview,canEditPose,getSceneBindPose,isSpatialNode}=helpers;
+    let project=initial,drag=null,trackDrag=null,workspaceBusy=null,recoveryIssue=null,saveTimer=null,pendingSaves=0,nextTimer=0,numericScrubber=null,numericTransaction=null;
+    const state={stage:options.stage,inspectLayer:!!options.inspectLayer,autoKey:!!options.autoKey,animation:'idle',selected,time:.5,revision:0,dirty:false,savePending:false,playing:false,tool:options.tool||'move',zoom:1,panX:0,panY:0,cut:[]};
     const clone=structuredClone,num=n=>Math.round(n*100)/100,clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
     const posePreview=createPosePreview(),history=[],future=[],writes=[],messages=[],timers=new Map(),handlers={},writer={writable:true},projectController=null;
     setNodeSelection(project,state,[selected],{primary:selected});
     const animation=()=>project.animations.find(a=>a.id===state.animation),bone=()=>project.bones.find(b=>b.id===state.selected),isLayered=()=>project.renderMode==='layers';
     const sceneHit=()=>({b:bone(),w:getBoneWorld(project,pose(),selected),tip:false,layer:project.layers.find(l=>l.bone===selected)}),screenPoint=(x,y)=>({x,y});
-    const canvas={focus(){},setPointerCapture(){},addEventListener:(kind,fn)=>handlers[kind]=fn},window={addEventListener(){}};
+    const canvas={style:{},focus(){},setPointerCapture(){},addEventListener:(kind,fn)=>handlers[kind]=fn},window={addEventListener(){}};
     const setTimeout=(fn,delay)=>{const id=++nextTimer;timers.set(id,{fn,delay});return id;},clearTimeout=id=>timers.delete(id);
     const saveProject=async(value,metadata)=>{writes.push({project:clone(value),navigation:clone(metadata.navigation)});};
     const scenes={captureNavigation:()=>[]},timeline={clearKeys(){}},desk={reveal(){}};
-    const refresh=()=>{},draw=()=>{},renderPoseControls=()=>{},renderSaveStatus=()=>{},syncWorkspaceAccess=()=>{},closeContextMenu=()=>{},sceneContextMenu=()=>{},finishCut=()=>{},boxSelection=()=>[];
+    const refresh=()=>{},draw=()=>{},renderRight=()=>{},renderEditingContext=()=>{},updateTransport=()=>{},renderPoseControls=()=>{},renderSaveStatus=()=>{},syncWorkspaceAccess=()=>{},closeContextMenu=()=>{},sceneContextMenu=()=>{},finishCut=()=>{},boxSelection=()=>[];
     const hasAutomaticContact=()=>false,toast=(message,error)=>messages.push({message,error}),persistenceFailure=error=>{state.saveError=error.message;};
     ${source}
     const event=(kind,x=30,y=60)=>handlers[kind]({button:0,pointerId:1,clientX:x,clientY:y,preventDefault(){}});
@@ -51,7 +54,7 @@ function harness(options){
       pending:()=>({timers:timers.size,writes:pendingSaves}),
       flushNext:async()=>{const item=timers.entries().next().value;if(!item)throw Error('Expected a scheduled autosave');timers.delete(item[0]);return item[1].fn();}};
   `);
-  return build(initial,options,selected,{samplePose,getBoneWorld,validateProject,rebakeContacts,assertCanTransformNodes,transformSceneNodes,selectedBranchRoots,subtree,setNodeSelection,syncNodeSelection,setLayerSelection,syncLayerSelection,clickedSelection,localPoseDelta,localSetupVector,localAttachmentDelta,transformGesture,transformSelection,createPosePreview,canEditPose,getSceneBindPose,isSpatialNode});
+  return build(initial,options,selected,{samplePose,sampleEditorPose,getBoneWorld,validateProject,rebakeContacts,assertCanTransformNodes,transformSceneNodes,getNodeSetupTransform,getGizmo,hitGizmo,gizmoGesture,selectedBranchRoots,subtree,setNodeSelection,syncNodeSelection,setLayerSelection,syncLayerSelection,clickedSelection,localPoseDelta,localSetupVector,localAttachmentDelta,transformGesture,transformSelection,createPosePreview,canEditPose,getSceneBindPose,isSpatialNode});
 }
 
 for(const [name,options,kind] of [
@@ -59,6 +62,7 @@ for(const [name,options,kind] of [
   ['scene-node placement',{stage:'assets'},'scene'],
   ['scene-node rotation',{stage:'assets',tool:'rotate'},'scene'],
   ['scene-node scale',{stage:'assets',tool:'scale'},'scene'],
+  ['record-off animation movement',{stage:'animate',autoKey:false},'scene'],
   ['joint binding movement',{stage:'rig'},'bind'],
   ['automatic animation keying',{stage:'animate',autoKey:true},'pose']
 ]){
@@ -100,15 +104,19 @@ for(const [name,options,kind] of [
   });
 }
 
-test('an unrecorded pose trial permits saving earlier work but never writes the trial into the saved document',async()=>{
+test('record-off preview movement edits the base once, preserves existing keys and defers saving until release',async()=>{
   const ui=harness({stage:'animate',autoKey:false});
-  ui.commit('Earlier edit',doc=>{doc.name='Committed before trial';});
+  ui.commit('Earlier edit',doc=>{
+    doc.name='Committed before base movement';
+    doc.animations[0].tracks[ui.state.selected]=[{time:0,x:10,rotation:12},{time:2,x:20,rotation:30}];
+  });
   const before=structuredClone(ui.get());
-  ui.event('pointerdown');ui.event('pointermove',48,74);
-  assert.equal(ui.drag().kind,'pose');assert.ok(Object.keys(ui.preview()).length>0);
-  assert.deepEqual(ui.get(),before);
-  assert.equal(await ui.flushNext(),true);
-  assert.equal(ui.writes.length,1);assert.deepEqual(ui.writes[0].project,before);assert.equal(ui.state.dirty,false);
-  ui.event('pointercancel');
-  assert.deepEqual(ui.get(),before);assert.deepEqual(ui.preview(),{});assert.equal(ui.state.dirty,false);assert.equal(ui.history.length,1);
+  ui.event('pointerdown');assert.equal(ui.drag().kind,'preview-gesture');assert.equal(ui.state.stage,'animate');
+  ui.event('pointermove',48,74);
+  assert.equal(ui.drag().kind,'scene');assert.equal(ui.state.stage,'assets');assert.deepEqual(ui.preview(),{});
+  assert.notDeepEqual(ui.get(),before);assert.deepEqual(ui.get().animations,before.animations);assert.equal(ui.history.length,1);
+  assert.equal(await ui.flushNext(),false);assert.equal(ui.writes.length,0);
+  ui.event('pointerup',48,74);assert.equal(ui.drag(),null);assert.equal(ui.history.length,2);assert.deepEqual(ui.history[1].project,before);
+  assert.deepEqual(ui.get().animations,before.animations);assert.equal(ui.state.dirty,true);
+  assert.equal(await ui.flushNext(),true);assert.equal(ui.writes.length,1);assert.deepEqual(ui.writes[0].project,ui.get());assert.equal(ui.state.dirty,false);
 });

@@ -2,13 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {newAsset,addNode,selectedBranchRoots,subtree,isSpatialNode} from '../dist/asset-model.js';
-import {assertCanTransformNodes,transformSceneNodes} from '../dist/scene-authoring.js';
+import {assertCanTransformNodes,transformSceneNodes,getNodeSetupTransform} from '../dist/scene-authoring.js';
 import {getSceneBindPose} from '../dist/scene-model.js';
 import {setNodeSelection,syncNodeSelection,setLayerSelection,syncLayerSelection,clearLayerSelection,clickedSelection,localPoseDelta,localSetupVector,localAttachmentDelta,transformGesture,transformSelection,createPosePreview,canEditPose} from '../dist/editor-interaction.js';
 import {samplePose,applyEdit,getBoneWorld,getLayerVertices,validateProject} from '../dist/engine.js';
 import {makeSkin} from '../dist/skin-weights.js';
 import {rebakeContacts} from '../dist/kinematics.js';
 import {playbackStart} from '../dist/playback.js';
+import {getGizmo,hitGizmo,gizmoGesture} from '../dist/transform-gizmo.js';
+import {getNodeLocalTransform,sampleEditorPose} from '../dist/node-transform.js';
 
 const app=await readFile(new URL('../dist/app.js',import.meta.url),'utf8');
 const EMPTY='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==';
@@ -47,6 +49,7 @@ function harness({stage='assets',selected=['branch'],autoKey=false}={}){
     excerpt('function editCommands(','const ai='),
     excerpt('function renderTree(','function renderEditingContext('),
     excerpt('function exitImageAttachment(','function renderSceneNodeProperties('),
+    excerpt('function field(','function bindNumeric('),
     excerpt('function requirePoseEdit(','function renderPoseControls('),
     excerpt('function setKey(','function applyBatchTransform('),
     excerpt('function selectNodes(','function boxSelection('),
@@ -62,20 +65,20 @@ function harness({stage='assets',selected=['branch'],autoKey=false}={}){
   ].join('\n');
   const build=new Function('initial','options','helpers',`
     const {setNodeSelection,syncNodeSelection,setLayerSelection,syncLayerSelection,clearLayerSelection,clickedSelection,localPoseDelta,localSetupVector,localAttachmentDelta,transformGesture,transformSelection,createPosePreview,canEditPose,
-      assertCanTransformNodes,transformSceneNodes,selectedBranchRoots,subtree,samplePose,applyEdit,getBoneWorld,validateProject,rebakeContacts,playbackStart,getSceneBindPose,isSpatialNode}=helpers;
+      assertCanTransformNodes,transformSceneNodes,getNodeSetupTransform,selectedBranchRoots,subtree,samplePose,applyEdit,getBoneWorld,validateProject,rebakeContacts,playbackStart,getSceneBindPose,isSpatialNode,getGizmo,hitGizmo,gizmoGesture,getNodeLocalTransform,sampleEditorPose}=helpers;
     let project=initial,drag=null,hitId='branch',hitLayer='cloth',range=null,writable=true;
     const state={stage:options.stage,autoKey:options.autoKey,selected:null,selectedIds:[],selectedLayer:null,tree:'bones',inspectLayer:false,right:'properties',
-      animation:'idle',time:.5,revision:0,playing:false,loop:false,tool:'select',zoom:1,panX:0,panY:0,cut:[],isolate:false};
+      animation:'idle',time:.5,revision:0,playing:false,loop:false,tool:'move',zoom:1,panX:0,panY:0,cut:[],isolate:false};
     setNodeSelection(project,state,options.selected,{primary:options.selected.at(-1)});
     const posePreview=createPosePreview(),clone=structuredClone,num=n=>Math.round(n*100)/100,clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
     const handlers={},history=[],messages=[],trees=[],propertyTicks=[],elements=new Map();let redraws=0,refreshes=0;
-    const $=id=>{if(!elements.has(id))elements.set(id,{value:'',classList:{remove(){}},querySelector(){return null;},querySelectorAll(){return[];}});return elements.get(id);};
+    const $=id=>{if(!elements.has(id))elements.set(id,{value:'',get valueAsNumber(){return this.value===''?NaN:Number(this.value);},classList:{remove(){}},querySelector(){return null;},querySelectorAll(){return[];}});return elements.get(id);};
     const stopForDialog=()=>{state.playing=false;},closeDialog=()=>{},esc=String;
     const modal=(title,body)=>{for(const tag of body.matchAll(/<input\\b[^>]*>/g)){
       const id=/\\bid="([^"]*)"/.exec(tag[0])?.[1];if(!id)continue;
       $(id).value=/\\bvalue="([^"]*)"/.exec(tag[0])?.[1]||'';$(id).checked=/\\bchecked\\b/.test(tag[0]);
     }};
-    const canvas={focus(){},setPointerCapture(){},addEventListener:(name,handler)=>handlers[name]=handler},window={addEventListener(){}};
+    const canvas={style:{},focus(){},setPointerCapture(){},addEventListener:(name,handler)=>handlers[name]=handler},window={addEventListener(){}},document={activeElement:null},numericScrubber=null;
     const animation=()=>project.animations.find(a=>a.id===state.animation)||project.animations[0],bone=()=>project.bones.find(b=>b.id===state.selected)||project.bones[0];
     const layer=()=>project.layers.find(l=>l.id===state.selectedLayer),isLayered=()=>project.renderMode==='layers';
     const timeline={clearKeys(){},position(){},playRange:()=>range};
@@ -83,7 +86,7 @@ function harness({stage='assets',selected=['branch'],autoKey=false}={}){
     const desk={tree:query=>trees.push({query,stage:state.stage,tree:state.tree}),reveal(){}};
     const screenPoint=(x,y)=>({x,y}),sceneHit=()=>hitId?{b:project.bones.find(b=>b.id===hitId),w:getBoneWorld(project,pose(),hitId),layer:project.layers.find(l=>l.id===hitLayer),tip:false}:null;
     const canEdit=()=>writable,hasAutomaticContact=()=>false,closeContextMenu=()=>{},sceneContextMenu=()=>{},finishCut=()=>{},boxSelection=()=>[];
-    const draw=()=>{redraws++;},renderRight=()=>{},renderPoseControls=()=>{},renderSaveStatus=()=>{},updateTransport=()=>{},fit=()=>{};
+    const draw=()=>{redraws++;},renderRight=()=>{},renderEditingContext=()=>{},renderPoseControls=()=>{},renderSaveStatus=()=>{},updateTransport=()=>{},fit=()=>{};
     const refresh=()=>{refreshes++;renderTree();};
     const toast=(message,error)=>messages.push({message,error});
     const record=(label,before)=>{posePreview.clear();history.push({label,before});state.revision++;state.dirty=true;refresh();};
@@ -95,33 +98,33 @@ function harness({stage='assets',selected=['branch'],autoKey=false}={}){
       refreshes:()=>refreshes,redraws:()=>redraws};
   `);
   return build(fixture(),{stage,selected,autoKey},{setNodeSelection,syncNodeSelection,setLayerSelection,syncLayerSelection,clearLayerSelection,clickedSelection,localPoseDelta,localSetupVector,localAttachmentDelta,transformGesture,transformSelection,createPosePreview,canEditPose,
-    assertCanTransformNodes,transformSceneNodes,selectedBranchRoots,subtree,samplePose,applyEdit,getBoneWorld,validateProject,rebakeContacts,playbackStart,getSceneBindPose,isSpatialNode});
+    assertCanTransformNodes,transformSceneNodes,getNodeSetupTransform,selectedBranchRoots,subtree,samplePose,applyEdit,getBoneWorld,validateProject,rebakeContacts,playbackStart,getSceneBindPose,isSpatialNode,getGizmo,hitGizmo,gizmoGesture,getNodeLocalTransform,sampleEditorPose});
 }
 
-test('scrubbing and playback enter the common animation context without dirtying the document',()=>{
+test('scrubbing and playback enter preview without recording or dirtying the document',()=>{
   const ui=harness(),before=structuredClone(ui.get());
   for(const stage of ['assets','rig','preview']){
     ui.setStage(stage);ui.seek(.75);
-    assert.equal(ui.state.stage,'animate');near(ui.state.time,.75);assert.equal(ui.state.playing,false);
+    assert.equal(ui.state.stage,'preview');near(ui.state.time,.75);assert.equal(ui.state.playing,false);assert.equal(ui.state.autoKey,false);
     assert.deepEqual(ui.frame(),samplePose(ui.get(),'idle',.75));
     if(stage==='preview')assert.deepEqual(ui.propertyTicks.at(-1),{time:.75,animation:'idle'});
     ui.setStage(stage);ui.state.time=1;ui.togglePlay();
-    assert.equal(ui.state.stage,'animate');assert.equal(ui.state.playing,true);near(ui.state.time,1);
-    ui.togglePlay();assert.equal(ui.state.stage,'animate');assert.equal(ui.state.playing,false);
+    assert.equal(ui.state.stage,'preview');assert.equal(ui.state.playing,true);near(ui.state.time,1);
+    ui.togglePlay();assert.equal(ui.state.stage,'preview');assert.equal(ui.state.playing,false);
   }
   ui.state.time=2;ui.range({start:.4,end:1.2});ui.togglePlay();near(ui.state.time,.4);
-  assert.equal(ui.state.stage,'animate');assert.deepEqual(ui.get(),before);assert.equal(ui.history.length,0);
+  assert.equal(ui.state.stage,'preview');assert.deepEqual(ui.get(),before);assert.equal(ui.history.length,0);
 });
 
 test('scene tree remains the same workspace across binding, animation, preview and appearance inspection',()=>{
   const ui=harness();ui.control('layerSearch').value='Joint';
   for(const stage of ['rig','animate','preview','assets']){
-    const actualStage=stage==='preview'?'animate':stage;
+    const actualStage=stage==='animate'?'preview':stage;
     ui.setStage(stage);assert.equal(ui.state.stage,actualStage);assert.equal(ui.state.tree,'bones');assert.equal(ui.state.inspectLayer,false);
     assert.deepEqual(ui.trees.at(-1),{query:'joint',stage:actualStage,tree:'bones'});
   }
   ui.setStage('animate');ui.state.time=.8;ui.setStage('states');
-  assert.equal(ui.state.right,'appearance');assert.equal(ui.state.stage,'animate');near(ui.state.time,.8);
+  assert.equal(ui.state.right,'appearance');assert.equal(ui.state.stage,'preview');near(ui.state.time,.8);
   assert.equal(ui.state.tree,'bones');assert.equal(ui.trees.at(-1).tree,'bones');assert.equal(ui.history.length,0);
 });
 
@@ -196,7 +199,7 @@ test('image attachment editing is explicit, isolated to that image, and node sel
 test('changing or managing appearance keeps the current mode and playback time without changing authored actions',()=>{
   const ui=harness(),initialAnimations=structuredClone(ui.get().animations);
   for(const [stage,appearance] of [['assets','damage'],['preview','normal'],['animate','damage'],['rig','normal']]){
-    const actualStage=stage==='preview'?'animate':stage;
+    const actualStage=stage==='animate'?'preview':stage;
     ui.setStage(stage);ui.state.time=.7;
     ui.control('manageAppearanceBtn').onclick();assert.equal(ui.state.right,'appearance');assert.equal(ui.state.stage,actualStage);near(ui.state.time,.7);
     ui.control('appearancePreview').onchange({target:{value:appearance}});
@@ -206,25 +209,18 @@ test('changing or managing appearance keeps the current mode and playback time w
   const count=ui.history.length;ui.changeAppearance('missing');ui.changeAppearance(ui.get().appearance);assert.equal(ui.history.length,count);
 });
 
-test('switching appearance preserves real unrecorded poses across document replacement and keeps them recordable',()=>{
-  const ui=harness({stage:'animate',selected:['branch','joint']}),before=structuredClone(ui.get()),original=ui.get();
-  ui.editPose({rotation:27,x:6,y:-3});
-  const pending=ui.preview(),frame=ui.frame(),revision=ui.state.revision;
-  assert.deepEqual(Object.keys(pending).sort(),['branch','joint']);assert.deepEqual(ui.get(),before);
+test('switching appearance preserves authored base transforms across document replacement without rewriting animation',()=>{
+  const ui=harness(),before=structuredClone(ui.get());
+  ui.event('pointerdown',30,40);ui.event('pointermove',42,48);ui.event('pointerup');
+  const authored=structuredClone(ui.get()),frame=ui.frame(),original=ui.get();
+  assert.equal(ui.history.length,1);assert.deepEqual(authored.animations,before.animations);
   ui.changeAppearance('damage');
-  assert.notStrictEqual(ui.get(),original,'this must exercise the actual commit replacing project, not a no-op commit mock');
-  assert.equal(ui.state.revision,revision+1);assert.equal(ui.history.length,1);
-  assert.equal(ui.state.stage,'animate');near(ui.state.time,.5);
-  assert.deepEqual(ui.preview(),pending,'record() clears its previous context; the pose must be restored into the replacement project context');
-  assert.deepEqual(ui.frame(),frame);assert.deepEqual(ui.get().animations,before.animations);
+  assert.notStrictEqual(ui.get(),original,'exercise real document replacement from commit()');
+  assert.equal(ui.state.stage,'assets');assert.equal(ui.history.length,2);assert.equal(ui.get().appearance,'damage');
+  assert.deepEqual(ui.get().bones,authored.bones);assert.deepEqual(ui.get().animations,before.animations);assert.deepEqual(ui.frame(),frame);
   ui.writable(false);ui.changeAppearance('normal');
-  assert.equal(ui.get().appearance,'damage');assert.deepEqual(ui.preview(),pending);assert.equal(ui.history.length,1);
-  ui.writable(true);assert.equal(ui.setKey(),true);
-  assert.equal(ui.get().appearance,'damage');assert.deepEqual(ui.preview(),{});assert.equal(ui.history.length,2);
-  for(const id of ['branch','joint']){
-    const key=ui.get().animations[0].tracks[id].find(k=>k.time===.5);
-    assert.equal(key.rotation,27);assert.equal(key.x,6);assert.equal(key.y,-3);
-  }
+  assert.equal(ui.get().appearance,'damage');assert.equal(ui.history.length,2);
+  assert.deepEqual(ui.preview(),{});
 });
 
 test('a node owning multiple images opens its node inspector; only explicit image multi-selection opens batch editing',()=>{
@@ -236,7 +232,7 @@ test('a node owning multiple images opens its node inspector; only explicit imag
     const renderSceneNodeProperties=()=>calls.push('node'),renderLayerProperties=()=>calls.push('image'),renderMultiSelection=()=>calls.push('batch'),addInspectorBack=()=>{};
     // Focus restoration is a DOM observation boundary in this selection test;
     // its real event sequencing is covered by inspector-focus-v16.test.mjs.
-    const inspectorFocus={preserve:render=>render()};
+    const inspectorFocus={preserve:render=>render()},numericScrubber=null;
     const exitImageAttachment=()=>{};
     ${excerpt('function renderRight(','function renderStates(')}
     return {state,calls,renderRight,
@@ -250,24 +246,25 @@ test('a node owning multiple images opens its node inspector; only explicit imag
   ui.nodes(['branch']);ui.renderRight();assert.equal(ui.calls.at(-1),'node');
 });
 
-test('the preview button toggles animation context and default setup editing, discarding unrecorded poses',()=>{
+test('the preview button toggles preview and base editing without recording or moving the playhead',()=>{
   const ui=harness(),before=structuredClone(ui.get());
-  ui.control('enterAnimateBtn').onclick();assert.equal(ui.state.stage,'animate');ui.seek(.8);
+  ui.control('enterAnimateBtn').onclick();assert.equal(ui.state.stage,'preview');ui.seek(.8);
   assert.deepEqual(ui.propertyTicks.at(-1),{time:.8,animation:'idle'});
-  ui.editPose({rotation:25});assert.ok(ui.preview().branch);assert.deepEqual(ui.get(),before);
-  ui.control('enterAnimateBtn').onclick();assert.equal(ui.state.stage,'assets');near(ui.state.time,0);
-  assert.deepEqual(ui.preview(),{});assert.deepEqual(ui.get(),before);assert.equal(ui.history.length,0);
+  assert.equal(ui.state.autoKey,false);assert.deepEqual(ui.frame(),samplePose(ui.get(),'idle',.8));
+  ui.control('enterAnimateBtn').onclick();assert.equal(ui.state.stage,'assets');near(ui.state.time,.8);
+  assert.deepEqual(ui.frame(),getSceneBindPose(ui.get()));assert.deepEqual(ui.get(),before);assert.equal(ui.history.length,0);
 });
 
-test('choosing a clip enters animation context without writing keys or carrying a draft into another clip',()=>{
-  const ui=harness(),before=structuredClone(ui.get());
-  ui.control('actionSelect').onchange({target:{value:'attack'}});
-  assert.equal(ui.state.stage,'animate');assert.equal(ui.state.animation,'attack');assert.equal(ui.state.time,0);
-  assert.deepEqual(ui.frame(),samplePose(ui.get(),'attack',0));
-  ui.setStage('animate');ui.editPose({rotation:22});assert.ok(ui.preview().branch);
-  ui.control('actionSelect').onchange({target:{value:'idle'}});
-  assert.equal(ui.state.stage,'animate');assert.equal(ui.state.animation,'idle');assert.equal(ui.state.time,0);
-  assert.deepEqual(ui.preview(),{});assert.deepEqual(ui.get(),before);assert.equal(ui.history.length,0);
+test('choosing a clip enters preview and preserves the explicit recording state without adding keys',()=>{
+  for(const recording of [false,true]){
+    const ui=harness({autoKey:recording}),before=structuredClone(ui.get());
+    ui.control('actionSelect').onchange({target:{value:'attack'}});
+    assert.equal(ui.state.stage,recording?'animate':'preview');assert.equal(ui.state.animation,'attack');assert.equal(ui.state.time,0);
+    assert.equal(ui.state.autoKey,recording);assert.deepEqual(ui.frame(),samplePose(ui.get(),'attack',0));
+    ui.seek(.7);ui.control('actionSelect').onchange({target:{value:'idle'}});
+    assert.equal(ui.state.stage,recording?'animate':'preview');assert.equal(ui.state.animation,'idle');assert.equal(ui.state.time,0);
+    assert.deepEqual(ui.preview(),{});assert.deepEqual(ui.get(),before);assert.equal(ui.history.length,0);
+  }
 });
 
 test('transport looping stays local in every context and only the real clip settings control changes exported loop data',()=>{

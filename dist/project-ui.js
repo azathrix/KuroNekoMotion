@@ -19,7 +19,10 @@ const placeable=item=>item?.kind==='preset'&&item.projectAsset || item?.kind==='
 const projectShortcut=event=>(event.ctrlKey||event.metaKey)&&(['s','n','o','w'].includes(event.key.toLowerCase())||event.key==='Tab');
 
 export function projectTabItems(project){
-  return (project?.openTabIds||[]).filter(id=>project.assets?.[id]).map(id=>({id,name:project.assets[id].name||id,path:project.assets[id].path||'',type:sceneType(project.documents?.[id]?.scene||project.assets[id].scene),dirty:!!project.documents?.[id]?.dirty,active:id===project.activeAssetId}));
+  return (project?.openTabIds||[]).filter(id=>project.documents?.[id]).map(id=>{
+    const document=project.documents[id],asset=project.assets?.[document.assetId];
+    return {id,assetId:document.assetId||null,name:document.scene?.name||asset?.name||'未命名场景',path:asset?.path||'',type:sceneType(document.scene),dirty:!!document.dirty,unsaved:!asset,active:id===project.activeDocumentId};
+  });
 }
 export function reorderProjectTabs(ids,movingId,targetId,after=false){
   if(!ids.includes(movingId)||!ids.includes(targetId)||movingId===targetId)return [...ids];
@@ -45,7 +48,7 @@ export function projectFolderRows(project,expanded=new Set()){
 export function projectAssetItems(project,extras=[]){
   const values=new Map();
   for(const asset of Object.values(project?.assets||{})){
-    const scene=project.documents?.[asset.id]?.scene || asset.scene;
+    const scene=asset.scene;
     const item={...asset,kind:asset.kind||'preset',type:sceneType(scene),nodeCount:scene?.bones?.length||0,animationCount:scene?.animations?.length||0,width:scene?.canvas?.width,height:scene?.canvas?.height,projectAsset:true};
     values.set(itemKey(item),item);
   }
@@ -70,7 +73,8 @@ export function projectFolderItems(project,folderId,{query='',kind='all',extras=
 }
 
 /** UI owns only navigation/selection. Every project mutation is a host callback.
- * onOpen/onSave/onClose use assetId. New/import/saveBranch receive {folderId}.
+ * onOpen uses assetId; onActivateDocument/onSave/onSaveAs/onClose use documentId.
+ * New/import/saveBranch receive {folderId}.
  * onRename receives {kind:'asset'|'folder',id}. Return false from onClose to cancel
  * a close-others sequence. getAssetItems supplies optional real texture entries.
  */
@@ -103,27 +107,30 @@ export function createProjectUI(api={}){
   function menu(items,label,event){if(!items.length)return;contextMenu({items,label,x:event.clientX??event.x??0,y:event.clientY??event.y??0});}
   function newItems(targetFolder=folderId){
     const items=[];
-    if(api.onNew)items.push({label:'新建预设…',disabled:!writable(),action:()=>run(api.onNew,{folderId:targetFolder})});
+    if(api.onNew)items.push({label:'新建场景…',disabled:!writable(),action:()=>run(api.onNew,{folderId:targetFolder})});
     if(api.onNewFolder)items.push({label:'新建文件夹…',disabled:!writable(),action:()=>run(api.onNewFolder,targetFolder)});
     if(api.onImport)items.push({label:'导入预设或资源…',disabled:!writable(),action:()=>run(api.onImport,{folderId:targetFolder})});
     if(api.onSaveBranch)items.push({label:'将选中分支保存为预设…',disabled:!writable()||!getActiveScene(),action:()=>run(api.onSaveBranch,{folderId:targetFolder})});
     return items;
   }
   function assetMenu(item,event){
-    const items=[],project=readProject();
+    const items=[],project=readProject(),activeDocument=project?.documents?.[project.activeDocumentId];
     if(item?.kind==='folder'){
       items.push({label:'打开文件夹',action:()=>showFolder(item.id)},...newItems(item.id));
       if(api.onRename&&item.id!==rootFolder(project))items.push({label:'重命名文件夹…',shortcut:'F2',disabled:!writable(),action:()=>run(api.onRename,{kind:'folder',id:item.id})});
     }else if(item){
       if(['preset','texture'].includes(item.kind)&&api.onOpen)items.push({label:item.kind==='preset'?'打开预设':'打开贴图',shortcut:'Enter',action:()=>run(api.onOpen,item.id)});
-      if(placeable(item)&&api.onInstantiate)items.push({label:item.kind==='preset'?'实例化到当前预设':'放入当前预设',disabled:!writable()||!getActiveScene()||item.id===project?.activeAssetId,reason:item.id===project?.activeAssetId?'当前预设不能引用自身。':'先打开需要接收资源的预设。',action:()=>run(api.onInstantiate,item.id)});
+      if(placeable(item)&&api.onInstantiate){
+        const reason=!activeDocument||!getActiveScene()?'先新建或打开需要接收资源的场景。':item.kind==='preset'&&item.id===activeDocument.assetId?'当前预设不能引用自身。':!writable()?'当前场景暂不可编辑。':'';
+        items.push({label:item.kind==='preset'?'实例化到当前场景':'放入当前场景',disabled:!!reason,reason,action:()=>run(api.onInstantiate,item.id)});
+      }
       if(!['preset','texture'].includes(item.kind)&&api.onSelectResource)items.push({label:'查看资源',action:()=>api.onSelectResource(item)});
       if(api.onRename&&item.projectAsset)items.push({label:'重命名…',shortcut:'F2',disabled:!writable(),action:()=>run(api.onRename,{kind:'asset',id:item.id})});
     }else items.push(...newItems());
     menu(items,item?.name||'项目资源',event);
   }
   function tabMenu(id,event){
-    const project=readProject(),asset=project?.assets?.[id],items=[];if(!asset)return;
+    const project=readProject(),document=project?.documents?.[id],items=[];if(!document)return;
     if(api.onSave)items.push({label:'保存预设',shortcut:'Ctrl S',disabled:!writable(),action:()=>run(api.onSave,id)});
     if(api.onSaveAs)items.push({label:'预设另存为…',disabled:!writable(),action:()=>run(api.onSaveAs,id,{folderId})});
     if(api.onClose){
@@ -134,7 +141,7 @@ export function createProjectUI(api={}){
         return true;
       })});
     }
-    menu(items,asset.name||id,event);
+    menu(items,document.scene.name||id,event);
   }
   if(tabsHost){tabsHost.classList.add('project-document-tabs');tabsHost.innerHTML='<div class="pu-tabs-scroll" role="tablist" aria-label="打开的预设"></div><div class="pu-tab-tools"></div>';}
   if(resourcesHost){
@@ -146,9 +153,9 @@ export function createProjectUI(api={}){
   function renderTabs(project){
     if(!tablist)return;const tabs=projectTabItems(project);
     tablist.innerHTML=tabs.map(tab=>`<div class="pu-document-tab ${tab.active?'is-active':''}" role="presentation" data-pu-tab-id="${esc(tab.id)}" draggable="${!!api.onReorder}"><button type="button" class="pu-tab-button" role="tab" data-pu-open-tab="${esc(tab.id)}" aria-selected="${tab.active}" tabindex="${tab.active?0:-1}" title="${esc(tab.path||tab.name)}${tab.dirty?' · 未保存':''}" aria-label="${esc(tab.name)}${tab.dirty?'，未保存':''}"><span class="pu-preset-icon pu-type-${esc(tab.type)}">${icon(typeIcon(tab.type),14)}</span><span class="pu-tab-name">${esc(tab.name)}</span>${tab.dirty?'<span class="pu-dirty-dot" aria-hidden="true"></span>':''}</button>${api.onClose?`<button type="button" class="pu-tab-close" data-pu-close-tab="${esc(tab.id)}" aria-label="关闭 ${esc(tab.name)}" title="关闭预设" tabindex="-1">${icon('x',12)}</button>`:''}</div>`).join('')||'<span class="pu-no-document">未打开预设</span>';
-    tabtools.innerHTML=api.onNew?actionButton('new-tab','新建预设','plus',writable()?'':'disabled'):'';
+    tabtools.innerHTML=api.onNew?actionButton('new-tab','新建场景','plus',writable()?'':'disabled'):'';
     tabsHost.setAttribute('aria-busy',String(busy));
-    if(project?.activeAssetId!==lastActive){lastActive=project?.activeAssetId||'';selectElement(tablist,'data-pu-open-tab',lastActive)?.scrollIntoView({block:'nearest',inline:'nearest'});}
+    if(project?.activeDocumentId!==lastActive){lastActive=project?.activeDocumentId||'';selectElement(tablist,'data-pu-open-tab',lastActive)?.scrollIntoView({block:'nearest',inline:'nearest'});}
   }
   function thumb(item){
     const source=item.thumbnail||item.src;
@@ -173,7 +180,7 @@ export function createProjectUI(api={}){
     const head=view==='list'?`<div class="pu-columns" role="row">${[['name','名称'],['type','类型']].map(([key,label])=>`<div role="columnheader" aria-sort="${sort===key?direction:'none'}"><button type="button" data-pu-sort="${key}" aria-label="按${label}${sort===key&&direction==='ascending'?'降序':'升序'}排列">${label}<span aria-hidden="true">${sort===key?(direction==='ascending'?'↑':'↓'):''}</span></button></div>`).join('')}<div role="columnheader" class="pu-content-heading">内容</div></div>`:'';
     const empty=project?'当前目录没有匹配资源':'打开或新建工程，开始管理预设';
     const rows=visible.map(item=>`<div class="pu-file-row ${selection===item.key?'is-selected':''}" role="${view==='list'?'row':'option'}" data-pu-item="${esc(item.key)}" tabindex="-1" aria-selected="${selection===item.key}" draggable="${!!placeable(item)&&!!api.onInstantiate&&writable()}" title="${esc(item.path||item.name)}"><span class="pu-file-name" ${view==='list'?'role="gridcell"':''}>${thumb(item)}<span><strong>${esc(item.name||item.id)}</strong>${query?`<small>${esc(item.path||'')}</small>`:''}</span></span><span class="pu-file-type" ${view==='list'?'role="gridcell"':''}>${esc(typeNames[item.type]||item.type||item.kind)}</span><span class="pu-file-content" ${view==='list'?'role="gridcell"':''}>${esc(contents(item))}</span></div>`).join('');
-    fileList.innerHTML=head+(rows||`<div class="pu-empty" ${view==='list'?'role="row"':''}><div ${view==='list'?'role="gridcell" aria-colspan="3"':''}>${icon(query?'search':'folder',24)}<strong>${empty}</strong><span>${query?'搜索当前目录与子目录，可按名称或路径查找。':project?'新建预设、文件夹，或导入已有文件。':'预设与目录会随项目一起保存。'}</span></div></div>`);
+    fileList.innerHTML=head+(rows||`<div class="pu-empty" ${view==='list'?'role="row"':''}><div ${view==='list'?'role="gridcell" aria-colspan="3"':''}>${icon(query?'search':'folder',24)}<strong>${empty}</strong><span>${query?'搜索当前目录与子目录，可按名称或路径查找。':project?'新建场景、文件夹，或导入已有文件。':'预设与目录会随项目一起保存。'}</span></div></div>`);
     for(const button of resourcesHost.querySelectorAll('[data-pu-view]'))button.setAttribute('aria-pressed',String(button.dataset.puView===view));
     for(const button of resourcesHost.querySelectorAll('.pu-file-actions button'))button.disabled=!writable();
     resourcesHost.setAttribute('aria-busy',String(busy));
@@ -193,7 +200,7 @@ export function createProjectUI(api={}){
     if(!project?.folders?.[folderId])folderId=rootFolder(project);
     const allItems=projectAssetItems(project,extras),keys=new Set(allItems.map(item=>item.key));
     for(const key of imageStamps.keys())if(!keys.has(key))imageStamps.delete(key);
-    const marker=JSON.stringify([project?.id,project?.name,project?.activeAssetId,projectTabItems(project),Object.values(project?.folders||{}),allItems.map(item=>[item.key,item.name,item.path,item.type,item.nodeCount,item.animationCount,item.width,item.height,imageStamp(item)]),folderId,[...expanded],query,kind,sort,direction,view,busy,api.canEdit?.()]);
+    const marker=JSON.stringify([project?.id,project?.name,project?.activeDocumentId,projectTabItems(project),Object.values(project?.folders||{}),allItems.map(item=>[item.key,item.name,item.path,item.type,item.nodeCount,item.animationCount,item.width,item.height,imageStamp(item)]),folderId,[...expanded],query,kind,sort,direction,view,busy,api.canEdit?.()]);
     if(!force&&marker===signature)return;signature=marker;
     const focus=doc.activeElement,focusedTab=focus?.dataset?.puOpenTab,focusedItem=focus?.dataset?.puItem,focusedFolder=focus?.closest?.('[data-pu-folder]')?.dataset.puFolder;
     renderTabs(project);renderResources(project,extras);
@@ -215,7 +222,7 @@ export function createProjectUI(api={}){
   function eventItem(event){return findItem(event.target.closest('[data-pu-item]')?.dataset.puItem);}
   listen(tabsHost,'click',event=>{
     const close=event.target.closest('[data-pu-close-tab]');if(close){run(api.onClose,close.dataset.puCloseTab);return;}
-    const tab=event.target.closest('[data-pu-open-tab]');if(tab){run(api.onOpen,tab.dataset.puOpenTab);return;}
+    const tab=event.target.closest('[data-pu-open-tab]');if(tab){run(api.onActivateDocument||api.onOpen,tab.dataset.puOpenTab);return;}
     if(event.target.closest('[data-pu-action="new-tab"]'))run(api.onNew,{folderId});
   });
   listen(tabsHost,'auxclick',event=>{const tab=event.target.closest('[data-pu-tab-id]');if(event.button===1&&tab&&api.onClose){event.preventDefault();run(api.onClose,tab.dataset.puTabId);}});
@@ -228,7 +235,7 @@ export function createProjectUI(api={}){
     if(['ArrowLeft','ArrowRight','Home','End'].includes(event.key)){
       event.preventDefault();event.stopPropagation();const index=event.key==='Home'?0:event.key==='End'?buttons.length-1:(at+(event.key==='ArrowRight'?1:-1)+buttons.length)%buttons.length;
       if(event.altKey&&api.onReorder){const ids=readProject().openTabIds;run(api.onReorder,reorderProjectTabs(ids,id,buttons[index].dataset.puOpenTab,index>at));}
-      else{buttons[index]?.focus();run(api.onOpen,buttons[index]?.dataset.puOpenTab);}return;
+      else{buttons[index]?.focus();run(api.onActivateDocument||api.onOpen,buttons[index]?.dataset.puOpenTab);}return;
     }
     if(event.key==='Delete'&&api.onClose){event.preventDefault();event.stopPropagation();run(api.onClose,id);}
     if(event.key==='ContextMenu'||event.key==='F10'&&event.shiftKey){event.preventDefault();event.stopPropagation();const box=event.target.getBoundingClientRect();tabMenu(id,{clientX:box.left,clientY:box.bottom});}
@@ -236,7 +243,7 @@ export function createProjectUI(api={}){
   listen(tablist,'wheel',event=>{if(Math.abs(event.deltaY)>Math.abs(event.deltaX)&&tablist.scrollWidth>tablist.clientWidth){event.preventDefault();tablist.scrollLeft+=event.deltaY;}},{passive:false});
   listen(tablist,'dragstart',event=>{
     const tab=event.target.closest('[data-pu-tab-id]');if(!tab||!api.onReorder||!event.dataTransfer){event.preventDefault();return;}
-    tabDrag={projectId:readProject()?.id,assetId:tab.dataset.puTabId};event.dataTransfer.setData(TAB_MIME,JSON.stringify(tabDrag));event.dataTransfer.effectAllowed='move';tab.classList.add('is-dragging');
+    tabDrag={projectId:readProject()?.id,documentId:tab.dataset.puTabId};event.dataTransfer.setData(TAB_MIME,JSON.stringify(tabDrag));event.dataTransfer.effectAllowed='move';tab.classList.add('is-dragging');
   });
   listen(tablist,'dragover',event=>{
     const tab=event.target.closest('[data-pu-tab-id]');if(!tab||!tabDrag||tabDrag.projectId!==readProject()?.id)return;
@@ -245,7 +252,7 @@ export function createProjectUI(api={}){
   });
   listen(tablist,'drop',event=>{
     const tab=event.target.closest('[data-pu-tab-id]');if(!tab||!tabDrag||tabDrag.projectId!==readProject()?.id)return;
-    event.preventDefault();event.stopPropagation();const box=tab.getBoundingClientRect(),ids=reorderProjectTabs(readProject().openTabIds,tabDrag.assetId,tab.dataset.puTabId,event.clientX>box.left+box.width/2);tabDrag=null;run(api.onReorder,ids);
+    event.preventDefault();event.stopPropagation();const box=tab.getBoundingClientRect(),ids=reorderProjectTabs(readProject().openTabIds,tabDrag.documentId,tab.dataset.puTabId,event.clientX>box.left+box.width/2);tabDrag=null;run(api.onReorder,ids);
   });
   listen(tablist,'dragend',()=>{tabDrag=null;render(true);});
   listen(search,'input',()=>{query=search.value;selection='';render(true);});

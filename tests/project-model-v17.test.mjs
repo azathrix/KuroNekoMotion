@@ -37,7 +37,7 @@ test('one project owns saved assets while tabs preserve independent drafts, view
   assert.equal(saved.assets.hero.scene.layers[0].width, 47); assert.equal(saved.documents.hero.dirty, false);
   assert.equal(initial.assets.hero.scene.layers[0].width, 20, 'older project snapshots are not mutated');
   const reordered = reorderDocuments(saved, ['room','hero']); assert.deepEqual(reordered.openTabIds, ['room','hero']);
-  assert.equal(closeDocument(reordered, 'hero').activeAssetId, 'room'); valid(saved);
+  assert.equal(closeDocument(reordered, 'hero').activeDocumentId, 'room'); valid(saved);
 });
 
 test('legacy embedded source definitions are adopted with exact cache IDs, including nested and unused sources', () => {

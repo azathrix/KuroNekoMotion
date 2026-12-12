@@ -1,0 +1,156 @@
+/* Final editor chrome layer. Shared interaction colors; artwork is untouched. */
+:root{
+  color-scheme:dark;
+  --bg:#1c1c1f;--panel:#242426;--panel-soft:#29292c;--panel-raised:#303033;
+  --canvas:#2a2a2d;--line:#454447;--line-soft:#343437;
+  --text:#e8e4df;--text-secondary:#c6c0b8;--muted:#a39c94;--faint:#77736e;
+  --accent:#e8aa76;--accent-soft:#e8aa7617;--animation-accent:#d6b98d;
+  --dcc-input:#1c1c1f;--selection-fill:#44372d;--selection-line:#89684a;
+  --record:#e69773;--record-surface:#3b2c27;--blue:#c2b8a8;
+}
+body{background:var(--bg);color:var(--text)}
+::selection{background:#77583d;color:#fff1e2}
+input::placeholder,textarea::placeholder{color:#88827b;opacity:1}
+input[type=checkbox],input[type=radio],input[type=range]{accent-color:var(--accent)}
+input,select,textarea{color:var(--text);caret-color:var(--accent)}
+input:hover:not(:disabled):not(:focus),select:hover:not(:disabled):not(:focus),textarea:hover:not(:disabled):not(:focus){border-color:#66615b}
+input:disabled,select:disabled,textarea:disabled{color:#8b857e;background:#242426;cursor:default}
+button:focus-visible,a:focus-visible,[tabindex]:focus-visible{outline:1px solid var(--accent);outline-offset:-2px}
+input:focus-visible,select:focus-visible,textarea:focus-visible{outline:1px solid var(--accent);outline-offset:-1px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background-color:#555252}
+::-webkit-scrollbar-thumb:hover{background-color:#70685f}
+
+/* One understated action color across menus, tools and inspector controls. */
+.btn.primary{background:#b68a65;border-color:#c69a73;color:#211c17}
+.btn.primary:hover:not(:disabled){background:#c59a74;border-color:#dfb48a;color:#211c17}
+.btn.secondary{background:#303033;border-color:var(--line);color:var(--text-secondary)}
+.btn.secondary:hover:not(:disabled),.btn.ghost:hover:not(:disabled){background:#393736;border-color:#6c6155;color:var(--text)}
+.btn.ghost{background:transparent;color:var(--text-secondary)}
+.icon-btn:hover:not(:disabled){background:#363435;color:var(--text)}
+.icon-btn.active,.icon-btn[aria-pressed=true],.tool-bar .icon-btn.active{background:#45372c;color:#f0bd90;box-shadow:inset 0 0 0 1px #78573d}
+.icon-btn:disabled{box-shadow:none}
+.btn:disabled,.icon-btn:disabled{cursor:default}
+.app-header #exportBtn.export-button{background:#39322c!important;border-color:#77604b!important;color:#e8c5a3!important}
+.app-header #exportBtn.export-button:hover{background:#4b3c30!important;border-color:#ad8057!important}
+.dcc-menubar .dcc-menu-trigger{color:var(--text-secondary)}
+.dcc-menu-trigger:hover,.dcc-menu-trigger[aria-expanded=true]{background:#34312e;border-color:#60564c;color:var(--text)}
+.dcc-command-button{border-color:var(--line);background:#252528;color:var(--muted)}
+.dcc-command-button:hover{background:#34312f;border-color:#76624f;color:var(--text)}
+.dcc-command-button kbd{color:var(--muted)}
+.badge.blue,.chip.blue{background:#33302b;border-color:#595045;color:#cbbca6}
+
+/* Docking and document tabs stay distinct, with the same active marker. */
+#app.ws-docked .editor-grid,#app.ws-docked .ws-lower{background:#151517}
+.ws-zone{border-color:#3c3b3d;background:var(--panel)}
+.ws-tabstrip{background:#202023;border-color:#3e3c3e}
+.ws-dock-tab{background:#202023;border-color:#3a393c;color:#aaa39a}
+.ws-dock-tab.active{background:var(--panel);color:var(--text)}
+.ws-dock-tab:hover{background:#2d2b2c;color:var(--text)}
+#app.ws-docked .ws-dock-tab.active:before{background:var(--accent);height:2px}
+.ws-panel-button{color:#a59d94}
+.ws-panel-button:hover{color:var(--text);background:#3a3633}
+.ws-grip:after{background:#53504c}
+.ws-grip:is(:hover,:focus-visible,:active):before{background:#e8aa7680}
+.ws-floating-window{background:var(--panel);border-color:#56514c;color:var(--text)}
+.ws-floating-window.is-front{border-color:#b28a64}
+.ws-floating-titlebar{background:#28282b;border-color:#484442}
+.ws-floating-window.is-front .ws-floating-titlebar{background:#39312a}
+.ws-floating-title,.ws-floating-actions .ws-panel-button{color:var(--text-secondary)}
+.ws-floating-title .icon,.ws-float-grip-se:after{color:var(--muted)}
+.ws-floating-title:focus-visible,.ws-floating-actions .ws-panel-button:focus-visible,.ws-float-grip-se:focus-visible{outline-color:var(--accent)}
+.ws-floating-actions .ws-panel-button:hover{background:#3d3731;border-color:#6e5d4d;color:var(--text)}
+.ws-dock-preview.is-floating{border-color:var(--accent);background:#6d51344d}
+.ws-exit{background:#29292c;border-color:#57514a;color:var(--text-secondary)}
+.ws-exit kbd{color:#c1b7ab}
+.project-document-tabs,.project-assets{--pu-hover:#302e2d;--pu-selected:#40342a;--pu-folder:#c2ad8d}
+.project-document-tabs{background:#1c1c1f;border-bottom-color:#48423c}
+.pu-document-tab{border-right-color:#343336;color:#a39d94}
+.pu-document-tab.is-active{background:#29282a;border-top-color:var(--accent);color:#f0e4d7}
+.pu-document-tab.is-active .pu-preset-icon{color:var(--accent)}
+.pu-document-tab:hover:not(.is-active){background:#302e2d}
+.pu-document-tab.is-active:hover{background:#302c29}
+.pu-tab-close:hover{background:#4b3d32;color:#ffddbc}
+.pu-dirty-dot{background:#e5b27d}
+.pu-file-row.is-selected,.pu-folder-row.is-selected{box-shadow:inset 2px 0 #d6a374}
+.pu-search{background:#1d1d20}
+.pu-search input{background:transparent}
+.project-texture-preview{background:repeating-conic-gradient(#202023 0% 25%,#2b2b2e 0% 50%) 0 0/16px 16px}
+
+/* Hierarchy selection remains readable without coloring the entire tree. */
+#app.ws-docked .tree-row{color:#c5beb4}
+#app.ws-docked .tree-row:hover:not(.selected){background:#302e2e}
+#app.ws-docked .tree-row.selected{background:var(--selection-fill);border-color:var(--selection-line);color:#f2dfcc}
+#app.ws-docked .tree-row.selected.primary-selection{box-shadow:inset 2px 0 var(--accent)}
+#app.ws-docked .tree-row.selected .tree-icon{color:#efbb8f}
+#app.ws-docked .tree-row.selected .an-root-type,#app.ws-docked .tree-row.selected .tree-name small{color:#c9b49f}
+#app.ws-docked .an-row .tree-actions .an-node-menu{color:#a39a8e}
+#app.ws-docked .an-row.selected .tree-actions .an-node-menu{background:#48392e;border-color:#7e6046;color:#ecc8a6}
+.an-root-type{color:#9a9187}.an-anchor{color:#cbb797}
+.panel-tabs button.active,.panel-tabs button[aria-selected=true]{color:#e5d0b9}
+.panel-tabs button.active:after,.panel-tabs button[aria-selected=true]:after{background:var(--accent)}
+
+/* The inspector always names this section Transform. Recording is a state. */
+#rightContent :is(input,select,textarea){background:var(--dcc-input);border-color:var(--line);color:var(--text)}
+#rightContent :is(input,select,textarea):focus{background:#28231f;border-color:var(--accent)}
+#rightContent input[type=number]{font-family:var(--mono);font-variant-numeric:tabular-nums}
+#rightContent .field>span{color:#c1b9af}
+#rightContent .field:focus-within>span{color:#eac19a}
+#rightContent .numeric-label,[data-numeric-scrub-root] [data-number-label],[data-numeric-scrub-root] [data-number-for]{border-radius:2px}
+#rightContent .numeric-label:hover,[data-numeric-scrub-root] [data-number-label]:hover,[data-numeric-scrub-root] [data-number-for]:hover{color:var(--accent);background:#e8aa760a}
+#rightContent .numeric-label:focus-visible{outline:1px solid var(--accent);outline-offset:2px}
+#rightContent input.numeric-scrubbing{background:#2d251f;border-color:var(--accent);box-shadow:inset 0 -1px var(--accent)}
+#rightContent .node-transform-section[data-recording=true]{box-shadow:inset 2px 0 #b87958;background:#30262155}
+#rightContent .node-transform-section[data-recording=true] .section-title>.badge{border-color:#815841;background:#3b2a22;color:#efb695}
+#rightContent .node-type-caption{color:#a59c90}
+#rightContent .selected-heading .selection-icon{background:#302b26;border-color:#5c4d40;color:#dfb68d}
+#rightContent .node-image-card:hover{border-color:#ae8159;background:#342d27}
+.fx-window .field>span{color:var(--text-secondary)}
+.fx-property-key.has-track{color:var(--animation-accent);border-color:#856b4b;background:#3b3227}
+.pa-property.selected{border-color:#b68a654d;background:#e8aa7610}
+.property-desk input,.property-desk select{background:var(--dcc-input)}
+.pa-ruler{background:#1d1d2088}.pa-plot{background:#1c1c1f88}
+.pa-curve-key.selected{color:#f3c28b!important;text-shadow:none}
+
+/* Context is a compact status strip, not another mode-selection workflow. */
+#app.ws-docked .editing-context{min-height:29px;height:auto;padding:3px 9px;background:#232325;border-bottom:1px solid #3c3936;gap:9px}
+.editing-context .context-state{display:inline-flex;align-items:center;gap:6px;flex:none;min-width:42px;color:#d3c6b7;font-size:12px;font-weight:500;white-space:nowrap}
+.editing-context .write-description{font-size:11px;color:#a69d93}
+.editing-context .write-time{font:11px var(--mono);color:#c5b399}
+.editing-context .btn{background:#302c28;border-color:#554a40;color:#d1c0ad;min-height:23px;height:23px}
+#app.ws-docked .editing-context[data-mode=assets]{background:#242426}
+#app.ws-docked .editing-context[data-mode=preview]{background:#292622;border-bottom-color:#5e4f3d}
+#app.ws-docked .editing-context[data-mode=preview] .context-state{color:#e0c49f}
+#app.ws-docked .editing-context[data-mode=record]{background:#342723;border-bottom-color:#80543f}
+#app.ws-docked .editing-context[data-mode=record] .context-state{color:#efb997}
+#app.ws-docked .editing-context[data-mode=record] .write-time{color:#e9b68d}
+#app.ws-docked .editing-context[data-mode=rig]{background:#2b2926;border-bottom-color:#62533f}
+.record-dot{display:inline-block;flex:none;width:6px;height:6px;border-radius:50%;background:var(--record)}
+.auto-key-dot{background:#8c8276;box-shadow:none}
+#autoKeyBtn[aria-pressed=true]{border-color:#aa7353!important;background:#503426!important;color:#f1c1a1!important}
+#autoKeyBtn[aria-pressed=true] .auto-key-dot{background:#efa479;box-shadow:none}
+#autoKeyBtn:hover:not(:disabled){border-color:#b88b66}
+
+/* Warm timeline landmarks against a neutral graph and ruler. */
+.timeline-panel{--t-muted:#aaa297;--t-surface:#29292b;--t-hover:#34302d;--t-selected:#3a3027}
+#app.ws-docked .timeline-header .transport .play-button{background:#b28a61;border-color:#c39a73;color:#241e17}
+#app.ws-docked .timeline-header .transport .play-button:hover{background:#cba176;color:#241e17}
+#app.ws-docked .timeline-header .segmented button.active{background:#45382d;color:#f1cfac}
+.t-line{background:#e8aa76;box-shadow:1px 0 #e8aa761c}
+.t-playhead:before{background:#e8aa76;filter:drop-shadow(0 1px 1px #0006)}
+.t-playhead:hover:before,.t-playhead:focus-visible:before{background:#f2c28d}
+.t-key.picked:before,.t-key:hover:before{background:#e8b780;border-color:#f6d6af;box-shadow:0 0 0 1px #caa77944}
+.t-row.current .t-name,.t-row.marked .t-name{color:#e7d4be}
+.t-row.current .t-name{box-shadow:inset 2px 0 #d6a477}
+.t-band{background:#e8aa7612;border-left-color:#c6966377;border-right-color:#c6966377}
+.t-ruler .t-band{background:#e8aa762b;border-bottom-color:#d6a476}
+.t-range-edge{background:#c2a382}
+.keyframe{background:#a89b8a;border-color:#d0bba2}
+.keyframe.selected{background:var(--accent);border-color:#f4d2b0}
+
+@media(max-width:760px){
+  #app.ws-docked .editing-context{gap:6px;padding-inline:7px}
+  .editing-context .context-state{font-size:11px;min-width:0}
+  .editing-context .write-time{margin-left:auto;font-size:10px}
+  .editing-context .btn{padding-inline:5px;font-size:10px}
+}

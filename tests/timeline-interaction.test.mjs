@@ -282,7 +282,7 @@ test('preview key menus and toolbar allow copy but disable every mutation, inclu
   ui.menu(ui.key('root',1),300);
   for(const label of ['记录当前姿势','删除关键帧','插值 · 平滑','插值 · 线性','粘贴到此轨道']){
     assert.equal(ui.disabled(label),true,label);
-    assert.match(ui.menus.at(-1).items.find(item=>item.label===label).reason,/写入目标.*当前动画/);
+    assert.equal(ui.menus.at(-1).items.find(item=>item.label===label).reason,'请先完成骨骼绑定或当前操作，再选择动作进行编辑。');
   }
   assert.equal(ui.disabled('复制关键帧'),false);ui.action('复制关键帧');
   assert.equal(ui.control('selCopy').disabled,false);
@@ -294,7 +294,7 @@ test('preview key menus and toolbar allow copy but disable every mutation, inclu
   ui.menu(ui.ruler(),500);
   for(const label of ['记录所选节点的姿势','粘贴到此时间','添加游戏事件','添加动作阶段'])assert.equal(ui.disabled(label),true,label);
   assert.equal(ui.state.stage,'preview');assert.deepEqual(ui.project(),before);assert.deepEqual(ui.writes,[]);
-  assert.ok(ui.messages.some(message=>/写入目标.*当前动画/.test(message)));
+  assert.ok(ui.messages.includes('请先完成骨骼绑定或当前操作，再选择动作进行编辑。'));
 });
 
 test('event context operations and retained menu callbacks recheck edit permission at submission time',t=>{
