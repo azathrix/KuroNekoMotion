@@ -1,7 +1,8 @@
-KomaHane preview source for review
+KuroNeko Motion 0.25.0 preview source
 
 Includes the web editor, desktop host, both Godot runtime copies, GitHub
-templates, tests, development scripts and documentation. See docs/LICENSING.md.
+templates, tests, development scripts and documentation. See LICENSE for the
+MIT license and docs/LICENSING.md for artwork and third-party components.
 Browser fixture: examples/browser-preset-v13/.
 Current Godot game consumer: examples/game-consumer-v15/.
 

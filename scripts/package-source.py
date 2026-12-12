@@ -16,15 +16,15 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_OUTPUT = ROOT / "release/KomaHane-Preview-Source.zip"
+DEFAULT_OUTPUT = ROOT / "release/KuroNekoMotion-Preview-Source.zip"
 MAX_FILE_BYTES = 26_214_400  # Hosting requires strictly less than 25 MiB.
-PREFIX = "KomaHane/"
+PREFIX = "KuroNekoMotion/"
 FIXED_TIME = (1980, 1, 1, 0, 0, 0)
 SOURCE_DIRS = (".github", "desktop", "dist", "runtime", "tests", "scripts", "docs")
 ROOT_FILES = (
     ".gitignore", "README.md", "CONTRIBUTING.md", "LICENSE", "LICENSE.md", "NOTICE", "package.json",
     "package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock",
-    "dev-server.mjs",
+    "dev-server.mjs", "SOURCE_PACKAGE.txt", ".gitattributes",
 )
 CURRENT_EXAMPLES = ("examples/browser-preset-v13", "examples/game-consumer-v15")
 CACHE_DIRS = {
@@ -34,26 +34,6 @@ CACHE_DIRS = {
 }
 CACHE_FILES = {".DS_Store", "Thumbs.db", ".coverage", "LOCAL_HANDOFF.md", "ROADMAP_LOCAL_CODEX.md", ".npmrc"}
 CACHE_SUFFIXES = {".pyc", ".pyo", ".log", ".tmp", ".p12", ".pfx", ".key", ".pem"}
-PACKAGE_NOTE = """KomaHane preview source for review
-
-Includes the web editor, desktop host, both Godot runtime copies, GitHub
-templates, tests, development scripts and documentation. See docs/LICENSING.md.
-Browser fixture: examples/browser-preset-v13/.
-Current Godot game consumer: examples/game-consumer-v15/.
-
-Excluded from this download only:
-- Git/dependency/editor caches and generated temporary files.
-- dist/downloads/ (the source ZIP itself and separately published export ZIPs).
-- Large browser download originals and numeric probe outputs, including
-  browser-manual-v15/ and easing-v15/; their reports are included under docs/.
-- Historical examples/ exports, recordings and extracted runtime duplicates.
-- Provider deployment metadata outside the project source directories.
-
-Historical evidence remains in the repository. Current assets are available
-under dist/assets/; the validation scripts can generate new exports locally.
-Rebuild: npm run package:source, or python3 scripts/package-source.py.
-The original static host's 25 MiB limit applies only to files in dist/.
-"""
 
 
 def excluded(path, output):
@@ -70,6 +50,9 @@ def excluded(path, output):
 
 
 def source_files(output):
+    for name in ("LICENSE", "SOURCE_PACKAGE.txt"):
+        if not (ROOT / name).is_file():
+            raise ValueError(f"Required source file is missing: {name}")
     files = {ROOT / name for name in ROOT_FILES if (ROOT / name).is_file()}
     for name in (*SOURCE_DIRS, *CURRENT_EXAMPLES):
         folder = ROOT / name
@@ -106,7 +89,6 @@ def build(output):
         with zipfile.ZipFile(temporary, "w") as archive:
             for path in files:
                 write_entry(archive, path.relative_to(ROOT).as_posix(), path.read_bytes())
-            write_entry(archive, "SOURCE_PACKAGE.txt", PACKAGE_NOTE.encode("utf-8"))
         size = temporary.stat().st_size
         if output.is_relative_to(ROOT / "dist") and size >= MAX_FILE_BYTES:
             raise ValueError(f"Source ZIP is {size:,} bytes; it must be below {MAX_FILE_BYTES:,} bytes. The previous download was not replaced.")
@@ -119,7 +101,7 @@ def build(output):
         temporary.unlink(missing_ok=True)
 
     print(f"Source ZIP: {output}")
-    print(f"Entries: {len(files) + 1}; size: {size:,} bytes ({size / 1_048_576:.2f} MiB)")
+    print(f"Entries: {len(files)}; size: {size:,} bytes ({size / 1_048_576:.2f} MiB)")
     if output.is_relative_to(ROOT / "dist"):
         print(f"Headroom: {MAX_FILE_BYTES - size:,} bytes below the strict file limit")
     print(f"SHA-256: {hashlib.sha256(output.read_bytes()).hexdigest()}")
@@ -135,7 +117,7 @@ def build(output):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT, help="Destination ZIP (default: release/KomaHane-Preview-Source.zip)")
+    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT, help=f"Destination ZIP (default: {DEFAULT_OUTPUT.relative_to(ROOT).as_posix()})")
     args = parser.parse_args()
     try:
         build(args.output.resolve())

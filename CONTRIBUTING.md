@@ -1,4 +1,4 @@
-# 参与帧羽的开发
+# 参与 KuroNeko Motion 的开发
 
 遇到问题时，建议用空项目或随附示例复现。注明编辑器版本、浏览器或 Windows 系统版本、缩放比例和具体操作。拖放问题请同时写明当前标签、拖动对象与落点。如果需要附文件，可用简单色块替换私人素材，导出单个可编辑场景。
 
@@ -9,7 +9,7 @@ npm ci
 npm run dev
 ```
 
-打开终端打印的地址。`dist/` 存放实际编辑器源文件，直接修改后刷新页面。工程按来源存储，切换 `localhost`、`127.0.0.1` 或端口会看到独立的本地项目列表。`desktop/electron/` 存放桌面入口与打包配置。修改 `dist/assets/app-icon.svg` 后，用 `npm run icons` 更新 PNG 和 ICO。
+打开终端打印的地址。`dist/` 存放实际编辑器源文件，直接修改后刷新页面。工程按来源存储，切换 `localhost`、`127.0.0.1` 或端口会看到独立的本地项目列表。`desktop/electron/` 存放桌面入口与打包配置。修改 `dist/assets/app-icon.svg` 或 `dist/assets/wordmark.svg` 后，用 `npm run icons` 更新 PNG、Windows ICO 和仓库首页的组合标志。
 
 ## 验证改动
 

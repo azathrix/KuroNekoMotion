@@ -1,4 +1,4 @@
-# 帧羽 KomaHane 使用指南
+# KuroNeko Motion 黑猫动画编辑器使用指南
 
 **0.25.0 的资源和时间轴操作**见下文“项目资源与场景标签页”和“场景和可复用子预设”。[时间轴指南](TIMING.md)提供子场景 Clip 的拖放、裁剪和分段变速示例。[工作区前后对照](workspace-review/index.html)可在本地浏览器中查看。
 

@@ -1,11 +1,10 @@
-<p align="center">
-  <img src="desktop/electron/icon.png" alt="帧羽的白狐与关键帧标志" width="96">
-</p>
+<h1 align="center">
+  <img src="docs/preview/logo.png" alt="KuroNeko Motion" width="420">
+</h1>
 
-<h1 align="center">帧羽 KomaHane</h1>
-
+<p align="center"><strong>KuroNeko Motion</strong> · くろねこモーション · 黑猫动画编辑器</p>
 <p align="center">用场景、骨骼和关键帧制作可复用的 2D 角色动画与特效</p>
-<p align="center">A local-first 2D animation and effects editor for the web and Windows.</p>
+<p align="center">A lightweight 2D skeletal animation and VFX editor for Web and Windows.</p>
 
 <p align="center">
   <a href="docs/USER_GUIDE.md">使用指南</a> ·
@@ -17,7 +16,7 @@
 
 **0.25.0 预览版** · 适合试做动画、制作透明序列帧和验证场景复用流程。项目保存在本机。交付前请验证目标平台的导出效果，重要版本请下载完整项目备份。
 
-![帧羽编辑器中的角色骨架、画布和关键帧时间轴](docs/preview/editor.png)
+![KuroNeko Motion 中的角色骨架、画布和关键帧时间轴](docs/preview/editor.png)
 
 ## 运行
 
@@ -34,7 +33,7 @@ Windows x64 用户可以使用便携版。首次启动时，拖入一张 PNG 创
 
 把图片拖入资源库，直接将「待保存」缩略图拖到画布。按 `Ctrl S` 保存场景后，其他场景也能使用这张贴图。
 
-![新建项目、拖入白狐图片、放置并保存](docs/preview/drag.gif)
+![新建项目、拖入黑猫图片、放置并保存](docs/preview/drag.gif)
 
 </details>
 
@@ -73,6 +72,6 @@ npm test
 
 工程格式、存储标识和部分历史文档沿用旧名 Atelier Motion。`runtime/godot/` 是播放器源码，`dist/runtime/godot/` 是随编辑器分发的副本。[Godot 调用示例](examples/game-consumer-v15/README.md)供了解播放接口。
 
-## 许可状态
+## 许可证
 
-当前为公开前审阅稿，代码许可证及随附美术的再分发范围待确认。请查看[许可与素材清单](docs/LICENSING.md)。
+项目代码采用 [MIT 许可证](LICENSE)。示例美术、品牌标识和第三方组件的说明见[许可与素材清单](docs/LICENSING.md)。
