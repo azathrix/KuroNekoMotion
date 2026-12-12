@@ -9,6 +9,7 @@ No build or dependency install is needed to assemble the source ZIP.
 
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
 import sys
@@ -16,7 +17,8 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_OUTPUT = ROOT / "release/KuroNekoMotion-Preview-Source.zip"
+VERSION = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["version"]
+DEFAULT_OUTPUT = ROOT / f"release/KuroNekoMotion-{VERSION}-Preview-Source.zip"
 MAX_FILE_BYTES = 26_214_400  # Hosting requires strictly less than 25 MiB.
 PREFIX = "KuroNekoMotion/"
 FIXED_TIME = (1980, 1, 1, 0, 0, 0)

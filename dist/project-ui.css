@@ -15,7 +15,8 @@
 .pu-tabs-scroll{display:flex;align-items:stretch;min-width:0;flex:1;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
 .pu-document-tab{position:relative;display:flex;align-items:stretch;flex:0 1 auto;min-width:min(115px,100%);max-width:220px;border-right:1px solid var(--line-soft);border-top:2px solid transparent;background:transparent;color:var(--muted)}
 .pu-tabs-scroll.has-overflow .pu-document-tab{flex:0 0 calc(100% / var(--tab-slots));min-width:0;max-width:none}
-.pu-document-tab.is-active{background:var(--panel);border-top-color:var(--accent);color:var(--text)}
+.pu-document-tab.is-active{background:var(--panel);color:var(--text)}
+.pu-document-tab.is-active:after{content:'';position:absolute;left:0;right:0;top:-2px;height:2px;background:var(--accent);pointer-events:none}
 .pu-document-tab:hover{background:var(--pu-hover);color:var(--text)}
 .pu-tab-button{display:flex;align-items:center;gap:6px;min-width:0;flex:1;height:29px;min-height:29px;padding:0 5px 0 10px;border:0;border-radius:0;background:transparent;color:inherit;font:12px var(--font);text-align:left}
 .pu-tab-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:165px}
@@ -34,8 +35,8 @@
 .context-menu[aria-label="已打开的场景"] .context-menu-item>span{white-space:normal;overflow-wrap:anywhere}
 .context-menu[aria-label="已打开的场景"] kbd{color:var(--accent);flex:none}
 .pu-no-document{display:flex;align-items:center;white-space:nowrap;padding:0 12px;color:var(--muted);font-size:12px}
-.pu-document-tab.drop-before:before,.pu-document-tab.drop-after:after{content:"";position:absolute;top:-2px;bottom:0;width:2px;background:var(--accent);z-index:2;pointer-events:none}
-.pu-document-tab.drop-before:before{left:0}.pu-document-tab.drop-after:after{right:0}
+.pu-document-tab.drop-before:before,.pu-document-tab.drop-after:before{content:"";position:absolute;top:-2px;bottom:0;width:2px;background:var(--accent);z-index:2;pointer-events:none}
+.pu-document-tab.drop-before:before{left:0}.pu-document-tab.drop-after:before{right:0}
 .pu-document-tab.is-dragging,.pu-file-row.is-dragging,.pu-folder-row.is-dragging{opacity:.45}
 .project-assets{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;overflow:hidden;background:var(--panel);container:project-assets / inline-size}
 .project-assets button,.project-document-tabs button{box-shadow:none;transition:none}

@@ -1,4 +1,4 @@
-KuroNeko Motion 0.25.0 preview source
+KuroNeko Motion 0.25.1 preview source
 
 Includes the web editor, desktop host, both Godot runtime copies, GitHub
 templates, tests, development scripts and documentation. See LICENSE for the

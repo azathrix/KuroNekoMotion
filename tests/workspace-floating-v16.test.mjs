@@ -82,6 +82,45 @@ function harness(t,preferences){
     grip:(id,edge)=>doc.getElementById('floatingPanel-'+id).querySelector('[data-float-edge="'+edge+'"]')};
 }
 
+test('switching or reopening a dock keeps the other tabs, focused fields and panel hosts in place',t=>{
+  const ui=harness(t);
+  ui.workspace.dockPanel('resources','left');
+  ui.workspace.showPanel('hierarchy');
+  const tree=ui.control('dockTab-hierarchy'),timeline=ui.control('dockTab-animation');
+  const inspector=ui.control('dockTab-inspector'),host=ui.control('rightPanel').parentElement;
+  const resources=ui.control('dockTab-resources');
+  ui.input.focus();
+  ui.workspace.showPanel('resources');
+  assert.equal(ui.document.activeElement,ui.input);
+  assert.equal(ui.control('dockTab-inspector'),inspector);
+  assert.equal(ui.control('rightPanel').parentElement,host);
+  assert.equal(ui.control('dockTab-animation'),timeline);
+  assert.equal(tree.getAttribute('aria-selected'),'false');
+  assert.equal(resources.getAttribute('aria-selected'),'true');
+  assert.equal(ui.control('leftPanel').hidden,true);
+  resources.emit('keydown',{key:'ArrowLeft'});
+  assert.equal(ui.document.activeElement,tree);
+  assert.equal(tree.getAttribute('aria-selected'),'true');
+  assert.equal(ui.control('leftPanel').hidden,false);
+  ui.workspace.showPanel('hierarchy');
+  assert.equal(ui.control('dockTab-hierarchy'),tree);
+});
+
+test('a maximized dock follows keyboard selection and restores focus to the visible tab on Escape',t=>{
+  const ui=harness(t),zone=ui.control('dockZone-left');
+  ui.workspace.dockPanel('resources','left');
+  ui.control('dockTab-resources').emit('dblclick');
+  assert.equal(ui.document.activeElement,ui.control('dockTab-resources'));
+  ui.document.activeElement.emit('keydown',{key:'ArrowLeft'});
+  assert.ok(zone.classList.contains('is-maximized'));
+  assert.equal(ui.control('leftPanel').hidden,false);
+  assert.equal(ui.document.activeElement,ui.control('dockTab-hierarchy'));
+  ui.key('Escape');
+  assert.equal(ui.control('app').classList.contains('ws-maximized'),false);
+  assert.equal(ui.document.activeElement,ui.control('dockTab-hierarchy'));
+  assert.equal(ui.persisted().active.left,'hierarchy');
+});
+
 test('panel menus float the real panel, closing restores to its floating rectangle and the window menu is modal-safe',t=>{
   const ui=harness(t),panel=ui.control('rightPanel');
   assert.equal(ui.control('app').style['--ws-bottom'],'280px');

@@ -166,6 +166,10 @@ test('real tree drag handlers reparent the selected group once and reject cyclic
     commit(label,fn){fn(p);writes++;state.revision++;return true;}});
   desk.tree('');
   const event=()=>({target:{closest:()=>null},dataTransfer:{setData(){},effectAllowed:'',dropEffect:''},preventDefault(){},stopPropagation(){}});
+  const original=rows.get('wardrobe'),target=rows.get('body');
+  original.ondragstart(event());target.ondragover(event());target.ondragover(event());original.ondragend();
+  assert.deepEqual(selected,[a.node,b.node],'cancelling a drag must preserve both the selection and the primary node');
+  assert.equal(state.selected,a.node);assert.equal(writes,0);assert.equal(target.title,'');
   const start=event();rows.get(a.node).ondragstart(start);assert.equal(start.dataTransfer.effectAllowed,'copyMove');
   const drop=event();rows.get('wardrobe').ondragover(drop);assert.equal(drop.dataTransfer.dropEffect,'move');rows.get('wardrobe').ondrop(event());
   assert.equal(writes,1);assert.equal(nodeOf(p,a.node).parent,'wardrobe');assert.equal(nodeOf(p,b.node).parent,'wardrobe');

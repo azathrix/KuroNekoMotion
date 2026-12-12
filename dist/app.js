@@ -141,12 +141,15 @@ function canEdit(){return writer.writable&&!workspaceBusy&&!recoveryIssue&&!proj
 function saveCurrentPreset(asCopy=false){
   if(numericScrubber?.active){toast('请先松开数值拖拽，再保存。');return false;}
   const field=document.activeElement;
+  const focused=inspectorFocus?.capture();
   if(field?.closest?.('#app')&&/INPUT|TEXTAREA|SELECT/.test(field.tagName)){
     if(field.checkValidity&&!field.checkValidity()){toast('请先修正当前输入，再保存预设。',true);return false;}
     // Commit change/blur edits before the controller snapshots the document.
     field.blur();
   }
-  return asCopy?projectController.saveAs():projectController.save();
+  if(asCopy)return projectController.saveAs();
+  const saving=projectController.save();
+  return focused?saving.finally(()=>inspectorFocus.restore(focused)):saving;
 }
 async function downloadCurrentWorkspace(){
   if(projectController?.ready)return projectController.backup();
@@ -304,7 +307,7 @@ async function loadImages(){
 function tabs(selector,key,value){
   document.querySelectorAll(selector).forEach(el=>{const on=el.dataset[key]===value;el.classList.toggle('active',on);el.setAttribute(el.hasAttribute('aria-pressed')?'aria-pressed':'aria-selected',String(on));});
 }
-function refresh(){
+function refresh({treeView}={}){
   const placements=instancePlacementParents(project);
   // A view saved with the earlier hierarchy can point at a compiled wrapper.
   if(placements.size){
@@ -329,7 +332,9 @@ function refresh(){
   preview.sync(project,animation(),state.time);
   const selectionKey=documentKey(project)+'|'+state.selected;
   const selectionChanged=selectionViewKey!==selectionKey;
-  if(selectionChanged){desk.reveal(state.selected);selectionViewKey=selectionKey;}
+  const restoringTree=treeView!==undefined&&desk.restoreTreeView(treeView);
+  if(selectionChanged&&!restoringTree)desk.reveal(state.selected);
+  selectionViewKey=selectionKey;
   $('leftPanel').querySelector('h1').textContent='节点树';
   $('fileName').textContent=project.name;$('presetTypeBadge').hidden=true;$('undoBtn').disabled=!history.length;$('redoBtn').disabled=!future.length;
   tabs('#stageTabs [data-stage]','stage',state.stage);tabs('[data-tree]','tree',state.tree);tabs('[data-right]','right',state.right);
@@ -337,7 +342,8 @@ function refresh(){
   $('actionSelect').innerHTML=project.animations.map(a=>'<option value="'+esc(a.id)+'"'+(a.id===state.animation?' selected':'')+'>'+esc(a.name)+'</option>').join('');
   renderTree();renderAssets();resourceBrowser.render();renderRight();renderAiPanel();renderAiSettingsPanel();renderTimeline();renderPhases();renderRevisionNotice();updateTransport();updateStatus(project.bones.length-placements.size);renderSaveStatus();renderPoseControls();renderEditingContext();draw();projectController?.render();
   toolShelf?.render();propertyDesk?.render();skeletonDesk?.render();skinDesk?.render();cutDesk?.render();particlesDesk?.render();transitionDesk?.render();
-  if(selectionChanged)$('treeList').querySelector('.selected')?.scrollIntoView({block:'nearest'});
+  if(restoringTree&&Number.isFinite(treeView.scrollTop))$('treeList').scrollTop=treeView.scrollTop;
+  else if(selectionChanged)$('treeList').querySelector('.selected')?.scrollIntoView({block:'nearest'});
 }
 function renderTree(){
   const kindFilter=state.treeKindFilter||'all';
@@ -1650,11 +1656,13 @@ async function activateProjectDocument(next,document={},options={}){
   if(state.autoKey&&state.stage!=='rig')state.stage='animate';
   state.playing=false;state.dirty=false;state.saveError=null;state.revision++;state.hasSaved=true;recoveryIssue=null;
   $('layerSearch').value=document.view?.layerSearch||'';selectionViewKey=null;
+  const filter=document.view?.treeView?.kindFilter;
+  state.treeKindFilter=['bone','sprite','fx'].includes(filter)?filter:'all';
   for(const [id,value]of Object.entries(pending))if(next.bones.some(n=>n.id===id&&isSpatialNode(n)))posePreview.update(poseContext(),id,value);
   // A desktop launcher can still cover the editor. Lay out the canvas before
   // fitting a new document so its first persisted viewport has real dimensions.
   $('app').hidden=false;
-  refresh();
+  refresh({treeView:document.view?.treeView??null});
   const view=document.view;
   if(!view||![view.zoom,view.panX,view.panY].every(Number.isFinite)||view.zoom<.06||view.zoom>3)fit();
 }
@@ -1682,10 +1690,32 @@ function revealLocation({nodeId,layerId,clipId,time,segmentId,sourceId,textureId
   else if(nodeId)workspace.showPanel('hierarchy');
   else if(textureId){const texture=projectController.getAssetItems().find(t=>t.src===project.textures[textureId].src);if(texture)projectUI.focusAsset(texture.id);}
 }
-projectController=createProjectController({getScene:()=>project,getRevision:()=>state.revision,captureView:captureEditorView,captureHistory:()=>({past:[...history],future:[...future]}),revealLocation,
+// The document lock temporarily makes the entire editor inert. Remember the
+// tab strip's focus before that happens, including Ctrl+Tab, close and reorder.
+let tabFocus=null;
+function projectBusyChanged(busy){
+  if(busy&&document.activeElement?.closest('[data-pu-tab-id]')){
+    const guard=new AbortController(),cancel=()=>guard.abort();
+    tabFocus={projectId:projectController.getProject()?.id,guard};
+    // A later click or another control taking focus ends this interaction,
+    // even when that control disappears before the write finishes.
+    for(const type of ['pointerdown','focusin'])document.addEventListener(type,cancel,{capture:true,signal:guard.signal});
+    window.addEventListener('blur',cancel,{signal:guard.signal});
+  }
+  syncWorkspaceAccess();renderSaveStatus();propertyDesk?.render();toolShelf?.render();skeletonDesk?.render();skinDesk?.render();cutDesk?.render();particlesDesk?.render();
+  if(!busy&&tabFocus){
+    const {guard,projectId}=tabFocus;tabFocus=null;
+    const resume=!guard.signal.aborted&&projectController.getProject()?.id===projectId;
+    guard.abort();
+    if(resume&&document.activeElement===document.body&&!$('app').inert&&!$('dialogRoot').firstElementChild&&!isContextMenuOpen()){
+      $('documentTabs').querySelector('[role=tab][aria-selected=true]')?.focus({preventScroll:true});
+    }
+  }
+}
+projectController=createProjectController({getScene:()=>project,getRevision:()=>state.revision,captureView:()=>({...captureEditorView(),treeView:desk.captureTreeView()}),captureHistory:()=>({past:[...history],future:[...future]}),revealLocation,
   activateScene:activateProjectDocument,installSceneChange:installProjectSceneChange,prepareScene:async scene=>(await prepareWorkspace(scene,[])).project,
   canRecover:()=>workspaceReady&&writer.writable&&!workspaceBusy&&!!recoveryIssue,
-  canEdit:()=>writer.writable&&!workspaceBusy&&!recoveryIssue&&!drag&&!trackDrag&&!numericScrubber?.active,onBusy:()=>{syncWorkspaceAccess();renderSaveStatus();propertyDesk?.render();toolShelf?.render();skeletonDesk?.render();skinDesk?.render();cutDesk?.render();particlesDesk?.render();},onFailure:persistenceFailure,renderStatus:renderSaveStatus,toast,modal,closeDialog,stop:stopForDialog,
+  canEdit:()=>writer.writable&&!workspaceBusy&&!recoveryIssue&&!drag&&!trackDrag&&!numericScrubber?.active,onBusy:projectBusyChanged,onFailure:persistenceFailure,renderStatus:renderSaveStatus,toast,modal,closeDialog,stop:stopForDialog,
   beforeCloseDocument:docId=>{
     const pending=toolSessionStore.describePendingDraft({documentId:docId});
     if(!pending.hasDraft)return true;
@@ -1956,12 +1986,12 @@ function newAnimationDialog(){
 }
 function eventDialog(){timeline.marker('events');}
 function helpDialog(){
-  modal('编辑器使用指南',`<div class="help-intro"><span class="eyebrow">KuroNeko Motion · 0.25.0 · 预览版</span><h2>从一个场景开始</h2><p>在资源库点「新建」创建场景。骨骼、蒙皮、时间轴和属性动画共用当前场景与撤销历史。</p></div><div class="help-steps">
+  modal('编辑器使用指南',`<div class="help-intro"><span class="eyebrow">KuroNeko Motion · 0.25.1 · 预览版</span><h2>从一个场景开始</h2><p>在资源库点「新建」创建场景。骨骼、蒙皮、时间轴和属性动画共用当前场景与撤销历史。</p></div><div class="help-steps">
     <div><b>01</b><span><strong>拖入图片与场景</strong><small>把图片拖到画布或节点树可创建图片节点。拖到资源库会显示可直接放置的贴图，Ctrl S 保存后可跨场景复用。场景 JSON 拖到目标目录导入，双击打开。切到另一个场景，再把源场景拖到画布创建引用实例。</small></span></div>
     <div><b>02</b><span><strong>选择与编辑</strong><small>点击“添加节点”选择 Node、Node2D、图片、骨骼、挂点、粒子或刀光。Node 只组织层级，Node2D 及空间节点才有变换。点击画布或场景树选中，Ctrl / Cmd 多选，Shift 连选。W 移动、E 旋转、R 缩放，F 聚焦；Alt 点击选择引用内部节点。</small></span></div>
     <div><b>03</b><span><strong>预览与录制</strong><small>普通操作直接修改基础变换；拖时间尺只预览，不会开启录制。打开“录制”后，使用同一组变换工具在当前时间写入关键帧。绑定、蒙皮等工具独立打开。</small></span></div>
     <div><b>04</b><span><strong>预览与绑定工具</strong><small>拖动时间尺或播放头只改变时间。Shift 拖标尺建立循环选区；清除选区回到整段。循环按钮只控制预览，动作默认循环在“管理动作”里设置。骨骼绑定、网格、权重各从选中节点的检查器进入，完成工具后继续当前文档。</small></span></div>
-    <div><b>05</b><span><strong>整理自己的工作区</strong><small>拖窗口标签可停靠到左侧、右侧和底部，也可拖到画布空白处浮动。双击标签最大化，Esc 恢复。场景或目录可拖到文件夹或上方路径栏移动。将节点拖进资源库能另存为场景。</small></span></div>
+    <div><b>05</b><span><strong>整理自己的工作区</strong><small>在场景标签上按左右键切换，配合 Alt 调整顺序。拖窗口标签可停靠或浮动，双击最大化，Esc 恢复。把场景或目录拖到文件夹或路径栏可移动资源。将节点拖进资源库能另存为场景。</small></span></div>
     <div><b>06</b><span><strong>属性动画与保存</strong><small>选中粒子或拖尾，点击参数旁的菱形，或打开属性动画窗口。改值或点击菱形在当前时间打帧，可调整曲线、移动和删除关键帧。Ctrl S 保存预设，完整项目备份可迁移工程。本版属性动画先支持编辑器与图片导出，Godot 接入后续完成。</small></span></div></div>
     <h3 class="section-title">常用快捷键</h3><div class="shortcut-grid">${[['空格','播放 / 暂停'],['K','记录当前姿势'],['Ctrl Z / Ctrl Shift Z','撤销 / 重做'],['Ctrl S / Ctrl Shift S','保存预设 / 另存为'],['Ctrl N / Ctrl Shift N','新建场景 / 新建 2D 场景'],['F / Home','聚焦选择 / 查看全部'],['W / E / R / H','移动 / 旋转 / 缩放 / 平移画布'],['拖动标尺','连续预览'],['Shift 拖标尺','建立循环选区'],['Ctrl C / V','时间轴内复制 / 粘贴关键帧'],['Ctrl D','层级内复制分支'],['Delete','删除所在面板选中的内容'],['F2','重命名节点或资源'],['Shift F','专注画布'],['Ctrl Shift P','搜索编辑器命令'],['F10','打开应用菜单']].map(([key,desc])=>'<span class="shortcut">'+key+'</span><span>'+desc+'</span>').join('')}</div>
     <div class="connection-note">通过「文件 → 下载完整项目备份」迁移整个项目。导入已有项目的备份会创建副本。Godot 运行包暂不支持子场景 Clip、属性动画和动作换图，请使用可编辑场景或序列帧保留这些效果。</div>`);
@@ -2022,7 +2052,7 @@ $('treeList').onclick=e=>{
   if(lock){commit('切换骨骼锁定',p=>{const b=p.bones.find(x=>x.id===lock.dataset.lock);b.locked=!b.locked;});return;}
   if(visible){commit('切换控制点可见性',p=>{const b=p.bones.find(x=>x.id===visible.dataset.visible);b.visible=b.visible===false;});return;}
   if(row){
-    // The first selection rebuilds the row, so a native dblclick can lose its target.
+    // A selection change can move a row before the second click arrives.
     if(e.detail===2&&row.dataset.bone===state.selected&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&isLayered())return desk.details();
     selectFromTree(row.dataset.bone,e);$('rightContent').scrollTop=0;$('timelineTracks').querySelector('.t-row.current')?.scrollIntoView({block:'nearest'});
   }
@@ -2040,7 +2070,7 @@ $('treeList').addEventListener('contextmenu',e=>{
   ]});
 });
 $('treeList').addEventListener('keydown',e=>{
-  if(e.target.closest('button,input'))return;
+  if(e.isComposing||e.target.closest('button,input'))return;
   const rows=[...$('treeList').querySelectorAll('[role="treeitem"]')],at=rows.findIndex(row=>row.dataset.bone?row.dataset.bone===state.selected:row.dataset.layer===state.selectedLayer);
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a'){e.preventDefault();e.stopPropagation();if(state.tree==='parts'&&isLayered()){const ids=rows.map(row=>row.dataset.layer);selectLayers(ids,{primary:ids.at(-1)});}else{const ids=rows.map(row=>row.dataset.bone).filter(id=>project.bones.find(n=>n.id===id)?.parent);selectNodes(ids,{primary:ids.at(-1)});}return;}
   if(e.key==='ArrowDown'||e.key==='ArrowUp'){
@@ -2347,11 +2377,10 @@ $('fitBtn').onclick=fit;$('zoomIn').onclick=()=>zoomAt(1.15);$('zoomOut').onclic
 $('mobileLeftBtn').onclick=()=>workspace.toggleMobilePanel('hierarchy');
 $('mobileRightBtn').onclick=()=>workspace.toggleMobilePanel('inspector');
 document.addEventListener('keydown',e=>{
-  if($('projectStartupScreen')?.dataset?.active==='true')return;
+  if(e.isComposing||$('projectStartupScreen')?.dataset?.active==='true')return;
   if(workspaceBusy||projectController?.busy||!writer.writable){if((e.ctrlKey||e.metaKey)&&['s','z','y','n','w','o'].includes(e.key.toLowerCase()))e.preventDefault();return;}
   const editing=/INPUT|TEXTAREA|SELECT/.test(e.target.tagName),dialog=$('dialogRoot').firstElementChild;
   if(dialog){
-    if(e.isComposing)return;
     if(e.key==='Escape'){closeDialog();e.preventDefault();}
     if(e.key==='Tab'){const all=[...dialog.querySelectorAll('button,input,select,textarea,a[href]')].filter(n=>!n.disabled&&n.tabIndex>=0&&n.getClientRects().length);const first=all[0],last=all.at(-1);if(e.shiftKey&&document.activeElement===first){last?.focus();e.preventDefault();}else if(!e.shiftKey&&document.activeElement===last){first?.focus();e.preventDefault();}}
     return;

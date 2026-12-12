@@ -1,4 +1,5 @@
 import {icon} from './icons.js';
+import {syncRows} from './ui-rows.js';
 import {renderCharacter,samplePose} from './engine.js';
 import {newAsset,nodeOf,addNode,subtree,orderedNodes,insertEffect,addImageNode,addEmptyImageNode,typeOf,assetNames,presetRoot,presetRootNames,sceneOrigin,isPresetProject,setPresetType,nodeNames,nodeIcons,nodeTypeCatalog,findNodeTypes,nodeInheritanceChain,nodeCreationSupport,selectedBranchRoots,reparentNodes,reparentNodeError,duplicateBranches,deleteBranches,setNodesLocked,branchEditError,previewNodeTypeChange,changeNodeType} from './asset-model.js';
 import {transparent,sealEffect,emberEffect} from './sigil.js';
@@ -51,7 +52,18 @@ export function createNodeFoldState(){
     while(node?.parent&&!visited.has(node.parent)){visited.add(node.parent);folded.delete(node.parent);node=nodeOf(p,node.parent);}
     return folded;
   }
-  return {sync,reveal,toggle(id){folded.has(id)?folded.delete(id):folded.add(id);}};
+  function capture(){return {folded:[...folded],expandedInstances:[...seen].filter(id=>!folded.has(id))};}
+  function restore(p,view){
+    folded.clear();seen.clear();sync(p);
+    if(!Array.isArray(view?.folded))return false;
+    const closed=new Set(view.folded),open=new Set(Array.isArray(view.expandedInstances)?view.expandedInstances:[]);
+    for(const node of p.bones){
+      if(closed.has(node.id))folded.add(node.id);
+      else if(seen.has(node.id)&&open.has(node.id))folded.delete(node.id);
+    }
+    return true;
+  }
+  return {sync,reveal,capture,restore,toggle(id){folded.has(id)?folded.delete(id):folded.add(id);}};
 }
 export function nodeBranchActions(p,id){
   const node=nodeOf(p,id),ids=subtree(p,id),nodes=p.bones.filter(n=>ids.has(n.id));
@@ -104,54 +116,79 @@ export function assetDesk(api){
     const rows=orderedNodes(p,q,folded,accept),filtering=!!(q?.trim()||accept);
     // Draw connectors for visible children only, including filtered branches.
     const lastChild=new Map(rows.map(({node,parentId})=>[parentId,node.id])),branches=[];
-    list.innerHTML=rows.map(({node:b,parentId,depth,folder,closed,contextOnly})=>{
-      const kind=b.kind||'bone',id=esc(b.id),typeLabel=nodeClassName(b);
+    for(const row of rows){
+      const {node:b,depth,parentId}=row;
       const level=Math.min(8,depth),last=lastChild.get(parentId)===b.id;
-      const guides=branches.slice(1,level).join('')+(level?`<i class="an-guide joint${last?' last':''}" style="--level:${level-1}"></i>`:'');
+      row.guides=branches.slice(1,level).join('')+(level?`<i class="an-guide joint${last?' last':''}" style="--level:${level-1}"></i>`:'');
       branches[level]=last?'':`<i class="an-guide" style="--level:${level-1}"></i>`;
+      row.key=b.id;
+      row.revision=JSON.stringify([b.name,b.kind,b.visible,!!b.instanceOwner,!!b.sceneInstance,nodeClassName(b),parentId,depth,row.folder,row.contextOnly,filtering,row.guides]);
+    }
+    syncRows(list,rows,({node:b,parentId,depth,folder,closed,contextOnly,guides})=>{
+      const kind=b.kind||'bone',id=esc(b.id),typeLabel=nodeClassName(b),level=Math.min(8,depth);
       const hint=b.instanceOwner?'引用子节点只读 · 双击编辑源场景':b.sceneInstance?'引用实例 · 双击设置外观':'拖到节点改父级，或拖到资源库保存为场景';
       return `<div role="treeitem" aria-level="${depth+1}" tabindex="${b.id===state.selected?'0':'-1'}" class="tree-row an-row ${selected.has(b.id)?'selected':''} ${b.id===state.selected?'primary-selection':''} ${b.sceneInstance?'sc-instance-row':''} ${b.instanceOwner?'sc-inherited-row':''} ${contextOnly?'an-context-only':''}" data-bone="${id}" draggable="${!b.instanceOwner}" data-tree-parent="${esc(parentId)}" title="${esc(b.name)} · ${esc(typeLabel)}&#10;${hint}" aria-selected="${selected.has(b.id)}" ${folder?`aria-expanded="${!closed}"`:''} style="padding-left:${level*13+5}px">${guides}
       ${folder&&!filtering?`<button class="an-fold ${closed?'closed':''}" data-fold="${id}" aria-label="${closed?'展开':'折叠'}${esc(b.name)}">${icon('chevron-down',13)}</button>`:'<i class="an-space"></i>'}<span class="an-ic an-${kind}">${icon(b.sceneInstance?'link':nodeIcons[kind],16)}</span>
       <span class="tree-name">${esc(b.name)}</span>
       <span class="tree-actions"><button class="icon-btn" data-visible="${id}" title="显示或隐藏控制点" aria-label="${b.visible===false?'显示':'隐藏'}${esc(b.name)}的控制点" ${b.instanceOwner?'disabled':''}>${icon(b.visible===false?'eye-off':'eye',13)}</button><button class="icon-btn an-node-menu" data-node-menu="${id}" title="节点操作" aria-label="节点操作 · ${esc(b.name)}" aria-haspopup="menu">${icon(b.instanceOwner?'link':'more',14)}</button></span></div>`;
-    }).join('')||'<div class="empty-state">未找到匹配节点</div>';
+    },'<div class="empty-state">未找到匹配节点</div>');
+    let index=0;
+    for(let el=list.firstElementChild;el&&index<rows.length;el=el.nextElementSibling){
+      const {node,closed,folder}=rows[index++],primary=node.id===state.selected,picked=selected.has(node.id);
+      el.classList.toggle('primary-selection',primary);
+      if((el.tabIndex===0)!==primary)el.tabIndex=primary?0:-1;
+      if(el.getAttribute('aria-selected')!==String(picked)){
+        el.classList.toggle('selected',picked);el.setAttribute('aria-selected',String(picked));
+      }
+      if(folder&&el.getAttribute('aria-expanded')!==String(!closed)){
+        el.setAttribute('aria-expanded',String(!closed));
+        const toggle=el.querySelector('[data-fold]');
+        toggle?.classList.toggle('closed',closed);toggle?.setAttribute('aria-label',(closed?'展开':'折叠')+node.name);
+      }
+    }
     list.querySelectorAll('[data-fold]').forEach(el=>el.onclick=e=>{
       e.stopPropagation();folds.toggle(el.dataset.fold);tree(q,kindFilter);
     });
     list.querySelectorAll('[data-node-menu]').forEach(el=>el.onclick=e=>{e.stopPropagation();const r=el.getBoundingClientRect();context(el.dataset.nodeMenu,{x:r.right,y:r.bottom});});
     bindTreeDrag(list);
   }
-  function clearDropTarget(list){
-    list.querySelectorAll('[data-bone]').forEach(row=>{
-      row.classList.toggle('is-drop-parent',false);row.classList.toggle('is-drop-invalid',false);row.classList.toggle('is-node-dragging',false);
-      if(row.dataset.dragTitle!==undefined){row.title=row.dataset.dragTitle;delete row.dataset.dragTitle;}
-    });
+  function clearDropTarget(){
+    const row=treeDrag?.target;if(!row)return;
+    row.classList.toggle('is-drop-parent',false);row.classList.toggle('is-drop-invalid',false);
+    row.title=row.dataset.dragTitle;delete row.dataset.dragTitle;treeDrag.target=null;
+  }
+  function finishTreeDrag(list){
+    clearDropTarget();treeDrag=null;state.suppressTreeClickUntil=Date.now()+250;
+    list.querySelectorAll('[data-bone]').forEach(item=>item.classList.toggle('is-node-dragging',false));
   }
   function bindTreeDrag(list){
     list.querySelectorAll('[data-bone]').forEach(row=>{
+      if(row.ondragstart)return;
       row.ondragstart=e=>{
         if(e.target.closest?.('button')){e.preventDefault();return;}
         const p=project(),ids=selectionFor(row.dataset.bone);
         if(!ids.length||ids.some(id=>isInstanceChild(nodeOf(p,id)))){e.preventDefault();toast('引用预设的只读子节点不能直接拖动，请拖动实例根节点或打开源预设。',true);return;}
         stop();
-        if(api.selectNodes)api.selectNodes(ids,{primary:row.dataset.bone,refresh:false});else state.selected=row.dataset.bone;
+        // The receiving tree or resource browser selects on a successful drop.
+        // Changing selection here would leave the inspector stale on Escape.
         treeDrag={ids,project:p,revision:state.revision};
         e.dataTransfer.effectAllowed='copyMove';e.dataTransfer.setData('application/x-atelier-node-ids',JSON.stringify(ids));
         list.querySelectorAll('[data-bone]').forEach(item=>item.classList.toggle('is-node-dragging',ids.includes(item.dataset.bone)));
       };
       row.ondragover=e=>{
         if(!treeDrag||treeDrag.project!==project()||treeDrag.revision!==state.revision)return;
-        e.preventDefault();e.stopPropagation();clearDropTarget(list);
+        e.preventDefault();e.stopPropagation();
+        if(treeDrag.target===row){e.dataTransfer.dropEffect=treeDrag.effect;return;}
+        clearDropTarget();treeDrag.target=row;
         const reason=reparentNodeError(project(),treeDrag.ids,row.dataset.bone);
-        e.dataTransfer.dropEffect=reason?'none':'move';
+        treeDrag.effect=reason?'none':'move';e.dataTransfer.dropEffect=treeDrag.effect;
         row.classList.toggle(reason?'is-drop-invalid':'is-drop-parent',true);
         row.dataset.dragTitle=row.title||'';row.title=reason||'释放以成为「'+nodeOf(project(),row.dataset.bone).name+'」的子节点';
       };
-      row.ondragleave=e=>{if(!row.contains?.(e.relatedTarget))clearDropTarget(list);};
+      row.ondragleave=e=>{if(treeDrag?.target===row&&!row.contains?.(e.relatedTarget))clearDropTarget();};
       row.ondrop=e=>{
         if(!treeDrag)return;
-        e.preventDefault();e.stopPropagation();const active=treeDrag;treeDrag=null;clearDropTarget(list);
-        state.suppressTreeClickUntil=Date.now()+250;
+        e.preventDefault();e.stopPropagation();const active=treeDrag;finishTreeDrag(list);
         if(active.project!==project()||active.revision!==state.revision)return toast('工程已改变，请重新拖动。',true);
         const parent=row.dataset.bone,reason=reparentNodeError(project(),active.ids,parent);
         if(reason)return toast(reason,true);
@@ -162,7 +199,11 @@ export function assetDesk(api){
           toast('已调整父级 · 节点位置保持，动画会继承新父级');
         }
       };
-      row.ondragend=()=>{treeDrag=null;state.suppressTreeClickUntil=Date.now()+250;clearDropTarget(list);};
+      row.ondragend=()=>{
+        if(!treeDrag)return;
+        finishTreeDrag(list);
+        if(row.ownerDocument?.activeElement===row)list.querySelector('.primary-selection')?.focus({preventScroll:true});
+      };
     });
   }
   function routeScene(action,id){closeDialog();if(sceneAction)sceneAction(action,id);else toast('请从右侧实例属性进入源预设。');}
@@ -564,5 +605,6 @@ export function assetDesk(api){
     field('fxClip').onchange=()=>{const src=value('preset')==='seal'?sealEffect():custom;field('repeat').checked=!!src?.animations.find(a=>a.id===value('fxClip'))?.loop;};
     field('parent').onchange=()=>{const b=nodeOf(p,value('parent'));field('x').value=b.x??x;field('y').value=b.y??y;};
   }
-  return {hub,tree,details,changeTypeDialog,focus,nodeDialog,addImages,effectDialog,context,duplicate,remove:removeDialog,duplicateSelected,removeSelected,setSelectedLocked,reveal:id=>folds.reveal(project(),id)};
+  return {hub,tree,details,changeTypeDialog,focus,nodeDialog,addImages,effectDialog,context,duplicate,remove:removeDialog,duplicateSelected,removeSelected,setSelectedLocked,reveal:id=>folds.reveal(project(),id),
+    captureTreeView:()=>({...folds.capture(),kindFilter:state.treeKindFilter,scrollTop:$('treeList').scrollTop}),restoreTreeView:view=>folds.restore(project(),view)};
 }

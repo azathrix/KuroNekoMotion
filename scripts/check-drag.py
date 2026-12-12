@@ -24,6 +24,69 @@ def drop_file(page, target, path):
         session.detach()
 
 
+def verify_references(page, image):
+    locate = page.locator
+    root = locate('.an-row').first
+    files = locate('.pu-file-list')
+    ready = locate('#app:not([inert]) #canvasWrap.is-ready')
+    instances = locate('.sc-instance-row')
+    source = locate('.pu-file-row').filter(has=page.get_by_text('流光', exact=True))
+    original = locate('.an-row').filter(has_text=image.stem)
+
+    # A cancelled root export must leave the project and document intact.
+    count = locate('.pu-file-row').count()
+    root.locator('.tree-name').drag_to(files)
+    expect(locate('#projectAssetName')).to_be_visible()
+    expect(locate('#projectAssetReplace')).to_have_count(0)
+    locate('#projectAssetCancel').click()
+    expect(locate('.pu-file-row')).to_have_count(count)
+    original.locator('.tree-name').drag_to(files)
+    expect(locate('#projectAssetReplace')).not_to_be_checked()
+    locate('#projectAssetName').fill('流光')
+    locate('#projectAssetAccept').click()
+    expect(source).to_be_visible()
+    expect(ready).to_be_visible()
+    expect(original).to_have_count(1)
+
+    def save():
+        page.keyboard.press('Control+s')
+        expect(locate('#saveState[data-status=ok]')).to_be_visible()
+        expect(ready).to_be_visible()
+
+    positions = ['-71', '119']
+    for index, value in enumerate(positions):
+        source.drag_to(root)
+        expect(instances).to_have_count(index + 1)
+        expect(ready).to_be_visible()
+        instances.nth(index).locator('.tree-name').click()
+        locate('#nodeSceneX').fill(value)
+        save()
+    source.dblclick()
+    expect(locate('#fileName')).to_have_text('流光')
+    expect(ready).to_be_visible()
+    child = image.with_name('新挂件.png')
+    child.write_bytes(image.read_bytes())
+    drop_file(page, root, child)
+    expect(locate('.tree-name').filter(has_text=child.stem)).to_have_count(1)
+    save()
+    locate('.pu-tab-button').filter(has_text='主场景').click()
+    for reopen in (False, True):
+        if reopen:
+            page.reload()
+            locate('[data-pm-open]').click()
+        expect(ready).to_be_visible()
+        expect(locate('#fileName')).to_have_text('主场景')
+        expect(instances).to_have_count(2)
+        for index, value in enumerate(positions):
+            row = instances.nth(index)
+            row.locator('.tree-name').click()
+            expect(locate('#nodeSceneX')).to_have_value(value)
+            if row.get_attribute('aria-expanded') == 'false':
+                row.locator('[data-fold]').click()
+        expect(locate('.sc-inherited-row .tree-name').filter(has_text=child.stem)).to_have_count(2)
+        expect(locate('.t-clip-block')).to_have_count(2)
+
+
 def verify(page, folder):
     locate = page.locator
     root = locate(".an-row").first
@@ -75,6 +138,7 @@ def verify(page, folder):
     destination.dblclick()
     expect(scene).to_have_count(1)
     expect(draft).to_have_count(1)
+    verify_references(page, image)
     expect(locate(".drop-hint,.drop-blocked,.is-dragging,.toast.error")).to_have_count(0)
 
 
@@ -95,7 +159,7 @@ def main():
             verify(page, Path(folder))
             if errors:
                 raise RuntimeError("\n".join(errors))
-            print("PASS file drop, draft placement, history, reload, hierarchy and folder move")
+            print("PASS file drop, draft placement, history, folder move, branch export, linked edits and reload")
         finally:
             browser.close()
 

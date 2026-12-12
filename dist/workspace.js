@@ -1,4 +1,5 @@
 import {icon} from './icons.js';
+import {markActivation} from './ui-rows.js';
 import {openContextMenu,closeContextMenu} from './context-menu.js';
 import {workspacePanels,workspaceZones,defaultWorkspace,normalizeWorkspace,panelZone,moveWorkspacePanel,closeWorkspacePanel,showWorkspacePanel,resizeWorkspace,floatWorkspacePanel,moveFloatingPanel,raiseFloatingPanel,recoverFloatingPanels,constrainFloatingRect,resizeFloatingRect} from './workspace-layout.js';
 
@@ -41,7 +42,11 @@ export function setupWorkspace({fit=()=>{},onPanelActivated=()=>{},beforeClosePa
     render();(focus?$('stageCanvas'):$('wsFocusBtn')).focus({preventScroll:true});refit();
   }
   function setMaximized(id){
-    finishResize(true);finishFloatResize(true);cancelDock();maximized=maximized===id?null:id;focus=false;app.classList.remove('ws-focused');render();
+    finishResize(true);finishFloatResize(true);cancelDock();
+    const zone=panelZone(layout,id);
+    if(zone&&layout.active[zone]!==id){layout.active[zone]=id;save();}
+    maximized=maximized===id?null:id;focus=false;app.classList.remove('ws-focused');render();
+    (zone?$('dockTab-'+id):floats[id]?.title)?.focus({preventScroll:true});
   }
   function install(next,{focusId}={}){
     layout=recoverFloatingPanels(next,area());save();render();
@@ -166,51 +171,77 @@ export function setupWorkspace({fit=()=>{},onPanelActivated=()=>{},beforeClosePa
 
   function render(){
     for(const zone of workspaceZones){
-      const group=zones[zone];group.tabs.replaceChildren();group.root.hidden=layout.zones[zone].length===0;
-      group.root.classList.toggle('is-maximized',maximized!=null&&layout.active[zone]===maximized);
+      const group=zones[zone],ids=layout.zones[zone],previous=group.root.dataset.activePanel;
+      const maximizedHere=ids.includes(maximized)?maximized:null;
+      const rebuild=group.maximized!==maximizedHere||group.ids?.length!==ids.length||ids.some((id,i)=>group.ids[i]!==id);
+      if(!rebuild&&previous===(layout.active[zone]||''))continue;
+      if(rebuild){group.tabs.replaceChildren();group.ids=ids.slice();group.maximized=maximizedHere;}
+      group.root.hidden=!ids.length;
+      group.root.classList.toggle('is-maximized',maximizedHere!==null&&layout.active[zone]===maximizedHere);
       group.root.dataset.activePanel=layout.active[zone]||'';
-      for(const id of layout.zones[zone]){
+      for(const [index,id] of ids.entries()){
         const active=layout.active[zone]===id,panel=panels[id],def=workspacePanels[id];
-        const tab=el('div','ws-dock-tab'+(active?' active':''),group.tabs);tab.dataset.dockTab=id;tab.id='dockTab-'+id;
-        const label=el('span','ws-dock-tab-label',tab);label.innerHTML=icon(def.icon,13)+'<span>'+def.title+'</span>';
-        const actions=el('span','ws-tab-actions',tab);
-        const addTabAction=(kind,titleText,html,fn)=>{
-          const btn=el('button','ws-tab-btn ws-tab-'+kind,actions);btn.type='button';btn.dataset.tabAction=kind;
-          btn.tabIndex=-1;btn.title=titleText;btn.setAttribute('aria-label',titleText);btn.innerHTML=html;
-          btn.addEventListener('pointerdown',e=>e.stopPropagation());
-          btn.addEventListener('dblclick',e=>e.stopPropagation());
-          btn.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();fn(e,btn);});
-        };
-        addTabAction('menu',def.title+'窗口选项',icon('more',12),(_e,btn)=>{const rect=btn.getBoundingClientRect();panelMenu(id,Math.max(8,rect.right-210),rect.bottom+3);});
-        if(maximized===id)addTabAction('maximize','恢复'+def.title+'窗口',icon('fit',11),()=>setMaximized(id));
-        addTabAction('close','关闭'+def.title+'窗口',icon('x',11),()=>hidePanel(id));
-        tab.title=def.title+' · 拖动标签停靠，双击最大化';
-        tab.setAttribute('role','tab');tab.setAttribute('aria-label',def.title);tab.setAttribute('aria-selected',String(active));tab.setAttribute('aria-controls',def.element);tab.tabIndex=active?0:-1;
-        panel.classList.add('ws-panel');panel.setAttribute('role','tabpanel');panel.setAttribute('aria-labelledby',tab.id);panel.hidden=!active;group.host.append(panel);
-        tab.addEventListener('click',e=>{if(e.target?.closest?.('[data-tab-action]'))return;if(suppressClick){suppressClick=false;return;}if(layout.active[zone]===id){onPanelActivated(id);return;}layout.active[zone]=id;save();render();$('dockTab-'+id).focus({preventScroll:true});onPanelActivated(id);});
-        tab.addEventListener('dblclick',e=>{if(e.target?.closest?.('[data-tab-action]'))return;setMaximized(id);});
-        tab.addEventListener('contextmenu',e=>{e.preventDefault();panelMenu(id,e.clientX,e.clientY);});
-        tab.addEventListener('pointerdown',e=>{if(e.target?.closest?.('[data-tab-action]'))return;beginDock(e,id,tab);});
-        tab.addEventListener('lostpointercapture',e=>{if(docking?.pointerId===e.pointerId)cancelDock();});
-        tab.addEventListener('keydown',e=>{
-          if(e.key===' '||e.key==='Enter'){e.preventDefault();e.stopPropagation();tab.click();return;}
-          if(e.key==='ContextMenu'||e.shiftKey&&e.key==='F10'){const rect=tab.getBoundingClientRect();panelMenu(id,rect.left,rect.bottom);e.preventDefault();e.stopPropagation();return;}
-          const order=layout.zones[zone],index=order.indexOf(id);
-          const next=e.key==='ArrowRight'?order[(index+1)%order.length]:e.key==='ArrowLeft'?order[(index+order.length-1)%order.length]:e.key==='Home'?order[0]:e.key==='End'?order.at(-1):null;
-          if(next){e.preventDefault();e.stopPropagation();layout.active[zone]=next;save();render();$('dockTab-'+next).focus({preventScroll:true});onPanelActivated(next);}
-        });
-        if(active)queueMicrotask?.(()=>tab.scrollIntoView?.({block:'nearest',inline:'nearest'}));
+        const tab=rebuild?createDockTab(group,zone,id,def):group.tabs.children[index];
+        tab.classList.toggle('active',active);tab.setAttribute('aria-selected',String(active));tab.tabIndex=active?0:-1;
+        if(!active)tab.classList.remove('just-activated');
+        else if(previous&&previous!==id)markActivation(tab);
+        panel.classList.add('ws-panel');panel.setAttribute('role','tabpanel');panel.setAttribute('aria-labelledby',tab.id);panel.hidden=!active;
+        if(panel.parentElement!==group.host)group.host.append(panel);
+        if(active)queueMicrotask?.(()=>{if(tab.classList.contains('active'))tab.scrollIntoView?.({block:'nearest',inline:'nearest'});});
       }
     }
     for(const id of Object.keys(layout.floating)){
       const panel=panels[id],group=floats[id];panel.classList.add('ws-panel');panel.setAttribute('role','group');panel.setAttribute('aria-labelledby',group.title.id);panel.hidden=false;
       if(panel.parentElement!==group.host)group.host.append(panel);
     }
-    for(const id of layout.hidden){panels[id].hidden=true;parking.append(panels[id]);}
+    for(const id of layout.hidden){panels[id].hidden=true;if(panels[id].parentElement!==parking)parking.append(panels[id]);}
     app.classList.toggle('ws-maximized',!!maximized);
     lower.hidden=!layout.zones.project.length&&!layout.zones.bottom.length;
     lower.dataset.only=!layout.zones.project.length?'bottom':!layout.zones.bottom.length?'project':'split';
     layoutSizes();paintFloating();refit();
+  }
+
+  function createDockTab(group,zone,id,def){
+    const tab=el('div','ws-dock-tab',group.tabs);tab.dataset.dockTab=id;tab.id='dockTab-'+id;
+    const label=el('span','ws-dock-tab-label',tab);label.innerHTML=icon(def.icon,13)+'<span>'+def.title+'</span>';
+    const actions=el('span','ws-tab-actions',tab);
+    const addTabAction=(kind,titleText,html,fn)=>{
+      const btn=el('button','ws-tab-btn ws-tab-'+kind,actions);btn.type='button';btn.dataset.tabAction=kind;
+      btn.tabIndex=-1;btn.title=titleText;btn.setAttribute('aria-label',titleText);btn.innerHTML=html;
+      btn.addEventListener('pointerdown',e=>e.stopPropagation());
+      btn.addEventListener('dblclick',e=>e.stopPropagation());
+      btn.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();fn(btn);});
+    };
+    addTabAction('menu',def.title+'窗口选项',icon('more',12),btn=>{const rect=btn.getBoundingClientRect();panelMenu(id,Math.max(8,rect.right-210),rect.bottom+3);});
+    if(maximized===id)addTabAction('maximize','恢复'+def.title+'窗口',icon('fit',11),()=>setMaximized(id));
+    addTabAction('close','关闭'+def.title+'窗口',icon('x',11),()=>hidePanel(id));
+    tab.title=def.title+' · 拖动标签停靠，双击最大化';
+    tab.setAttribute('role','tab');tab.setAttribute('aria-label',def.title);tab.setAttribute('aria-controls',def.element);
+    const activate=next=>{
+      if(layout.active[zone]!==next){
+        if(maximized===layout.active[zone])maximized=next;
+        layout.active[zone]=next;save();render();
+      }
+      $('dockTab-'+next).focus({preventScroll:true});onPanelActivated(next);
+    };
+    tab.addEventListener('click',e=>{
+      if(e.target?.closest?.('[data-tab-action]'))return;
+      if(suppressClick){suppressClick=false;return;}
+      activate(id);
+    });
+    tab.addEventListener('dblclick',e=>{if(e.target?.closest?.('[data-tab-action]'))return;setMaximized(id);});
+    tab.addEventListener('contextmenu',e=>{e.preventDefault();panelMenu(id,e.clientX,e.clientY);});
+    tab.addEventListener('pointerdown',e=>{if(e.target?.closest?.('[data-tab-action]'))return;beginDock(e,id,tab);});
+    tab.addEventListener('lostpointercapture',e=>{if(docking?.pointerId===e.pointerId)cancelDock();});
+    tab.addEventListener('keydown',e=>{
+      if(e.isComposing)return;
+      if(e.key===' '||e.key==='Enter'){e.preventDefault();e.stopPropagation();tab.click();return;}
+      if(e.key==='ContextMenu'||e.shiftKey&&e.key==='F10'){const rect=tab.getBoundingClientRect();panelMenu(id,rect.left,rect.bottom);e.preventDefault();e.stopPropagation();return;}
+      const order=layout.zones[zone],index=order.indexOf(id);
+      const next=e.key==='ArrowRight'?order[(index+1)%order.length]:e.key==='ArrowLeft'?order[(index+order.length-1)%order.length]:e.key==='Home'?order[0]:e.key==='End'?order.at(-1):null;
+      if(next){e.preventDefault();e.stopPropagation();activate(next);}
+    });
+    return tab;
   }
 
   function layoutSizes(){
@@ -252,7 +283,7 @@ export function setupWorkspace({fit=()=>{},onPanelActivated=()=>{},beforeClosePa
       resizing={key,grip,pointerId:e.pointerId,origin:coord(e),size:sizes[key],previous:JSON.parse(JSON.stringify(layout))};app.dataset.resizing=vertical?'col':'row';
     });
     grip.addEventListener('pointermove',e=>{if(resizing?.pointerId!==e.pointerId||resizing.key!==key)return;layout=resizeWorkspace(layout,key,clamp(resizing.size+sign*(coord(e)-resizing.origin),...limits[key]));layoutSizes();});
-    for(const type of ['pointerup','pointercancel','lostpointercapture'])grip.addEventListener(type,e=>{if(resizing?.pointerId===e.pointerId)finishResize(type==='pointercancel');});
+    for(const type of ['pointerup','pointercancel','lostpointercapture'])grip.addEventListener(type,e=>{if(resizing?.pointerId===e.pointerId)finishResize(type!=='pointerup');});
     grip.addEventListener('keydown',e=>{
       const arrows=vertical?{ArrowLeft:-1,ArrowRight:1}:{ArrowUp:-1,ArrowDown:1};
       if(e.key==='Enter')reset();
@@ -364,7 +395,7 @@ export function setupWorkspace({fit=()=>{},onPanelActivated=()=>{},beforeClosePa
     else if(e.key==='Escape'&&floatResizing)finishFloatResize(true);
     else if(e.key==='Escape'&&resizing)finishResize(true);
     else if(e.key==='Escape'&&focus)setFocusMode(false);
-    else if(e.key==='Escape'&&maximized){maximized=null;render();}
+    else if(e.key==='Escape'&&maximized)setMaximized(maximized);
     else if(e.shiftKey&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&e.key.toLowerCase()==='f'){if(!e.repeat)setFocusMode(!focus);}
     else return;
     e.preventDefault();e.stopImmediatePropagation();

@@ -83,6 +83,20 @@ test('reference trees start collapsed, search reveals the path, and explicit foc
   assert.ok(folds.sync(source).has('actor'),'same document id in a distinct source workspace gets fresh folds');
 });
 
+test('document views restore folded nodes and expanded instances without unfolding newly linked instances',()=>{
+  const scene=fixture(),folds=createNodeFoldState();
+  folds.sync(scene);folds.toggle('actor');folds.toggle('root');
+  const saved=structuredClone(folds.capture());
+  const other={...scene,id:'other'};
+  folds.sync(other);folds.toggle('actor2');
+  scene.bones.push({id:'added',parent:'root',sceneInstance:{resourceId:'hero'}});
+  saved.folded.push('removed');
+  assert.equal(folds.restore(scene,saved),true);
+  assert.deepEqual([...folds.sync(scene)].sort(),['actor2','added','root']);
+  assert.equal(folds.restore(scene,null),false);
+  assert.deepEqual([...folds.sync(scene)].sort(),['actor','actor2','added']);
+});
+
 test('ordinary branch operations do not bypass reference ownership or node and layer locks',()=>{
   const p=fixture();
   assert.equal(nodeBranchActions(p,'local').canCopy,true);

@@ -18,7 +18,7 @@
 .an-row.is-drop-parent{background:#386b5038!important;outline:2px solid #7abb99;outline-offset:-2px}
 .an-row.is-drop-preset{background:#b383582e!important;outline:2px solid #e8aa76;outline-offset:-2px}
 .an-row.is-drop-invalid{outline:2px solid #c27e74;outline-offset:-2px}
-.an-row.is-drop-parent .tree-name:after{content:"作为子节点";display:block;font-size:12px;line-height:1.35;color:#9ed0b5}
+.an-row.is-drop-parent .tree-name:after{content:"作为子节点";margin-left:6px;font-size:12px;color:#9ed0b5}
 .an-row .tree-actions .icon-btn{width:21px}
 .an-row .tree-actions .an-node-menu{width:24px;color:#c5ae97;border:1px solid #4a403630;background:#332e292b}
 .an-row:hover .tree-actions .an-node-menu,.an-row.selected .tree-actions .an-node-menu{background:#3c322b;border-color:#65503e;color:#edc5a6}

@@ -12,30 +12,33 @@
 body{background:var(--bg);color:var(--text)}
 /* Only animate the interface. Canvas, playhead, numeric edits and dock sizes
    must follow input exactly, even when a scene is expensive to draw. */
-@keyframes ui-arrive{from{opacity:.25;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes ui-arrive{from{opacity:.25;transform:translateY(4px)}to{opacity:1;transform:none}}
+@keyframes ui-fade{from{opacity:.3}to{opacity:1}}
+@keyframes ui-dialog{from{opacity:.25;transform:scale(.985)}to{opacity:1;transform:none}}
 @keyframes ui-mark{from{transform:rotate(-9deg) scale(.82)}65%{transform:rotate(3deg) scale(1.04)}to{transform:none}}
 @keyframes ui-trace{from{stroke-dashoffset:330}to{stroke-dashoffset:0}}
 @keyframes ui-tab{from{transform:scaleX(.15);opacity:.3}to{transform:scaleX(1);opacity:1}}
-@keyframes ui-target{from{outline-offset:-5px}to{outline-offset:-1px}}
+@keyframes ui-target{from{outline-offset:-4px}}
 @keyframes ui-saved{from{box-shadow:0 0 0 1px #96ceb7}to{box-shadow:0 0 0 7px transparent}}
 @media (prefers-reduced-motion:no-preference){
   .pm-startup-card{animation:ui-arrive .24s ease-out}
   .pm-startup-head .brand-mark{animation:ui-mark .48s ease-out}
   .pm-curve path:nth-child(2){stroke-dasharray:330;animation:ui-trace .62s ease-out}
-  .pm-create-form:not([hidden]),.context-menu,.modal,.drop-hint,#statusNotice:not(:empty){animation:ui-arrive .14s ease-out}
-  .pm-row,.pu-document-tab,.pu-folder-row,.pu-file-row,.an-row,.ws-dock-tab,.dcc-menu-trigger,.context-menu-item,.project-assets button,.project-document-tabs button{transition:color .11s,background-color .11s,border-color .11s}
-  .btn:not(:disabled),.icon-btn:not(:disabled){transition:background-color .12s,border-color .12s,color .12s,scale .1s ease-out}
-  .btn:not(:disabled):active,.icon-btn:not(:disabled):active{scale:.96}
+  .pm-create-form:not([hidden]),#statusNotice:not(:empty){animation:ui-arrive .14s ease-out}
+  .modal{animation:ui-dialog .16s ease-out}
+  .context-menu{animation:ui-fade .11s ease-out}
+  .drop-hint{animation:ui-fade .09s ease-out}
+  .pm-row,.pu-document-tab,.pu-folder-row,.pu-file-row,.an-row,.ws-dock-tab,.dcc-menu-trigger,.context-menu-item,.project-assets button,.project-document-tabs button{transition:color .09s,background-color .09s,border-color .09s}
+  .btn:not(:disabled),.icon-btn:not(:disabled){transition:background-color .1s,border-color .1s,color .1s,scale .07s ease-out}
+  .btn:not(:disabled):active,.icon-btn:not(:disabled):active{scale:.97}
+  .an-fold .icon,.pu-folder-toggle>svg{transition:transform .13s ease-out}
   .pu-resource-icon,.app-header .brand-mark{transition:transform .16s ease-out}
   .pu-file-list[data-view=grid] .pu-file-row:hover .pu-resource-icon{transform:translateY(-1px) scale(1.06)}
   .app-header .brand:hover .brand-mark{transform:rotate(-7deg)}
-  .pu-branch-drop-target,.an-row.is-drop-preset,.an-row.is-drop-parent{animation:ui-target .14s ease-out}
+  .pu-branch-drop-target,.an-row.is-drop-preset,.an-row.is-drop-parent{animation:ui-target .09s ease-out}
   .save-state[data-status=ok]:before{animation:ui-saved .45s ease-out}
-  .pu-document-tab.just-activated:after,.ws-dock-tab.active:before{animation:ui-tab .18s ease-out;transform-origin:left}
-  .pu-document-tab.just-activated:not(.drop-after):after{content:'';position:absolute;left:0;right:0;top:-2px;height:2px;background:var(--accent);pointer-events:none}
-  .pu-document-tab.is-active.just-activated{border-top-color:transparent;animation:ui-tab-bg .2s ease-out}
+  .pu-document-tab.is-active.just-activated:after,.ws-dock-tab.active.just-activated:before{animation:ui-tab .16s ease-out;transform-origin:left}
 }
-@keyframes ui-tab-bg{from{background-color:#4b3930}to{background-color:var(--panel)}}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
 }
@@ -81,7 +84,20 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:1px soli
 #app.ws-docked .editor-grid,#app.ws-docked .ws-lower{background:#151517}
 .ws-zone{border-color:#3c3b3d;background:var(--panel)}
 .ws-tabstrip{background:#202023;border-color:#3e3c3e}
+.ws-tabs{container:dock-tabs / inline-size}
 .ws-dock-tab{background:#202023;border-color:#3a393c;color:#aaa39a}
+.ws-dock-tab,.ws-dock-tab:is(.active,:hover,:focus-within){padding-right:4px}
+.ws-dock-tab .ws-tab-actions{display:inline-flex;visibility:hidden}
+.ws-dock-tab:is(.active,:hover,:focus-within) .ws-tab-actions{visibility:visible}
+/* Reserve the action hit areas even before hover. In small groups reclaim
+   space from decorative glyphs before truncating a tool's name. */
+@container dock-tabs (max-width:340px){
+  .ws-tabs:has(>:nth-child(3)) .ws-dock-tab-label>svg{display:none}
+  .ws-tabs:has(>:nth-child(3)) .ws-dock-tab{padding-left:7px}
+}
+@container dock-tabs (max-width:235px){
+  .ws-dock-tab-label>svg{display:none}
+}
 .ws-dock-tab.active{background:var(--panel);color:var(--text)}
 .ws-dock-tab:hover{background:#2d2b2c;color:var(--text)}
 #app.ws-docked .ws-dock-tab.active:before{background:var(--accent);height:2px}
@@ -103,7 +119,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:1px soli
 .project-document-tabs,.project-assets{--pu-hover:#302e2d;--pu-selected:#40342a;--pu-folder:#c2ad8d}
 .project-document-tabs{background:#1c1c1f;border-bottom-color:#48423c}
 .pu-document-tab{border-right-color:#343336;color:#a39d94}
-.pu-document-tab.is-active{background:#29282a;border-top-color:var(--accent);color:#f0e4d7}
+.pu-document-tab.is-active{background:#29282a;color:#f0e4d7}
 .pu-document-tab:hover:not(.is-active){background:#302e2d}
 .pu-document-tab.is-active:hover{background:#302c29}
 .pu-tab-close:hover{background:#4b3d32;color:#ffddbc}
