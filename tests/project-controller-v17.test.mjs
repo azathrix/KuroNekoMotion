@@ -11,6 +11,7 @@ import {validateProject} from '../dist/engine.js';
 import {createPosePreview} from '../dist/editor-interaction.js';
 import {prepareWorkspace} from '../dist/io.js';
 import {addSceneResource,instantiateScene} from '../dist/scene-model.js';
+import {addTextureResource} from '../dist/resource-model.js';
 import {createSceneDesk} from '../dist/scene-desk.js';
 
 const require=createRequire(import.meta.url);
@@ -393,6 +394,51 @@ test('renaming a closed asset changes the project path without taking over the a
   assert.equal((await loadProjectWorkspace()).assets[hero].name,'Hero Red');
 });
 
+test('a drag move persists paths only, preserves unsaved work and rolls back after an aborted write',async()=>{
+  const app=harness(),ctl=app.controller;await ctl.initialize(scene('Hero'));
+  const source={projectId:ctl.getProject().id,id:ctl.getActiveAssetId(),kind:'preset',name:'Hero'};
+  const oldPath=ctl.status().path;
+  app.edit(value=>{value.layers[0].width=56;});app.setView({time:.63});
+  const history=app.history(),active=app.scene();await ctl.persistDraft();failNextWrite=true;
+  assert.equal(await ctl.moveItem(source,'root'),false);
+  assert.equal(ctl.status().path,oldPath);
+  assert.equal((await loadProjectWorkspace()).assets[source.id].path,oldPath);
+  assert.equal(await ctl.moveItem(source,'root'),true);
+  assert.equal(app.scene(),active);assert.deepEqual(app.history(),history);assert.equal(app.view().time,.63);
+  const restored=harness();await restored.controller.initialize();
+  assert.equal(restored.controller.status().path,'Hero.atelier.json');
+  assert.equal(restored.scene().layers[0].width,56);
+  assert.equal(restored.controller.getProject().assets[source.id].scene.layers[0].width,20);
+  assert.equal(restored.controller.status().dirty,true);
+});
+
+test('importing an older project from the editor or launcher keeps the original project and its newer draft',async()=>{
+  const app=harness(),ctl=app.controller;await ctl.initialize(scene('Room'));
+  const backup=copy(ctl.getProject()),id=ctl.getActiveId();
+  app.edit(value=>{value.layers[0].width=74;});
+  assert.equal(await ctl.importBundle(backup),true);
+  const copyId=ctl.getProject().id;
+  assert.notEqual(copyId,backup.id);assert.match(ctl.status().projectName,/导入副本/);
+  assert.equal(app.scene().layers[0].width,20);
+  assert.equal((await loadProjectWorkspace(backup.id)).documents[id].scene.layers[0].width,74);
+  const launcher=harness();assert.equal(await launcher.controller.importBundle(backup),true);
+  assert.notEqual(launcher.controller.getProject().id,backup.id);
+  assert.notEqual(launcher.controller.getProject().id,copyId);
+  assert.equal((await launcher.controller.listProjects()).length,3);
+  assert.equal(await launcher.controller.switchProject(backup.id),true);
+  assert.equal(launcher.scene().layers[0].width,74);
+});
+
+test('failed startup backup import can be retried without replacing an existing project',async()=>{
+  const app=harness();await app.controller.initialize(scene('Room'));await app.controller.persistDraft();
+  const backup=copy(app.controller.getProject()),launcher=harness();failNextWrite=true;
+  assert.equal(await launcher.controller.importBundle(backup),false);
+  assert.equal(launcher.controller.ready,false);assert.equal(launcher.controller.getProject(),null);
+  assert.equal((await loadProjectWorkspace()).id,backup.id);
+  assert.equal(await launcher.controller.importBundle(backup),true);
+  assert.notEqual(launcher.controller.getProject().id,backup.id);
+});
+
 test('closing an unsaved document supports cancel, discard and save without losing the remaining tab context', async () => {
   const app = harness(); await app.controller.initialize(scene('Hero')); const hero = app.controller.getActiveId(); const room = await app.controller.add(scene('Room'));
   app.edit(value => { value.layers[0].width = 49; });
@@ -481,4 +527,29 @@ test('an existing resource can be instantiated into a pure draft and draft-only 
   const before=app.controller.getAssetItems().map(item=>item.src);app.edit(value=>{addImageNode(value,'root',{src:'data:image/png;base64,only-draft',width:8,height:8,name:'Unsaved'},10,10);});app.controller.capture();
   assert.deepEqual(app.controller.getAssetItems().map(item=>item.src),before);await app.controller.save();await confirm(app.controller,'Room','Scenes');
   assert.ok(app.controller.getAssetItems().some(item=>item.src==='data:image/png;base64,only-draft'));assert.equal(app.controller.getActiveDocumentId(),target);
+});
+
+test('import previews survive draft recovery but remain local to the importing tab until a successful save',async()=>{
+  const app=harness(undefined,{savedFixture:false});
+  await app.controller.initialize(newAsset('generic','Night',400,300));
+  const docId=app.controller.getActiveDocumentId();
+  const image={src:inlineImages.webp,width:4,height:4,name:'Sky'};
+  let id;
+  app.edit(scene=>{id=addTextureResource(scene,image);});
+  app.setView({importedTextureIds:[id,id,'deleted']});await app.controller.persistDraft();
+  const recovered=harness(),controller=recovered.controller;await controller.initialize();
+  const previews=controller.getBrowserTextures();
+  assert.equal(previews.length,1);assert.equal(previews[0].sourceDocumentId,docId);
+  assert.equal(previews[0].src,image.src);assert.equal(previews[0].draft,true);
+  assert.deepEqual(controller.getAssetItems(),[]);
+  const other=await controller.newPreset({name:'Other'});
+  assert.deepEqual(controller.getBrowserTextures(),[]);
+  await controller.openDocument(docId);
+  failNextWrite=true;await controller.save();await confirm(controller,'Night','Shots');
+  assert.deepEqual(controller.getBrowserTextures(),previews);assert.deepEqual(controller.getAssetItems(),[]);
+  await controller.save();await confirm(controller,'Night','Shots');
+  const published=controller.getAssetItems();assert.equal(published.length,1);
+  assert.equal(published[0].path,'Shots/Sky');assert.equal(published[0].sourceAssetId,controller.getActiveAssetId());
+  assert.deepEqual(controller.getBrowserTextures(),published);
+  await controller.openDocument(other);assert.deepEqual(controller.getBrowserTextures(),published);
 });

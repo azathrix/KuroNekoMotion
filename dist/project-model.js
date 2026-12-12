@@ -473,6 +473,30 @@ export function createFolder(project, path) {
   requireProject(project); const next = shallowProject(project); ensureFolder(next, path); return next;
 }
 
+// Moving a file does not publish a new revision or change any open scene.
+// Keep the actual filename (which can differ from the display name on import).
+export function projectMovePath(project, {kind, id, projectId}, folderId) {
+  requireProject(project);
+  check(project.id === projectId, '请在同一项目内移动资源。');
+  check(own(project.folders, folderId), '目标目录已不存在。');
+  const parent = project.folders[folderId];
+  check(kind === 'folder' || kind === 'preset', '贴图跟随所属场景，请移动场景文件。');
+  const entries = kind === 'folder' ? project.folders : project.assets;
+  check(own(entries, id) && !(kind === 'folder' && id === 'root'), '找不到可移动的资源。');
+  const source = entries[id].path;
+  if (kind === 'folder') check(parent.path !== source && !parent.path.startsWith(source + '/'), '不能移入自身或子目录。');
+  const path = normalizeAssetPath([parent.path, leafPath(source)].filter(Boolean).join('/'));
+  check(path !== source, '已在此目录中。');
+  check(!folderByPath(project, path) && !Object.values(project.assets).some(asset => asset.path === path), '目标目录已有同名项，请先重命名。');
+  return path;
+}
+
+export function moveProjectItem(project, source, folderId) {
+  const path = projectMovePath(project, source, folderId);
+  if (source.kind === 'folder') return renameFolder(project, source.id, path);
+  return {...project, assets:{...project.assets, [source.id]:{...project.assets[source.id], path}}};
+}
+
 export function renameAsset(project, assetId, {name, path} = {}) {
   const asset = requireAsset(project, assetId), next = shallowProject(project), assetName = named(name, asset.name);
   const syncRootLabel = (scene, prevName, nextName) => {
@@ -498,11 +522,11 @@ export function renameFolder(project, folderId, path) {
   const next = shallowProject(project), destinationParent = ensureFolder(next, parentPath(destination));
   const remap = value => destination + value.slice(folder.path.length);
   for (const item of Object.values(project.folders)) if (item.path === folder.path || item.path.startsWith(folder.path + '/')) {
-    const moved = remap(item.path);
+    const moved = normalizeAssetPath(remap(item.path), {folder:true});
     check(!Object.values(project.folders).some(other => other.id !== item.id && !other.path.startsWith(folder.path + '/') && other.path === moved), '目标文件夹路径冲突：' + moved);
     next.folders[item.id] = {...item, path:moved, ...(item.id === folder.id ? {name:leafPath(destination), parentId:destinationParent.id} : {})};
   }
-  for (const asset of Object.values(project.assets)) if (asset.path.startsWith(folder.path + '/')) next.assets[asset.id] = {...asset, path:remap(asset.path)};
+  for (const asset of Object.values(project.assets)) if (asset.path.startsWith(folder.path + '/')) next.assets[asset.id] = {...asset, path:normalizeAssetPath(remap(asset.path))};
   return next;
 }
 

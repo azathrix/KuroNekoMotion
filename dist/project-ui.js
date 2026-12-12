@@ -3,6 +3,7 @@ import {openContextMenu} from './context-menu.js';
 import {nodeClassName} from './scene-guards.js';
 
 export const PROJECT_ASSET_MIME='application/x-atelier-project-asset';
+export const PROJECT_FOLDER_MIME='application/x-atelier-project-folder';
 const TAB_MIME='application/x-atelier-project-tab';
 const VIEW_KEY='atelier-motion-project-view';
 const listGlyph='<svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M8 5h13M8 12h13M8 19h13M3 5h1M3 12h1M3 19h1"/></svg>';
@@ -16,8 +17,8 @@ const typeIcon=kind=>({preset:'scene',scene:'scene',texture:'image',reference:'i
 const rootFolder=project=>Object.values(project?.folders||{}).find(folder=>!pathOf(folder.path))?.id || 'root';
 const parentId=(project,folder)=>folder.parentId??(folder.id===rootFolder(project)?null:Object.values(project?.folders||{}).find(value=>pathOf(value.path)===parentPath(folder.path))?.id??rootFolder(project));
 const itemKey=item=>`${item.kind}:${item.id}`;
-const placeable=item=>item?.kind==='preset'&&item.projectAsset || item?.kind==='texture'&&typeof item.sourceAssetId==='string'&&typeof item.textureId==='string';
-const projectShortcut=event=>(event.ctrlKey||event.metaKey)&&(['s','n','o','w'].includes(event.key.toLowerCase())||event.key==='Tab');
+const placeable=item=>item?.kind==='preset'&&item.projectAsset || item?.kind==='texture'&&typeof (item.draft?item.sourceDocumentId:item.sourceAssetId)==='string'&&typeof item.textureId==='string';
+const projectShortcut=event=>(event.ctrlKey||event.metaKey)&&(['s','n','o','w','z','y'].includes(event.key.toLowerCase())||event.key==='Tab');
 
 export function projectTabItems(project){
   const tabs=(project?.openTabIds||[]).filter(id=>project.documents?.[id]).map(id=>{
@@ -105,6 +106,7 @@ export function createProjectUI(api={}){
   const doc=(tabsHost||resourcesHost).ownerDocument,controller=new AbortController(),signal=controller.signal;
   let folderId='root',projectId='',selection='',query='',kind='all',view='list',sort='name',direction='ascending',busy=false,destroyed=false,signature='',visible=[],tabDrag=null,lastActive='';
   const expanded=new Set();
+  let draggedItem=null;
   const imageStamps=new Map();let nextImageStamp=0;
   try{const saved=doc.defaultView?.localStorage?.getItem(VIEW_KEY);if(saved==='grid')view=saved;}catch(_){}
   const listen=(element,event,callback,options={})=>element?.addEventListener(event,callback,{...options,signal});
@@ -145,7 +147,7 @@ export function createProjectUI(api={}){
         items.push({label:item.kind==='preset'?'实例化到当前场景':'放入当前场景',disabled:!!reason,reason,action:()=>run(api.onInstantiate,item.id)});
       }
       if(!['preset','texture'].includes(item.kind)&&api.onSelectResource)items.push({label:'查看资源',action:()=>api.onSelectResource(item)});
-      if((item.projectAsset||item.kind==='texture')&&api.onLocations)items.push({separator:true},
+      if(!item.draft&&(item.projectAsset||item.kind==='texture')&&api.onLocations)items.push({separator:true},
         ...(item.projectAsset?[{label:'查看依赖',action:()=>api.onLocations(item.id,'dependencies')}]:[]),
         {label:'查看引用者',action:()=>api.onLocations(item.id,'users')},
         {label:'复制资源路径',action:async()=>{
@@ -205,7 +207,9 @@ export function createProjectUI(api={}){
     tabtools.innerHTML=(api.onNew?actionButton('new-tab','新建场景','plus',writable()?'':'disabled'):'')+
       actionButton('list-tabs','已打开的场景','chevron-down','hidden aria-haspopup="menu"');
     tabsHost.setAttribute('aria-busy',String(busy));
-    layoutTabs(project?.activeDocumentId!==lastActive);lastActive=project?.activeDocumentId||'';
+    const changed=project?.activeDocumentId!==lastActive;
+    if(changed&&lastActive)tablist.querySelector('.pu-document-tab.is-active')?.classList.add('just-activated');
+    layoutTabs(changed);lastActive=project?.activeDocumentId||'';
   }
   function thumb(item){
     const source=item.thumbnail||item.src;
@@ -218,14 +222,17 @@ export function createProjectUI(api={}){
     return item.width&&item.height?`${Math.round(item.width)} × ${Math.round(item.height)}`:'';
   }
   function fileRow(item){
-    const type=typeNames[item.type]||item.type||item.kind,name=item.name||item.id,path=item.path||name;
+    const type=item.draft?'待保存':typeNames[item.type]||item.type||item.kind,name=item.name||item.id,path=item.path||name;
     const detail=contents(item),cell=view==='list'?'role="gridcell"':'';
     const title=[type+' · '+path];
-    if(item.kind==='preset')title.push(nodeClassName(item.rootKind)+' · '+detail,'双击打开源场景 · 拖入场景或时间轴创建引用');
+    if(item.kind==='preset')title.push(nodeClassName(item.rootKind)+' · '+detail,'双击打开 · 拖入文件夹移动 · 拖入其他场景创建引用');
+    else if(item.kind==='folder')title.push('双击打开 · 拖到其他目录移动');
     else if(detail)title.push(detail);
+    if(item.draft)title.push('可拖入当前场景 · Ctrl S 保存后可在其他场景使用');
     const location=item.kind==='folder'?item.path:parentPath(item.path)||'根目录';
-    return `<div class="pu-file-row ${selection===item.key?'is-selected':''}" role="${view==='list'?'row':'option'}" data-pu-item="${esc(item.key)}" tabindex="-1" aria-selected="${selection===item.key}" aria-label="${esc(type+' · '+path)}" draggable="${!!placeable(item)&&!!api.onInstantiate&&writable()}" title="${esc(title.join('\n'))}">
-      <span class="pu-file-name" ${cell}>${thumb(item)}<span><strong>${esc(name)}</strong>${query?`<small>${esc(location)}</small>`:''}</span></span>
+    const draggable=writable()&&(item.kind==='folder'?!!api.onMove:!!placeable(item)&&!!api.onInstantiate);
+    return `<div class="pu-file-row ${selection===item.key?'is-selected':''}" role="${view==='list'?'row':'option'}" data-pu-item="${esc(item.key)}" tabindex="-1" aria-selected="${selection===item.key}" aria-label="${esc(type+' · '+path)}" draggable="${draggable}" title="${esc(title.join('\n'))}">
+      <span class="pu-file-name" ${cell}>${thumb(item)}<span><strong>${esc(name)}</strong>${query?`<small>${esc(location)}</small>`:''}</span>${item.draft?'<i class="pu-dirty-dot" aria-hidden="true"></i>':''}</span>
       <span class="pu-file-type" ${cell}>${esc(type)}</span><span class="pu-file-content" ${cell}>${esc(detail)}</span></div>`;
   }
   function renderResources(project,extras){
@@ -235,7 +242,7 @@ export function createProjectUI(api={}){
     tree.innerHTML=folders.map(folder=>{
       const root=folder.id===rootId,label=esc(root?project.name||folder.name:folder.name);
       const toggle=folder.hasChildren?`<button type="button" class="pu-folder-toggle" data-pu-expand="${esc(folder.id)}" tabindex="-1" aria-label="${expanded.has(folder.id)?'折叠':'展开'} ${label}">${icon('chevron-down',11)}</button>`:'<span class="pu-folder-spacer"></span>';
-      return `<div class="pu-folder-row ${folder.id===folderId?'is-selected':''}" role="treeitem" data-pu-folder="${esc(folder.id)}" aria-label="${label}" aria-level="${folder.depth+1}" aria-selected="${folder.id===folderId}" ${folder.hasChildren?`aria-expanded="${expanded.has(folder.id)}"`:''} tabindex="${folder.id===folderId?0:-1}" style="--folder-depth:${Math.min(folder.depth,20)}">${toggle}${icon('folder',14)}<span title="${esc(folder.path)||label}">${root?`<span class="pu-project-name">${label}</span><span class="pu-root-name">根目录</span>`:label}</span></div>`;
+      return `<div class="pu-folder-row ${folder.id===folderId?'is-selected':''}" role="treeitem" data-pu-folder="${esc(folder.id)}" draggable="${!root&&!!api.onMove&&writable()}" aria-label="${label}" aria-level="${folder.depth+1}" aria-selected="${folder.id===folderId}" ${folder.hasChildren?`aria-expanded="${expanded.has(folder.id)}"`:''} tabindex="${folder.id===folderId?0:-1}" style="--folder-depth:${Math.min(folder.depth,20)}">${toggle}${icon('folder',14)}<span title="${esc(folder.path)||label}">${root?`<span class="pu-project-name">${label}</span><span class="pu-root-name">根目录</span>`:label}</span></div>`;
     }).join('')||'<div class="pu-tree-empty">尚未打开工程</div>';
     crumbs.innerHTML=projectFolderTrail(project,folderId).map((folder,index,trail)=>{
       const name=index?esc(folder.name):`<span class="pu-project-name">${esc(project.name||folder.name)}</span><span class="pu-root-name">根目录</span>`;
@@ -252,7 +259,7 @@ export function createProjectUI(api={}){
     const head=view==='list'&&visible.length?`<div class="pu-columns" role="row">${[['name','名称'],['type','类型']].map(([key,label])=>`<div role="columnheader" aria-sort="${sort===key?direction:'none'}"><button type="button" data-pu-sort="${key}" aria-label="按${label}${sort===key&&direction==='ascending'?'降序':'升序'}排列">${label}<span aria-hidden="true">${sort===key?(direction==='ascending'?'↑':'↓'):''}</span></button></div>`).join('')}<div role="columnheader" class="pu-content-heading">内容</div></div>`:'';
     const searching=query||kind!=='all',empty=!project?'未打开项目':searching?'没有匹配的资源':'当前目录为空';
     const scratch=project?.documents?.[project.activeDocumentId];
-    const hint=!project?'':searching?(query?'清空搜索或切换目录':'将资源类型切换为「全部」'):scratch&&!scratch.assetId&&!all.length?'<span>Ctrl S 保存当前场景</span><span>Ctrl N 新建场景</span>':'拖入节点可创建场景';
+    const hint=!project?'':searching?(query?'清空搜索或切换目录':'将资源类型切换为「全部」'):scratch&&!scratch.assetId&&!all.length?'<span>拖入图片或场景 JSON</span><span>Ctrl S 保存当前场景</span>':'拖入图片、场景 JSON 或节点';
     const rows=visible.map(fileRow).join('');
     fileList.innerHTML=head+(rows||`<div class="pu-empty" ${view==='list'?'role="row"':''}><div ${view==='list'?'role="gridcell" aria-colspan="3"':''}>${icon(searching?'search':'folder',22)}<strong>${empty}</strong><span>${hint}</span></div></div>`);
     for(const button of resourcesHost.querySelectorAll('[data-pu-view]'))button.setAttribute('aria-pressed',String(button.dataset.puView===view));
@@ -292,9 +299,9 @@ export function createProjectUI(api={}){
     if(crumbs)crumbs.scrollLeft=crumbs.scrollWidth;
     return true;
   }
-  function selectItem(item,{focus=false}={}){
+  function selectItem(item,{focus=false,inspect=true}={}){
     selection=item?.key||'';updateSelection();
-    if(item&&item.kind!=='folder')api.onSelectResource?.(item);
+    if(inspect&&item&&item.kind!=='folder')api.onSelectResource?.(item);
     if(focus){const row=selectElement(fileList,'data-pu-item',selection);row?.focus({preventScroll:true});row?.scrollIntoView({block:'nearest',inline:'nearest'});}
   }
   function openItem(item){if(item?.kind==='folder'){showFolder(item.id);fileList.focus({preventScroll:true});}else if(item&&['preset','texture'].includes(item.kind)&&api.onOpen)run(api.onOpen,item.id);else if(item)api.onSelectResource?.(item);}
@@ -421,13 +428,31 @@ export function createProjectUI(api={}){
     if(event.key==='Escape'){event.preventDefault();selection='';updateSelection();}
     if(event.key==='ContextMenu'||event.key==='F10'&&event.shiftKey){event.preventDefault();const box=event.target.getBoundingClientRect();assetMenu(item,{clientX:box.left,clientY:box.bottom});}
   });
-  listen(fileList,'dragstart',event=>{
-    const item=eventItem(event),project=readProject();if(!event.dataTransfer||!placeable(item)||!writable()||!api.onInstantiate){event.preventDefault();return;}
-    selectItem(item);event.dataTransfer.setData(PROJECT_ASSET_MIME,JSON.stringify({projectId:project.id,assetId:item.id}));event.dataTransfer.setData('text/plain',item.path||item.name);event.dataTransfer.effectAllowed='copy';event.target.closest('[data-pu-item]')?.classList.add('is-dragging');
+  listen(resourcesHost,'dragstart',event=>{
+    const row=event.target.closest('[data-pu-folder],[data-pu-item]');
+    if(!row)return;
+    const project=readProject(),folder=project?.folders[row.dataset.puFolder];
+    const item=folder?{...folder,kind:'folder'}:eventItem(event),transfer=event.dataTransfer;
+    const movable=item?.kind==='folder'&&item.id!==rootFolder(project)&&api.onMove;
+    if(!transfer||!writable()||(!movable&&!(placeable(item)&&api.onInstantiate))){event.preventDefault();return;}
+    // Do not open the texture inspector during dragstart. Docking can remove
+    // the dragged element before Chromium has started the native gesture.
+    if(!folder){selection=item.key;updateSelection();}
+    draggedItem={projectId:project.id,id:item.id,kind:item.kind,name:item.name};
+    transfer.setData(movable?PROJECT_FOLDER_MIME:PROJECT_ASSET_MIME,JSON.stringify({projectId:project.id,assetId:item.id}));
+    transfer.setData('text/plain',item.path||item.name);
+    transfer.effectAllowed=movable?'move':item.projectAsset&&api.onMove?'copyMove':'copy';
+    row.classList.add('is-dragging');
+    row.addEventListener('dragend',endDrag,{once:true});
   });
-  listen(fileList,'dragend',()=>render(true));
+  function endDrag(){
+    draggedItem=null;
+    resourcesHost?.querySelector('.is-dragging')?.classList.remove('is-dragging');
+  }
   render(true);
   return {render,showFolder,getFolder:()=>folderId,getSelection:()=>findItem(selection),focusSearch(){search?.focus();},
-    focusAsset(id){const {project,extras}=snapshot(),item=projectAssetItems(project,extras).find(value=>value.id===id);if(!item)return false;kind='all';showFolder(item.folderId);const current=visible.find(value=>value.key===item.key);if(current)selectItem(current,{focus:true});return !!current;},
+    getDrag:()=>draggedItem,
+    moveDragged(folderId){const source=draggedItem;endDrag();return source&&writable()?run(api.onMove,source,folderId):false;},
+    focusAsset(id,{inspect=true}={}){const {project,extras}=snapshot(),item=projectAssetItems(project,extras).find(value=>value.id===id);if(!item)return false;kind='all';showFolder(item.folderId);const current=visible.find(value=>value.key===item.key);if(current)selectItem(current,{focus:true,inspect});return !!current;},
     destroy(){destroyed=true;controller.abort();tabResize?.disconnect();tabsHost?.replaceChildren();resourcesHost?.replaceChildren();tabsHost?.classList.remove('project-document-tabs');resourcesHost?.classList.remove('project-assets');}};
 }

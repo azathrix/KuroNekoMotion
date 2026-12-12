@@ -4,7 +4,7 @@ import {newAsset, addNode, addImageNode} from '../dist/asset-model.js';
 import {addSceneResource, instantiateScene, openSceneResource, validateSceneCache} from '../dist/scene-model.js';
 import {validateProject, samplePose, getLayerVertices} from '../dist/engine.js';
 import {createProject, addPreset, openDocument, updateDocument, saveDocument, saveDocumentAs, closeDocument,
-  reorderDocuments, createFolder, renameFolder, renameAsset, getAssetList, extractBranchPreset,
+  reorderDocuments, createFolder, renameFolder, renameAsset, moveProjectItem, getAssetList, extractBranchPreset,
   instantiateProjectAsset, resolveProjectScene, validateProjectWorkspace} from '../dist/project-model.js';
 
 const copy = value => structuredClone(value);
@@ -19,6 +19,41 @@ function actor(name = 'Hero') {
   return value;
 }
 const valid = value => assert.deepEqual(validateProjectWorkspace(value), []);
+
+test('folder drops preserve resource IDs, imported file names, open links and descendant paths',()=>{
+  let project=createProject(actor(),{assetId:'hero',path:'Actors/Original 2.atelier.json'});
+  project=addPreset(project,scene('Room'),{assetId:'room',open:true,path:'Scenes/Room.atelier.json'});
+  project=createFolder(project,'Shots/Interior');
+  const folder=path=>Object.values(project.folders).find(f=>f.path===path).id;
+  const {project:linked,instanceId}=instantiateProjectAsset(project,'room','hero',{x:43,y:85,appearance:'damaged'});
+  const moved=moveProjectItem(linked,{projectId:project.id,id:'hero',kind:'preset'},folder('Shots/Interior'));
+  const nested=moveProjectItem(moved,{projectId:project.id,id:folder('Shots'),kind:'folder'},folder('Scenes'));
+  valid(nested);
+  assert.equal(nested.assets.hero.path,'Scenes/Shots/Interior/Original 2.atelier.json');
+  assert.equal(nested.folders[folder('Shots/Interior')].path,'Scenes/Shots/Interior');
+  assert.equal(nested.assets.hero.revision,linked.assets.hero.revision);
+  assert.equal(linked.assets.hero.path,'Actors/Original 2.atelier.json');
+  assert.deepEqual(nested.documents,linked.documents);
+  const inst=nested.documents.room.scene.bones.find(b=>b.id===instanceId);
+  assert.deepEqual([inst.x,inst.y,inst.sceneInstance.appearance],[43,85,'damaged']);
+});
+
+test('moving resources rejects stale IDs, collisions, folder recursion and cross-project drops without mutation',()=>{
+  let project=createProject(actor(),{assetId:'hero',path:'Actors/Hero.atelier.json'});
+  project=addPreset(project,scene('Copy'),{assetId:'other',path:'Hero.atelier.json'});
+  project=createFolder(project,'Actors/Child');
+  const folder=path=>Object.values(project.folders).find(f=>f.path===path).id;
+  const before=copy(project),source={projectId:project.id,id:'hero',kind:'preset'},dir={...source,kind:'folder',id:folder('Actors')};
+  assert.throws(()=>moveProjectItem(project,source,'root'),/同名/);
+  assert.throws(()=>moveProjectItem(project,source,'stale'),/不存在/);
+  assert.throws(()=>moveProjectItem(project,source,dir.id),/已在/);
+  assert.throws(()=>moveProjectItem(project,dir,folder('Actors/Child')),/子目录/);
+  assert.throws(()=>moveProjectItem(project,dir,dir.id),/自身/);
+  assert.throws(()=>moveProjectItem(project,{...dir,id:'root'},dir.id),/可移动/);
+  assert.throws(()=>moveProjectItem(project,{...source,kind:'texture'},'root'),/贴图/);
+  assert.throws(()=>moveProjectItem(project,{...source,projectId:'another'},'root'),/同一项目/);
+  assert.deepEqual(project,before);
+});
 
 test('one project owns saved assets while tabs preserve independent drafts, view and undo context', () => {
   const original = actor(), initial = createProject(original, {id:'project', name:'Production', assetId:'hero', path:'Characters/Hero.atelier.json'});

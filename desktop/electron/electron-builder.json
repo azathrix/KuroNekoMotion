@@ -1,6 +1,6 @@
 {
   "appId": "com.ateliermotion.editor",
-  "productName": "Atelier Motion",
+  "productName": "KomaHane",
   "directories": {
     "output": "release"
   },
@@ -22,10 +22,10 @@
       }
     ],
     "icon": "desktop/electron/icon.ico",
-    "artifactName": "Atelier-Motion-${version}-Portable.exe"
+    "artifactName": "KomaHane-${version}-Preview-Portable.exe"
   },
   "portable": {
     "unpackDirName": true,
-    "artifactName": "Atelier-Motion-${version}-Portable.exe"
+    "artifactName": "KomaHane-${version}-Preview-Portable.exe"
   }
 }

@@ -1,7 +1,7 @@
-Atelier Motion source download
+KomaHane preview source for review
 
-Includes all production editor files and assets, both Godot runtime copies,
-tests and fixtures, development/validation scripts, documentation and previews.
+Includes the web editor, desktop host, both Godot runtime copies, GitHub
+templates, tests, development scripts and documentation. See docs/LICENSING.md.
 Browser fixture: examples/browser-preset-v13/.
 Current Godot game consumer: examples/game-consumer-v15/.
 
@@ -16,4 +16,4 @@ Excluded from this download only:
 Historical evidence remains in the repository. Current assets are available
 under dist/assets/; the validation scripts can generate new exports locally.
 Rebuild: npm run package:source, or python3 scripts/package-source.py.
-The archive must remain below 26214400 bytes to satisfy the hosting file limit.
+The original static host's 25 MiB limit applies only to files in dist/.

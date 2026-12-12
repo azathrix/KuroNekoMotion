@@ -1,0 +1,29 @@
+name: 问题反馈
+description: 报告编辑器中的异常、数据恢复问题或导出差异
+body:
+  - type: input
+    id: environment
+    attributes:
+      label: 版本与运行环境
+      placeholder: 0.25.0 Preview，Windows 11 便携版，显示缩放 125%
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 如何复现
+      description: 从新项目或内置示例开始。如果涉及拖放，请说明拖动的对象、起点、落点和当前场景。
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: 实际结果和预期结果
+      description: 说明撤销、保存或重新打开后看到的结果，附上完整的错误提示。
+    validations:
+      required: true
+  - type: textarea
+    id: sample
+    attributes:
+      label: 最小示例或截图（可选）
+      description: 请移除密钥、私有路径和未授权的美术内容。完整项目备份还含有其他打开的草稿和嵌入的贴图。

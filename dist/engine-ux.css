@@ -10,6 +10,35 @@
   --scene-icon:#8ccdc6;--node-2d-icon:#97bfe9;--instance-icon:#c8a9e2;
 }
 body{background:var(--bg);color:var(--text)}
+/* Only animate the interface. Canvas, playhead, numeric edits and dock sizes
+   must follow input exactly, even when a scene is expensive to draw. */
+@keyframes ui-arrive{from{opacity:.25;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes ui-mark{from{transform:rotate(-9deg) scale(.82)}65%{transform:rotate(3deg) scale(1.04)}to{transform:none}}
+@keyframes ui-trace{from{stroke-dashoffset:330}to{stroke-dashoffset:0}}
+@keyframes ui-tab{from{transform:scaleX(.15);opacity:.3}to{transform:scaleX(1);opacity:1}}
+@keyframes ui-target{from{outline-offset:-5px}to{outline-offset:-1px}}
+@keyframes ui-saved{from{box-shadow:0 0 0 1px #96ceb7}to{box-shadow:0 0 0 7px transparent}}
+@media (prefers-reduced-motion:no-preference){
+  .pm-startup-card{animation:ui-arrive .24s ease-out}
+  .pm-startup-head .brand-mark{animation:ui-mark .48s ease-out}
+  .pm-curve path:nth-child(2){stroke-dasharray:330;animation:ui-trace .62s ease-out}
+  .pm-create-form:not([hidden]),.context-menu,.modal,.drop-hint,#statusNotice:not(:empty){animation:ui-arrive .14s ease-out}
+  .pm-row,.pu-document-tab,.pu-folder-row,.pu-file-row,.an-row,.ws-dock-tab,.dcc-menu-trigger,.context-menu-item,.project-assets button,.project-document-tabs button{transition:color .11s,background-color .11s,border-color .11s}
+  .btn:not(:disabled),.icon-btn:not(:disabled){transition:background-color .12s,border-color .12s,color .12s,scale .1s ease-out}
+  .btn:not(:disabled):active,.icon-btn:not(:disabled):active{scale:.96}
+  .pu-resource-icon,.app-header .brand-mark{transition:transform .16s ease-out}
+  .pu-file-list[data-view=grid] .pu-file-row:hover .pu-resource-icon{transform:translateY(-1px) scale(1.06)}
+  .app-header .brand:hover .brand-mark{transform:rotate(-7deg)}
+  .pu-branch-drop-target,.an-row.is-drop-preset,.an-row.is-drop-parent{animation:ui-target .14s ease-out}
+  .save-state[data-status=ok]:before{animation:ui-saved .45s ease-out}
+  .pu-document-tab.just-activated:after,.ws-dock-tab.active:before{animation:ui-tab .18s ease-out;transform-origin:left}
+  .pu-document-tab.just-activated:not(.drop-after):after{content:'';position:absolute;left:0;right:0;top:-2px;height:2px;background:var(--accent);pointer-events:none}
+  .pu-document-tab.is-active.just-activated{border-top-color:transparent;animation:ui-tab-bg .2s ease-out}
+}
+@keyframes ui-tab-bg{from{background-color:#4b3930}to{background-color:var(--panel)}}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+}
 ::selection{background:#77583d;color:#fff1e2}
 input::placeholder,textarea::placeholder{color:#88827b;opacity:1}
 input[type=checkbox],input[type=radio],input[type=range]{accent-color:var(--accent)}

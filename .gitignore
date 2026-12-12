@@ -1,6 +1,27 @@
 **/.godot/
 node_modules/
 release/
+# Local handoff notes for this workspace
+/AGENTS.md
+/README_LOCAL.md
+/docs/LOCAL_HANDOFF.md
+/docs/ROADMAP_LOCAL_CODEX.md
+dist/downloads/
+.env
+.env.*
+!.env.example
+*.pfx
+*.p12
+*.pem
+*.key
+*.atelier-project.json
+*.atelier.json
+!examples/browser-preset-v13/atelier-preset-v13.atelier.json
+__pycache__/
+.venv/
+test-results/
+playwright-report/
+Thumbs.db
 .DS_Store
 *.log
 

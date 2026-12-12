@@ -579,7 +579,7 @@ export async function importProjectFile(file) {
   if (!file || typeof file.text !== 'function') throw new Error('请选择一个工程 JSON 文件。');
   let parsed;
   try { parsed = JSON.parse(await file.text()); }
-  catch (_) { throw new Error('无法解析这个 JSON 文件，请选择从 Atelier Motion 下载的工程。'); }
+  catch (_) { throw new Error('无法解析这个 JSON 文件，请选择从帧羽或 Atelier Motion 下载的工程。'); }
   return portableProject(parsed, true);
 }
 

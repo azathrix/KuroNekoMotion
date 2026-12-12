@@ -19,7 +19,6 @@
 .an-row.is-drop-preset{background:#b383582e!important;outline:2px solid #e8aa76;outline-offset:-2px}
 .an-row.is-drop-invalid{outline:2px solid #c27e74;outline-offset:-2px}
 .an-row.is-drop-parent .tree-name:after{content:"作为子节点";display:block;font-size:12px;line-height:1.35;color:#9ed0b5}
-.an-row.is-drop-preset .tree-name:after{content:"作为引用实例";display:block;font-size:12px;line-height:1.35;color:#f0c298}
 .an-row .tree-actions .icon-btn{width:21px}
 .an-row .tree-actions .an-node-menu{width:24px;color:#c5ae97;border:1px solid #4a403630;background:#332e292b}
 .an-row:hover .tree-actions .an-node-menu,.an-row.selected .tree-actions .an-node-menu{background:#3c322b;border-color:#65503e;color:#edc5a6}
@@ -80,7 +79,7 @@
 #an-files,#an-fxFile{max-width:100%;font-size:13px;border:1px dashed #57514b;border-radius:7px;padding:16px;background:#26282c;color:#beb4a8}
 #an-files::file-selector-button,#an-fxFile::file-selector-button{background:#43372f;color:#f3c5a3;border:1px solid #70533e;border-radius:5px;padding:6px 10px;margin-right:12px;cursor:pointer}
 #addAppearanceBtn{margin:8px 0}
-.canvas-wrap.drag-over:after{content:"释放图片以创建独立节点"}
+.canvas-wrap.drag-over:after{content:none}
 #assetCategory[hidden],#insertEffectBtn[hidden],#sceneCheckBtn[hidden],.mc-links button[hidden],#trajectoryToggle[hidden]{display:none!important}
 .workspace-bar{gap:13px}
 .workspace-note{display:none}

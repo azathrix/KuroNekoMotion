@@ -181,6 +181,11 @@ export function saveProjectWorkspace(project, {stripHistory = true} = {}) {
   });
 }
 
+export async function hasProjectWorkspace(projectId) {
+  await queue.catch(() => {});
+  return !!(await readRecords('project:' + projectId));
+}
+
 export async function loadProjectWorkspace(projectId) {
   await queue.catch(() => {});
   const id = projectId || (await readRecords(CURRENT))?.projectId;

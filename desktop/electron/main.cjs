@@ -103,7 +103,7 @@ function createWindow() {
     height: 900,
     minWidth: 1024,
     minHeight: 680,
-    title: 'Atelier Motion',
+    title: '帧羽 KomaHane · 预览版',
     backgroundColor: '#1c1c1f',
     icon: fs.existsSync(ICON_PATH) ? ICON_PATH : undefined,
     autoHideMenuBar: true,

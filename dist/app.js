@@ -3,9 +3,9 @@ import {assetDesk} from './asset-desk.js';
 import {createFxDesk} from './fx-desk.js';
 import {createSceneDesk} from './scene-desk.js';
 import {refreshSceneInstances,getSceneBindPose} from './scene-model.js';
-import {typeOf,presetRoot,presetRootNames,setPresetType,newPreset,addNode,assetNames,nodeNames,nodeIcons,nodeTypeCatalog,fresh,selectedBranchRoots,reorderLayers,subtree,isSpatialNode,nodeClassName,sceneOrigin} from './asset-model.js';
+import {typeOf,presetRoot,presetRootNames,setPresetType,newPreset,addNode,assetNames,nodeNames,nodeIcons,nodeTypeCatalog,fresh,selectedBranchRoots,reorderLayers,subtree,isSpatialNode,nodeClassName,sceneOrigin,nodeCreationSupport} from './asset-model.js';
 import {createProjectController} from './project-controller.js';
-import {createProjectUI,PROJECT_ASSET_MIME} from './project-ui.js';
+import {createProjectUI,PROJECT_ASSET_MIME,PROJECT_FOLDER_MIME} from './project-ui.js';
 import {nodeOpacity,sampleEffects} from './engine.js';
 import {openSkinStudio} from './skin-studio.js';
 import {layerUV,softParts,listSkinInfluenceNodes,listRigParentNodes} from './skin-tools.js';
@@ -176,7 +176,7 @@ function syncWorkspaceAccess(){
   const host=$('persistenceNotice');
   const kind=!writer.writable&&workspaceReady?'locked':recoveryIssue?'recovery':state.saveError?'save':null;
   host.hidden=!kind;if(!kind)return;
-  const copy=kind==='locked'?['另一窗口正在编辑这个工作区','请先关闭正在编辑的 Atelier Motion 窗口，再重新载入。此窗口暂不写入工程，避免两个窗口互相覆盖。']:kind==='recovery'?['上次工程没有成功恢复','原始保存记录仍然保留。可以下载恢复数据、从工程管理找回版本，或打开另一份工程。'+recoveryIssue]:['本机保存失败，修改仍在当前页面','请重试保存或立即下载工程备份。切换场景会在保存成功后继续。'+state.saveError];
+  const copy=kind==='locked'?['另一窗口正在编辑这个工作区','请先关闭正在编辑的窗口，再重新载入。此窗口暂不写入工程，避免两个窗口互相覆盖。']:kind==='recovery'?['上次工程没有成功恢复','原始保存记录仍然保留。可以下载恢复数据、从工程管理找回版本，或打开另一份工程。'+recoveryIssue]:['本机保存失败，修改仍在当前页面','请重试保存或立即下载工程备份。切换场景会在保存成功后继续。'+state.saveError];
   host.innerHTML='<h2>'+esc(copy[0])+'</h2><p>'+esc(copy[1])+'</p><div class="persistence-actions"><button class="btn primary" data-persist="retry">'+(kind==='save'?'重试保存':'重新载入')+'</button><button class="btn secondary" data-persist="download">'+(kind==='save'?'下载工作区备份':'下载恢复数据')+'</button>'+(kind==='recovery'?'<button class="btn secondary" data-persist="shelf">打开工程管理</button><button class="btn ghost" data-persist="open">打开工程文件</button><button class="btn ghost" data-persist="new">新建预设</button>':'')+'</div>';
   host.querySelector('[data-persist="retry"]').onclick=()=>kind==='save'?autoSave():location.reload();
   host.querySelector('[data-persist="download"]').onclick=async()=>{try{if(kind==='save')await downloadCurrentWorkspace();else await downloadStoredProject('current');}catch(e){toast(e.message,true);}};
@@ -1632,7 +1632,7 @@ const desktopShell=createDesktopShell({workspace,canEdit,toast,extraCommands:[
   {id:'editor.bind',label:'编辑骨骼绑定姿势',group:'工具',mutates:true,run:()=>runEditorTool('skeleton.bind')},
   {id:'example.properties',label:'打开属性动画示例',group:'文件',mutates:true,run:()=>runEditorTool('example.properties')}
 ]});
-const viewKeys=['stage','tool','right','animation','selected','selectedIds','selectedLayer','selectedLayerIds','time','speed','loop','previewLoop','autoKey','zoom','panX','panY','manualView','bones','mesh','checker','timeline','inspectLayer','isolate','onionEnabled','onion','trajectory'];
+const viewKeys=['stage','tool','right','animation','selected','selectedIds','selectedLayer','selectedLayerIds','time','speed','loop','previewLoop','autoKey','zoom','panX','panY','manualView','bones','mesh','checker','timeline','inspectLayer','isolate','onionEnabled','onion','trajectory','importedTextureIds'];
 function captureEditorView(){return{interactionVersion:19,...Object.fromEntries(viewKeys.map(key=>[key,clone(state[key])])),layerSearch:$('layerSearch').value};}
 async function activateProjectDocument(next,document={},options={}){
   const errors=validateProject(next);if(errors.length)throw Error(errors[0]);
@@ -1643,6 +1643,7 @@ async function activateProjectDocument(next,document={},options={}){
   history.splice(0,history.length,...(document.history?.past||[]));future.splice(0,future.length,...(document.history?.future||[]));
   Object.assign(state,{stage:'assets',tool:'move',tree:'bones',right:'properties',manualView:false,selected:next.bones[0].id,selectedIds:[next.bones[0].id],selectedLayer:null,selectedLayerIds:[],animation:next.animations[0].id,time:0,autoKey:false,playing:false,bones:false,inspectLayer:false,isolate:false,previewLoop:null,cut:[]});
   for(const key of viewKeys)if(document.view?.[key]!==undefined)state[key]=clone(document.view[key]);
+  if(!document.dirty||!Array.isArray(document.view?.importedTextureIds))state.importedTextureIds=[];
   if((document.view?.interactionVersion||0)<19&&state.tool==='select')state.tool='move';
   if(state.stage==='states')state.stage='preview';
   if(state.stage==='animate'&&!state.autoKey)state.stage='preview';
@@ -1705,20 +1706,21 @@ projectController=createProjectController({getScene:()=>project,getRevision:()=>
   onDocumentClosed:docId=>toolSessionStore.deleteDocument(docId),
   newPreset:(name,rootKind,opts={})=>newPreset(opts.type||'generic',name,opts.width||1024,opts.height||1024,transparent(),{rootKind,rootName:opts.rootName,rootOrigin:opts.rootOrigin??{x:0,y:0}}),getAnimation:animation,getSelectedIds:selectedNodeIds,
   getSelectedNode:placementParent,hasPoseDraft:()=>posePreview.has(poseContext()),download:downloadBlob});
-projectUI=createProjectUI({tabsHost:$('documentTabs'),resourcesHost:$('projectAssets'),getProject:projectController.getProject,getActiveScene:()=>project,getAssetItems:projectController.getAssetItems,
+projectUI=createProjectUI({tabsHost:$('documentTabs'),resourcesHost:$('projectAssets'),getProject:projectController.getProject,getActiveScene:()=>project,getAssetItems:projectController.getBrowserTextures,
   onOpen:id=>id.startsWith('texture:')?showProjectTexture(id):projectController.openAsset(id),onActivateDocument:id=>projectController.openDocument(id),onNew:opts=>projectController.newPresetDialog(opts),onSave:projectController.save,onSaveAs:projectController.saveAs,onClose:projectController.close,onReorder:projectController.reorder,
   onInstantiate:(id,placement)=>id.startsWith('texture:')?placeProjectTexture(id,placement):projectController.instantiate(id,placement),onNewFolder:projectController.newFolder,onRename:projectController.rename,onSaveBranch:opts=>projectController.saveBranch(opts),
-  onLocations:projectController.showLocations,onDuplicate:projectController.duplicateAsset,onDelete:projectController.deleteAsset,
+  onLocations:projectController.showLocations,onDuplicate:projectController.duplicateAsset,onDelete:projectController.deleteAsset,onMove:projectController.moveItem,
   showPath:path=>{modal('复制资源路径','<input class="input" id="puPath" readonly aria-label="资源路径">');$('puPath').value=path;$('puPath').select();},
   onImport:importProjectAssets,onSelectResource:item=>{if(item.kind==='texture')showProjectTexture(item.id);},canEdit,toast,contextMenu:openContextMenu});
 projectController.attachUI(projectUI);
 document.addEventListener('atelier:menu-error',e=>toast(e.detail,true));
 
-async function installResourceChange(next,label,context,selectedId=null){
+async function installResourceChange(next,label,context,selectedId=null,importedIds=[]){
   const errors=validateProject(next);if(errors.length)throw Error(errors[0]);
   const prepared=await prepareImages(next);
   if(!canEdit()||!contextIsCurrent(context))throw Error('工程已改变，请重新操作资源。');
   const before=project;project=next;imageLoadToken++;installImages(prepared);
+  if(importedIds.length)state.importedTextureIds=[...new Set([...(state.importedTextureIds||[]),...importedIds])];
   if(selectedId){
     state.selected=selectedId;const l=project.layers.find(l=>l.bone===selectedId);if(l)state.selectedLayer=l.id;
     state.right='properties';state.tree='bones';state.playing=false;state.tool='move';state.cut=[];state.isolate=false;
@@ -1727,18 +1729,41 @@ async function installResourceChange(next,label,context,selectedId=null){
 }
 function importProjectAssets({folderId=projectUI.getFolder()}={}){
   const input=document.createElement('input');input.type='file';input.multiple=true;input.accept='image/*,.json';
-  input.onchange=async()=>{
-    try{for(const file of input.files){
-      if(file.name.toLowerCase().endsWith('.json')){
-        const data=JSON.parse(await file.text());
-        if(data.format==='atelier-motion-project'){
-          if(await projectController.importBundle(data))folderId=projectUI.getFolder();
-        }else await projectController.add(await importProjectFile(file),{open:false,folderId});
-      }else await importResourceFiles([file],'texture',{fromProject:true});
-    }workspace.focusPanel('resources');projectController.render();}catch(error){toast(error.message,true);}
-  };input.click();
+  input.onchange=()=>importProjectFiles([...input.files],folderId);input.click();
 }
-function getProjectTexture(id){return projectController.getAssetItems().find(item=>item.id===id);}
+function imageFile(file){
+  if(file.type.startsWith('image/'))return file;
+  const type=({png:'png',jpg:'jpeg',jpeg:'jpeg',webp:'webp'})[file.name.split('.').pop().toLowerCase()];
+  if(!type||typeof type!=='string')throw Error('无法导入「'+file.name+'」。请选择 PNG、JPG 或 WebP 图片。');
+  return new File([file],file.name,{type:'image/'+type});
+}
+async function importProjectFiles(files,folderId){
+  try{
+    if(!canEdit())throw Error('当前项目暂不可编辑。');
+    if(!files.length)throw Error('请拖入图片或 JSON 文件，暂不支持整个目录。');
+    const context=captureContext(),images=[],scenes=[];
+    for(const file of files){
+      if(!/\.json$/i.test(file.name)){images.push(imageFile(file));continue;}
+      const data=JSON.parse(await file.text());
+      if(data.format==='atelier-motion-project'){
+        if(files.length!==1)throw Error('请单独打开完整项目备份。');
+        if(!contextIsCurrent(context))throw Error('项目已改变，请重新导入。');
+        await projectController.importBundle(data);return;
+      }
+      scenes.push(await importProjectFile(file));
+    }
+    if(!contextIsCurrent(context))throw Error('项目已改变，请重新导入。');
+    if(images.length)await importResourceFiles(images,'texture',{fromProject:true});
+    const target=captureContext();
+    for(const scene of scenes){
+      if(!contextIsCurrent(target))throw Error('项目已改变，已停止后续导入。');
+      if(!await projectController.add(scene,{open:false,folderId}))return;
+    }
+    if(scenes.length)workspace.showPanel('resources');
+    projectController.render();
+  }catch(error){toast(error.message,true);}
+}
+function getProjectTexture(id){return projectController.getBrowserTextures().find(item=>item.id===id);}
 async function placeProjectTexture(id,placement={}){
   const item=getProjectTexture(id);if(!item)return toast('图片资源已不存在',true);
   if(!canEdit())return false;
@@ -1752,8 +1777,9 @@ async function placeProjectTexture(id,placement={}){
 function showProjectTexture(id){
   const item=getProjectTexture(id);if(!item)return;
   workspace.showPanel('inspector');state.right='properties';
-  $('rightContent').innerHTML='<section class="panel-section project-texture"><h2>'+esc(item.name)+'</h2><p class="node-type-caption">Texture2D · 项目资源</p><img class="project-texture-preview" src="'+esc(item.src)+'" alt="'+esc(item.name)+'"><p class="help-text">'+item.width+' × '+item.height+' px</p><p class="help-text">'+esc(item.path)+'</p><button class="btn primary full" id="projectTexturePlace">放入当前场景</button><button class="btn secondary full" id="projectTextureSource">打开所属场景</button></section>';
-  $('projectTexturePlace').onclick=()=>placeProjectTexture(id);$('projectTextureSource').onclick=()=>projectController.open(item.sourceAssetId);
+  $('rightContent').innerHTML='<section class="panel-section project-texture"><h2>'+esc(item.name)+'</h2><p class="node-type-caption">Texture2D · '+(item.draft?'当前场景 · 待保存':'项目资源')+'</p><img class="project-texture-preview" src="'+esc(item.src)+'" alt="'+esc(item.name)+'"><p class="help-text">'+item.width+' × '+item.height+' px</p><p class="help-text">'+(item.draft?'Ctrl S 保存场景后可在其他场景使用':esc(item.path))+'</p><button class="btn primary full" id="projectTexturePlace">放入当前场景</button>'+(item.draft?'':'<button class="btn secondary full" id="projectTextureSource">打开所属场景</button>')+'</section>';
+  $('projectTexturePlace').onclick=()=>placeProjectTexture(id);
+  if(!item.draft)$('projectTextureSource').onclick=()=>projectController.open(item.sourceAssetId);
 }
 function importResources(kind='texture'){
   const input=document.createElement('input');input.type='file';input.multiple=kind!=='scene';input.accept=kind==='scene'?'.json,application/json':'image/*';
@@ -1764,19 +1790,26 @@ async function importResourceFiles(files,kind='texture',{fromProject=false}={}){
   if(!files.length)return;
   if(files.length>40)throw Error('请每次导入最多 40 份资源。');
   if(!canEdit())throw Error('工作区暂时只读，请稍后导入。');
-  const context=captureContext(),next=clone(project);let selected;
+  const context=captureContext(),next=clone(project),importedIds=[];let selected;
   for(const file of files){
     if(kind==='scene'||file.name.toLowerCase().endsWith('.json')){
       const source=await importProjectFile(file);selected={kind:'scene',id:addSceneResource(next,source)};
     }else{
       const src=await fileData(file),im=await loadImage(src),data={src,width:im.naturalWidth,height:im.naturalHeight,name:file.name.replace(/\.[^.]+$/,'')};
       if(kind==='reference'){next.references??=[];next.references.push(data);selected={kind:'reference',id:String(next.references.length-1)};}
-      else selected={kind:'texture',id:addTextureResource(next,data)};
+      else{
+        selected={kind:'texture',id:addTextureResource(next,data)};
+        if(fromProject)importedIds.push(selected.id);
+      }
     }
   }
-  if(await installResourceChange(next,'导入资源',context)){
-    workspace.focusPanel('resources');resourceBrowser.select(selected);
-    toast(fromProject?'图片已导入「'+next.name+'」，Ctrl S 保存场景后可在项目资源库使用':'已导入资源库，可拖入画布使用');
+  if(await installResourceChange(next,'导入资源',context,null,importedIds)){
+    workspace.showPanel('resources');resourceBrowser.select(selected);
+    if(fromProject){
+      const item=projectController.getBrowserTextures().find(texture=>texture.src===next.textures[selected.id].src);
+      if(item)projectUI.focusAsset(item.id,{inspect:false});
+      toast(item?.draft?'图片可拖入当前场景 · Ctrl S 保存后可跨场景使用':'图片已在资源库中，可拖入画布使用');
+    }else toast('已导入资源库，可拖入画布使用');
   }
 }
 async function placeResource(resource,placement={}){return placeResources([resource],placement);}
@@ -1898,7 +1931,7 @@ function exportDialog(){
     ['project','scene','可编辑场景','当前场景、引用的子场景、贴图与动画 · JSON'],
     ['spritesheet','layers','当前动作序列帧','透明精灵图 + 帧与事件数据 · ZIP'],
     ['frame','image','当前画面','不包含控制点的透明 PNG']
-  ].concat(isLayered()?[['layers','scissors','独立图层素材包','各状态部件 PNG + 绑定工程 + 清单 · ZIP']]:[]).map(([kind,i,title,desc])=>'<button class="export-option" data-export="'+kind+'"><span class="export-icon">'+icon(i,25)+'</span><span><strong>'+title+'</strong><small>'+desc+'</small></span></button>').join('')+'</div><p class="help-text tiny">运行包保留节点、动画、蒙皮、粒子、刀光与外观，可在游戏中实时播放。序列帧导出用于兼容其他流程。</p><a class="btn secondary full" href="./downloads/godot-game-consumer-v15.zip" download>下载 Godot 游戏调用示例</a><p class="help-text">独立示例：双角色、攻击与受击、实时换皮、挂点发射、特效回收。</p>');
+  ].concat(isLayered()?[['layers','scissors','独立图层素材包','各状态部件 PNG + 绑定工程 + 清单 · ZIP']]:[]).map(([kind,i,title,desc])=>'<button class="export-option" data-export="'+kind+'"><span class="export-icon">'+icon(i,25)+'</span><span><strong>'+title+'</strong><small>'+desc+'</small></span></button>').join('')+'</div><p class="help-text tiny">以上内容按当前场景导出。要备份所有场景、目录和草稿，请选择「文件 → 下载完整项目备份」。</p>');
   $('dialogRoot').querySelectorAll('[data-export]').forEach(el=>el.onclick=()=>runExport(el.dataset.export,el));
   const diagnostics=godotExportDiagnostics(project);
   if(diagnostics.length){
@@ -1923,15 +1956,15 @@ function newAnimationDialog(){
 }
 function eventDialog(){timeline.marker('events');}
 function helpDialog(){
-  modal('编辑器使用指南',`<div class="help-intro"><span class="eyebrow">ATELIER MOTION · 0.19 · 测试版</span><h2>同一份文档，独立的编辑工具。</h2><p>骨骼、蒙皮、时间轴和属性动画共用当前预设与撤销历史。工具窗口可按需要打开和停靠。</p></div><div class="help-steps">
-    <div><b>01</b><span><strong>资源进入场景</strong><small>把图片或预设文件导入下方项目资源库，再拖入画布。双击预设会打开独立标签；拖入预设会创建引用实例。自己的原画可从“文件 → 打开示例与原画工具”导入拆层。</small></span></div>
+  modal('编辑器使用指南',`<div class="help-intro"><span class="eyebrow">帧羽 KomaHane · 0.25.0 · 预览版</span><h2>从一个场景开始</h2><p>在资源库点「新建」创建场景。骨骼、蒙皮、时间轴和属性动画共用当前场景与撤销历史。</p></div><div class="help-steps">
+    <div><b>01</b><span><strong>拖入图片与场景</strong><small>把图片拖到画布或节点树可创建图片节点。拖到资源库会显示可直接放置的贴图，Ctrl S 保存后可跨场景复用。场景 JSON 拖到目标目录导入，双击打开。切到另一个场景，再把源场景拖到画布创建引用实例。</small></span></div>
     <div><b>02</b><span><strong>选择与编辑</strong><small>点击“添加节点”选择 Node、Node2D、图片、骨骼、挂点、粒子或刀光。Node 只组织层级，Node2D 及空间节点才有变换。点击画布或场景树选中，Ctrl / Cmd 多选，Shift 连选。W 移动、E 旋转、R 缩放，F 聚焦；Alt 点击选择引用内部节点。</small></span></div>
     <div><b>03</b><span><strong>预览与录制</strong><small>普通操作直接修改基础变换；拖时间尺只预览，不会开启录制。打开“录制”后，使用同一组变换工具在当前时间写入关键帧。绑定、蒙皮等工具独立打开。</small></span></div>
     <div><b>04</b><span><strong>预览与绑定工具</strong><small>拖动时间尺或播放头只改变时间。Shift 拖标尺建立循环选区；清除选区回到整段。循环按钮只控制预览，动作默认循环在“管理动作”里设置。骨骼绑定、网格、权重各从选中节点的检查器进入，完成工具后继续当前文档。</small></span></div>
-    <div><b>05</b><span><strong>整理自己的工作区</strong><small>拖窗口标签可停靠到左侧、右侧和底部，也可拖到画布空白处浮动。浮动窗可拖动、缩放、关闭后找回，布局自动保存。双击标签最大化，Esc 恢复。资源库可多选后整批放入；纹理右键“重新导入”可替换同尺寸图片并保持引用。</small></span></div>
+    <div><b>05</b><span><strong>整理自己的工作区</strong><small>拖窗口标签可停靠到左侧、右侧和底部，也可拖到画布空白处浮动。双击标签最大化，Esc 恢复。场景或目录可拖到文件夹或上方路径栏移动。将节点拖进资源库能另存为场景。</small></span></div>
     <div><b>06</b><span><strong>属性动画与保存</strong><small>选中粒子或拖尾，点击参数旁的菱形，或打开属性动画窗口。改值或点击菱形在当前时间打帧，可调整曲线、移动和删除关键帧。Ctrl S 保存预设，完整项目备份可迁移工程。本版属性动画先支持编辑器与图片导出，Godot 接入后续完成。</small></span></div></div>
     <h3 class="section-title">常用快捷键</h3><div class="shortcut-grid">${[['空格','播放 / 暂停'],['K','记录当前姿势'],['Ctrl Z / Ctrl Shift Z','撤销 / 重做'],['Ctrl S / Ctrl Shift S','保存预设 / 另存为'],['Ctrl N / Ctrl Shift N','新建场景 / 新建 2D 场景'],['F / Home','聚焦选择 / 查看全部'],['W / E / R / H','移动 / 旋转 / 缩放 / 平移画布'],['拖动标尺','连续预览'],['Shift 拖标尺','建立循环选区'],['Ctrl C / V','时间轴内复制 / 粘贴关键帧'],['Ctrl D','层级内复制分支'],['Delete','删除所在面板选中的内容'],['F2','重命名节点或资源'],['Shift F','专注画布'],['Ctrl Shift P','搜索编辑器命令'],['F10','打开应用菜单']].map(([key,desc])=>'<span class="shortcut">'+key+'</span><span>'+desc+'</span>').join('')}</div>
-    <div class="connection-note">每个预设标签分别保留选中项、视口、动画时间和本次会话的撤销历史。恢复副本自动保存草稿，Ctrl S 才更新作为引用源的预设。Node 会截断二维变换继承，嵌套引用时通过 Node2D 放置实例。游戏程序继续负责移动、命中与生命周期。</div><a class="btn secondary full" style="margin-top:17px" href="./downloads/atelier-motion-source.zip" download>${icon('download',16)}下载完整源码与中文文档</a><a class="btn secondary full" style="margin-top:9px" href="./downloads/godot-game-consumer-v15.zip" download>${icon('download',16)}下载 Godot 游戏调用示例</a>`);
+    <div class="connection-note">通过「文件 → 下载完整项目备份」迁移整个项目。导入已有项目的备份会创建副本。Godot 运行包暂不支持子场景 Clip、属性动画和动作换图，请使用可编辑场景或序列帧保留这些效果。</div>`);
 }
 function fileData(file){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error('无法读取文件'));reader.readAsDataURL(file);});}
 async function importImages(files,mode){
@@ -2353,19 +2386,47 @@ document.addEventListener('keydown',e=>{
   if(e.key==='Escape'){discardPosePreview(false);state.cut=[];state.tool='move';$('leftPanel').classList.remove('open');$('rightPanel').classList.remove('open');refresh();}
   if(e.key==='Enter'&&state.tool==='cut')finishCut();
 });
-$('canvasWrap').addEventListener('dragover',e=>{if(![...e.dataTransfer.types].some(type=>type==='Files'||type===RESOURCE_MIME||type===PROJECT_ASSET_MIME))return;e.preventDefault();e.dataTransfer.dropEffect='copy';$('canvasWrap').classList.add('drag-over');});
-$('canvasWrap').addEventListener('dragleave',()=> $('canvasWrap').classList.remove('drag-over'));
+// Keep the artwork visible under the pointer. HTML drag data is protected
+// until drop, so only the local drag session can supply a name during hover.
+function showDropHint(event,label,reason='',effect='copy'){
+  event.preventDefault();event.dataTransfer.dropEffect=reason?'none':effect;
+  const text=reason||label;
+  if(dropHint.textContent!==text)dropHint.textContent=text;
+  dropHint.classList.toggle('is-invalid',!!reason);
+  if(!dropHint.isConnected)document.body.append(dropHint);
+  const x=Math.min(event.clientX+16,innerWidth-dropHint.offsetWidth-10);
+  const y=event.clientY+dropHint.offsetHeight+24>innerHeight?event.clientY-dropHint.offsetHeight-12:event.clientY+16;
+  dropHint.style.translate=Math.max(6,x)+'px '+Math.max(6,y)+'px';
+}
+function placementError(event,parent){
+  if(!canEdit())return '当前工作区暂不可编辑';
+  if(event.dataTransfer.types.includes(PROJECT_ASSET_MIME)){
+    const source=projectUI.getDrag();
+    if(source?.kind==='preset'&&source.id===projectController.getActiveAssetId())return '场景不能引用自身，请切到另一场景后再拖入';
+  }
+  return isLayered()?nodeCreationSupport(project,'sprite',parent).reason:'';
+}
+function clearCanvasDrop(){ $('canvasWrap').classList.remove('drag-over','drop-blocked');dropHint.remove(); }
+$('canvasWrap').addEventListener('dragover',e=>{
+  if(![...e.dataTransfer.types].some(type=>type==='Files'||type===RESOURCE_MIME||type===PROJECT_ASSET_MIME))return;
+  const reason=placementError(e,placementParent()),source=projectUI.getDrag();
+  showDropHint(e,source?.kind==='preset'?'创建引用实例 · '+source.name:e.dataTransfer.types.includes(RESOURCE_MIME)?'放置所选资源':isLayered()?'在此添加图片节点':'添加为参考图',reason);
+  $('canvasWrap').classList.toggle('drag-over',!reason);$('canvasWrap').classList.toggle('drop-blocked',!!reason);
+});
+$('canvasWrap').addEventListener('dragleave',e=>{if(!$('canvasWrap').contains(e.relatedTarget))clearCanvasDrop();});
 $('canvasWrap').addEventListener('drop',async e=>{
-  e.preventDefault();$('canvasWrap').classList.remove('drag-over');if(!canEdit())return;
+  e.preventDefault();clearCanvasDrop();if(!canEdit())return;
   try{
+    const reason=placementError(e,placementParent());if(reason)throw Error(reason);
     const point=canvasDropPlacement(project,pose(),placementParent(),screenPoint(e.clientX,e.clientY));
     if(e.dataTransfer.types.includes(PROJECT_ASSET_MIME)){await dropProjectAsset(e,point);return;}
     if(resourceBrowser.handleDrop(e,point))return;
-    const files=[...e.dataTransfer.files].filter(file=>file.type.startsWith('image/'));
+    if([...e.dataTransfer.files].some(file=>/\.json$/i.test(file.name)))throw Error('场景 JSON 请拖入资源库，再拖到画布创建实例。');
+    const files=[...e.dataTransfer.files].map(imageFile);
     if(files.length){
       if(isLayered())await desk.addImages(files,point.parent,point.x,point.y,$('canvasWrap'));
       else await importImages(files,'reference');
-    }else if(e.dataTransfer.files.length)toast('画布可放入图片，场景文件请先导入资源库');
+    }else if(e.dataTransfer.types.includes('Files'))throw Error('请拖入图片文件，暂不支持整个目录。');
   }catch(error){toast(error.message,true);}
 });
 function droppedAssetId(event){
@@ -2381,19 +2442,20 @@ async function dropProjectAsset(event,placement={}){
     else await projectController.instantiate(id,placement);
   }catch(error){toast(error.message,true);}
 }
+const dropHint=document.createElement('div');dropHint.className='drop-hint';
 const clipDropLine=document.createElement('div');clipDropLine.className='t-clip-drop';
 $('timelineTracks').addEventListener('dragover',event=>{
   if(!event.dataTransfer.types.includes(PROJECT_ASSET_MIME))return;
   event.preventDefault();const target=timeline.dropTarget(event);
-  event.dataTransfer.dropEffect=target?'copy':'none';
-  if(!target){clipDropLine.remove();return;}
+  const reason=projectUI.getDrag()?.kind==='texture'?'请将贴图拖到画布或节点树':!target?'请放到时间尺或可编辑轨道':placementError(event,target.id||presetRoot(project).id);
+  if(reason){clipDropLine.remove();showDropHint(event,'',reason);return;}
+  dropHint.remove();event.dataTransfer.dropEffect='copy';
   const rect=$('timelineTracks').getBoundingClientRect();
   clipDropLine.dataset.time=target.time.toFixed(3)+' s';
   Object.assign(clipDropLine.style,{left:target.x+'px',top:rect.top+'px',height:rect.height+'px'});
   if(!clipDropLine.isConnected)document.body.append(clipDropLine);
 });
-$('timelineTracks').addEventListener('dragleave',e=>{if(!$('timelineTracks').contains(e.relatedTarget))clipDropLine.remove();});
-document.addEventListener('dragend',()=>clipDropLine.remove());
+$('timelineTracks').addEventListener('dragleave',e=>{if(!$('timelineTracks').contains(e.relatedTarget)){clipDropLine.remove();dropHint.remove();}});
 $('timelineTracks').addEventListener('drop',async event=>{
   clipDropLine.remove();if(!event.dataTransfer.types.includes(PROJECT_ASSET_MIME))return;
   event.preventDefault();event.stopPropagation();const target=timeline.dropTarget(event);if(!target)return;
@@ -2418,23 +2480,35 @@ $('timelineTracks').addEventListener('drop',async event=>{
     revealLocation({nodeId:id,clipId:a.id,time:start,segmentId});
   }catch(error){toast(error.message,true);}
 });
-function clearTreePresetDrop(){$('treeList').querySelectorAll('[data-bone]').forEach(el=>{el.classList.remove('is-drop-preset','is-drop-invalid');});}
+function clearTreePresetDrop(){$('treeList').querySelectorAll('.is-drop-preset,.is-drop-invalid').forEach(el=>el.classList.remove('is-drop-preset','is-drop-invalid'));dropHint.remove();}
+const isTreeDrop=event=>[PROJECT_ASSET_MIME,RESOURCE_MIME,'Files'].some(type=>event.dataTransfer.types.includes(type));
 $('treeList').addEventListener('dragover',event=>{
-  if(!event.dataTransfer.types.includes(PROJECT_ASSET_MIME))return;
-  event.preventDefault();clearTreePresetDrop();
-  const row=event.target.closest('[data-bone]'),targetNode=row?project.bones.find(n=>n.id===row.dataset.bone):project.bones.find(n=>!n.parent);
-  const blocked=!targetNode||!!targetNode.instanceOwner||!!targetNode.locked;
-  event.dataTransfer.dropEffect=blocked?'none':'copy';
-  if(row)row.classList.add(blocked?'is-drop-invalid':'is-drop-preset');
+  if(!isTreeDrop(event))return;
+  const row=event.target.closest('[data-bone]'),targetNode=row?project.bones.find(n=>n.id===row.dataset.bone):presetRoot(project);
+  const reason=!isLayered()?'请先打开分层场景':placementError(event,targetNode?.id);
+  showDropHint(event,'添加到「'+targetNode?.name+'」下',reason);
+  const previous=$('treeList').querySelector('.is-drop-preset,.is-drop-invalid');
+  if(previous!==row)previous?.classList.remove('is-drop-preset','is-drop-invalid');
+  row?.classList.toggle('is-drop-invalid',!!reason);row?.classList.toggle('is-drop-preset',!reason);
 });
 $('treeList').addEventListener('dragleave',event=>{if(!$('treeList').contains(event.relatedTarget))clearTreePresetDrop();});
-$('treeList').addEventListener('drop',event=>{
-  clearTreePresetDrop();if(!event.dataTransfer.types.includes(PROJECT_ASSET_MIME))return;
+$('treeList').addEventListener('drop',async event=>{
+  clearTreePresetDrop();if(!isTreeDrop(event))return;
   event.preventDefault();event.stopPropagation();
   const parent=event.target.closest('[data-bone]')?.dataset.bone||project.bones.find(n=>!n.parent)?.id||project.bones[0].id;
-  void dropProjectAsset(event,{parent});
+  try{
+    const reason=placementError(event,parent);if(reason)throw Error(reason);
+    if(!isLayered())throw Error('请先打开分层场景。');
+    if(event.dataTransfer.types.includes(PROJECT_ASSET_MIME))return dropProjectAsset(event,{parent});
+    if(resourceBrowser.handleDrop(event,{parent}))return;
+    const {x,y}=sceneOrigin(project);
+    await desk.addImages([...event.dataTransfer.files].map(imageFile),parent,x,y,$('treeList'));
+  }catch(error){toast(error.message,true);}
 });
-function clearAssetDropTargets(){$('projectAssets').querySelectorAll('.pu-branch-drop-target').forEach(el=>el.classList.remove('pu-branch-drop-target'));}
+function clearAssetDropTargets(){
+  $('projectAssets').classList.remove('pu-branch-drop');dropHint.remove();
+  $('projectAssets').querySelectorAll('.pu-branch-drop-target,.drop-blocked').forEach(el=>el.classList.remove('pu-branch-drop-target','drop-blocked'));
+}
 function dropFolderTarget(event){
   const folderRow=event.target.closest?.('[data-pu-folder]');
   if(folderRow)return {element:folderRow,folderId:folderRow.dataset.puFolder};
@@ -2444,22 +2518,60 @@ function dropFolderTarget(event){
   if(itemRow?.dataset.puItem?.startsWith('folder:'))return {element:itemRow,folderId:itemRow.dataset.puItem.slice('folder:'.length)};
   return {element:null,folderId:projectUI.getFolder()};
 }
+function resourceDropKind(event){
+  const types=event.dataTransfer.types;
+  if(types.includes('application/x-atelier-node-ids'))return 'node';
+  if(types.includes(PROJECT_ASSET_MIME)||types.includes(PROJECT_FOLDER_MIME))return 'move';
+  if(types.includes('Files'))return 'files';
+}
 $('projectAssets').addEventListener('dragover',event=>{
-  if(!event.dataTransfer.types.includes('application/x-atelier-node-ids'))return;
-  event.preventDefault();event.dataTransfer.dropEffect='copy';$('projectAssets').classList.add('pu-branch-drop');
-  clearAssetDropTargets();const target=dropFolderTarget(event);if(target.element)target.element.classList.add('pu-branch-drop-target');
+  const kind=resourceDropKind(event);if(!kind)return;
+  const {element,folderId}=dropFolderTarget(event),folder=projectController.getProject().folders[folderId];
+  const name=folder?.path||'根目录';
+  let reason=canEdit()?'':'当前项目暂不可编辑';
+  if(kind==='move'&&!reason){
+    const source=projectUI.getDrag();
+    if(!source)reason='请从当前项目拖动资源';
+    else if(!element&&(!event.target.closest('.pu-file-list')||event.target.closest('[data-pu-item]')))reason='请拖到目标文件夹或路径栏';
+    else try{projectController.checkMove(source,folderId);}catch(error){reason=error.message;}
+  }
+  const previous=$('projectAssets').querySelector('.pu-branch-drop-target,.drop-blocked');
+  if(previous!==element)previous?.classList.remove('pu-branch-drop-target','drop-blocked');
+  element?.classList.toggle('pu-branch-drop-target',!reason);element?.classList.toggle('drop-blocked',!!reason);
+  $('projectAssets').classList.toggle('pu-branch-drop',!element&&!reason);
+  const action=kind==='move'?'移动到 '+name:kind==='node'?'保存场景到 '+name:'场景导入 '+name+' · 图片加入当前场景';
+  showDropHint(event,action,reason,kind==='move'?'move':'copy');
 });
-$('projectAssets').addEventListener('dragleave',event=>{if(!$('projectAssets').contains(event.relatedTarget)){$('projectAssets').classList.remove('pu-branch-drop');clearAssetDropTargets();}});
+$('projectAssets').addEventListener('dragleave',event=>{if(!$('projectAssets').contains(event.relatedTarget))clearAssetDropTargets();});
 $('projectAssets').addEventListener('drop',event=>{
-  $('projectAssets').classList.remove('pu-branch-drop');clearAssetDropTargets();if(!event.dataTransfer.types.includes('application/x-atelier-node-ids'))return;
+  const kind=resourceDropKind(event);if(!kind)return;
   event.preventDefault();event.stopPropagation();
   try{
+    const {element,folderId}=dropFolderTarget(event);
+    if(!canEdit())throw Error('当前项目暂不可编辑。');
+    if(kind==='files')return void importProjectFiles([...event.dataTransfer.files],folderId);
+    if(kind==='move'){
+      const source=projectUI.getDrag();
+      if(!source||!element&&(!event.target.closest('.pu-file-list')||event.target.closest('[data-pu-item]')))return;
+      const data=JSON.parse(event.dataTransfer.getData(source.kind==='folder'?PROJECT_FOLDER_MIME:PROJECT_ASSET_MIME));
+      if(data.projectId!==source.projectId||data.assetId!==source.id)throw Error('拖动的资源已改变，请重新操作。');
+      return void projectUI.moveDragged(folderId);
+    }
     const ids=JSON.parse(event.dataTransfer.getData('application/x-atelier-node-ids'));
     if(!Array.isArray(ids)||!ids.length||!ids.every(id=>project.bones.some(n=>n.id===id)))throw Error('节点分支已改变，请重新拖放。');
     selectNodes(ids);
-    const {folderId}=dropFolderTarget(event);
     projectController.saveBranch({ids,folderId});
   }catch(error){toast(error.message,true);}
+});
+function clearDragFeedback(){clearCanvasDrop();clearTreePresetDrop();clearAssetDropTargets();clipDropLine.remove();}
+document.addEventListener('dragend',clearDragFeedback,true);
+document.addEventListener('drop',event=>{
+  clearDragFeedback();
+  // Dropping outside a target must not navigate the tab away from the editor.
+  if(event.dataTransfer.types.includes('Files'))event.preventDefault();
+},true);
+document.addEventListener('dragover',event=>{
+  if(!event.defaultPrevented&&event.dataTransfer.types.includes('Files')){event.preventDefault();event.dataTransfer.dropEffect='none';}
 });
 new ResizeObserver(()=>draw()).observe($('canvasWrap'));
 function tick(now){
@@ -2518,7 +2630,7 @@ async function openProjectManager({startup=false}={}){
         '<button type="button" class="btn '+(current?'secondary':'primary')+' small" data-pm-open="'+esc(item.id)+'">'+(current?'继续编辑':'打开')+'</button>'+
         (current?'':'<button type="button" class="btn ghost small" data-pm-delete="'+esc(item.id)+'" title="删除本地项目">删除</button>')+
         '</div></div>';
-    }).join('')||'<div class="pm-empty">当前还没有本地项目。<br>点击上方「新建项目」、「导入项目 / 场景」或「打开角色示例」开始创作。</div>';
+    }).join('')||'<div class="pm-empty">'+icon('folder',24)+'<strong>还没有本地项目</strong><span>将图片、场景或项目 JSON 拖到这里开始创作</span></div>';
     const content='<div class="pm-actions">'+
       '<button type="button" class="btn primary" id="pmNewToggle">'+icon('plus',15)+'新建项目</button>'+
       '<button type="button" class="btn secondary" id="pmImportFile">'+icon('upload',15)+'导入项目 / 场景…</button>'+
@@ -2538,7 +2650,18 @@ async function openProjectManager({startup=false}={}){
       $('app').hidden=true;
       host=ensureStartupScreen();
       host.hidden=false;host.dataset.active='true';
-      host.innerHTML='<div class="pm-startup-card"><header class="pm-startup-head"><span class="brand-mark">'+icon('layers',18)+'</span><div><h1>Atelier Motion · 项目管理器</h1><p>选择已有项目，或新建空白项目、导入工程文件开始编辑。</p></div></header><div class="pm-startup-body">'+content+'</div></div>';
+      host.innerHTML=`<div class="pm-startup-card"><header class="pm-startup-head">
+        <img class="brand-mark" src="./assets/app-icon.svg" alt="" draggable="false">
+        <div><h1>帧羽 <b>Koma<span>Hane</span></b></h1><p>2D 动画与特效编辑器 <span>预览版</span></p></div>
+        <svg class="pm-curve" viewBox="0 0 280 96" aria-hidden="true" fill="none">
+          <path d="M0 80C99 104 102 7 174 31S262 84 313 -8" stroke="#827ca5" stroke-dasharray="3 6"/>
+          <path d="M4 99C101 99 117 31 186 43S259 63 300 3" stroke="#f4b88c"/>
+          <path d="M70 66L154 37M128 32L226 50" stroke="#736c89"/>
+          <path d="M99 47l8 7-7 8-8-7zM252 37l7 7-7 7-7-7z" fill="#9d93c2"/>
+          <path d="M174 23Q175 39 192 41Q175 42 174 59Q173 42 156 41Q173 40 174 23" fill="#ffcf85"/>
+          <circle cx="66" cy="39" r="2" fill="#a0e3db"/><circle cx="208" cy="77" r="2.5" fill="#f3b680"/>
+        </svg>
+      </header><div class="pm-startup-body">${content}</div></div>`;
     }else{
       modal('项目管理',content,'<button type="button" class="btn ghost" id="pmClose">关闭</button>');
       host=$('dialogRoot');
@@ -2556,20 +2679,40 @@ async function openProjectManager({startup=false}={}){
     };
     confirmBtn.onclick=createNow;
     nameInput.onkeydown=e=>{if(!e.isComposing&&e.key==='Enter'){e.preventDefault();void createNow();}};
-    host.querySelector('#pmImportFile').onclick=()=>{
-      const input=document.createElement('input');input.type='file';input.accept='.json,application/json';
-      input.onchange=async()=>{
-        const file=input.files?.[0];if(!file)return;
-        try{
+    const importFile=async file=>{
+      if(!file)return;
+      try{
+        let scene;
+        if(/\.json$/i.test(file.name)){
           const data=JSON.parse(await file.text());
           if(data.format==='atelier-motion-project'){
             if(await projectController.importBundle(data))finishEnter();
-          }else{
-            const preset=await importProjectFile(file);
-            if(await projectController.createNewProject({name:preset.name||'导入的项目',scene:preset}))finishEnter();
+            return;
           }
-        }catch(error){toast(error.message||String(error),true);}
-      };
+          scene=await importProjectFile(file);
+        }else{
+          const src=await fileData(imageFile(file)),im=await loadImage(src);
+          scene=createSourceLayerProject({src,width:im.naturalWidth,height:im.naturalHeight,name:file.name.replace(/\.[^.]+$/,'')});
+        }
+        if(await projectController.createNewProject({name:scene.name||'导入的项目',scene}))finishEnter();
+      }catch(error){toast(error.message||String(error),true);}
+    };
+    const dropHost=startup?host:host.querySelector('.pm-modal');
+    dropHost.ondragover=event=>{
+      if(!event.dataTransfer.types.includes('Files'))return;
+      showDropHint(event,'打开一张图片、场景或项目备份');dropHost.classList.add('pm-drop');
+    };
+    const leave=()=>{dropHost.classList.remove('pm-drop');dropHint.remove();};
+    dropHost.ondragleave=event=>{if(!dropHost.contains(event.relatedTarget))leave();};
+    dropHost.ondrop=event=>{
+      if(!event.dataTransfer.types.includes('Files'))return;
+      event.preventDefault();leave();
+      if(event.dataTransfer.files.length!==1)return toast('请每次拖入一个文件。',true);
+      void importFile(event.dataTransfer.files[0]);
+    };
+    host.querySelector('#pmImportFile').onclick=()=>{
+      const input=document.createElement('input');input.type='file';input.accept='image/*,.json,application/json';
+      input.onchange=()=>importFile(input.files?.[0]);
       input.click();
     };
     host.querySelector('#pmOpenDemo').onclick=async()=>{
