@@ -5,7 +5,7 @@ import {addSceneResource, instantiateScene, openSceneResource, validateSceneCach
 import {validateProject, samplePose, getLayerVertices} from '../dist/engine.js';
 import {createProject, addPreset, openDocument, updateDocument, saveDocument, saveDocumentAs, closeDocument,
   reorderDocuments, createFolder, renameFolder, renameAsset, moveProjectItem, getAssetList, extractBranchPreset,
-  instantiateProjectAsset, resolveProjectScene, validateProjectWorkspace} from '../dist/project-model.js';
+  instantiateProjectAsset, resolveProjectScene, validateProjectWorkspace, documentSignature} from '../dist/project-model.js';
 
 const copy = value => structuredClone(value);
 function scene(name) { return newAsset('generic', name, 400, 300, undefined, {rootKind:'group'}); }
@@ -19,6 +19,30 @@ function actor(name = 'Hero') {
   return value;
 }
 const valid = value => assert.deepEqual(validateProjectWorkspace(value), []);
+
+test('publishing a standalone edit preserves the installed document and isolates it from the saved asset',()=>{
+  const original=createProject(actor(),{assetId:'hero'}),edit=copy(original.documents.hero.scene);
+  edit.animations[0].tracks.chest[0].rotation=12;
+  const draft=updateDocument(original,'hero',{scene:edit});
+  edit.animations[0].tracks.chest[0].rotation=99;
+  const saved=saveDocument(draft),doc=saved.documents.hero;
+  assert.equal(doc.scene,draft.documents.hero.scene,'a save need not reinstall or decode the same scene');
+  assert.equal(doc.scene.animations[0].tracks.chest[0].rotation,12);
+  assert.notEqual(doc.scene.animations[0].tracks.chest,saved.assets.hero.scene.animations[0].tracks.chest);
+  assert.equal(original.assets.hero.scene.animations[0].tracks.chest[0].rotation,-20);
+  assert.equal(doc.dirty,false);valid(saved);
+  const invalid=copy(saved);invalid.documents.hero.scene.animations[0].tracks.chest[0].rotation=77;
+  assert.match(validateProjectWorkspace(invalid)[0],/修改状态/);
+});
+
+test('fingerprinting a linked scene is read-only, including alias IDs and property tracks',()=>{
+  let p=addPreset(createProject(actor(),{assetId:'hero'}),scene('Room'),{assetId:'room'});
+  p=instantiateProjectAsset(p,'room','hero',{x:35,y:55}).project;
+  const doc=p.documents.room.scene,before=copy(doc);
+  const freeze=x=>{if(!x||typeof x!=='object'||Object.isFrozen(x))return;Object.freeze(x);Object.values(x).forEach(freeze);};
+  freeze(doc);assert.equal(documentSignature(doc),p.documents.room.signature);assert.deepEqual(doc,before);
+  valid(p);
+});
 
 test('folder drops preserve resource IDs, imported file names, open links and descendant paths',()=>{
   let project=createProject(actor(),{assetId:'hero',path:'Actors/Original 2.atelier.json'});

@@ -2,6 +2,7 @@ import {getLayerAppearance,validateProject} from './engine.js';
 import {fresh, typeOf, subtree, selectedBranchRoots, isSpatialNode, deleteBranches, branchEditError, sceneOrigin, presetRoot} from './asset-model.js';
 import {instantiateScene, refreshSceneInstances, relinkSceneInstance} from './scene-model.js';
 import {sceneEditSignature} from './scene-session.js';
+import {copyScene} from './scene-copy.js';
 
 export const PROJECT_FORMAT = 'atelier-motion-project';
 export const PROJECT_VERSION = 2;
@@ -62,15 +63,22 @@ function sceneChecked(scene, label = '预设') {
   return scene;
 }
 function cleanScene(scene) {
-  const result = clone(scene);
+  const result = copyScene(scene);
   delete result.editorSceneResource;
   return result;
 }
 
 /** The authored definition omits disposable instance output, not source nodes. */
-function definition(scene) {
-  const result = cleanScene(scene), ids = new Set(result.bones.filter(node => !node.instanceOwner).map(node => node.id));
+function definition(scene, readOnly = false) {
+  // Fingerprinting only rewrites the containers below. A new source, in
+  // contrast, must also own its keyframes, artwork and mesh data.
+  const result = readOnly ? {...scene} : cleanScene(scene);
+  const ids = new Set(result.bones.filter(node => !node.instanceOwner).map(node => node.id));
   result.bones = result.bones.filter(node => ids.has(node.id));
+  if (readOnly) {
+    result.bones = result.bones.map(node => node.sceneInstance ? {...node, sceneInstance:{...node.sceneInstance}} : node);
+    result.animations = result.animations.map(animation => ({...animation}));
+  }
   for (const node of result.bones) if (node.sceneInstance) {
     delete node.sceneInstance.cache;
     delete node.preset;
@@ -92,17 +100,40 @@ function definition(scene) {
   return result;
 }
 
+// Folder resources keep the authored placement and source IDs. Derived nodes,
+// sampled child tracks and copied source scenes are rebuilt when opening them.
+export function authoredProjectScene(scene) {
+  if (!Object.keys(scene.sceneLibrary || {}).length) return scene;
+  const result = definition(scene,true);
+  if (scene.sceneLibraryId) result.sceneLibraryId = scene.sceneLibraryId;
+  result.sceneLibrary = Object.fromEntries(Object.entries(scene.sceneLibrary).map(([id,entry]) =>
+    [id,entry.projectAssetId ? {projectAssetId:entry.projectAssetId} : entry]));
+  return result;
+}
+
 /** A dependency refresh is not an edit to the containing document. */
 export function documentSignature(scene) {
-  const result = definition(scene);
+  return fingerprint(scene);
+}
+function fingerprint(scene, animationCache) {
+  const result = definition(scene, true);
   for (const node of localRefs(result)) {
     const entry = scene.sceneLibrary?.[node.sceneInstance.resourceId];
     node.sceneInstance.resourceId = entry?.projectAssetId || node.sceneInstance.resourceId;
   }
-  return sceneEditSignature(result);
+  return sceneEditSignature(result, scene.animations, animationCache);
 }
-function documentRecord(asset, scene, previous = {}) {
-  const signature = documentSignature(scene), savedSignature = asset ? documentSignature(asset.scene) : null;
+// Cache only owned, immutable clips. A different node list can change which
+// tracks enter the signature. Validation and arbitrary callers stay uncached.
+const serializedClips = new WeakMap();
+function documentRecord(asset, scene, previous = {}, {published=false, baseline, snapshot=false}={}) {
+  let animationCache;
+  if ((snapshot || published) && !Object.keys(scene.sceneLibrary || {}).length && scene.animations.some(a => a.meshMotion)) {
+    if (!serializedClips.has(scene.bones)) serializedClips.set(scene.bones, new WeakMap());
+    animationCache = serializedClips.get(scene.bones);
+  }
+  const signature = fingerprint(scene, animationCache);
+  const savedSignature = !asset ? null : published ? signature : baseline ?? documentSignature(asset.scene);
   return {id:previous.id || uid('document'), assetId:asset?.id || null, scene, dirty:!asset || signature !== savedSignature, signature, savedSignature,
     ...(previous.suggestedFolder ? {suggestedFolder:previous.suggestedFolder} : {}),
     view:previous.view || {}, history:previous.history || {past:[], future:[]}};
@@ -344,7 +375,7 @@ export function resolveProjectScene(project, scene, {allowEmbedded = false, from
   return sceneChecked(result);
 }
 
-export function refreshProjectReferences(project,changed=null) {
+export function refreshProjectReferences(project,changed=null,publishingId=null) {
   requireProject(project);
   const index=projectDependencies(project),order=checkAssetGraph(project,{index});
   const affected=changed&&index.affected(changed);
@@ -357,6 +388,8 @@ export function refreshProjectReferences(project,changed=null) {
     if(Object.keys(asset.scene.sceneLibrary||{}).length)next.assets[id]={...asset,scene:resolveProjectScene(next,asset.scene)};
   }
   for (const [id, document] of Object.entries(project.documents)) {
+    // The publisher installs its final document from the resolved asset below.
+    if(id===publishingId)continue;
     if(affected&&!affected.has(document.assetId)&&!Object.values(document.scene.sceneLibrary||{}).some(entry=>affected.has(entry.projectAssetId)))continue;
     const scene = Object.keys(document.scene.sceneLibrary || {}).length ? resolveProjectScene(next, document.scene, {allowEmbedded:true}) : document.scene;
     next.documents[id] = documentRecord(next.assets[document.assetId], scene, document);
@@ -364,10 +397,10 @@ export function refreshProjectReferences(project,changed=null) {
   return next;
 }
 
-function refreshChangedAssets(previous,next,id){
+function refreshChangedAssets(previous,next,id,publishingId=null){
   const changed=new Set([id]);
   for(const key of Object.keys(next.assets))if(!own(previous.assets,key))changed.add(key);
-  return refreshProjectReferences(next,changed);
+  return refreshProjectReferences(next,changed,publishingId);
 }
 
 export function createProject(scene, {name = '未命名项目', id = uid('project'), assetId, path} = {}) {
@@ -377,12 +410,49 @@ export function createProject(scene, {name = '未命名项目', id = uid('projec
   return scene ? addPreset(project, scene, {assetId, path, open:true}) : project;
 }
 
+/** Import a backup into a new subfolder. Its IDs may all belong to an earlier
+ * copy of this very project, including the source of an unsaved instance. */
+export function importProjectBundle(project, value, directory) {
+  requireProject(project);
+  const source = normalizeProjectWorkspace(clone(value)), errors = validateProjectWorkspace(source);
+  check(!errors.length, errors[0]);
+  const next = shallowProject(project);
+  check(directory && !folderByPath(next, directory), '请选择新的导入目录。');
+  const prefix = path => normalizeAssetPath([directory, path].filter(Boolean).join('/'), {folder:true});
+  for (const folder of Object.values(source.folders)) ensureFolder(next, prefix(folder.path));
+  const assets = new Map(Object.keys(source.assets).map(id => [id, uid('asset')]));
+  const remapped = new WeakSet();
+  function remap(scene) {
+    if (remapped.has(scene)) return;
+    remapped.add(scene);
+    for (const entry of Object.values(scene.sceneLibrary || {})) {
+      if (assets.has(entry.projectAssetId)) entry.projectAssetId = assets.get(entry.projectAssetId);
+      else delete entry.projectAssetId;
+    }
+  }
+  for (const asset of Object.values(source.assets)) {
+    remap(asset.scene);
+    const id = assets.get(asset.id);
+    next.assets[id] = {id, name:asset.name, kind:'preset', path:prefix(asset.path), revision:asset.revision, scene:asset.scene};
+  }
+  for (const original of source.openTabIds) {
+    const doc = source.documents[original], id = uid('document');
+    remap(doc.scene);
+    next.documents[id] = documentRecord(next.assets[assets.get(doc.assetId)], doc.scene,
+      {id, view:doc.view, suggestedFolder:prefix(doc.suggestedFolder)});
+    next.openTabIds.push(id);
+    if (original === source.activeDocumentId) next.activeDocumentId = id;
+  }
+  // Cached instance signatures also include the source asset ID.
+  return refreshProjectReferences(next, new Set(assets.values()));
+}
+
 /** A scratch document is editable and recoverable without publishing an asset. */
 export function createDocument(project, scene, {documentId = uid('document'), suggestedFolder = ''} = {}) {
   requireProject(project); sceneChecked(scene);
   check(validId(documentId) && !own(project.documents, documentId), '文档 ID 无效或已存在。');
-  const next = shallowProject(project), source = resolveProjectScene(next, cleanScene(scene), {allowEmbedded:true});
-  next.documents[documentId] = documentRecord(null, source, {id:documentId, suggestedFolder:normalizeAssetPath(suggestedFolder, {folder:true})});
+  const next = shallowProject(project), source = resolveProjectScene(next, scene, {allowEmbedded:true});
+  next.documents[documentId] = documentRecord(null, source, {id:documentId, suggestedFolder:normalizeAssetPath(suggestedFolder, {folder:true})}, {snapshot:true});
   next.openTabIds.push(documentId); next.activeDocumentId = documentId;
   return next;
 }
@@ -410,7 +480,7 @@ export function addPreset(project, scene, {name, path, assetId = uid('asset'), o
 export function openDocument(project, assetId) {
   const asset = requireAsset(project, assetId), next = shallowProject(project);
   const existing = getDocumentForAsset(next, assetId), documentId = existing?.id || (!own(next.documents, assetId) ? assetId : uid('document'));
-  if (!existing) next.documents[documentId] = documentRecord(asset, cleanScene(asset.scene), {id:documentId});
+  if (!existing) next.documents[documentId] = publishedDocument(asset, {id:documentId});
   if (!next.openTabIds.includes(documentId)) next.openTabIds.push(documentId);
   next.activeDocumentId = documentId;
   return next;
@@ -419,13 +489,25 @@ export function openDocument(project, assetId) {
 export function updateDocument(project, documentId, patch = {}) {
   const document = requireDocument(project, documentId), next = shallowProject(project);
   check(object(patch), '文档更新参数无效。');
-  let scene = patch.scene === undefined ? document.scene : cleanScene(sceneChecked(patch.scene));
-  if (patch.scene !== undefined) {
-    scene = resolveProjectScene(next, scene, {allowEmbedded:true});
-  }
   const context = {...document, ...(patch.view === undefined ? {} : {view:clone(patch.view)}), ...(patch.history === undefined ? {} : {history:patch.history})};
-  next.documents[documentId] = documentRecord(next.assets[document.assetId], scene, context);
+  // Only the draft changes here. Publishing or refreshing a dependency updates
+  // the saved signature, and storage independently checks both signatures.
+  if (patch.scene === undefined && !patch.recordedAnimation) next.documents[documentId] = context;
+  else {
+    let scene;
+    if (patch.recordedAnimation) {
+      const base = document.scene, clip = patch.recordedAnimation;
+      check(!Object.keys(base.sceneLibrary || {}).length && base.animations.some(a => a.id === clip.id), '录制动作已改变，请重新选择动作。');
+      scene = sceneChecked({...base, animations:base.animations.map(a => a.id === clip.id ? copyScene(clip) : a)});
+    } else scene = resolveProjectScene(next, sceneChecked(patch.scene), {allowEmbedded:true});
+    next.documents[documentId] = documentRecord(next.assets[document.assetId], scene, context,
+      {baseline:document.savedSignature, snapshot:true});
+  }
   return next;
+}
+
+function publishedDocument(asset, previous) {
+  return documentRecord(asset, cleanScene(asset.scene), previous, {published:true});
 }
 
 export function saveDocument(project, documentId = project?.activeDocumentId, options = {}) {
@@ -435,15 +517,17 @@ export function saveDocument(project, documentId = project?.activeDocumentId, op
     check(typeof options.path === 'string' && options.path.trim(), '首次保存请选择预设名称与资源目录。');
     const assetId = options.assetId || uid('asset');
     next = addPreset(next, document.scene, {assetId, name:options.name || document.scene.name, path:options.path, open:false});
-    next.documents[documentId] = documentRecord(next.assets[assetId], cleanScene(next.assets[assetId].scene), document);
+    next.documents[documentId] = publishedDocument(next.assets[assetId], document);
     return next;
   }
   // Assigning IDs to embedded sources changes the library fingerprint. Check
   // the draft before adoption, then rebuild and verify the new cache below.
   const scene = adoptSources(next, cleanScene(sceneChecked(document.scene)), asset.id); scene.name = asset.name;
   next.assets[asset.id] = {...asset, revision:asset.revision + 1, scene};
-  next = refreshChangedAssets(project,next,asset.id);
-  next.documents[documentId] = documentRecord(next.assets[asset.id], cleanScene(next.assets[asset.id].scene), document);
+  next = refreshChangedAssets(project,next,asset.id,documentId);
+  const unchanged = document.scene.name === asset.name && !Object.keys(document.scene.sceneLibrary || {}).length;
+  next.documents[documentId] = unchanged ? {...document, dirty:false, savedSignature:document.signature}
+    : publishedDocument(next.assets[asset.id], document);
   return next;
 }
 
@@ -833,8 +917,20 @@ export function extractAndReplaceBranch(project, targetDocumentId, nodeIds, {nam
 
 /** Data-only validation shared with IndexedDB. Browser state belongs in view,
  * never DOM nodes, decoded images, class instances, or callbacks. */
-export function validateProjectWorkspace(project) {
+// Only the storage worker owns immutable scene snapshots across calls. Normal
+// callers, imports and disk reads always validate against the actual data.
+export function validateProjectWorkspace(project, verified = null) {
   const errors = [];
+  const inspect = (scene, label) => {
+    if (verified?.has(scene)) return;
+    sceneChecked(scene, label);
+    verified?.set(scene, {});
+  };
+  const signature = scene => {
+    const entry = verified?.get(scene);
+    if (!entry) return documentSignature(scene);
+    return entry.signature ??= documentSignature(scene);
+  };
   try {
     requireProject(project); check(validId(project.id), '项目 ID 无效。'); named(project.name);
     check(project.folders.root?.id === 'root' && project.folders.root.path === '' && project.folders.root.parentId === null, '项目缺少有效的资源根目录。');
@@ -847,7 +943,7 @@ export function validateProjectWorkspace(project) {
     for (const [id, asset] of Object.entries(project.assets)) {
       check(validId(id) && asset.id === id && asset.kind === 'preset' && Number.isInteger(asset.revision) && asset.revision > 0, '预设资源记录无效：' + id);
       named(asset.name); const path = normalizeAssetPath(asset.path);
-      check(!paths.has(path) && folderByPath(project, parentPath(path)), '资源路径重复或父文件夹不存在：' + path); paths.add(path); sceneChecked(asset.scene, asset.name); checkSourceMappings(project, asset.scene);
+      check(!paths.has(path) && folderByPath(project, parentPath(path)), '资源路径重复或父文件夹不存在：' + path); paths.add(path); inspect(asset.scene, asset.name); checkSourceMappings(project, asset.scene);
     }
     checkAssetGraph(project);
     check(new Set(project.openTabIds).size === project.openTabIds.length, '文档标签重复。');
@@ -860,9 +956,9 @@ export function validateProjectWorkspace(project) {
       check(document.assetId === null || (validId(document.assetId) && asset), '文档绑定了不存在的资源。');
       if (asset) { check(!boundAssets.has(asset.id), '同一资源不能重复打开为不同文档。'); boundAssets.add(asset.id); }
       if (document.suggestedFolder !== undefined) normalizeAssetPath(document.suggestedFolder, {folder:true});
-      sceneChecked(document.scene, document.scene.name); checkSourceMappings(project, document.scene, {allowEmbedded:true});
+      inspect(document.scene, document.scene.name); checkSourceMappings(project, document.scene, {allowEmbedded:true});
       check(object(document.view) && object(document.history), '文档视图或撤销记录格式无效。');
-      check(document.signature === documentSignature(document.scene) && document.savedSignature === (asset ? documentSignature(asset.scene) : null) && document.dirty === (!asset || document.signature !== document.savedSignature), '文档修改状态不一致，请重新保存项目。');
+      check(document.signature === signature(document.scene) && document.savedSignature === (asset ? signature(asset.scene) : null) && document.dirty === (!asset || document.signature !== document.savedSignature), '文档修改状态不一致，请重新保存项目。');
     }
   } catch (error) { errors.push(error.message); }
   return errors;

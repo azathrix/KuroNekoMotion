@@ -1,7 +1,9 @@
 import {validateProjectWorkspace,normalizeProjectWorkspace} from './project-model.js';
+import {copyScene} from './scene-copy.js';
 
 export const PROJECT_DATABASE = 'atelier-motion-project-workspaces';
 const STORE = 'workspaces', CURRENT = 'current';
+const VIEW_PREFIX = 'view:', SUMMARY_PREFIX = 'summary:';
 const IMAGE_STORAGE = 'sha256-images-v1', IMAGE_PREFIX = 'image:sha256:', IMAGE_REFERENCE = 'project-image:sha256:';
 const IMAGE_HASH_BUDGET = 64 * 1024 * 1024, imageHashes = new Map();
 let imageHashBytes = 0;
@@ -23,10 +25,10 @@ function plainData(value, path = '项目', ancestors = new Set()) {
   }
   ancestors.delete(value);
 }
-function checkedSnapshot(project, stripHistory = true) {
+function checkedSnapshot(project, stripHistory = true, detached = false) {
   const input = stripHistory ? {...project, documents:Object.fromEntries(Object.entries(project.documents || {}).map(([id, document]) => [id, {...document, history:{past:[], future:[]}}]))} : project;
   plainData(input);
-  const snapshot = normalizeProjectWorkspace(copy(input)), errors = validateProjectWorkspace(snapshot);
+  const snapshot = normalizeProjectWorkspace(detached ? input : copy(input)), errors = validateProjectWorkspace(snapshot);
   if (errors.length) throw Error('项目保存失败：' + errors[0]);
   return snapshot;
 }
@@ -65,15 +67,16 @@ async function storageFailure(error) {
   } catch { /* Some browser privacy modes do not expose an estimate. */ }
   return error;
 }
-async function readRecords(id) {
+async function readRecords(id, prefix = 'project:', keysOnly = false) {
   const database = await openDatabase();
   try {
     return await new Promise((resolve, reject) => {
       const transaction = database.transaction(STORE, 'readonly'), store = transaction.objectStore(STORE);
       // Listing project metadata must not materialize the entire image pool.
-      const range = globalThis.IDBKeyRange?.bound('project:', 'project:\uffff');
-      const request = id === undefined ? (range ? store.getAll(range) : store.getAll()) : store.get(id);
-      request.onsuccess = () => resolve(request.result);
+      const range = globalThis.IDBKeyRange?.bound(prefix, prefix + '\uffff');
+      const keys = keysOnly && typeof store.getAllKeys === 'function';
+      const request = id !== undefined ? store.get(id) : keys ? store.getAllKeys(range) : store.getAll(range);
+      request.onsuccess = () => resolve(keysOnly && !keys ? request.result.map(record=>record.id) : request.result);
       request.onerror = () => reject(Error('项目读取失败：' + (request.error?.message || '未知错误')));
       transaction.onabort = () => reject(Error('项目读取已中止，请重试。'));
     });
@@ -132,7 +135,8 @@ async function readImages(hashes) {
 async function hydrateImages(record) {
   if (!record.imageStorage) return record.project; // Earlier v17 raw records remain readable.
   if (record.imageStorage !== IMAGE_STORAGE) throw Error('项目使用了未知的图片存储格式，请从完整项目备份恢复。');
-  const project = copy(record.project), references = new Set();
+  // IDB already returned a private structured clone of the stored record.
+  const project = record.project, references = new Set();
   visitStrings(project, (_owner, _key, value) => { const hash = imageReferenceHash(value); if (hash) references.add(hash); });
   const hashes = [...references], records = await readImages(hashes), images = new Map();
   await Promise.all(hashes.map(async (hash, index) => {
@@ -149,37 +153,101 @@ export function saveProjectWorkspace(project, {stripHistory = true} = {}) {
   let snapshot;
   try { snapshot = checkedSnapshot(project, stripHistory); } catch (error) { return Promise.reject(error); }
   const savedAt = new Date().toISOString();
-  return enqueue(async () => {
-    const encoded = await encodeImages(snapshot);
-    const database = await openDatabase();
-    try {
-      await new Promise((resolve, reject) => {
-        const transaction = database.transaction(STORE, 'readwrite'), store = transaction.objectStore(STORE);
-        transaction.oncomplete = resolve;
-        transaction.onerror = event => reject(failure(transaction.error || event.target?.error));
-        transaction.onabort = () => reject(failure(transaction.error));
-        try {
-          // Get/conditional-put is inside the same transaction as the project.
-          // Existing images are not rewritten, even after a page reload. A
-          // failed quota check rolls back new images, document and current ID.
-          for (const image of encoded.images) {
-            const request = store.get(image.id);
-            request.onsuccess = () => {
-              if (request.result?.src !== image.src) {
-                try { store.put(image); } catch (error) { try { transaction.abort(); } catch {} reject(failure(error)); }
-              }
-            };
-            request.onerror = () => { try { transaction.abort(); } catch {} reject(failure(request.error)); };
-          }
-          store.put({id:'project:' + snapshot.id, project:encoded.project, imageStorage:IMAGE_STORAGE, savedAt});
-          store.put({id:CURRENT, projectId:snapshot.id, savedAt});
-        } catch (error) { try { transaction.abort(); } catch {} reject(failure(error)); }
+  return enqueue(async () => commitWorkspace(await encodeImages(snapshot), savedAt));
+}
+
+// Only used with the worker's detached, immutable scenes. A tab switch changes
+// the document views but needn't hash or encode every animation again. Always
+// recheck the graph, source mappings, paths, and document/asset signatures.
+export function createSnapshotSaver() {
+  const verified = new WeakMap(), packed = new WeakMap();
+  let base = null;
+  return async project => {
+    const entries = [];
+    const detached = table => Object.fromEntries(Object.entries(table).map(([id, item]) => {
+      const record = {...item, scene:null};
+      entries.push([record, item.scene]);
+      return [id, record];
+    }));
+    const shell = {...project, assets:detached(project.assets), documents:detached(project.documents)};
+    plainData(shell);
+    for (const [,scene] of entries) if (!packed.has(scene)) plainData(scene);
+    const errors = validateProjectWorkspace(project, verified);
+    if (errors.length) throw Error('项目保存失败：' + errors[0]);
+    const encoded = await encodeImages(shell), images = new Map(encoded.images.map(image => [image.id, image]));
+    // Scene fields in the shell are null. Compare only the small project
+    // metadata and the identity of each detached scene, never its JSON.
+    const {activeDocumentId, openTabIds, documents, ...metadata} = shell;
+    const layoutKey = JSON.stringify({...metadata, documents:Object.values(documents).map(({view,...doc}) => doc)});
+    const savedAt = new Date().toISOString();
+    if (!images.size && base?.layoutKey === layoutKey && entries.length === base.scenes.length &&
+        entries.every(([,scene], i) => scene === base.scenes[i])) {
+      const views = Object.fromEntries(Object.entries(documents).map(([id,doc]) => [id,doc.view]));
+      return writeRecords(project.id, savedAt, store => {
+        store.put({id:VIEW_PREFIX + project.id, version:1, snapshotId:base.id, savedAt, activeDocumentId, openTabIds, views});
       });
-      return {projectId:snapshot.id, savedAt};
-    } catch (error) { throw await storageFailure(error); }
-    finally { database.close(); }
+    }
+    const stored = new Set();
+    for (const [record, scene] of entries) {
+      if (!packed.has(scene)) packed.set(scene, await encodeImages(copyScene(scene)));
+      const data = packed.get(scene);
+      // Transfer identical copies once, but keep the persisted draft and
+      // published resource independently editable even in earlier clients.
+      record.scene = stored.has(scene) ? copyScene(data.project) : data.project;
+      stored.add(scene);
+      for (const image of data.images) images.set(image.id, image);
+    }
+    encoded.images = [...images.values()];
+    const id = crypto.randomUUID();
+    const result = await commitWorkspace(encoded, savedAt, id);
+    base = {id, layoutKey, scenes:entries.map(([,scene]) => scene)};
+    return result;
+  };
+}
+
+function workspaceSummary(project,savedAt){
+  return {id:project.id,name:project.name,savedAt,assetCount:Object.keys(project.assets||{}).length,openTabCount:project.openTabIds?.length||0};
+}
+function commitWorkspace({project, images}, savedAt, snapshotId) {
+  return writeRecords(project.id, savedAt, (store, abort) => {
+    // Get/conditional-put and the current project must commit together.
+    for (const image of images) {
+      const request = store.get(image.id);
+      request.onsuccess = () => {
+        if (request.result?.src !== image.src) {
+          try { store.put(image); } catch (error) { abort(error); }
+        }
+      };
+      request.onerror = () => abort(request.error);
+    }
+    store.put({id:'project:' + project.id, project, imageStorage:IMAGE_STORAGE, savedAt, snapshotId});
+    store.put({id:SUMMARY_PREFIX+project.id,summary:workspaceSummary(project,savedAt),snapshotId});
+    store.delete(VIEW_PREFIX + project.id);
   });
 }
+
+async function writeRecords(projectId, savedAt, write) {
+  const database = await openDatabase();
+  try {
+    await new Promise((resolve, reject) => {
+      const transaction = database.transaction(STORE, 'readwrite'), store = transaction.objectStore(STORE);
+      const abort = error => { try { transaction.abort(); } catch {} reject(failure(error)); };
+      transaction.oncomplete = resolve;
+      transaction.onerror = event => reject(failure(transaction.error || event.target?.error));
+      transaction.onabort = () => reject(failure(transaction.error));
+      try {
+        write(store, abort);
+        store.put({id:CURRENT, projectId, savedAt});
+      } catch (error) { abort(error); }
+    });
+    return {projectId, savedAt};
+  } catch (error) { throw await storageFailure(error); }
+  finally { database.close(); }
+}
+
+// An older editor or a fallback write may replace the full snapshot without
+// knowing about view records. Never attach old tab state to a different save.
+const matchesView = (record, view) => record.snapshotId && view?.version === 1 && view.snapshotId === record.snapshotId;
 
 export async function hasProjectWorkspace(projectId) {
   await queue.catch(() => {});
@@ -190,16 +258,35 @@ export async function loadProjectWorkspace(projectId) {
   await queue.catch(() => {});
   const id = projectId || (await readRecords(CURRENT))?.projectId;
   if (!id) return null;
-  const record = await readRecords('project:' + id);
+  const [record,view] = await Promise.all([readRecords('project:' + id),readRecords(VIEW_PREFIX + id)]);
   if (!record) { if (projectId) throw Error('这个项目已不存在，请从项目列表重新选择。'); return null; }
-  const project = checkedSnapshot(await hydrateImages(record), false);
-  return project;
+  const project = await hydrateImages(record);
+  if (matchesView(record,view)) {
+    project.activeDocumentId = view.activeDocumentId;
+    project.openTabIds = view.openTabIds;
+    for (const [key,doc] of Object.entries(project.documents)) doc.view = view.views[key];
+  }
+  return checkedSnapshot(project, false, true);
 }
 
 export async function listProjectWorkspaces() {
   await queue.catch(() => {});
-  return (await readRecords()).filter(record => record.id.startsWith('project:')).map(record => ({id:record.project.id, name:record.project.name, savedAt:record.savedAt, assetCount:Object.keys(record.project.assets || {}).length, openTabCount:record.project.openTabIds?.length || 0}))
-    .sort((a, b) => String(b.savedAt).localeCompare(String(a.savedAt)));
+  // The launcher needs names and counts. Avoid deserializing everyone's
+  // animation keys on each visit. Older workspaces gain a summary on save.
+  const [keys,summaries,views,current] = await Promise.all([readRecords(undefined,'project:',true),
+    readRecords(undefined,SUMMARY_PREFIX),readRecords(undefined,VIEW_PREFIX),readRecords(CURRENT)]);
+  const byId = new Map(views.map(view => [view.id,view]));
+  const index = new Map(summaries.map(row=>[row.id,row]));
+  const rows=await Promise.all(keys.filter(key=>key.startsWith('project:')).map(async key=>{
+    const id=key.slice(8),entry=index.get(SUMMARY_PREFIX+id),view=byId.get(VIEW_PREFIX+id);
+    if(entry?.summary?.id===id){
+      const savedAt=matchesView(entry,view)?view.savedAt:entry.summary.savedAt;
+      if(current?.projectId!==id||current.savedAt===savedAt)return {...entry.summary,savedAt};
+    }
+    const record=await readRecords(key);
+    return record&&workspaceSummary(record.project,matchesView(record,view)?view.savedAt:record.savedAt);
+  }));
+  return rows.filter(Boolean).sort((a,b)=>String(b.savedAt).localeCompare(String(a.savedAt)));
 }
 
 export function deleteProjectWorkspace(projectId) {
@@ -213,6 +300,8 @@ export function deleteProjectWorkspace(projectId) {
         transaction.onabort = () => reject(failure(transaction.error));
         try {
           store.delete('project:' + projectId);
+          store.delete(VIEW_PREFIX + projectId);
+          store.delete(SUMMARY_PREFIX + projectId);
           const request = store.get(CURRENT);
           request.onsuccess = () => { if (request.result?.projectId === projectId) store.delete(CURRENT); };
           request.onerror = () => { try { transaction.abort(); } catch {} };

@@ -1,9 +1,13 @@
 // Editing state is compared with the applied source, not with the last browser
 // autosave. Saving a draft must never make unapplied source changes look clean.
 const imageDigests=new Map(),IMAGE_DIGEST_BUDGET=32*1024*1024;let retainedBytes=0;
-function digest(text){
-  let a=2166136261,b=3335557771;
+function extendDigest(text,state){
+  let a=state?.a??2166136261,b=state?.b??3335557771;
   for(let i=0;i<text.length;i++){const c=text.charCodeAt(i);a=Math.imul(a^c,16777619);b=Math.imul(b^c,2246822519);}
+  return {a,b};
+}
+function digest(text,state){
+  const {a,b}=extendDigest(text,state);
   return (a>>>0).toString(16).padStart(8,'0')+(b>>>0).toString(16).padStart(8,'0');
 }
 function stable(value){
@@ -19,7 +23,17 @@ function stable(value){
     return {digest:key,length:value.length};
   }
   if(Array.isArray(value))return value.map(stable);
-  if(value&&typeof value==='object')return Object.fromEntries(Object.keys(value).sort().filter(k=>value[k]!==undefined).map(k=>[k,stable(value[k])]));
+  if(value&&typeof value==='object'){
+    // Keep the exact sorted JSON signature used by existing projects. Avoid
+    // allocating a key/value pair and two intermediate arrays for every key.
+    const result={};
+    for(const key of Object.keys(value).sort()){
+      const item=value[key];if(item===undefined)continue;
+      if(key==='__proto__')Object.defineProperty(result,key,{value:stable(item),enumerable:true});
+      else result[key]=stable(item);
+    }
+    return result;
+  }
   return value;
 }
 function editableScene(project){
@@ -44,7 +58,31 @@ function editableScene(project){
   return result;
 }
 
-export function sceneEditSignature(project){return digest(JSON.stringify(stable(editableScene(project))));}
+export function sceneEditSignature(project, snapshots, cache){
+  const value=editableScene(project);
+  if(!cache)return digest(JSON.stringify(stable(value)));
+  // Stream the same canonical JSON as disk validation. Each immutable clip
+  // can reuse its outgoing hash only when all preceding bytes hash identically.
+  const root=stable({...value,animations:null});
+  let state=extendDigest('{');
+  for(const [index,key] of Object.keys(root).entries()){
+    state=extendDigest((index?',':'')+JSON.stringify(key)+':',state);
+    if(key!=='animations'){state=extendDigest(JSON.stringify(root[key]),state);continue;}
+    state=extendDigest('[',state);
+    for(const [i,clip] of value.animations.entries()){
+      if(i)state=extendDigest(',',state);
+      const source=snapshots[i];
+      let entry=cache.get(source);
+      if(!entry){entry={text:JSON.stringify(stable(clip))};cache.set(source,entry);}
+      if(!entry.start||entry.start.a!==state.a||entry.start.b!==state.b){
+        entry.start=state;entry.end=extendDigest(entry.text,state);
+      }
+      state=entry.end;
+    }
+    state=extendDigest(']',state);
+  }
+  return digest('}',state);
+}
 export function isActiveSource(project,context){
   return !!context&&project?.id===context.sourceId&&project?.sceneLibraryId===context.libraryId&&project?.editorSceneResource===context.resourceId;
 }

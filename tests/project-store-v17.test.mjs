@@ -2,7 +2,7 @@ import test, {before, after, beforeEach} from 'node:test';
 import assert from 'node:assert/strict';
 import {newAsset, addImageNode} from '../dist/asset-model.js';
 import {createProject, createDocument, addPreset, updateDocument, instantiateProjectAsset,normalizeProjectWorkspace} from '../dist/project-model.js';
-import {saveProjectWorkspace, loadProjectWorkspace, listProjectWorkspaces, deleteProjectWorkspace} from '../dist/project-store.js';
+import {createSnapshotSaver,saveProjectWorkspace, loadProjectWorkspace, listProjectWorkspaces, deleteProjectWorkspace} from '../dist/project-store.js';
 
 const previous = globalThis.indexedDB, records = new Map();
 let failNextWrite = false, nextWriteError = null, writes = [];
@@ -33,6 +33,39 @@ before(() => { globalThis.indexedDB = {open() { const request = {result:database
 beforeEach(() => { records.clear(); writes = []; failNextWrite = false; nextWriteError = null; });
 after(() => { if (previous === undefined) delete globalThis.indexedDB; else globalThis.indexedDB = previous; });
 const fixture = () => createProject(newAsset('generic', 'Scene', 100,100), {id:'production',assetId:'scene'});
+
+test('launcher lists pre-index projects and ignores stale summaries after a legacy save or removal',async()=>{
+  const p=fixture();await saveProjectWorkspace(p);
+  const old=records.get('project:production');old.project.name='在旧版中重命名';old.savedAt='2030-01-01T00:00:00.000Z';
+  records.get('current').savedAt=old.savedAt;
+  assert.equal((await listProjectWorkspaces())[0].name,old.project.name);
+  records.delete('summary:production');
+  assert.deepEqual(await listProjectWorkspaces(),[{id:p.id,name:old.project.name,assetCount:1,openTabCount:1,savedAt:old.savedAt}]);
+  await saveProjectWorkspace(p);records.delete('project:production');
+  assert.deepEqual(await listProjectWorkspaces(),[]);
+});
+
+test('navigation writes just the view, survives restart and cannot mask a newer full save', async () => {
+  const save=createSnapshotSaver();
+  const base=addPreset(fixture(),newAsset('generic','Two',100,100),{assetId:'two'});
+  await save(base);
+  const next={...base,activeDocumentId:'scene',openTabIds:['two','scene'],documents:{...base.documents,
+    scene:{...base.documents.scene,view:{time:.5,selected:'root',zoom:2}}}};
+  failNextWrite=true;await assert.rejects(save(next),/保存失败/);
+  assert.deepEqual(await loadProjectWorkspace(),base);
+  await save(next);
+  assert.ok(writes.at(-1).every(([,record])=>!record.project&&!record.src),'switching tabs must not rewrite the project or its textures');
+  assert.deepEqual(await loadProjectWorkspace('production'),next);
+  assert.deepEqual(await loadProjectWorkspace(),next);
+  assert.equal((await listProjectWorkspaces())[0].savedAt,records.get('current').savedAt);
+  const draft=structuredClone(next.documents.scene.scene);draft.bones[0].name='Edited root';
+  const changed=updateDocument(next,'scene',{scene:draft});
+  await save(changed);assert.deepEqual(await loadProjectWorkspace(),changed);
+  await save({...changed,activeDocumentId:'two'});
+  await saveProjectWorkspace({...base,name:'Newer'});
+  assert.deepEqual(await loadProjectWorkspace(),{...base,name:'Newer'});
+  await deleteProjectWorkspace(base.id);assert.equal(records.size,0);
+});
 
 test('project persistence round trips saved assets, unsaved document view and session independently', async () => {
   let project = fixture(); const scene = structuredClone(project.documents.scene.scene); scene.name = 'Unsaved title';

@@ -1,0 +1,290 @@
+import path from 'node:path';
+import {access} from 'node:fs/promises';
+import {openFiles,fileData,hash,checkPath} from './folder-files.mjs';
+import {applyFolderDelta,folderResourceName,folderScenePath} from '../../dist/folder-project.js';
+import {authoredProjectScene,documentSignature,validateProjectWorkspace,refreshProjectReferences,openDocument,PROJECT_FORMAT,PROJECT_VERSION} from '../../dist/project-model.js';
+
+const manifest='project.kuro', workspace='.kuro/editor/workspace.json';
+const imageURL=/^data:image\/(png|jpe?g|webp);base64,([a-zA-Z0-9+/=]+)$/i;
+const textureName=/^[a-f0-9]{64}\.(?:png|jpg|webp)$/;
+const draftRoot=id=>'.kuro/recovery/'+hash(id).slice(0,24);
+const resourceRoot=folder=>'Assets'+(folder?'/'+checkPath(folder):'');
+const check=(condition,message)=>{if (!condition) throw Error(message);};
+const scenePath=asset=>folderScenePath(checkPath(asset.path));
+function names(items,dir,ext) {
+  const used=new Set();
+  return items.map(({id,name})=>{
+    const base=folderResourceName(name||id);
+    let label=base,i=2;
+    while (used.has(label.toLowerCase())) label=base+' ('+(i++)+')';
+    used.add(label.toLowerCase());
+    return {id,file:`${dir}/${label}.${ext}`};
+  });
+}
+const encoded=value=>fileData(JSON.stringify(value,null,2)+'\n');
+const partPath=(scene,name)=>name==='scene'?scene:path.posix.dirname(scene)+'/'+name;
+
+function createCodec() {
+  const scenes=new WeakMap(), clips=new WeakMap(), meshes=new WeakMap(), rigs=new WeakMap(), images=new Map();
+  function encode(value) {
+    const textures=new Map();
+    const json=JSON.stringify(value,(key,item)=>{
+      if (typeof item==='number' && !Number.isFinite(item)) throw Error('资源包含无效数值 · '+key);
+      if (typeof item!=='string') return item;
+      if (key==='src' && /^(?:blob:|file:)/i.test(item)) throw Error('请先将临时图片嵌入项目。');
+      if (!item.startsWith('data:image/')) return item;
+      let image=images.get(item);
+      if (!image) {
+        const match=imageURL.exec(item);
+        check(match,'请使用 PNG、JPEG 或 WebP 贴图。');
+        const data=fileData(Buffer.from(match[2],'base64'));
+        const ext=match[1].toLowerCase().replace('jpeg','jpg');
+        image={name:data.hash+'.'+ext,data,type:match[1]};
+        if (images.size>=64) images.delete(images.keys().next().value);
+        images.set(item,image);
+      }
+      textures.set(image.name,image.data);
+      return {$kuroImage:image.name,type:image.type};
+    },2);
+    return {...fileData(json+'\n'),textures};
+  }
+  function cached(cache,key,value,extra) {
+    if (!cache.has(key) || cache.get(key).extra!==extra) cache.set(key,{extra,file:encode(value)});
+    return cache.get(key).file;
+  }
+  function split(scene) {
+    if (scenes.has(scene)) return scenes.get(scene);
+    const {bones,rig,layers,mesh,animations,appearances,...data}=authoredProjectScene(scene);
+    const parts=new Map();
+    const actions=names(animations,'Animations','anim');
+    const states=Object.entries(appearances || {});
+    const skins=names(states.map(([id,skin])=>({id,name:skin.name})),'Skins','skin');
+    const descriptor={format:'kuro-scene',version:1,data,rig:'Skeleton.rig',mesh:'Body.mesh',actions,...(appearances?{skins}:{})};
+    parts.set('scene',encode(descriptor));
+    parts.set(descriptor.rig,cached(rigs,bones,{bones,rig},rig));
+    parts.set(descriptor.mesh,cached(meshes,layers,{layers,mesh},mesh));
+    actions.forEach(({file},i)=>parts.set(file,cached(clips,animations[i],animations[i])));
+    skins.forEach(({file},i)=>parts.set(file,encode(states[i][1])));
+    scenes.set(scene,parts);
+    return parts;
+  }
+  return {split,encode};
+}
+
+// Project metadata is stable during key edits. Keep volatile revisions and
+// tab state out of version control. A draft overlays only its changed files.
+function layout(project,codec,deferred) {
+  const files=new Map(),directories=new Set(['Assets']),paths=new Map(),partsByAsset=new Map();
+  const assets={},documents={},revisions={},owners=new Set(),roots=new Set();
+  function reserve(dir){
+    const key=dir.toLowerCase();
+    check(!roots.has(key),'场景与目录名称冲突 · '+dir);roots.add(key);
+  }
+  function put(name,part,draft=false) {
+    const key=name.toLowerCase();
+    check(!owners.has(key),'工程文件名冲突 · '+name);owners.add(key);
+    files.set(name,part);
+    for (const [image,value] of part?.textures || []) {
+      const dest='Textures/'+image;
+      if (!files.has(dest)) files.set(draft?'.kuro/recovery/'+dest:dest,value);
+    }
+  }
+  for (const folder of Object.values(project.folders)) {
+    const dir=resourceRoot(folder.path);
+    reserve(dir);
+    directories.add(dir);paths.set('folder:'+folder.id,dir);
+  }
+  for (const [id,{scene,revision,...record}] of Object.entries(project.assets)) {
+    const file=scenePath(record),lazy=deferred.get(id);
+    reserve(path.posix.dirname(file));
+    check(!lazy || (lazy.scene===scene && lazy.file===file),'移动或修改前请先加载场景 · '+record.name);
+    const parts=lazy?.parts || codec.split(scene);
+    for (const [name,part] of parts) put(partPath(file,name),part);
+    partsByAsset.set(id,parts);paths.set('asset:'+id,file);
+    revisions[id]=revision;assets[id]={...record,file};
+  }
+  for (const [id,{scene,history,signature,savedSignature,...doc}] of Object.entries(project.documents)) {
+    const overrides=[];
+    if (doc.dirty) {
+      const base=partsByAsset.get(doc.assetId);
+      for (const [name,part] of codec.split(scene)) {
+        if (base?.get(name)?.hash===part.hash) continue;
+        overrides.push(name);put(partPath(draftRoot(id)+'/Draft.scene',name),part,true);
+      }
+    }
+    documents[id]={...doc,...(doc.dirty?{overrides,base:savedSignature}:{})};
+  }
+  put(manifest,encoded({format:'kuro-project',version:1,workspaceVersion:project.version,id:project.id,name:project.name,folders:project.folders,assets}));
+  put(workspace,codec.encode({version:1,project:project.id,revisions,documents,openTabIds:project.openTabIds,
+    activeDocumentId:project.activeDocumentId,session:project.session}),true);
+  return {files,directories,paths};
+}
+
+export async function openFolderStore(directory,options={}) {
+  const disk=await openFiles(directory,options),codec=createCodec(),verified=new WeakMap(),deferred=new Map();
+  let current=null,committed={files:new Map()},writing=false;
+  const textures=new Map();
+  // Reuse the already decoded base files of a dirty tab during this load only.
+  // Hydration later must still go to disk and detect external edits.
+  let loading;
+  async function json(file,{draft=false,optional=false}={}) {
+    if (loading?.has(file)) return loading.get(file);
+    const bytes=await disk.read(file,optional);
+    if (!bytes) return null;
+    const references=[];
+    let value;
+    try {
+      const text=bytes.toString('utf8');
+      value=JSON.parse(text,!text.includes('$kuroImage')?undefined:function(key,item){
+        if (item && typeof item==='object' && Object.hasOwn(item,'$kuroImage')) references.push([this,key,item]);
+        return item;
+      });
+    } catch { throw Error('无法解析工程文件 · '+file); }
+    for (const [owner,key,{$kuroImage:name,type}] of references) {
+      check(textureName.test(name) && /^(png|jpe?g|webp)$/i.test(type),'贴图引用无效 · '+file);
+      if (!textures.has(name)) {
+        let data=await disk.read('Textures/'+name,draft);
+        if (!data) data=await disk.read('.kuro/recovery/Textures/'+name);
+        check(hash(data)===name.slice(0,64),'贴图校验失败 · '+name);
+        textures.set(name,data.toString('base64'));
+      }
+      owner[key]='data:image/'+type+';base64,'+textures.get(name);
+    }
+    loading?.set(file,value);
+    return value;
+  }
+  async function readScene(file,descriptor,{draftFile,overrides=[],lazy=false}={}) {
+    const read=key=>overrides.includes(key)?json(partPath(draftFile,key),{draft:true}):json(partPath(file,key));
+    check(descriptor?.format==='kuro-scene' && descriptor.version===1 && descriptor.rig==='Skeleton.rig' && descriptor.mesh==='Body.mesh' && Array.isArray(descriptor.actions),'不支持的场景文件 · '+(draftFile||file));
+    const scene={...descriptor.data,...await read(descriptor.rig),...await read(descriptor.mesh)};
+    const actions=[];
+    for (const entry of descriptor.actions) {
+      check(/^Animations\/[^/]+\.anim$/.test(checkPath(entry.file)),'动作路径无效。');
+      const clip=lazy?{id:entry.id,name:entry.id}:await read(entry.file);
+      check(clip?.id===entry.id,'动作 ID 与场景不符 · '+entry.file);
+      actions.push(clip);
+    }
+    scene.animations=actions;
+    if (descriptor.skins) {
+      const skins=[];
+      for (const {id,file:skin} of descriptor.skins) {
+        check(/^Skins\/[^/]+\.skin$/.test(checkPath(skin)),'外观路径无效。');
+        skins.push([id,await read(skin)]);
+      }
+      scene.appearances=Object.fromEntries(skins);
+    }
+    return scene;
+  }
+  function validate(project) {
+    const errors=validateProjectWorkspace(project,verified);
+    if (errors.length) throw Error('文件夹工程校验失败 · '+errors[0]);
+  }
+  async function load() {
+    loading=new Map();
+    try {return await readWorkspace();}
+    finally {loading=null;textures.clear();}
+  }
+  async function readWorkspace() {
+    const meta=await json(manifest);
+    check(meta?.format==='kuro-project' && meta.version===1 && meta.workspaceVersion===PROJECT_VERSION,'不支持的 project.kuro 版本。');
+    const editor=await json(workspace,{optional:true,draft:true});
+    check(!editor || (editor.version===1 && editor.project===meta.id),'本地恢复记录与工程不匹配，请检查 .kuro 目录。');
+    const headers=new Map(),required=new Set(),drafts=new Map();
+    function references(descriptor) {
+      for (const entry of Object.values(descriptor?.data?.sceneLibrary||{})) if (entry.projectAssetId) required.add(entry.projectAssetId);
+    }
+    for (const [id,item] of Object.entries(meta.assets)) {
+      check(item.id===id && item.file===scenePath(item),'场景路径与工程索引不符 · '+item.name);
+      const descriptor=await json(item.file);
+      headers.set(id,descriptor);references(descriptor);
+      if (Object.keys(descriptor?.data?.sceneLibrary || {}).length) required.add(id);
+    }
+    for (const [id,doc] of Object.entries(editor?.documents || {})) {
+      if (doc.assetId) required.add(doc.assetId);
+      if (doc.dirty && doc.overrides?.includes('scene')) {
+        const descriptor=await json(draftRoot(id)+'/Draft.scene',{draft:true});
+        drafts.set(id,descriptor);references(descriptor);
+      }
+    }
+    if (!editor?.openTabIds?.length && headers.size) required.add(headers.keys().next().value);
+    let project={format:PROJECT_FORMAT,version:PROJECT_VERSION,id:meta.id,name:meta.name,folders:meta.folders,
+      assets:{},documents:{},session:editor?.session||{},openTabIds:editor?.openTabIds||[],activeDocumentId:editor?.activeDocumentId??null};
+    for (const [id,descriptor] of headers) {
+      const {file,...item}=meta.assets[id],lazy=!required.has(id);
+      check(!['__proto__','constructor','prototype'].includes(id),'场景 ID 无效。');
+      const scene=await readScene(file,descriptor,{lazy});
+      project.assets[id]={...item,revision:editor?.revisions?.[id]??1,scene};
+      if (lazy) {
+        // Unopened standalone assets still supply the tree and texture index,
+        // but their animation files are read only when a consumer requests them.
+        const parts=new Map(codec.split({...scene,animations:[]}));
+        parts.set('scene',codec.encode(descriptor));
+        for (const clip of descriptor.actions) parts.set(clip.file,null);
+        deferred.set(id,{scene,file,descriptor,parts});verified.set(scene,{});
+      }
+    }
+    for (const [id,{overrides,base,...doc}] of Object.entries(editor?.documents||{})) {
+      check(!['__proto__','constructor','prototype'].includes(id),'文档 ID 无效。');
+      const asset=project.assets[doc.assetId];
+      if (doc.dirty) {
+        check(Array.isArray(overrides) && (asset || doc.assetId===null && overrides.includes('scene')),'草稿缺少对应的场景。');
+        // A recovery file contains only changed parts. Never mix those parts
+        // with a newer published scene after a checkout or an external edit.
+        if (asset) {
+          const signature=documentSignature(asset.scene);
+          check(signature===base,`「${asset.name}」在外部被修改，已保留 .kuro/recovery 中的草稿。请恢复原场景版本后重新打开。`);
+        }
+      }
+      const scene=doc.dirty?await readScene(meta.assets[doc.assetId]?.file,drafts.get(id)||headers.get(doc.assetId),{
+        draftFile:draftRoot(id)+'/Draft.scene',overrides}):asset?.scene;
+      check(scene,'恢复记录引用了不存在的场景。');
+      project.documents[id]={...doc,scene,history:{past:[],future:[]}};
+    }
+    project=refreshProjectReferences(project);
+    if (!project.openTabIds.length && headers.size) project=openDocument(project,headers.keys().next().value);
+    validate(project);
+    current=project;committed=layout(project,codec,deferred);
+    if (!editor) committed.files.delete(workspace);
+    return {project,deferred:[...deferred.keys()]};
+  }
+  async function hydrate(id) {
+    const item=deferred.get(id);
+    if (!item) return current.assets[id].scene;
+    const scene=await readScene(item.file,item.descriptor);
+    const project={...current,assets:{...current.assets,[id]:{...current.assets[id],scene}}};
+    validate(project);
+    deferred.delete(id);current=project;committed=layout(project,codec,deferred);textures.clear();
+    return scene;
+  }
+  async function save(packet) {
+    check(!writing,'请等待上一次工程写入完成。');writing=true;
+    try {
+      const project=applyFolderDelta(packet,current);
+      check(!current || project.id===current.id,'写入目标与当前工程不匹配。');
+      validate(project);
+      const next=layout(project,codec,deferred);
+      const changed=await disk.commit(committed.files,next.files,next.directories,committed.directories);
+      current=project;committed=next;
+      return changed;
+    } finally {writing=false;}
+  }
+  async function resolveItem(item) {
+    if (!item) return disk.root;
+    let file;
+    if (item.kind==='folder') file=committed.paths.get('folder:'+item.id);
+    if (item.kind==='preset') file=committed.paths.get('asset:'+item.id);
+    if (item.kind==='texture') {
+      const src=current.assets[item.sourceAssetId]?.scene.textures?.[item.textureId]?.src;
+      if (src) file='Textures/'+codec.encode({src}).textures.keys().next().value;
+    }
+    if (item.kind==='animation') {
+      const scene=current.assets[item.sourceAssetId]?.scene;
+      const clip=scene && (deferred.get(item.sourceAssetId)?.descriptor.actions || names(scene.animations,'Animations','anim')).find(c=>c.id===item.id);
+      if (clip) file=partPath(committed.paths.get('asset:'+item.sourceAssetId),clip.file);
+    }
+    check(file && (item.kind==='folder' || committed.files.has(file)),'这个资源还没有独立文件，请先保存场景。');
+    const target=await disk.locate(file,{folder:item.kind==='folder'});
+    await access(target);return target;
+  }
+  return {root:disk.root,load,hydrate,save,resolveItem,get project(){return current;}};
+}
