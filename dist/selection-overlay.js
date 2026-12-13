@@ -1,5 +1,6 @@
 import {getBoneWorld,getLayerOutline,getLayerVertices,collectBounds,computeBoneMatrices,renderCharacter,sampleEffects} from './engine.js';
 import {drawEffect,emitterDefaults} from './fx.js';
+import {layerDepth} from './mesh-motion.js';
 
 const MAX_GLOW_PIXELS=2097152,MAX_GLOW_SIDE=2048;
 
@@ -45,10 +46,10 @@ export function createSelectionGlow({createCanvas}={}){
       const color=opts.color||(nodes.length&&nodes.every(node=>node.locked||node.instanceOwner)?'#aaa196':'#efa45e');
       // A cel sheet can have dozens of hidden poses. Resolve their inherited
       // opacity once per frame instead of traversing the tree for each sprite.
-      const opacity=Object.create(null);computeBoneMatrices(project,pose,opacity);
-      const items=project.layers.map((layer,index)=>({kind:'layer',layer,index,z:Number(layer.z)||0,
+      const opacity=Object.create(null),matrices=computeBoneMatrices(project,pose,opacity);
+      const items=project.layers.map((layer,index)=>({kind:'layer',layer,index,z:layerDepth(layer,pose,opts.appearance||project.appearance),
         selected:!layer.carrier&&(exactLayers?exactLayers.has(layer.id):selected.has(layer.bone))}))
-        .filter(item=>item.layer.visible!==false&&(opacity[item.layer.bone]??1)*(item.layer.opacity??1)>.005);
+        .filter(item=>item.z!==null&&item.layer.visible!==false&&(opacity[item.layer.bone]??1)*(item.layer.opacity??1)>.005);
       const selectedLayers=items.filter(item=>item.selected).map(item=>item.layer.id);
       // A particle effect is selected through its emitter guide. Outlining all
       // live particles changes the effect's appearance and costs a raster pass
@@ -63,7 +64,7 @@ export function createSelectionGlow({createCanvas}={}){
         const setView=target=>target.setTransform(view.a*scale,view.b*scale,view.c*scale,view.d*scale,view.e*scale,view.f*scale);
         const renderOptions={textureImages,appearance:opts.appearance,effects:false,smoothing:opts.smoothing!==false};
         let drawn=false;const selectedPoints=[];
-          for(const item of items)if(item.selected)selectedPoints.push(...getLayerVertices(project,pose,item.layer));
+          for(const item of items)if(item.selected)selectedPoints.push(...getLayerVertices(project,pose,item.layer,matrices));
           const frame=opts.effects===false?null:opts.fxFrame||(opts.animationId!==undefined?sampleEffects(project,opts.animationId,opts.time??0):null);
           const boneOrder=new Map((project.bones||[]).map((node,index)=>[node.id,index]));
           if(frame)for(const effect of [...(frame.particles||[]),...(frame.ribbons||[])])items.push({kind:'effect',effect,z:effect.z,index:boneOrder.get(effect.node)||0,selected:false});
@@ -74,7 +75,10 @@ export function createSelectionGlow({createCanvas}={}){
             const item=items[at];
             if(item.kind==='layer'){
               const layers=[];let end=at;
-              while(end<items.length&&items[end].kind==='layer'&&items[end].selected===item.selected)layers.push(items[end++].layer);
+              while(end<items.length&&items[end].kind==='layer'&&items[end].selected===item.selected){
+                const {layer}=items[end++];
+                if(item.selected||!layer.surface?.additive)layers.push(layer);
+              }
               if(item.selected||drawn){
                 setView(g);g.globalCompositeOperation=item.selected?'source-over':'destination-out';
                 renderCharacter(g,{...project,layers},pose,null,renderOptions);
@@ -112,20 +116,20 @@ export function createSelectionGlow({createCanvas}={}){
   };
 }
 
-export function selectionGeometry(project, pose, id, layerId, {layerIds=null} = {}) {
+export function selectionGeometry(project, pose, id, layerId, {layerIds=null, opacity=Object.create(null), matrices=null} = {}) {
   if(project?.version!==2||project.renderMode!=='layers'||!Array.isArray(project.layers))return null;
   const node = project.bones.find(item => item.id === id);
   if (!node) return null;
-  const world = getBoneWorld(project, pose, id);
+  matrices??=computeBoneMatrices(project,pose,opacity);
+  const world = getBoneWorld(project, pose, id, matrices);
   if(!world)return null; // Logical Node is selected in the tree, with no spatial gizmo.
   const branch = new Set([id]);
   if (node.kind === 'group') for (const parent of branch)
     for (const child of project.bones) if (child.parent === parent) branch.add(child.id);
-  const opacity=Object.create(null);computeBoneMatrices(project,pose,opacity);
-  const layers = project.layers.filter(item => !item.carrier && item.visible !== false && (!layerIds || layerIds.includes(item.id)) &&
+  const layers = project.layers.filter(item => !item.carrier && item.visible !== false && layerDepth(item,pose,project.appearance)!==null && (!layerIds || layerIds.includes(item.id)) &&
     (opacity[item.bone]??1) * (item.opacity ?? 1) > .005 &&
     (branch.has(item.bone) || item.id === layerId && item.skin?.weights.some(row => row.some(w => w.bone === id && w.weight > .01))));
-  const outlines = layers.map(item => ({id:item.id,points:getLayerOutline(project,pose,item)}));
+  const outlines = layers.map(item => ({id:item.id,points:getLayerOutline(project,pose,item,matrices)}));
   const points = [...outlines.flatMap(item => item.points),{x:world.x,y:world.y}];
   if(!node.kind||node.kind==='bone')points.push({x:world.tipX,y:world.tipY});
   if(node.kind==='emitter')points.push(...emitterRange(world,{...emitterDefaults,...node.emitter}));

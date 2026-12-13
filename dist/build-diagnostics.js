@@ -4,6 +4,9 @@ export function godotExportDiagnostics(project){
   const diagnostics=[],seen=new Set();
   function visit(value,path){
     if(!value||seen.has(value))return;seen.add(value);
+    if(value.layers?.some(l=>l.surface)||value.animations?.some(a=>a.meshMotion)){
+      diagnostics.push({code:'unsupported-mesh-motion',path,message:`${path} (三角网格、插槽与变形轨道)`});
+    }
     for(const animation of value.animations||[]){
       for(const [nodeId,properties] of Object.entries(animation.propertyTracks||{})){
         for(const [propertyId,keys] of Object.entries(properties||{}))if(Array.isArray(keys)&&keys.length){
@@ -25,6 +28,7 @@ export function godotExportDiagnostics(project){
 }
 
 export function godotFeatureLabel({code}){
+  if(code==='unsupported-mesh-motion')return '三角网格与插槽动画';
   return code==='unsupported-clip-track'?'子场景 Clip 轨道':code==='unsupported-layer-swap'?'动作部件切换':'属性动画';
 }
 

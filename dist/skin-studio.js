@@ -20,7 +20,8 @@ function surface(canvas){
   return {ctx,w,h};
 }
 export function openSkinStudio({project,textureImages,layerId,animationId,time,modal,closeDialog,commit,onReady,toast}){
-  const candidates=softParts(project),layers=project.layers.filter(l=>l.visible!==false&&!l.locked);
+  const candidates=softParts(project),layers=project.layers.filter(l=>!l.surface&&l.visible!==false&&!l.locked);
+  if(!layers.length&&project.layers.some(l=>l.surface))throw Error('导入的三角网格保留原始权重，暂不支持矩形网格画笔。');
   if(!layers.length)throw Error('需要至少一个可见且未锁定的图层。');
   const first=layers.find(l=>l.id===layerId)||candidates[0]||layers.find(l=>l.skin)||layers[0];
   let influenceNodes=listSkinInfluenceNodes(project,first);

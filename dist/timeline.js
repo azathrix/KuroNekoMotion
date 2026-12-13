@@ -1,5 +1,6 @@
 import {editTiming,mapTime} from './timing.js';
-import {samplePose} from './engine.js';
+import {samplePose,createTrackSampler} from './engine.js';
+import {inAppearance} from './mesh-motion.js';
 import {icon} from './icons.js';
 import {nodeIcons} from './asset-model.js';
 import {isInstanceChild,isSceneInstance,isSpatialNode,instancePlacementParents} from './scene-guards.js';
@@ -15,6 +16,17 @@ const exact=(v,w)=>Math.abs(v-w)<1e-5;
 const sec=t=>String(+t.toFixed(5));
 const ref=(boneId,time)=>({boneId,time});
 const match=(a,b)=>a.boneId===b.boneId&&exact(a.time,b.time);
+// Selection may include thousands of keys outside the current viewport.
+// Compare times within their track, using the same tolerance as editTiming.
+function selectedTimes(items){
+  const tracks=new Map();
+  function add(id,time){
+    if(!tracks.has(id))tracks.set(id,[]);
+    tracks.get(id).push(time);
+  }
+  for(const k of items)add(k.boneId,k.time);
+  return {add,has:(id,time)=>tracks.get(id)?.some(t=>exact(t,time))||false};
+}
 const compact=(values)=>[...new Set(values)];
 const nodeChannels=new Set(['sx','sy','opacity']);
 const channelNames={rotation:'旋转',x:'位移 X',y:'位移 Y',sx:'缩放 X',sy:'缩放 Y',opacity:'透明度'};
@@ -30,7 +42,7 @@ function timelineTrackView(project,{mode='editable',selectedId,query=''}={}){
     for(const id of branch)for(const n of nodes)if(n.parent===id)branch.add(n.id);
   }
   const tracks=nodes.filter(n=>isSpatialNode(n)&&!placements.has(n.id));
-  const visible=tracks.filter(n=>(mode==='all'||(branch?branch.has(n.id):!isInstanceChild(n)))&&(!search||(n.id+' '+n.name).toLowerCase().includes(search)));
+  const visible=tracks.filter(n=>(mode==='all'||(branch?branch.has(n.id):!isInstanceChild(n)&&inAppearance(n,project.appearance)))&&(!search||(n.id+' '+n.name).toLowerCase().includes(search)));
   return {visible,total:tracks.length,inherited:tracks.filter(isInstanceChild).length};
 }
 export function visibleTimelineNodes(project,options){
@@ -71,13 +83,14 @@ export function dragCurveValue(key,channel,dy,scale,height){
 // boundaries per track so hold segments are vertical rather than slanted.
 export function curveTrackPoints(project,animation,id,channel,basePoses){
   const duration=animation.duration,keys=[...(animation.tracks?.[id]||[])].sort((a,b)=>a.time-b.time);
-  const base=basePoses||Array.from({length:121},(_,i)=>{const time=i*duration/120;return {time,pose:samplePose(project,animation,time)};});
-  const points=base.map(({time,pose})=>({time,value:curveValue(pose[id],channel),order:0}));
+  const sample=createTrackSampler(project,animation,id);
+  const points=basePoses?basePoses.map(({time,pose})=>({time,value:curveValue(pose[id],channel),order:0})):
+    Array.from({length:121},(_,i)=>{const time=i*duration/120;return {time,value:curveValue(sample(time),channel),order:0};});
   for(let i=0;i<keys.length;i++){
     const key=keys[i],previous=keys[i-1]||(animation.loop?keys.at(-1):null);
     // A duration key is authored at the end of the outgoing cycle. Runtime
     // playback wraps at duration, but its graph must meet that actual key.
-    const value=animation.loop&&key.time===duration?curveValue(key,channel):curveValue(samplePose(project,animation,key.time)[id],channel);
+    const value=animation.loop&&key.time===duration?curveValue(key,channel):curveValue(sample(key.time),channel);
     for(let j=points.length-1;j>=0;j--)if(points[j].time===key.time)points.splice(j,1);
     if(key.time>0&&previous?.easing==='step')points.push({time:key.time,value:curveValue(previous,channel),order:-1});
     points.push({time:key.time,value,order:0});
@@ -89,6 +102,27 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
   let selected=[],pinned=[],range=null,clipboard=[],drag=null,zoom=1,fps=24,snap=false,filter='',loopRange=false,channel='rotation',trackView='editable',showPhases=false;
   let lastId='',lastDoc='',oldDuration=0,anchor=null,branchRoot=null,branchSelection=null;
   const host=$('timelineTracks'), panel=$('timelinePanel');
+  // Keep the track buttons and lanes in the DOM for keyboard selection,
+  // search and drop targets. Dense clips only need key buttons near the view.
+  let keyWindow=null;
+  function updateKeyWindow(repaint=false){
+    if(!keyWindow)return;
+    const {holders,draw,painted}=keyWindow;
+    const first=holders[0].closest('.t-row'),height=first.offsetHeight;
+    if(!height)return;
+    const top=host.scrollTop-first.offsetTop;
+    const start=Math.max(0,Math.floor(top/height)-2),end=Math.min(holders.length,Math.ceil((top+host.clientHeight)/height)+2);
+    for(const i of painted.keys()){
+      if(i>=start&&i<end||holders[i].contains(document.activeElement)||holders[i].contains(drag?.key||null))continue;
+      holders[i].replaceChildren();painted.delete(i);
+    }
+    for(let i=start;i<end;i++)if(repaint===true||!painted.has(i)){
+      const html=draw[i](holders[i].parentElement);
+      if(html!==painted.get(i)){holders[i].innerHTML=html;painted.set(i,html);}
+    }
+  }
+  host.addEventListener('scroll',()=>updateKeyWindow(),{passive:true});
+  if(typeof ResizeObserver!=='undefined')new ResizeObserver(()=>updateKeyWindow()).observe(host);
   host.setAttribute('tabindex','-1');host.setAttribute('aria-label','动画时间轴');
   const tools=document.createElement('div');tools.className='time-tools';
   panel.insertBefore(tools,$('phaseRail'));
@@ -177,26 +211,33 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     const step=unit*[1,1.5,2,2.5,3,4,5,6,8,10].find(m=>m*unit>=desired);
     const n=d/step;
     const ticks=Array.from({length:Math.ceil(n-.52)},(_,i)=>`<i style="left:${100*i/n}%">${(step*i).toFixed(step<.001?4:step<.01||Math.abs(step*100-Math.round(step*100))>1e-6?3:2)}</i>`).join('');
-    const line=`<div class="t-line" style="left:${state.time/d*100}%"></div>`;
+    const windowed=visible.length>20&&visible.reduce((n,b)=>n+(a.tracks[b.id]?.length||0),0)>600;
+    // Selection and playhead position do not change the shape of a dense
+    // timeline. Update them in place, independently from rebuilding rows.
+    const cursor=windowed?0:state.time/d*100;
+    const line=`<div class="t-line" style="left:${cursor}%"></div>`;
     const shade=`<div class="t-band" ${range?'':'hidden'} style="left:${100*(range?.start||0)/d}%;width:${100*((range?.end||0)-(range?.start||0))/d}%"></div>`;
     const startScroll=host.scrollTop,leftScroll=host.scrollLeft;
     const pct=time=>time/d*100;
     const handles=['start','end'].map(edge=>`<button type="button" class="t-range-edge" data-range-edge="${edge}" ${range?'':'hidden'} style="left:${pct(range?.[edge]||0)}%" aria-label="拖动调整选区${edge==='start'?'起点':'终点'}" title="拖动调整选区${edge==='start'?'起点':'终点'}"></button>`).join('');
-    const playhead=`<button type="button" class="t-playhead" data-playhead style="left:${pct(state.time)}%" aria-label="拖动播放头预览" title="拖动播放头 · 连续预览"></button>`;
-    let content=`<div class="t-sheet" style="width:${zoom*100}%;--tick:${100/n}%"><div class="t-row t-ruler"><div class="t-name">${icon('search',14)}<input id="trackSearch" type="search" aria-label="搜索轨道" placeholder="搜索轨道" value="${esc(filter)}"></div><div class="t-lane" data-ruler title="拖动标尺或播放头预览 · Shift 拖动选区 · 右键更多操作">${ticks}${shade}${line}${handles}${playhead}</div></div>`;
+    const playhead=`<button type="button" class="t-playhead" data-playhead style="left:${cursor}%" aria-label="拖动播放头预览" title="拖动播放头 · 连续预览"></button>`;
+    let content=`<div class="t-sheet${windowed?' windowed':''}" style="width:${zoom*100}%;--tick:${100/n}%"><div class="t-row t-ruler"><div class="t-name">${icon('search',14)}<input id="trackSearch" type="search" aria-label="搜索轨道" placeholder="搜索轨道" value="${esc(filter)}"></div><div class="t-lane" data-ruler title="拖动标尺或播放头预览 · Shift 拖动选区 · 右键更多操作">${ticks}${shade}${line}${handles}${playhead}</div></div>`;
     content+=`<div class="t-row t-events"><button class="t-name" id="timelineEventBtn">${icon('plus',14)}游戏事件 <small>${a.events.length}</small></button><div class="t-lane" data-scrub>${shade}${a.events.map((m,i)=>`<button data-marker="${i}" title="${esc(m.name)} · ${sec(m.time)} s · 拖动调时 / 点击编辑" style="left:${pct(m.time)}%" class="t-marker ${pct(m.time)>86?'end':''}"><span>${esc(m.name)}</span></button>`).join('')}${line}</div></div>`;
     const names=new Set(selection().boneIds);
-    const poses=curve?Array.from({length:121},(_,i)=>{const time=i*d/120;return {time,pose:samplePose(doc,a,time)};}):null;
+    const draw=[],counts=[];
+    const poses=curve&&(doc.sceneLibrary||a.clipTracks)?Array.from({length:121},(_,i)=>{const time=i*d/120;return {time,pose:samplePose(doc,a,time)};}):null;
     for(const b of visible){
-      const id=b.id,keys=a.tracks[id]||[],locked=guarded(id),active=state.selected===id;
+      const id=b.id,keys=a.tracks[id]||[],locked=guarded(id),active=!windowed&&state.selected===id,marked=!windowed&&names.has(id);
       let path='',top=()=>50,domain='';
-      if(curve&&keys.length){
+      const graph=lane=>{
+        if(!curve||!keys.length)return;
         const points=curveTrackPoints(doc,a,id,channel,poses),extrema=points.map(p=>p.value).concat(keys.map(k=>curveValue(k,channel)));
         const {mid,scale}=curveDomain(extrema,channel);
         top=v=>50-(v-mid)*100/scale;
-        domain=` data-scale="${scale}"`;
+        if(lane)lane.dataset.scale=scale;
+        else domain=` data-scale="${scale}"`;
         path=`<svg class="t-curve" viewBox="0 0 120 100" preserveAspectRatio="none"><polyline points="${points.map(p=>p.time/d*120+','+top(p.value)).join(' ')}" fill="none" stroke="currentColor" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>`;
-      }
+      };
       const windows=(a.effects?.[id]||[]).map(w=>`<i class="fx-emission ${b.kind==='trail'?'trail':''}" style="left:${pct(w.start)}%;width:${pct(w.end-w.start)}%" title="特效生成 ${sec(w.start)} – ${sec(w.end)} s"></i>`).join('');
       let clipBars='';
       if(isSceneInstance(b)){
@@ -224,17 +265,44 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
           clipBars=`<div class="t-clip-block is-legacy-binding" data-clip-upgrade="${esc(id)}" style="left:${pct(bind.at)}%;width:${Math.max(.6,pct(span))}%" title="当前使用固定绑定 · 双击或右键升级为可调子场景 Clip 轨道"><span class="t-clip-label">${icon('link',11)}<b>${esc(srcName)}:${esc(cClip?.name||bind.sourceClip)}</b><small>绑定</small></span></div>`;
         }
       }
-      const dots=keys.map((k,i)=>{
-        const picked=selected.some(r=>match(r,ref(id,k.time)));
-        if(locked&&!curve&&keys.length>60&&i!==keys.length-1&&i%Math.max(1,Math.round(keys.length/(70*zoom))))return '';
-        return `<button class="t-key ${picked?'picked':''} ${locked?'frozen':''}" style="left:${pct(k.time)}%;top:${top(curveValue(k,channel))}%" data-ki="${i}" data-easing="${k.easing||'linear'}" title="${esc(b.name)} · ${sec(k.time)} s · ${formatCurveValue(curveValue(k,channel),channel)} · ${easingNames[k.easing||'linear']}" aria-label="${esc(b.name)} ${sec(k.time)} 秒 ${channelNames[channel]} ${formatCurveValue(curveValue(k,channel),channel)}" aria-pressed="${picked}" ${locked?'disabled':''}></button>`;
-      }).join('');
-      content+=`<div class="t-row ${active?'current':''} ${names.has(id)?'marked':''} ${curve?'graph':''} ${isSceneInstance(b)?'is-instance-track':''}">
-      <button class="t-name" data-track="${esc(id)}" data-kind="${esc(b.kind||'bone')}" aria-pressed="${names.has(id)}" title="${esc(b.name)} · ${b.instanceOwner?'引用子轨道只读，请进入源场景编辑':isSceneInstance(b)?'子场景实例轨道 · 右键管理子动作 Clip':'Ctrl 多选轨道 · Shift 连选'}">${icon(b.instanceOwner||isSceneInstance(b)?'link':b.locked?'lock':locked?'link':nodeIcons[b.kind||'bone'],15)}<span>${esc(b.name)}</span><small>${b.instanceOwner?'只读':isSceneInstance(b)&&a.clipTracks?.[id]?.length?'Clip×'+a.clipTracks[id].length:locked&&!b.locked?'IK':keys.length||'·'}</small></button>
-      <div class="t-lane" data-bid="${esc(id)}"${domain}>${shade}${windows}${clipBars}${path}${dots}${line}</div></div>`;
+      const keyButtons=lane=>{
+        graph(lane);
+        const chosen=selected.filter(r=>r.boneId===id);
+        return path+keys.map((k,i)=>{
+          const picked=chosen.some(r=>exact(r.time,k.time));
+          if(locked&&!curve&&keys.length>60&&i!==keys.length-1&&i%Math.max(1,Math.round(keys.length/(70*zoom))))return '';
+          const value=curveValue(k,channel),label=formatCurveValue(value,channel);
+          return `<button class="t-key ${picked?'picked':''} ${locked?'frozen':''}" style="left:${pct(k.time)}%;top:${top(value)}%" data-ki="${i}" data-easing="${k.easing||'linear'}" title="${esc(b.name)} · ${sec(k.time)} s · ${label} · ${easingNames[k.easing||'linear']}" aria-label="${esc(b.name)} ${sec(k.time)} 秒 ${channelNames[channel]} ${label}" aria-pressed="${picked}" ${locked?'disabled':''}></button>`;
+        }).join('');
+      };
+      const count=b.instanceOwner?'只读':isSceneInstance(b)&&a.clipTracks?.[id]?.length?'Clip×'+a.clipTracks[id].length:locked&&!b.locked?'IK':String(keys.length||'·');
+      if(windowed){draw.push(keyButtons);counts.push(count);}
+      const dots=windowed?'<span data-track-keys></span>':keyButtons();
+      content+=`<div class="t-row ${active?'current':''} ${marked?'marked':''} ${curve?'graph':''} ${isSceneInstance(b)?'is-instance-track':''}">
+      <button class="t-name" data-track="${esc(id)}" data-kind="${esc(b.kind||'bone')}" aria-pressed="${marked}" title="${esc(b.name)} · ${b.instanceOwner?'引用子轨道只读，请进入源场景编辑':isSceneInstance(b)?'子场景实例轨道 · 右键管理子动作 Clip':'Ctrl 多选轨道 · Shift 连选'}">${icon(b.instanceOwner||isSceneInstance(b)?'link':b.locked?'lock':locked?'link':nodeIcons[b.kind||'bone'],15)}<span>${esc(b.name)}</span><small>${windowed?'':count}</small></button>
+      <div class="t-lane" data-bid="${esc(id)}"${domain}>${shade}${windows}${clipBars}${dots}${line}</div></div>`;
     }
-    host.innerHTML=content+(visible.length?'':`<p class="t-empty">${trackView==='editable'&&state.selected&&isInstanceChild(doc.bones.find(n=>n.id===state.selected))?'所选节点属于引用场景。切换“选中分支”或“全部轨道”可只读查看。':'当前范围没有匹配的轨道。可清空搜索或切换显示范围。'}</p>`)+'</div>';
-    host.scrollTop=startScroll;host.scrollLeft=leftScroll;
+    // Editing a key usually leaves all headings and lanes in
+    // place. Swap the renderers too so scrolling sees the new document.
+    const reuse=windowed&&!drag&&keyWindow?.content===content;
+    if(!reuse){
+      host.innerHTML=content+(visible.length?'':`<p class="t-empty">${trackView==='editable'&&state.selected&&isInstanceChild(doc.bones.find(n=>n.id===state.selected))?'所选节点属于引用场景。切换“选中分支”或“全部轨道”可只读查看。':'当前范围没有匹配的轨道。可清空搜索或切换显示范围。'}</p>`)+'</div>';
+      host.scrollTop=startScroll;host.scrollLeft=leftScroll;
+      keyWindow=windowed?{content,holders:host.querySelectorAll('[data-track-keys]'),counts:host.querySelectorAll('[data-track] small'),draw,painted:new Map()}:null;
+    }
+    if(keyWindow){
+      keyWindow.draw=draw;
+      counts.forEach((count,i)=>{
+        const label=keyWindow.counts[i],button=label.parentElement,row=button.parentElement,id=visible[i].id;
+        const marked=names.has(id);
+        if(label.textContent!==count)label.textContent=count;
+        row.classList.toggle('current',state.selected===id);
+        row.classList.toggle('marked',marked);
+        if(button.getAttribute('aria-pressed')!==String(marked))button.setAttribute('aria-pressed',String(marked));
+      });
+      updateKeyWindow(reuse);position();
+    }
+    if(reuse){stats();return;}
     // Replacing the input mid-composition would close the IME candidate list.
     const search=$('trackSearch');
     search.oninput=e=>{
@@ -301,7 +369,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     try{
       const doc=editTiming(project(),clip().id,cmd);
       const previousTime=state.time;
-      if(after)after(doc);edit(doc,label,cmd.type==='stretch'?previousTime:undefined);return true;
+      if(after)after(doc);edit(doc,label,cmd.type==='stretch'?previousTime:undefined,cmd.type!=='stretch');return true;
     }catch(e){toast(e.message,true);return false;}
   }
   function copy(refs=selected){
@@ -596,7 +664,12 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     if(e.detail===0){
       const target=e.target.closest('[data-ki]'),mk=e.target.closest('[data-marker]');
       if(mk){if(editable())marker('events',+mk.dataset.marker);else {seek(clip().events[+mk.dataset.marker]?.time||0);refresh();}}
-      if(target){const id=target.closest('[data-bid]').dataset.bid;if(guarded(id))return;const k=clip().tracks[id][+target.dataset.ki];clearKeys();selected=[ref(id,k.time)];selectBone(id);seek(k.time);refresh();}
+      if(target){
+        const id=target.closest('[data-bid]').dataset.bid,index=+target.dataset.ki;if(guarded(id))return;
+        const k=clip().tracks[id][index];clearKeys();selected=[ref(id,k.time)];selectBone(id);seek(k.time);refresh();
+        // Enter may replace the focused key. Keep subsequent shortcuts in the timeline.
+        (findBlock(id)?.querySelector(`[data-ki="${index}"]`)||host).focus?.({preventScroll:true});
+      }
     }
   });
   function recordAt(id,time){
@@ -688,7 +761,16 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     refresh();host.focus?.({preventScroll:true});
     contextMenu({x:e.clientX,y:e.clientY,label:`${label} · ${sec(time)} s`,items:[...items,{separator:true},...rangeMenu(time)]});
   });
-  function gesture(g){drag=g;onDrag(g);}
+  function gesture(g){
+    // Key and box gestures only change buttons. Repaint those lanes on
+    // commit/cancel. Range and clip gestures also change the sheet itself.
+    if(keyWindow&&g&&g.kind!=='scrub'){
+      if(g.kind==='key'||g.kind==='box'){
+        for(const i of keyWindow.painted.keys())keyWindow.painted.set(i,null);
+      }else keyWindow.content=null;
+    }
+    drag=g;onDrag(g);
+  }
   let lastTap=null;
   host.addEventListener('pointerdown',e=>{
     const track=e.target.closest('.t-lane');if(!track||e.button!==0)return;
@@ -723,7 +805,11 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
       if(!found){selected=ctrl?[...selected,item]:[item];if(!ctrl)pinned=[];}
       if(state.timeline==='curves')selected=[item];
       if(!editable()){refresh();return;}
-      host.querySelectorAll('.t-key').forEach(el=>{const b=el.closest('[data-bid]').dataset.bid;el.classList.toggle('picked',selected.some(k=>match(k,ref(b,clip().tracks[b][+el.dataset.ki].time))));});
+      const picked=selectedTimes(selected),tracks=clip().tracks;
+      host.querySelectorAll('.t-key').forEach(el=>{
+        const b=el.closest('[data-bid]').dataset.bid;
+        el.classList.toggle('picked',picked.has(b,tracks[b][+el.dataset.ki].time));
+      });
       gesture({...g,kind:'key',id,k,key,channel,targets:[...host.querySelectorAll('.picked')],scale:+track.dataset.scale});stats();return;
     }
     if(track.hasAttribute('data-ruler')||!id){
@@ -784,12 +870,19 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
       Object.assign(g.box.style,{left:x1+'px',width:(x2-x1)+'px',top:y1+'px',height:(y2-y1)+'px'});
       selected=g.old.slice();
       const sheetBounds=bounds(),labelEdge=sheetBounds.left+host.querySelector('.t-name').offsetWidth,headerBottom=host.querySelector('.t-events').getBoundingClientRect().bottom;
+      const picked=selectedTimes(selected),tracks=clip().tracks,changes=[];
+      // Measure the visible keys before changing styles to avoid forcing
+      // layout again on every key that enters or leaves the selection.
       host.querySelectorAll('.t-key:not(.frozen)').forEach(el=>{
         const pos=el.getBoundingClientRect(),cx=(pos.left+pos.right)/2,cy=(pos.top+pos.bottom)/2;
-        const id=el.closest('[data-bid]').dataset.bid,item=ref(id,clip().tracks[id][+el.dataset.ki].time);
-        if(cx>=Math.max(x1,labelEdge)&&cx<=Math.min(x2,sheetBounds.right)&&cy>=Math.max(y1,headerBottom,sheetBounds.top+27)&&cy<=Math.min(y2,sheetBounds.bottom)&&!selected.some(a=>match(a,item)))selected.push(item);
-        el.classList.toggle('picked',selected.some(a=>match(a,item)));
-      });stats();return;
+        const id=el.closest('[data-bid]').dataset.bid,time=tracks[id][+el.dataset.ki].time;
+        const inside=cx>=Math.max(x1,labelEdge)&&cx<=Math.min(x2,sheetBounds.right)&&cy>=Math.max(y1,headerBottom,sheetBounds.top+27)&&cy<=Math.min(y2,sheetBounds.bottom);
+        const active=picked.has(id,time);
+        if(inside&&!active){selected.push(ref(id,time));picked.add(id,time);}
+        if(el.classList.contains('picked')!==(inside||active))changes.push([el,inside||active]);
+      });
+      for(const [el,on] of changes)el.classList.toggle('picked',on);
+      stats();return;
     }
     const min=Math.min(...selected.map(k=>k.time)),max=Math.max(...selected.map(k=>k.time));
     const raw=g.k.time+dx/g.r.width*d;
@@ -835,13 +928,14 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
       }
       refresh();return;
     }
+    if(g.kind==='scrub')return;
     if((g.kind==='key'||g.kind==='event')&&!editable()){refresh();return;}
     if(g.kind==='event'){
       if(!g.changed){marker('events',g.index);return;}
       commitEditing('移动游戏事件',p=>{const list=p.animations.find(a=>a.id===g.clip).events;list[g.index].time=g.time;list.sort((x,y)=>x.time-y.time);});return;
     }
     if(g.kind==='key'&&g.changed){
-      if(g.value!=null){commands([{type:'set_key',animationId:g.clip,boneId:g.id,time:g.k.time,[g.channel]:g.value}],'调整曲线');refresh();return;}
+      if(g.value!=null){if(!commands([{type:'set_key',animationId:g.clip,boneId:g.id,time:g.k.time,[g.channel]:g.value}],'调整曲线'))refresh();return;}
       if(Math.abs(g.delta)>1e-5&&apply({type:'move',keys:selected,delta:g.delta},'移动关键帧',()=>{selected=selected.map(k=>ref(k.boneId,k.time+g.delta));}))return;
     }
     refresh();
@@ -859,7 +953,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
       selected=[];for(const el of host.querySelectorAll('[data-track]')){
         const id=el.dataset.track;if(guarded(id))continue;
         for(const point of clip().tracks[id]||[])if(!range||point.time>=range.start&&point.time<=range.end)selected.push(ref(id,point.time));
-      }refresh();return true;
+      }refresh();host.focus?.({preventScroll:true});return true;
     }
     if((k==='delete'||k==='backspace')&&selected.length){remove();return true;}
     return false;

@@ -1,5 +1,6 @@
 import {gradientSkin,makeSkin} from './skin-weights.js';
-import {samplePose,getLayerTriangles,getLayerVertices,getLayerMatrix} from './engine.js';
+import {samplePose,getLayerTriangles,getLayerVertices,getLayerMatrix,computeBoneMatrices} from './engine.js';
+import {layerMask,surfaceFrame} from './mesh-motion.js';
 import {isSpatialNode,isInstanceChild} from './scene-guards.js';
 
 /**
@@ -40,7 +41,7 @@ export function listRigParentNodes(project,{excludeIds=null,ownerId=null}={}){
 export function softParts(project){
   return project.layers.filter(l=>{
     const bone=project.bones.find(b=>b.id===l.bone);
-    if(l.visible===false||l.locked||!bone?.parent||bone.locked)return false;
+    if(l.surface||l.visible===false||l.locked||!bone?.parent||bone.locked)return false;
     if(l.rigRole)return ['hair','cloth','cape'].includes(l.rigRole);
     return /后发|长发|头发|发丝|马尾|头纱|衣摆|裙摆|披风|披肩|飘带|裙子|hair|veil|skirt|cape|ribbon|scarf/i.test(l.name+' '+l.id)&&!/脸|面部|头部|face|head\b/i.test(l.name);
   });
@@ -64,21 +65,34 @@ export function initialSkin(project,l){
   return anchor?gradientSkin(l,cols,rows,anchor,axis,start,end):makeSkin(l,cols,rows);
 }
 // Convert screen-picked character-space points through the active mesh, including folded triangles.
-export function layerUV(project,pose,l,p){
-  if(!l.skin){
-    const m=getLayerMatrix(project,pose,l),det=m[0]*m[3]-m[1]*m[2];if(Math.abs(det)<1e-8)return null;
+export function layerUV(project,pose,l,p,matrices=null){
+  if(l.surface?.mask||pose?.[surfaceFrame]?.masks?.has(l.id)){
+    matrices??=computeBoneMatrices(project,pose);
+    const mask=layerMask(l,pose,matrices);
+    if(mask){
+      let inside=false;
+      for(let i=0,j=mask.length-1;i<mask.length;j=i++){
+        const a=mask[i],b=mask[j];
+        if((a.y>p.y)!==(b.y>p.y)&&p.x<a.x+(p.y-a.y)*(b.x-a.x)/(b.y-a.y))inside=!inside;
+      }
+      if(!inside)return null;
+    }
+  }
+  if(!l.skin&&!l.surface){
+    const m=getLayerMatrix(project,pose,l,matrices),det=m[0]*m[3]-m[1]*m[2];if(Math.abs(det)<1e-8)return null;
     const px=p.x-m[4],py=p.y-m[5];
     const u=(m[3]*px-m[2]*py)/det/l.width,v=(-m[1]*px+m[0]*py)/det/l.height;
     return u>=0&&v>=0&&u<=1&&v<=1?{u,v}:null;
   }
-  const {cols,rows}=l.skin,grid=cols+1,points=getLayerVertices(project,pose,l);
-  const tris=getLayerTriangles(l.skin);
+  const {cols,rows}=l.skin||{},grid=cols+1,points=getLayerVertices(project,pose,l,matrices);
+  const tris=l.surface?.triangles||getLayerTriangles(l.skin);
   for(let t=tris.length-1;t>=0;t--){
     const tri=tris[t],[a,b,c]=tri.map(i=>points[i]),x=b.x-a.x,y=b.y-a.y,r=c.x-a.x,s=c.y-a.y,det=x*s-y*r;
     if(Math.abs(det)<1e-9)continue;
     const wb=((p.x-a.x)*s-(p.y-a.y)*r)/det,wc=(x*(p.y-a.y)-y*(p.x-a.x))/det,wa=1-wb-wc;
     if(Math.min(wa,wb,wc)<-1e-7)continue;
     const w=[wa,wb,wc],mix=fn=>tri.reduce((n,i,k)=>n+w[k]*fn(i),0);
+    if(l.surface)return {u:mix(i=>l.surface.uv[i].x),v:mix(i=>l.surface.uv[i].y)};
     return {u:mix(i=>i%grid)/cols,v:mix(i=>Math.floor(i/grid))/rows};
   }
   return null;

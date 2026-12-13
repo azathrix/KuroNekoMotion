@@ -4,6 +4,7 @@
  */
 
 import { remapSkin } from './skin-weights.js';
+import {copyScene} from './scene-copy.js';
 import {evaluateEffects,drawEffect,validateEffects,emitterDefaults,trailDefaults} from './fx.js';
 import {assertEditableNode,assertEditableLayer,assertCanRetime,assertCanChangeLoop,hasLockedTiming,isSceneInstance,validateSceneStructure,isSpatialNode,VALID_NODE_KINDS} from './scene-guards.js';
 import {validateSceneCache} from './scene-cache.js';
@@ -11,6 +12,7 @@ import {EASING_TYPES,validCurve,evaluateEasing} from './easing.js';
 import {validatePropertyAnimations} from './property-animation.js';
 import {validateClipTracks,applyClipTracksToPose,evaluateClipTrackEffects,retimeClipTracks,rebuildTimedInstances} from './clip-track.js';
 import {validateAnimationTransitionMetadata} from './animation-blend.js';
+import {surfaceFrame,sampleMeshMotion,surfaceVertices,layerDepth,validateMeshMotion,retimeMeshMotion,inAppearance,rigidParent,layerMask} from './mesh-motion.js';
 
 const DEG = Math.PI / 180;
 const EPS = 1e-8;
@@ -42,11 +44,11 @@ export function inverseMatrix(matrix) {
   return [d/det,-b/det,-c/det,a/det,(c*y-d*x)/det,(b*x-a*y)/det];
 }
 
-function pivotMatrix(node,value={}) {
+function pivotMatrix(node,value={},basis=null) {
   const rad=finite(value.rotation)*DEG,c=Math.cos(rad),s=Math.sin(rad);
-  const x=finite(node.x),y=finite(node.y),sx=value.sx??1,sy=value.sy??1;
-  return [c*sx,s*sx,-s*sy,c*sy,
-    x+finite(value.x)-c*sx*x+s*sy*y,y+finite(value.y)-s*sx*x-c*sy*y];
+  const x=finite(node.x),y=finite(node.y),sx=(value.sx??1)*(basis?.[2]??1),sy=(value.sy??1)*(basis?.[1]??1)*(basis?.[3]??1);
+  const shear=basis?.[0]??0,b=c*shear-s*sy,d=s*shear+c*sy;
+  return [c*sx,s*sx,b,d,x+finite(value.x)-c*sx*x-b*y,y+finite(value.y)-s*sx*x-d*y];
 }
 
 /** Persistent setup is independent of animation keys and editor-only placement. */
@@ -57,9 +59,12 @@ const skinMatrixContexts=new WeakMap();
 // Version 2 node channels are optional. Keep old authored poses sparse, so
 // editing a purely rigid clip never adds channels or implicit identity keys.
 const nodeChannels = ['sx','sy','opacity'];
-function sampleTrack(keys, time, duration, loop) {
+function sampleTrack(keys, time, duration, loop, ordered=false) {
   if (!keys?.length) return { rotation: 0, x: 0, y: 0 };
-  const sorted = [...keys].sort((a, b) => a.time - b.time);
+  const sorted = ordered ? keys : [...keys].sort((a, b) => a.time - b.time);
+  return sampleSortedTrack(sorted, time, duration, loop, ordered);
+}
+function sampleSortedTrack(sorted, time, duration, loop, meshMotion) {
   const value = k => {
     const v = { rotation: finite(k.rotation), x: finite(k.x), y: finite(k.y) };
     for (const property of nodeChannels) if (k[property] !== undefined) v[property] = k[property];
@@ -67,18 +72,24 @@ function sampleTrack(keys, time, duration, loop) {
   };
   if (sorted.length === 1) return value(sorted[0]);
   let left = sorted[0], right = sorted[sorted.length - 1], t = time;
-  if (t < sorted[0].time) {
+  // Use the same boundary as attachment and draw-order sampling. For example
+  // 2.3 / 3 and 23 / 30 can round to opposite sides of the same stepped key.
+  const searchTime=meshMotion?t+1e-9:t;
+  if (searchTime < sorted[0].time) {
     if (!loop) return value(sorted[0]);
     left = { ...sorted[sorted.length - 1], time: sorted[sorted.length - 1].time - duration };
     right = sorted[0];
-  } else if (t >= sorted[sorted.length - 1].time) {
-    if (!loop || t === sorted[sorted.length - 1].time) return value(sorted[sorted.length - 1]);
+  } else if (searchTime >= sorted[sorted.length - 1].time) {
+    if (!loop || t <= sorted[sorted.length - 1].time) return value(sorted[sorted.length - 1]);
     left = sorted[sorted.length - 1];
     right = { ...sorted[0], time: sorted[0].time + duration };
   } else {
-    for (let i = 0; i < sorted.length - 1; i++) {
-      if (t >= sorted[i].time && t < sorted[i + 1].time) { left = sorted[i]; right = sorted[i + 1]; break; }
+    let lo=0,hi=sorted.length-1;
+    while(hi-lo>1){
+      const mid=(lo+hi)>>>1;
+      if(sorted[mid].time<=searchTime)lo=mid;else hi=mid;
     }
+    left=sorted[lo];right=sorted[hi];
   }
   const span = right.time - left.time;
   let u = span > EPS ? clamp((t - left.time) / span, 0, 1) : 0;
@@ -94,12 +105,25 @@ function sampleTrack(keys, time, duration, loop) {
   return result;
 }
 
+// A curve needs just one local transform. A linked clip can replace the
+// sampled transform, so keep the full pose evaluator in that case.
+export function createTrackSampler(project, animation, id) {
+  if (animation.clipTracks || project.sceneLibrary) return time => samplePose(project, animation, time)[id];
+  const keys = [...(animation.tracks?.[id] || [])].sort((a,b) => a.time-b.time);
+  if (!keys.length) return () => ({rotation:0, x:0, y:0});
+  const duration = Math.max(EPS, finite(animation.duration, 1));
+  return time => sampleSortedTrack(keys, animation.loop ? mod(finite(time), duration) : clamp(finite(time), 0, duration),
+    duration, animation.loop, animation.meshMotion);
+}
+
 export function samplePose(project, animationId, time = 0, options = null) {
   const animation = typeof animationId === 'object' ? animationId : project.animations?.find(a => a.id === animationId);
   const duration = Math.max(EPS, finite(animation?.duration, 1));
   const t = animation?.loop ? mod(finite(time), duration) : clamp(finite(time), 0, duration);
+  // Imported mesh clips have dense, time-ordered tracks, checked at load.
   const basePose = Object.fromEntries((project.bones || []).filter(isSpatialNode).map(b => [b.id,
-    sampleTrack(animation?.tracks?.[b.id], t, duration, Boolean(animation?.loop))]));
+    sampleTrack(animation?.tracks?.[b.id], t, duration, Boolean(animation?.loop),Boolean(animation?.meshMotion))]));
+  if(animation?.meshMotion)basePose[surfaceFrame]=sampleMeshMotion(animation.meshMotion,t);
   if (animation?.clipTracks || project.sceneLibrary) {
     applyClipTracksToPose(project, animation, t, basePose, {
       samplePoseFn: samplePose,
@@ -119,6 +143,8 @@ export function computeBoneMatrices(project, pose = {}, opacity = null) {
 function computeMatrices(project,pose,opacity=null,skipSetup=null) {
   const matrices = Object.create(null);
   const bones = new Map((project.bones || []).map(b => [b.id, b]));
+  const frame=pose[surfaceFrame];
+  if(frame)matrices[surfaceFrame]=frame;
   const visiting = new Set();
   function solve(id) {
     if (matrices[id]) return matrices[id];
@@ -133,9 +159,9 @@ function computeMatrices(project,pose,opacity=null,skipSetup=null) {
       visiting.delete(id);return matrices[id];
     }
     const p = pose[id] || {};
-    let local=pivotMatrix(bone,p);
+    let local=pivotMatrix(bone,p,frame?.basis.get(id));
     if(bone.setupTransform&&!skipSetup?.has(id))local=multiplyMatrices(getSetupMatrix(bone),local);
-    matrices[id] = multiplyMatrices(parent, local);
+    matrices[id] = multiplyMatrices(bone.rigidParent?rigidParent(parent,bone):parent, local);
     if (opacity) opacity[id] = (bone.parent ? opacity[bone.parent] ?? 1 : 1) * (p.opacity ?? 1);
     visiting.delete(id);
     return matrices[id];
@@ -206,10 +232,10 @@ export function sampleEffects(project,animationId,time=0,options=null){
   return playback?playback.finish(frame):frame;
 }
 
-export function getBoneWorld(project, pose, id) {
+export function getBoneWorld(project, pose, id, matrices = null) {
   const bone = project.bones?.find(b => b.id === id);
   if (!isSpatialNode(bone)) return null;
-  const matrix = computeBoneMatrices(project, pose)[id];
+  const matrix = (matrices ?? computeBoneMatrices(project, pose))[id];
   const start = transformPoint(matrix, bone);
   const tip = transformPoint(matrix, { x: bone.tipX, y: bone.tipY });
   return { id, ...start, tipX: tip.x, tipY: tip.y,
@@ -237,10 +263,10 @@ function layerMatrix(layer, boneMatrix) {
     layer.x + halfW - c * halfW + s * halfH, layer.y + halfH - s * halfW - c * halfH]);
 }
 
-export function getLayerMatrix(project, pose = {}, layerOrId) {
+export function getLayerMatrix(project, pose = {}, layerOrId, matrices = null) {
   const layer = typeof layerOrId === 'string' ? project.layers?.find(item => item.id === layerOrId) : layerOrId;
   if (!layer) return null;
-  return layerMatrix(layer, computeBoneMatrices(project, pose || {})[layer.bone]);
+  return layerMatrix(layer, (matrices ?? computeBoneMatrices(project, pose || {}))[layer.bone]);
 }
 
 // Layer skins use a normalized, row-major grid. Geometry follows edits to the
@@ -269,8 +295,14 @@ export function getLayerTriangles(skin) {
   return gridFor(skin).triangles;
 }
 
-function layerVertices(layer, matrices) {
+function layerVertices(layer, matrices, project) {
   const {width,height,skin} = layer;
+  if(layer.surface){
+    const slot=project.bones.find(b=>b.id===layer.bone);
+    const owner=matrices[slot.id],parent=matrices[slot.parent];
+    const delta=owner.every((v,i)=>v===parent[i])?null:multiplyMatrices(owner,inverseMatrix(parent));
+    return surfaceVertices(layer,matrices,matrices[surfaceFrame],delta);
+  }
   if (!skin) {
     const matrix = layerMatrix(layer,matrices[layer.bone]);
     return [{x:0,y:0},{x:width,y:0},{x:width,y:height},{x:0,y:height}].map(p => transformPoint(matrix,p));
@@ -289,23 +321,25 @@ function layerVertices(layer, matrices) {
   });
 }
 
-function selectVertices(project,pose,layerOrId,subset) {
+function selectVertices(project,pose,layerOrId,subset,matrices) {
   const layer = typeof layerOrId === 'string' ? project.layers?.find(item => item.id === layerOrId) : layerOrId;
   if (!layer) return [];
-  const vertices = layerVertices(layer,computeBoneMatrices(project,pose || {}));
+  const vertices = layerVertices(layer,matrices??computeBoneMatrices(project,pose || {}),project);
+  if(layer.surface&&subset)return vertices.slice(0,layer.surface.hull);
   return layer.skin && subset ? gridFor(layer.skin)[subset].map(i=>vertices[i]) : vertices;
 }
 
-export function getLayerVertices(project, pose = {}, layerOrId) {
-  return selectVertices(project,pose,layerOrId);
+// Batch callers can share the matrices computed for this exact pose.
+export function getLayerVertices(project, pose = {}, layerOrId, matrices = null) {
+  return selectVertices(project,pose,layerOrId,null,matrices);
 }
 
 export function getLayerCorners(project, pose = {}, layerOrId) {
   return selectVertices(project,pose,layerOrId,'corners');
 }
 
-export function getLayerOutline(project, pose = {}, layerOrId) {
-  return selectVertices(project,pose,layerOrId,'outline');
+export function getLayerOutline(project, pose = {}, layerOrId, matrices = null) {
+  return selectVertices(project,pose,layerOrId,'outline',matrices);
 }
 
 export function collectBounds(project, pose = null, padding = 0) {
@@ -313,8 +347,8 @@ export function collectBounds(project, pose = null, padding = 0) {
   if (Array.isArray(project)) points = project;
   else if (project.renderMode === 'layers') {
     const opacity = Object.create(null), matrices = computeBoneMatrices(project, pose || {}, opacity);
-    points = (project.layers || []).filter(layer => layer.visible !== false && finite(layer.opacity,1) * (opacity[layer.bone] ?? 1) > 0)
-      .flatMap(layer => layerVertices(layer,matrices));
+    points = (project.layers || []).filter(layer => layer.visible !== false && layerDepth(layer,pose,project.appearance)!==null && finite(layer.opacity,1) * (opacity[layer.bone] ?? 1) > 0)
+      .flatMap(layer => layerVertices(layer,matrices,project));
   } else throw new Error('只支持当前格式的预设。');
   if (!points.length) {
     const width = project.canvas?.width || 1, height = project.canvas?.height || 1;
@@ -358,7 +392,7 @@ function drawBoneOverlay(ctx, project, matrices, opts) {
   const hidden = new Set(opts.hiddenBones || []), selected = opts.selectedBone || project.selectedBone;
   ctx.save(); ctx.lineWidth = opts.boneWidth || project.canvas.width * .002; ctx.lineCap = 'round';
   for (const bone of project.bones) {
-    if (!isSpatialNode(bone) || hidden.has(bone.id) || (bone.visible === false && !opts.showHiddenBones)) continue;
+    if (!isSpatialNode(bone) || !inAppearance(bone,opts.appearance||project.appearance) || hidden.has(bone.id) || (bone.visible === false && !opts.showHiddenBones)) continue;
     const a = transformPoint(matrices[bone.id], bone), b = transformPoint(matrices[bone.id], { x: bone.tipX, y: bone.tipY });
     ctx.strokeStyle = bone.id === selected ? '#dbcbff' : 'rgba(170,149,223,.65)'; ctx.fillStyle = ctx.strokeStyle;
     ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
@@ -416,8 +450,8 @@ function samplePixel(data,width,height,u,v,smooth,out,i) {
   for (let ch=0;ch<3;ch++) out[i+ch]=(wa*data[a+ch]+wb*data[b+ch]+wc*data[c+ch]+wd*data[d+ch])*inv;
 }
 
-function drawSkin(ctx,skin,vertices,pixels) {
-  const {uv,triangles}=gridFor(skin);
+function drawSkin(ctx,grid,vertices,pixels,tint=null) {
+  const {uv,triangles}=grid;
   const {width,height,data}=pixels;
   const m=ctx.getTransform();
   if (!data) {
@@ -458,6 +492,10 @@ function drawSkin(ctx,skin,vertices,pixels) {
         if (beta<-EPS || gamma<-EPS || beta+gamma>1+EPS) continue;
         samplePixel(data,width,height,a.x+(b.x-a.x)*beta+(c.x-a.x)*gamma,
           a.y+(b.y-a.y)*beta+(c.y-a.y)*gamma,smooth,out,offset);
+        if(tint)for(let ch=0;ch<3;ch++){
+          const value=out[offset+ch];
+          out[offset+ch]=value*tint[ch]+(255-value)*tint[ch+3];
+        }
       }
     }
   }
@@ -466,13 +504,29 @@ function drawSkin(ctx,skin,vertices,pixels) {
   ctx.drawImage(surface,0,0,w,h,left,top,w,h);
 }
 
+// Undeformed regions, including rotated atlas crops, need only one affine
+// draw. Keep arbitrary triangles on the shared rasterizer for seamless edges.
+function drawRegion(ctx,image,grid,points,sx,sy,sw,sh){
+  if(!grid?.region||points.length!==4)return false;
+  const corners=[];
+  for(const [i,{x,y}] of grid.uv.entries()){
+    if(Math.abs(x-Math.round(x))>.0001||Math.abs(y-Math.round(y))>.0001)return false;
+    corners[Math.round(x)+2*Math.round(y)]=points[i];
+  }
+  const [p,q,r,s]=corners;
+  if(!p||!q||!r||!s||Math.hypot(p.x+s.x-r.x-q.x,p.y+s.y-r.y-q.y)>.001)return false;
+  ctx.transform((q.x-p.x)/sw,(q.y-p.y)/sw,(r.x-p.x)/sh,(r.y-p.y)/sh,p.x,p.y);
+  ctx.drawImage(image,sx,sy,sw,sh,0,0,sw,sh);
+  return true;
+}
+
 function renderLayers(ctx, project, pose, opts) {
   const opacity = Object.create(null), matrices = computeBoneMatrices(project, pose, opacity), layerMatrices = Object.create(null);
   const appearance = opts.appearance || project.appearance || 'normal';
-  const layers = (project.layers || []).map((layer,index) => ({layer,index,
+  const layers = (project.layers || []).map((layer,index) => ({layer,index,z:layerDepth(layer,pose,appearance),
       alpha:clamp(finite(layer.opacity,1) * (opacity[layer.bone] ?? 1),0,1)}))
-    .filter(({layer,alpha}) => layer.visible !== false && alpha > 0)
-    .sort((a,b) => finite(a.layer.z) - finite(b.layer.z) || a.index - b.index);
+    .filter(({layer,alpha,z}) => z!==null && layer.visible !== false && alpha > 0)
+    .sort((a,b) => finite(a.z) - finite(b.z) || a.index - b.index);
   const vertices = [], missingTextures = new Set();
   const effects=opts.effects===false?null:opts.fxFrame||(opts.animationId!==undefined?sampleEffects(project,opts.animationId,opts.time??0,opts):null);
   const order=new Map(project.bones.map((n,i)=>[n.id,i]));
@@ -480,10 +534,10 @@ function renderLayers(ctx, project, pose, opts) {
   let effectIndex=0;
   let layersDrawn = 0, trianglesDrawn = 0;
   ctx.save(); ctx.globalAlpha *= clamp(finite(opts.opacity,1),0,1); ctx.imageSmoothingEnabled = opts.smoothing !== false;
-  for (const {layer,alpha} of layers) {
-    while(effectIndex<effectItems.length&&effectItems[effectIndex].z<layer.z)drawEffect(ctx,effectItems[effectIndex++]);
+  for (const {layer,alpha,z} of layers) {
+    while(effectIndex<effectItems.length&&effectItems[effectIndex].z<z)drawEffect(ctx,effectItems[effectIndex++]);
     const matrix = layerMatrix(layer,matrices[layer.bone]); layerMatrices[layer.id] = matrix;
-    const points = layerVertices(layer,matrices);
+    const points = layerVertices(layer,matrices,project);
     vertices.push(...points);
     const textureId = getLayerTextureId(project,layer,appearance), texture = project.textures?.[textureId], image = opts.textureImages?.[textureId];
     if (!texture || !image || !(image.naturalWidth || image.width) || image.complete === false) { missingTextures.add(textureId); continue; }
@@ -491,16 +545,27 @@ function renderLayers(ctx, project, pose, opts) {
     const scaleX = width / texture.width, scaleY = height / texture.height, rect = layer.rect;
     const sx=rect.x*scaleX, sy=rect.y*scaleY, sw=rect.width*scaleX, sh=rect.height*scaleY;
     ctx.save(); ctx.globalAlpha *= alpha;
-    const grid = layer.skin && gridFor(layer.skin);
+    const mask=layerMask(layer,pose,matrices);
+    if(mask){
+      ctx.beginPath();for(const p of mask)ctx.lineTo(p.x,p.y);
+      ctx.closePath();ctx.clip('evenodd');
+    }
+    if(ctx.globalCompositeOperation==='source-over'){
+      if(layer.surface?.additive)ctx.globalCompositeOperation='lighter';
+      else if(layer.surface?.blend)ctx.globalCompositeOperation=layer.surface.blend;
+    }
+    const grid = layer.surface || (layer.skin && gridFor(layer.skin));
     // Preserve exact source pixels in bind pose, including during layer splits.
-    if (!grid || points.every((p,i)=>{
+    if (!grid || !layer.surface&&points.every((p,i)=>{
       const uv=grid.uv[i], bind=transformPoint(matrix,{x:uv.x*layer.width,y:uv.y*layer.height});
       return Math.abs(p.x-bind.x)<EPS && Math.abs(p.y-bind.y)<EPS;
     })) {
       ctx.transform(...matrix);
       ctx.drawImage(image,sx,sy,sw,sh,0,0,layer.width,layer.height);
     } else {
-      drawSkin(ctx,layer.skin,points,skinPixels(ctx,image,sx,sy,sw,sh));
+      let tint=pose[surfaceFrame]?.tint?.get(layer.bone);
+      if(grid.tint)tint=(tint||[1,1,1,0,0,0]).map((v,i)=>v*grid.tint[i%3]);
+      if(tint||!drawRegion(ctx,image,grid,points,sx,sy,sw,sh))drawSkin(ctx,grid,points,skinPixels(ctx,image,sx,sy,sw,sh),tint);
       trianglesDrawn+=grid.triangles.length;
     }
     ctx.restore(); layersDrawn++;
@@ -534,7 +599,7 @@ export function renderCharacter(ctx, project, pose = {}, image = null, opts = {}
 
 export function applyEdit(project, edit) {
   if (!edit || typeof edit !== 'object') throw new Error('An edit object is required.');
-  const out = clone(project);
+  const out = copyScene(project);
   let rebuildTiming=false;
   function perform(e) {
     const type = e.type || e.op;
@@ -617,6 +682,7 @@ export function applyEdit(project, edit) {
         const factor = duration / old;
         if (e.scaleKeys !== false) {
           if(duration!==old&&rebuildTiming)retimeClipTracks(out,animation,t=>t*factor);
+          retimeMeshMotion(animation,t=>t*factor);
           for (const keys of Object.values(animation.tracks)) for (const key of keys) key.time *= factor;
           for (const properties of Object.values(animation.propertyTracks||{})) for (const keys of Object.values(properties)) for (const key of keys) key.time *= factor;
           for (const event of animation.events || []) event.time *= factor;
@@ -722,6 +788,9 @@ function validSkin(skin,ids) {
   return true;
 }
 
+const invalidChannel = (value, min, max) => value !== undefined &&
+  (!Number.isFinite(value) || value < min || value > max);
+
 export function validateProject(project) {
   const errors = [];
   if (!project || typeof project !== 'object' || Array.isArray(project)) return ['Project must be an object.'];
@@ -734,7 +803,7 @@ export function validateProject(project) {
   if(roots.length!==1) errors.push('预设必须有且仅有一个根节点。');
   else if(!VALID_NODE_KINDS.includes(roots[0].kind)||!['character','effect','scene','generic'].includes(roots[0].preset?.type))
     errors.push('预设根必须是有效的节点类型，并由 preset.type 声明用途。');
-  const ids = new Set();
+  const nodes = new Map();
   for (const bone of project.bones) {
     if (!bone || typeof bone !== 'object') { errors.push('Invalid bone record.'); continue; }
     if (!VALID_NODE_KINDS.includes(bone.kind)) errors.push(`Invalid node kind: ${bone.id}`);
@@ -757,11 +826,11 @@ export function validateProject(project) {
         ['sx','sy'].some(key=>!Number.isFinite(placement[key])||placement[key]<.001||placement[key]>100)||
         !Number.isFinite(placement.opacity)||placement.opacity<0||placement.opacity>1)errors.push(`Invalid editor placement: ${bone.id}`);
     }
-    if (!bone.id || ids.has(bone.id)) errors.push(`Duplicate or missing bone id: ${bone.id}`);
-    ids.add(bone.id);
+    if (!bone.id || nodes.has(bone.id)) errors.push(`Duplicate or missing bone id: ${bone.id}`);
+    nodes.set(bone.id,bone);
     if(bone.kind!=='node')for (const key of ['x', 'y', 'tipX', 'tipY']) if (!Number.isFinite(bone[key])) errors.push(`Invalid ${key} for ${bone.id}.`);
   }
-  for (const bone of project.bones) if (bone?.parent && !ids.has(bone.parent)) errors.push(`Missing parent ${bone.parent} for ${bone.id}.`);
+  for (const bone of project.bones) if (bone?.parent && !nodes.has(bone.parent)) errors.push(`Missing parent ${bone.parent} for ${bone.id}.`);
   try { computeBoneMatrices(project, {}); } catch (error) { errors.push(error.message); }
   const animIds = new Set();
   if (!Array.isArray(project.animations)||!project.animations.length) errors.push('预设至少需要一个动作；静态预设可使用不含关键帧的空动作。');
@@ -771,20 +840,21 @@ export function validateProject(project) {
     animIds.add(animation.id);
     if (!Number.isFinite(animation.duration) || animation.duration <= 0) errors.push(`Invalid duration: ${animation.id}`);
     for (const [id, keys] of Object.entries(animation.tracks || {})) {
-      if (!ids.has(id)) errors.push(`Animation ${animation.id} references missing bone ${id}.`);
-      else if(!isSpatialNode(project.bones.find(node=>node?.id===id)))errors.push(`Node ${id} cannot have a pose track: ${animation.id}.`);
+      if (!nodes.has(id)) errors.push(`Animation ${animation.id} references missing bone ${id}.`);
+      else if(!isSpatialNode(nodes.get(id)))errors.push(`Node ${id} cannot have a pose track: ${animation.id}.`);
       if (!Array.isArray(keys)) { errors.push(`Invalid track: ${animation.id}/${id}`); continue; }
       let previous = -Infinity;
       for (const key of keys) {
         if (!key || typeof key !== 'object') { errors.push(`Invalid key: ${animation.id}/${id}`); continue; }
         if (!Number.isFinite(key.time) || key.time < 0 || key.time > animation.duration + EPS || key.time < previous) errors.push(`Invalid key time: ${animation.id}/${id}`);
-        for (const property of ['rotation', 'x', 'y']) if (key[property] !== undefined && !Number.isFinite(key[property])) errors.push(`Invalid ${property}: ${animation.id}/${id}`);
-        for (const property of nodeChannels) {
-          if (key[property] === undefined) continue;
-          const [min,max] = property === 'opacity' ? [0,1] : [.001,100];
-          if (project.version !== 2 || !Number.isFinite(key[property]) || key[property]<min || key[property]>max)
-            errors.push(`Invalid ${property}: ${animation.id}/${id}`);
-        }
+        // Dense clips have tens of thousands of keys. Keep the same bounds
+        // without allocating property and limit arrays for each one.
+        if (key.rotation !== undefined && !Number.isFinite(key.rotation)) errors.push(`Invalid rotation: ${animation.id}/${id}`);
+        if (key.x !== undefined && !Number.isFinite(key.x)) errors.push(`Invalid x: ${animation.id}/${id}`);
+        if (key.y !== undefined && !Number.isFinite(key.y)) errors.push(`Invalid y: ${animation.id}/${id}`);
+        if (invalidChannel(key.sx,.001,100)) errors.push(`Invalid sx: ${animation.id}/${id}`);
+        if (invalidChannel(key.sy,.001,100)) errors.push(`Invalid sy: ${animation.id}/${id}`);
+        if (invalidChannel(key.opacity,0,1)) errors.push(`Invalid opacity: ${animation.id}/${id}`);
         if (key.easing !== undefined && !EASING_TYPES.includes(key.easing)) errors.push(`Invalid easing: ${animation.id}/${id}`);
         if ((key.easing==='bezier'&&!validCurve(key.curve))||(key.easing!=='bezier'&&key.curve!==undefined)) errors.push(`Invalid bezier curve: ${animation.id}/${id}`);
         previous = key.time;
@@ -815,18 +885,18 @@ export function validateProject(project) {
       if (typeof layer.id !== 'string' || !layer.id || layerIds.has(layer.id)) errors.push(`Duplicate or missing layer id: ${layer.id}.`);
       layerIds.add(layer.id);
       if ('skin' in layer && !validSkin(layer.skin,spatialIds)) errors.push('Invalid skin grid or vertex weights: '+layer.id+'.');
-      if (!ids.has(layer.bone)) errors.push(`Missing bone ${layer.bone} for layer ${layer.id}.`);
+      if (!nodes.has(layer.bone)) errors.push(`Missing bone ${layer.bone} for layer ${layer.id}.`);
       else if(!spatialIds.has(layer.bone))errors.push(`Node ${layer.bone} cannot own an image or mesh attachment: ${layer.id}.`);
       for (const key of ['x','y','width','height','z']) if (!Number.isFinite(layer[key])) errors.push(`Invalid ${key} for layer ${layer.id}.`);
       if (layer.width <= 0 || layer.height <= 0) errors.push(`Invalid layer dimensions: ${layer.id}.`);
       if (layer.rotation !== undefined && !Number.isFinite(layer.rotation)) errors.push(`Invalid layer rotation: ${layer.id}.`);
       if (layer.opacity !== undefined && (!Number.isFinite(layer.opacity) || layer.opacity < 0 || layer.opacity > 1)) errors.push(`Invalid layer opacity: ${layer.id}.`);
       if (layer.appearanceLinked !== undefined && typeof layer.appearanceLinked !== 'boolean') errors.push(`Invalid appearance linkage: ${layer.id}.`);
-      const appearanceOwner=layer.appearanceRoot?project.bones.find(node=>node?.id===layer.appearanceRoot):null;
+      const appearanceOwner=layer.appearanceRoot?nodes.get(layer.appearanceRoot):null;
       if(layer.appearanceRoot!==undefined){
         if(typeof layer.appearanceRoot!=='string'||!appearanceOwner?.preset||!VALID_NODE_KINDS.includes(appearanceOwner.kind)||appearanceOwner.parent&&!appearanceOwner.preset.appearances)errors.push(`Invalid appearance root: ${layer.id}.`);
-        const seen=new Set();let cursor=project.bones.find(node=>node?.id===layer.bone);
-        while(cursor&&!seen.has(cursor.id)){seen.add(cursor.id);cursor=project.bones.find(node=>node?.id===cursor.parent);}
+        const seen=new Set();let cursor=nodes.get(layer.bone);
+        while(cursor&&!seen.has(cursor.id)){seen.add(cursor.id);cursor=nodes.get(cursor.parent);}
         if(!seen.has(layer.appearanceRoot))errors.push(`Appearance root must contain its image: ${layer.id}.`);
       }
       const rect = layer.rect;
@@ -850,6 +920,7 @@ export function validateProject(project) {
   errors.push(...validatePropertyAnimations(project));
   errors.push(...validateClipTracks(project));
   errors.push(...validateAnimationTransitionMetadata(project));
+  errors.push(...validateMeshMotion(project));
   errors.push(...validateSceneStructure(project));
   errors.push(...validateSceneCache(project));
   return [...new Set(errors)];

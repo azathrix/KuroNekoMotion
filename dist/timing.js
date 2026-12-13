@@ -1,8 +1,10 @@
 import {validateProject} from './engine.js';
+import {copyScene} from './scene-copy.js';
 import {rebakeContacts} from './kinematics.js';
 import {assertEditableNode,assertCanRetime} from './scene-guards.js';
 import {EASING_TYPES,validCurve,sliceEasing} from './easing.js';
 import {retimePropertyTracks} from './property-timing.js';
+import {retimeMeshMotion} from './mesh-motion.js';
 import {retimeClipTracks,rebuildTimedInstances} from './clip-track.js';
 
 // Match keys using engine precision, never the rounded time shown in the UI.
@@ -165,6 +167,7 @@ function stretch(project,clip,cmd,bones) {
   if(Math.abs(length-clip.duration)<1e-12) return false;
   retimeClipTracks(project,clip,remap,cmd);
   const propertyTracks=retimePropertyTracks(clip,{start,end,mapTime:remap},bones);
+  retimeMeshMotion(clip,remap,[start,end]);
   for(const [id,windows] of Object.entries(clip.effects||{})) {
     if(bones.get(id)?.locked)check(!windows.some(w=>w.start>start||w.end>start||(w.cutoff??clip.duration)>start),'区间涉及锁定的特效时段，请先解锁对应节点。');
     for(const window of windows){
@@ -195,7 +198,7 @@ function stretch(project,clip,cmd,bones) {
 
 /** Atomic multi-track edit. Only the requested animation is affected. */
 export function editTiming(project,animationId,cmd) {
-  const result=structuredClone(project);
+  const result=copyScene(project);
   const clip=result?.animations?.find(a=>a.id===animationId);
   check(clip,'找不到要编辑的动作。');
   check(!validateProject(result).length,'原工程数据不完整，请先检查动作和骨骼。');

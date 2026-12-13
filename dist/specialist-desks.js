@@ -430,7 +430,7 @@ export function createSkinDesk({
 
     const activeLayer=resolveLayer(project,ctx,session);
     const isPlaceholder=activeLayer?!!project.textures?.[activeLayer.texture]?.placeholder:false;
-    const readonlyLayer=!activeLayer||!writable||activeLayer.locked||isInstanceChild(activeLayer);
+    const readonlyLayer=!activeLayer||!writable||activeLayer.locked||!!activeLayer.surface||isInstanceChild(activeLayer);
     const currentSkin=effectiveSkin(activeLayer,session);
 
     // Strictly filter influence bones: ONLY Bone2D and compatible controllers, never arbitrary Sprite2D or Particles2D/Trail2D
@@ -558,7 +558,7 @@ export function createSkinDesk({
               <button type="button" class="btn ${viewportPainting?'primary':'secondary'} small" data-skn-action="viewport-brush" ${readonlyLayer?'disabled':''}>${icon('brush',13)}${viewportPainting?'完成主视口涂抹':'主视口直接涂抹'}</button>
               <button type="button" class="btn ghost small" data-skn-action="remove-skin" ${readonlyLayer?'disabled':''}>恢复刚性绑定</button>
             `:`
-              <button type="button" class="btn primary small full" data-skn-action="enable-skin" ${readonlyLayer?'disabled':''}>${icon('mesh',14)}启用柔性网格</button>
+              <button type="button" class="btn primary small full" data-skn-action="enable-skin" ${readonlyLayer?'disabled':''}>${icon('mesh',14)}${activeLayer?.surface?'三角网格 · 保留原始权重':'启用柔性网格'}</button>
             `}
           </div>
 

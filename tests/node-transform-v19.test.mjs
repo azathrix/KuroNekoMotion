@@ -110,6 +110,21 @@ test('editing an existing key preserves opacity, outgoing easing and its Bezier 
   near(getNodeLocalTransform(p,'branch',recording(a,1)),{...displayed,rotation:26});assert.deepEqual(p.bones,before);assert.deepEqual(validateProject(p),[]);
 });
 
+test('changing rotation keeps the exact imported offsets and leaves absent scale channels unauthored',()=>{
+  const {project:p,animation:a}=fixture();
+  setNodeLocalTransform(p,'branch',{rotation:37,sx:1.35,sy:.91});
+  for(const scale of [{},{sx:1.0000038,sy:.9999923}]){
+    const key={time:0,x:0,y:.00004,rotation:.59329,opacity:0,...scale};
+    a.tracks.branch=[key,{time:1,x:10,rotation:21,sx:1.2}];
+    const before=copy(key);
+    for(const rotation of [11,15,21]){
+      const pose=setNodeLocalTransform(p,'branch',{rotation},recording(a,0));
+      assert.deepEqual(pose,{rotation:rotation-37,x:0,y:.00004,opacity:0,sx:1,sy:1,...scale});
+      assert.deepEqual(a.tracks.branch[0],{...before,rotation:rotation-37});
+    }
+  }
+});
+
 test('loop endpoints edit the authored last frame instead of copying the runtime first frame into it',()=>{
   const {project:p,animation:a}=fixture();a.loop=true;
   const first={time:0,x:0,y:0,rotation:0,opacity:1,easing:'linear'},last={time:2,x:40,y:20,rotation:90,opacity:.25,easing:'bezier',curve:[.2,.4,.6,.8]};

@@ -594,6 +594,7 @@ function compileInsertedTrack(b,a,targetDuration,at,repeat){
 // Child keys stay local. No hit detection, gameplay triggers or external references.
 export function insertEffect(p,fx,{parent,clipId,sourceClip,at=0,x,y,scale=1,repeat=false,returnMapping=false}){
   if(!isPresetProject(fx)||validateProject(fx).length)throw Error('请选择有效的预设工程。');
+  if(fx.layers.some(l=>l.surface))throw Error('插槽与三角网格动画暂不支持嵌套，请直接打开源场景编辑。');
   // Snapshot the source before writing, including when a preset embeds itself.
   fx=copy(fx);
   const target=p.animations.find(a=>a.id===clipId),a=fx.animations.find(a=>a.id===sourceClip)||fx.animations[0];

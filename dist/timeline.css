@@ -37,6 +37,7 @@
 .t-row{box-sizing:border-box;background:var(--panel);border-bottom:1px solid color-mix(in srgb,var(--line) 60%,transparent);height:var(--t-row-height,26px);align-items:stretch;padding-right:12px}
 .t-row:nth-child(2n){background:color-mix(in srgb,var(--panel) 98%,var(--text))}
 .t-row.graph{height:85px}
+.t-sheet.windowed>.t-row:not(.t-ruler,.t-events){content-visibility:auto;overflow-clip-margin:2px}
 .t-row.current,.t-row.marked{background:var(--t-selected)}
 .t-row.marked{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 20%,transparent)}
 .t-name{flex:none;gap:7px;position:sticky;left:0;width:var(--t-label);min-width:var(--t-label);padding:0 10px;background:var(--t-surface);color:var(--text);font-size:var(--dcc-font,13px);text-align:left;border:0;border-right:1px solid var(--line);border-radius:0;z-index:5}
