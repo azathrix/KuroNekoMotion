@@ -6,32 +6,33 @@ import {releases,currentRelease} from '../dist/releases.js';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const read=file=>fs.readFileSync(path.join(root,file),'utf8').replaceAll('\r\n','\n');
-const {version,level}=currentRelease;
-const template='KuroNekoMotion-${version}-Preview-Portable.exe';
+const {version}=currentRelease;
+const template='KuroNekoMotion-${version}-Portable.exe';
 const portable=template.replace('${version}',version);
 const builder='desktop/electron/electron-builder.json';
 
 export function validateHistory(entries){
   assert(entries.length,'缺少版本记录');
-  const levels=['大版本','中版本','小版本'];
+  const kinds=['release','feature','fix'];
   for(const [i,item] of entries.entries()){
     assert.match(item.version,/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/);
-    assert(levels.includes(item.level)&&item.title?.trim(),`${item.version} 缺少更新级别或标题`);
+    const part=kinds.indexOf(item.kind);
+    assert(part!==-1&&item.title?.trim(),`${item.version} 缺少有效的改动类型或标题`);
     assert(Array.isArray(item.changes)&&item.changes.length&&item.changes.every(s=>s.trim()),`${item.version} 缺少改动说明`);
     if(!i)assert(item.compatibility?.trim(),'请写明本版的工程兼容性');
     if(!entries[i+1])continue;
-    const previous=entries[i+1].version.split('.').map(Number),part=levels.indexOf(item.level);
+    const previous=entries[i+1].version.split('.').map(Number);
     const expected=previous.map((n,j)=>j<part?n:j===part?n+1:0).join('.');
-    assert.equal(item.version,expected,`${entries[i+1].version} 之后的${item.level}应为 ${expected}`);
+    assert.equal(item.version,expected,`${entries[i+1].version} 之后的 ${item.kind} 版本应为 ${expected}`);
   }
 }
 
-function notes({version,level,title,changes,compatibility}){
-  return `## ${version} Preview · ${level} · ${title}\n\n${changes.map(text=>'- '+text).join('\n')}\n`+
+function notes({version,title,changes,compatibility}){
+  return `## ${version} · ${title}\n\n${changes.map(text=>'- '+text).join('\n')}\n`+
     (compatibility?`\n**工程兼容性**　${compatibility}\n`:'');
 }
 function checkNames(config){
-  for(const key of ['win','portable'])assert.equal(config[key].artifactName,template,`请保留 ${key} 构建的版本号与预览标识`);
+  for(const key of ['win','portable'])assert.equal(config[key].artifactName,template,`${key} 构建文件名应为 ${template}`);
   for(const key of ['beforePack','afterAllArtifactBuild'])assert.equal(config[key],'./scripts/version.mjs',`缺少 ${key} 版本检查`);
 }
 
@@ -48,20 +49,21 @@ function verify(sync=false){
   }
   expected('package.json',JSON.stringify(manifest,null,2)+'\n');
   expected('package-lock.json',JSON.stringify(lock,null,2)+'\n');
-  expected('CHANGELOG.md',`# KuroNeko Motion 更新记录\n\n版本号按「大版本.中版本.小版本」递增。详见[版本规则与后续计划](docs/VERSIONING.md)。\n\n${releases.map(notes).join('\n')}`);
-  function stamp(file,pattern,value){
+  expected('CHANGELOG.md',`# KuroNeko Motion 更新记录\n\n[版本规则与后续计划](docs/VERSIONING.md)\n\n${releases.map(notes).join('\n')}`);
+  function stamp(file,pattern,value,count=1){
     const text=read(file);
-    assert.match(text,pattern,`${file} 缺少版本标记`);
+    assert.equal(text.match(pattern)?.length,count,`${file} 应包含 ${count} 处版本标记`);
     expected(file,text.replace(pattern,value));
   }
-  stamp('dist/index.html',/(KuroNeko Motion · (?:黑猫动画编辑器|くろねこモーション) · )(?:[\d.]+ )?预览版(?: · [大中小]版本)?/g,`$1${version} 预览版 · ${level}`);
+  stamp('dist/index.html',/(KuroNeko Motion · (?:黑猫动画编辑器|くろねこモーション) · )[\d.]+[^"<\n]*/g,`$1${version}`,2);
   stamp('dist/sw.js',/^const CACHE='atelier-motion-[^']+';/,`const CACHE='atelier-motion-v${version}';`);
+  stamp('scripts/kuro-mcp.cjs',/(const serverInfo = \{ name: 'kuroneko-motion', version: ')[\d.]+/g,`$1${version}`);
   assert(read('dist/sw.js').includes("'./releases.js'"),'离线缓存缺少更新记录');
-  stamp('SOURCE_PACKAGE.txt',/^KuroNeko Motion [\d.]+ preview source/,`KuroNeko Motion ${version} preview source`);
-  stamp('README.md',/\*\*[\d.]+ 预览版(?: · [大中小]版本)?\*\*/,`**${version} 预览版 · ${level}**`);
-  stamp('docs/PREVIEW.md',/^# KuroNeko Motion [\d.]+ 预览版验收/,`# KuroNeko Motion ${version} 预览版验收`);
-  stamp('.github/ISSUE_TEMPLATE/bug.yml',/placeholder: [\d.]+ Preview/,`placeholder: ${version} Preview`);
-  console.log(`KuroNeko Motion ${version} Preview · ${level} · ${currentRelease.title}`);
+  stamp('SOURCE_PACKAGE.txt',/^KuroNeko Motion [\d.]+ .*source/,`KuroNeko Motion ${version} source`);
+  stamp('README.md',/^\*\*[\d.]+[^*\n]*\*\*/m,`**${version}**`);
+  stamp('docs/PREVIEW.md',/^# KuroNeko Motion [\d.]+ .+/,`# KuroNeko Motion ${version} 验收范围`);
+  stamp('.github/ISSUE_TEMPLATE/bug.yml',/placeholder: [\d.]+[^，\n]*/,`placeholder: ${version}`);
+  console.log(`KuroNeko Motion ${version} · ${currentRelease.title}`);
 }
 
 // Electron Builder passes the effective configuration, including CLI overrides.
@@ -74,6 +76,9 @@ export function afterAllArtifactBuild({artifactPaths}){
   for(const exe of artifactPaths.filter(file=>file.endsWith('.exe'))){
     assert.equal(path.basename(exe),portable,'便携版文件名与应用版本不一致');
     fs.writeFileSync(exe.replace(/-Portable\.exe$/,'-Changes.md'),'# KuroNeko Motion\n\n'+notes(currentRelease));
+    for(const source of ['scripts/kuro-mcp.cjs','docs/MCP_TOOLS.md','docs/IMAGE_KEYS.md']){
+      fs.copyFileSync(path.join(root,source),path.join(path.dirname(exe),path.basename(source)));
+    }
   }
 }
 

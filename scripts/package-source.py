@@ -19,7 +19,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["version"]
-DEFAULT_OUTPUT = ROOT / f"release/KuroNekoMotion-{VERSION}-Preview-Source.zip"
+DEFAULT_OUTPUT = ROOT / f"release/KuroNekoMotion-{VERSION}-Source.zip"
 MAX_FILE_BYTES = 26_214_400  # Hosting requires strictly less than 25 MiB.
 PREFIX = "KuroNekoMotion/"
 FIXED_TIME = (1980, 1, 1, 0, 0, 0)

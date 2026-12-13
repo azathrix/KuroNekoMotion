@@ -1,52 +1,58 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
-  {version:'0.26.0',level:'中版本',title:'文件夹工程与编辑工作区',changes:[
+  {version:'0.27.0',kind:'feature',title:'图片关键帧、序列帧导入与桌面 MCP',changes:[
+    '可直接给 Node2D 添加图片附件。普通图片支持在关键帧切换贴图、裁区、尺寸和偏移。',
+    '支持批量导入序列帧。时间轴显示图片缩略图，方便核对帧序和换图时机。',
+    '桌面版可从工具菜单开启本机 MCP。支持读取姿势、预览区间、截取帧图，编辑曲线、权重和网格形变，并把多次修改合并为一次撤销。',
+    '工程管理、窗口标题和帮助菜单现在只显示三段数字版本号。'
+  ],compatibility:'旧工程无需迁移。图片关键帧适用于普通图片节点，不支持蒙皮网格和 Spine 表面。含图片轨道的场景可保存和备份，暂不支持导出 Godot 运行包。'},
+  {version:'0.26.0',kind:'feature',title:'文件夹工程与编辑工作区',changes:[
     'Windows 版先新建或打开工程。新建时填写工程名、浏览并确认路径，八个示例都可以作为新工程的初始内容。',
     '场景、骨架、网格、动作、外观和贴图分别写入工程目录。右键资源、标签或动作可定位文件并复制路径。',
     '旧版场景 JSON 可直接拖进当前工程。桌面版把完整备份导入独立子目录，保留场景引用、标签和草稿。',
     '新增 Spine 3.6 文件夹导入。密集时间轴按可见区域绘制关键帧，修改单个动作时单独保存对应的动画文件。',
     '检查器显示当前帧及过渡、叠加后的变换。修改已有关键帧的旋转会保留其他通道的原始精度。',
     '菜单按用途分组，支持二级菜单和键盘导航。导出时可选择动作、时间和帧率，核对尺寸与兼容性。',
-    '工程管理和帮助菜单可查看版本号、更新级别和历次改动。'
+    '工程管理和帮助菜单可查看版本号和历次改动。'
   ],compatibility:'场景和备份沿用格式 2，project.kuro 使用格式 1。桌面版的最近项目只列出磁盘工程，旧版应用内的项目可用原版导出备份再导入。网页版仍使用浏览器存储。索引网格暂不支持导出 Godot 运行包。'},
-  {version:'0.25.1',level:'小版本',title:'工作区焦点与动效修复',changes:[
+  {version:'0.25.1',kind:'fix',title:'工作区焦点与动效修复',changes:[
     '修复连续切换场景丢失焦点、选中线中断和其他停靠区重复播放动效的问题。',
     '切回场景恢复节点树的折叠和滚动位置。保存后可以继续输入，取消拖动后保留原选择。'
   ]},
-  {version:'0.25.0',level:'中版本',title:'资源依赖与子场景片段编辑',changes:[
+  {version:'0.25.0',kind:'feature',title:'资源依赖与子场景片段编辑',changes:[
     '查看场景依赖和引用者，移动、复制和重新关联资源时保留引用。',
     '可将场景拖入时间轴，裁剪、复制和变速子场景片段。编辑器更名为 KuroNeko Motion。'
   ]},
-  {version:'0.24.0',level:'中版本',title:'播放时钟与特效生命周期',changes:[
+  {version:'0.24.0',kind:'feature',title:'播放时钟与特效生命周期',changes:[
     '子场景可同步或独立播放。修复中断和重播时的事件归属，让粒子自然消退，拖尾跟随混合后的挂点。'
   ]},
-  {version:'0.23.0',level:'中版本',title:'动作过渡与叠加',changes:[
+  {version:'0.23.0',kind:'feature',title:'动作过渡与叠加',changes:[
     '支持动作交叉淡化、遮罩和加法叠加。只混合已记录的属性，保留未参与混合的部位。'
   ]},
-  {version:'0.22.0',level:'中版本',title:'子场景 Clip 轨道',changes:[
+  {version:'0.22.0',kind:'feature',title:'子场景 Clip 轨道',changes:[
     '在父动作中引用子场景动作，设置起点、偏移、时长和倍速。保存源动作后更新引用实例。'
   ]},
-  {version:'0.21.0',level:'中版本',title:'可停靠的制作工具',changes:[
+  {version:'0.21.0',kind:'feature',title:'可停靠的制作工具',changes:[
     '骨架、蒙皮、拆层、粒子和动画工具可停靠或浮动。按文档保留工具状态，统一取消和撤销操作。'
   ]},
-  {version:'0.20.0',level:'中版本',title:'节点与场景复用',changes:[
+  {version:'0.20.0',kind:'feature',title:'节点与场景复用',changes:[
     '统一根节点和子节点操作，支持转换节点类型、拖出分支创建场景和拖回场景生成关联实例。'
   ]},
-  {version:'0.19.0',level:'中版本',title:'场景草稿与统一变换',changes:[
+  {version:'0.19.0',kind:'feature',title:'场景草稿与统一变换',changes:[
     '新建场景可以先编辑再保存。统一变换手柄和数值拖动，区分预览、基础值编辑和关键帧录制。'
   ]},
-  {version:'0.18.0',level:'中版本',title:'工具框架与属性动画',changes:[
+  {version:'0.18.0',kind:'feature',title:'工具框架与属性动画',changes:[
     '加入工具窗口、属性关键帧和曲线编辑，可随时间调整粒子发射和拖尾参数。'
   ]}
 ];
 
 export const currentRelease=releases[0];
-export const versionLabel=`${currentRelease.version} 预览版 · ${currentRelease.level}`;
+export const versionLabel=currentRelease.version;
 
 export function releaseHistoryHTML(escape){
-  return `<div class="release-history">${releases.map(({version,level,title,changes,compatibility},index)=>`
+  return `<div class="release-history">${releases.map(({version,title,changes,compatibility},index)=>`
     <details ${index===0?'open':''}>
-      <summary><strong>${escape(version)}</strong><span>${escape(level)}</span>${escape(title)}</summary>
+      <summary><strong>${escape(version)}</strong><span>·</span>${escape(title)}</summary>
       <ul>${changes.map(change=>`<li>${escape(change)}</li>`).join('')}</ul>
       ${compatibility?`<p>${escape(compatibility)}</p>`:''}
     </details>`).join('')}</div>`;

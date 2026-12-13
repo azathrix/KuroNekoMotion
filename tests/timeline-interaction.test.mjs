@@ -17,6 +17,7 @@ function harness(t,options={}){
       tracks:{root:[{time:0,rotation:0,easing:'smooth'},{time:.5,rotation:30,easing:'smooth'},{time:2,rotation:0,easing:'smooth'}],locked:[{time:0,rotation:0}]}}]},'effect');
   const controls=new Map(),events=new Map(),windowEvents=new Map(),writes=[],seeks=[],menus=[],sources=[],messages=[],rigCalls=[];
   let keys=[],lanes=[],tracks=[],bands=[],edges=[],lines=[],head,ruler,eventLane,markers=[],activeDrag=null,timeline;
+  let imageLanes=[],cells=[];
   let modalTitle='',modalHtml='',closed=0;
   const state={playing:false,timeline:'keys',time:0,revision:0,selected:'root',stage:options.stage||'animate'};
   function element(id=''){
@@ -33,6 +34,8 @@ function harness(t,options={}){
       querySelectorAll(selector){
         if(id!=='timelineTracks')return [];
         if(selector==='.t-key')return keys;
+        if(selector==='[data-image-key]')return cells;
+        if(selector==='[data-image-layer]')return imageLanes;
         if(selector==='.picked')return keys.filter(k=>k.classList.contains('picked'));
         if(selector==='.t-key:not(.frozen)')return keys.filter(k=>!k.classList.contains('frozen'));
         if(selector==='[data-track]')return tracks;
@@ -57,6 +60,7 @@ function harness(t,options={}){
     const el=element(selector);el.closest=query=>query===selector?el:query==='.t-lane'||query==='[data-bid]'&&parent.dataset.bid?parent:null;return el;
   }
   function parse(html){
+    imageLanes=[];cells=[];
     keys=[];tracks=[];lanes=[];bands=[];edges=[];lines=[];markers=[];
     ruler=lane('ruler');eventLane=lane('events');
     head=child(ruler,'[data-playhead]');head.style.left=state.time/2*100+'%';
@@ -73,6 +77,14 @@ function harness(t,options={}){
     }
     for(const match of html.matchAll(/data-track="([^"]+)"/g)){
       const button=element('track:'+match[1]);button.dataset.track=match[1];button.closest=s=>s==='[data-track]'?button:null;tracks.push(button);
+    }
+    for(const match of html.matchAll(/data-bid="([^"]+)" data-image-layer="([^"]+)">([\s\S]*?)(?=<div class="t-row|$)/g)){
+      const el=lane(match[1]);el.dataset.imageLayer=match[2];imageLanes.push(el);
+      for(const found of match[3].matchAll(/data-image-key="(\d+)" style="left:([^;]+);width:([^"]+)"/g)){
+        const cell=child(el,'[data-image-key]');cell.dataset.imageKey=found[1];cell.style={left:found[2],width:found[3]};
+        cell.edge={closest:s=>s==='[data-image-edge]'?cell.edge:cell.closest(s)};
+        cells.push(cell);
+      }
     }
     for(const match of html.matchAll(/<div class="t-band"([^>]+)>/g)){
       const band=element('band');band.hidden=/\bhidden\b/.test(match[1]);bands.push(band);
@@ -96,6 +108,7 @@ function harness(t,options={}){
     }
   }
   timeline=createTimeline({state,project:()=>project,clip:()=>project.animations[0],
+    onImageSelect:options.onImageSelect,onImageDrop:options.onImageDrop,isImageDrag:options.isImageDrag,
     seek(time){if(options.previewOnSeek&&state.stage!=='animate')state.stage='preview';state.time=time;state.playing=false;seeks.push(time);timeline?.position();},refresh,updateTransport(){},
     edit:install,commit(label,fn){const next=structuredClone(project);fn(next);return install(next,label);},
     commands(edits,label){return install(applyEdit(project,{type:'batch',edits}),label);},
@@ -106,6 +119,7 @@ function harness(t,options={}){
   function event(target,x,extra={}){return {target,clientX:x,clientY:10,button:0,preventDefault(){},stopPropagation(){},...extra};}
   return {state,timeline,control,writes,seeks,menus,sources,messages,rigCalls,refresh,
     project:()=>project,html:()=>control('timelineTracks').innerHTML,
+    image:index=>cells[index],imageLane:()=>imageLanes[0],
     modal:()=>({title:modalTitle,html:modalHtml,closed}),
     ruler:()=>ruler,head:()=>head,edge:id=>edges.find(el=>el.dataset.rangeEdge===id),
     lane:id=>lanes.find(el=>el.dataset.bid===id),track:id=>tracks.find(el=>el.dataset.track===id),
@@ -121,6 +135,56 @@ function harness(t,options={}){
 }
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-8,`${a} ~= ${b}`);
 function selectRange(ui){ui.down(ui.ruler(),300,{shiftKey:true});ui.move(700);ui.up();}
+
+function pictures(t,options={}){
+  const ui=harness(t,options);
+  ui.project().animations[0].imageTracks={sprite:[{time:.25,texture:'t'},{time:.5,texture:'t',rect:{x:2,y:2,width:8,height:8}},{time:1.5,texture:'t'}]};
+  ui.refresh();return ui;
+}
+test('image cells select the right layer, move their shared divider and roll back cancelled drags',t=>{
+  const picks=[],ui=pictures(t,{onImageSelect:(id,time)=>picks.push([id,time])});
+  assert.match(ui.html(),/data-image-thumb="t"/);assert.match(ui.html(),/data-image-edge/);
+  ui.down(ui.image(1),350);ui.up();
+  assert.deepEqual(picks,[['sprite',.5]]);assert.equal(ui.state.selectedLayer,'sprite');
+  assert.equal(ui.state.time,.5);assert.ok(ui.control('selEase').disabled);
+  ui.down(ui.image(1).edge,300);ui.move(500);
+  assert.equal(ui.image(0).style.width,'37.5%');assert.equal(ui.image(1).style.width,'25%');
+  ui.cancel();assert.equal(ui.writes.length,0);assert.equal(ui.image(1).style.left,'25%');near(ui.state.time,.5);
+  ui.down(ui.image(1).edge,300);ui.move(500);ui.up();
+  assert.deepEqual(ui.writes,['调整图片停留时间']);
+  assert.deepEqual(ui.project().animations[0].imageTracks.sprite.map(k=>k.time),[.25,1,1.5]);
+  ui.down(ui.image(1).edge,500);ui.move(890);ui.up();
+  assert.ok(ui.project().animations[0].imageTracks.sprite[1].time<1.5);
+  assert.equal(picks.length,1,'drags do not open the image editor');
+});
+
+test('same-time image and pose keys remain distinct in multi-selection, paste and deletion',t=>{
+  const ui=pictures(t),shortcut=(key,ctrlKey=true)=>ui.timeline.shortcut({key,ctrlKey});
+  ui.down(ui.image(1),320);ui.up();
+  ui.down(ui.key('root',1),300,{ctrlKey:true});ui.move(340);ui.up();
+  const a=()=>ui.project().animations[0];
+  near(a().imageTracks.sprite[1].time,.6);near(a().tracks.root[1].time,.6);
+  shortcut('c');ui.down(ui.ruler(),500);ui.up();shortcut('v');
+  assert.deepEqual(a().imageTracks.sprite[2].rect,{x:2,y:2,width:8,height:8});
+  assert.equal(a().tracks.root[2].rotation,30);
+  shortcut('Delete',false);assert.equal(a().tracks.root.length,3);assert.equal(a().imageTracks.sprite.length,3);
+  ui.menu(ui.image(0),215);ui.action('复制关键帧');
+  ui.menu(ui.image(1),540);ui.action('粘贴到此轨道');
+  near(a().imageTracks.sprite[2].time,1.1);
+  ui.click(ui.image(2),{detail:0});near(ui.state.time,1.1);
+  ui.project().layers[0].locked=true;ui.refresh();ui.down(ui.image(1),350);ui.move(400);ui.up();
+  near(a().imageTracks.sprite[1].time,.6);
+});
+
+test('timeline routes file and texture drops to the requested lane without consuming a preset drag',t=>{
+  const drops=[],ui=pictures(t,{isImageDrag:e=>e.texture,onImageDrop:(layer,time,e,node)=>drops.push([layer,time,e.dataTransfer.files.length,node])});
+  const drop=(target,types,texture=false,files=[])=>ui.control('timelineTracks').ondrop({target,type:'drop',texture,
+    clientX:400,preventDefault(){},stopImmediatePropagation(){},dataTransfer:{types,files}});
+  drop(ui.imageLane(),['Files'],false,[{},{}]);drop(ui.image(0),['application/x-atelier-project-asset'],true);
+  drop(ui.lane('target'),['application/x-atelier-resource']);drop(ui.lane('target'),['application/x-atelier-project-asset']);
+  drop(ui.lane('locked'),['Files'],false,[{}]);
+  assert.deepEqual(drops,[['sprite',.75,2,'root'],['sprite',.75,0,'root'],[null,.75,0,'target']]);
+});
 
 test('track search waits for composed text, keeps the caret and does not edit the animation',t=>{
   const ui=harness(t),field=ui.control('trackSearch');

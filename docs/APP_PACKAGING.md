@@ -4,9 +4,11 @@
 
 静态网页编辑器和 Windows x64 便携版共用 `dist/` 下的编辑器。便携版通过 `app://atelier-motion` 载入本地文件，启动后先进入工程管理。Windows 版直接在所选路径创建工程，迁移时请复制含 `project.kuro` 和 `.kuro/` 的整个文件夹，或在目标工程导入完整备份。
 
-本地预览构建名为 `KuroNekoMotion-<版本>-Preview-Portable.exe`，同时生成对应的 `-Changes.md`。本地构建未签名。请查看[版本规则](VERSIONING.md)、[预览版范围](PREVIEW.md)和[许可清单](LICENSING.md)。
+本地构建名为 `KuroNekoMotion-<版本>-Portable.exe`，同时生成对应的 `KuroNekoMotion-<版本>-Changes.md`。本地构建未签名。请查看[版本规则](VERSIONING.md)、[验收范围](PREVIEW.md)和[许可清单](LICENSING.md)。
 
-`npm run package:source` 使用 Node 校验版本并由 Python 生成 `release/KuroNekoMotion-<版本>-Preview-Source.zip`。`--output` 可改输出路径，文件名须与当前版本一致。
+同目录附带 `IMAGE_KEYS.md`、`MCP_TOOLS.md` 和可独立启动的 `kuro-mcp.cjs`。只有使用 [MCP 客户端](MCP_TOOLS.md) 时才需要安装 Node.js。
+
+`npm run package:source` 使用 Node 校验版本并由 Python 生成 `release/KuroNekoMotion-<版本>-Source.zip`。`--output` 可改输出路径，文件名须与当前版本一致。
 
 ## 1. 浏览器运行
 

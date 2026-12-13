@@ -1,0 +1,109 @@
+// Headless browser smoke test. No desktop profile, user project or server needed.
+const {chromium}=require(process.env.PLAYWRIGHT_PACKAGE||'playwright');
+const {createCanvas}=require('@napi-rs/canvas');
+const path=require('node:path'),fs=require('node:fs'),assert=require('node:assert/strict');
+const root=path.resolve(__dirname,'../dist');
+function picture(name,color,width=80,height=70){
+  const canvas=createCanvas(width,height),ctx=canvas.getContext('2d');
+  ctx.fillStyle=color;ctx.fillRect(0,0,width,height);
+  return {name:name+'.png',mimeType:'image/png',buffer:canvas.toBuffer('image/png')};
+}
+
+async function run(){
+  const browser=await chromium.launch({headless:true,channel:process.env.KURO_BROWSER_CHANNEL||(process.platform==='win32'?'msedge':undefined)});
+  const p=await browser.newPage({serviceWorkers:'block',viewport:{width:1440,height:900}}),errors=[];
+  p.setDefaultTimeout(8000);
+  p.on('pageerror',error=>errors.push(error.message));
+  await p.route('http://localhost/**',route=>{
+    const file=path.resolve(root,'.'+new URL(route.request().url()).pathname);
+    return file.startsWith(root+path.sep)&&fs.existsSync(file)?route.fulfill({path:file}):route.fulfill({status:404});
+  });
+  const upload=async(selector,files)=>{
+    const [chooser]=await Promise.all([p.waitForEvent('filechooser'),p.click(selector)]);
+    await chooser.setFiles(files);
+  };
+  const number=async(id,value)=>{
+    await p.fill('#'+id,String(value));await p.press('#'+id,'Tab');
+  };
+  const menu=async name=>p.getByRole('menuitem',{name,exact:true}).click();
+  const appearance=async name=>{
+    await menu('编辑');await menu('管理外观与换皮…');await p.click('#addAppearanceBtn');
+    await p.fill('#skinName',name);await p.click('#skinCreate');await p.click('.inspector-back');
+  };
+  const key=index=>p.locator('[data-image-key="'+index+'"]');
+  const ready=()=>p.waitForSelector('#app:not([inert]) #canvasWrap.is-ready');
+  const count=()=>p.locator('[data-image-key]').count();
+  const bounds=async()=>assert(await p.locator('.image-desk').evaluate(root=>root.scrollWidth<=root.clientWidth));
+  try{
+    await p.goto('http://localhost/index.html');
+    await p.click('#pmNewToggle');await p.click('#pmCreateConfirm');await ready();
+    await p.waitForSelector('#imageAttach:enabled');
+    assert.match(await p.innerText('#rightContent'),/Node2D/);
+    await upload('#imageAttach',picture('idle','magenta'));await p.waitForSelector('#imageKeyTexture');
+    assert.equal(await p.locator('#treeList [data-bone]').count(),1);
+    assert.equal(await count(),0);
+    await p.click('#imageKeySet');await key(0).waitFor();await p.click('#imageDetach');
+    assert.match(await p.innerText('#toastRegion'),/仍有图片关键帧/);assert.equal(await count(),1);
+    await p.click('#imageKeyRemove');assert.equal(await count(),0);await p.click('#imageDetach');
+    assert.equal(await p.locator('#treeList [data-bone]').count(),1);
+    assert.equal(await p.locator('[data-open-attachment]').count(),0);
+    assert.equal(await p.locator('#imageAttachTexture option').count(),2);
+    await p.selectOption('#imageAttachTexture',{label:'idle'});
+    await p.click('[data-open-attachment]');await p.click('#imageDetach');
+    await p.waitForSelector('#imageAttachTexture');
+    assert.equal(await p.locator('[data-open-attachment]').count(),0);
+    await p.click('#undoBtn');await p.waitForSelector('#imageKeySet');
+    await number('imageHoldFrames',3);
+    await upload('#imageSequence',[picture('run10','blue'),picture('run2','green'),picture('run1','red')]);await key(2).waitFor();
+    assert.deepEqual(await p.locator('[data-image-key]').evaluateAll(es=>es.map(e=>e.title.split(' · 停留')[0])),
+      ['run1 · 0 s','run2 · 0.125 s','run10 · 0.25 s']);
+    await p.click('#undoBtn');await key(0).waitFor({state:'detached'});assert.equal(await count(),0);
+    await p.click('#redoBtn');await key(2).waitFor();
+    await key(1).click();await p.click('.image-key-geometry summary');
+    await number('imageCropX',15);assert.equal(await p.inputValue('#imageCropWidth'),'65');
+    await number('imageKeyWidth',100);await p.selectOption('#imageKeyAnchor','8');
+    assert.equal(await p.inputValue('#imageKeyX'),'-60');assert.equal(await p.inputValue('#imageKeyY'),'-35');
+    await number('imageKeyX',-50);assert.equal(await p.inputValue('#imageKeyAnchor'),'');
+    await p.click('#imageKeyFull');assert.equal(await p.inputValue('#imageCropWidth'),'80');
+    await bounds();
+    const lane=p.locator('.t-image-row .t-lane').first(),box=await lane.boundingBox();
+    await p.locator('[data-pu-item^="texture:"]').filter({hasText:'run1'}).first().dragTo(lane,{targetPosition:{x:box.width*.55,y:box.height/2}});
+    await key(3).waitFor();assert.match(await key(3).getAttribute('title'),/^run1 /);
+    await appearance('雪');await key(1).click();
+    await p.selectOption('#imageKeyOverride',{label:'run10'});assert.equal(await p.innerText('#imageFrameName'),'run10');
+    await appearance('雨');await key(1).click();assert.equal(await p.innerText('#imageFrameName'),'run10');
+    await menu('编辑');await menu('管理外观与换皮…');await p.click('[data-state="normal"]');
+    await p.click('.inspector-back');await key(1).click();
+    assert.equal(await p.innerText('#imageFrameName'),'run2');
+    assert.equal(await p.inputValue('#imageKeyX'),'-50');
+    const edge=await key(1).locator('[data-image-edge]').boundingBox();
+    await p.mouse.move(edge.x+edge.width/2,edge.y+edge.height/2);await p.mouse.down();
+    await p.mouse.move(edge.x+edge.width/2+12,edge.y+edge.height/2,{steps:4});await p.mouse.up();
+    assert.doesNotMatch(await key(1).getAttribute('title'),/0\.125 s/);
+    await key(1).click();await p.keyboard.press('Delete');assert.equal(await count(),3);
+    await p.click('#undoBtn');await key(3).waitFor();
+    await p.setViewportSize({width:1024,height:680});await bounds();
+    await p.setViewportSize({width:1440,height:900});
+    await p.locator('[data-open-attachment]').first().click();
+    await p.waitForSelector('#replaceLayerBtn');await p.waitForSelector('#imageKeySet');
+    await p.click('.inspector-back');await p.click('#addPartBtn');await p.click('[data-node-kind="sprite"]');await p.click('#an-ok');
+    await p.waitForFunction(()=>document.querySelector('#rightContent .node-type-caption')?.textContent==='Sprite2D');
+    await p.click('[data-open-attachment]');assert.match(await p.innerText('#replaceLayerBtn'),/指定贴图/);
+    await upload('#replaceLayerBtn',picture('hero','cyan'));
+    await p.waitForFunction(()=>document.querySelector('#imageFrameName')?.textContent.startsWith('hero'));
+    await p.click('#imageKeySet');await p.waitForSelector('[data-image-key][title^="hero"]');
+    await p.click('#saveBtn');
+    await p.waitForFunction(()=>document.getElementById('saveState').textContent==='已保存到项目');
+    await p.reload();await p.locator('[data-pm-open]').first().click();await ready();
+    await p.waitForSelector('[data-image-key][title^="hero"]');
+    assert.equal(await count(),5);
+    await p.locator('[data-image-key][title^="run2"]').click();
+    assert.equal(await p.inputValue('#imageKeyX'),'-50');
+    assert.deepEqual(errors,[]);console.log('图片附件、序列、撤销重做、裁区、偏移、锚点、资源拖放、外观、分界线、快捷键与保存重开验证通过');
+  }catch(error){
+    console.error(errors,await p.locator('#toastRegion').innerText());
+    if(process.env.KURO_TEST_DIR)await p.screenshot({path:path.join(process.env.KURO_TEST_DIR,'image-desk-error.png')});
+    throw error;
+  }finally{await browser.close();}
+}
+run().catch(error=>{console.error(error);process.exitCode=1;});

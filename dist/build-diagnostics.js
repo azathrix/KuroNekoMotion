@@ -8,6 +8,10 @@ export function godotExportDiagnostics(project){
       diagnostics.push({code:'unsupported-mesh-motion',path,message:`${path} (三角网格、插槽与变形轨道)`});
     }
     for(const animation of value.animations||[]){
+      for(const [layerId,keys] of Object.entries(animation.imageTracks||{}))if(Array.isArray(keys)&&keys.length){
+        const layer=value.layers?.find(item=>item.id===layerId);
+        diagnostics.push({code:'unsupported-image-track',path,animationId:animation.id,nodeId:layer?.bone,layerId,message:`${path} / ${animation.name||animation.id} / ${layer?.name||layerId} (图片关键帧)`});
+      }
       for(const [nodeId,properties] of Object.entries(animation.propertyTracks||{})){
         for(const [propertyId,keys] of Object.entries(properties||{}))if(Array.isArray(keys)&&keys.length){
           const node=value.bones?.find(item=>item.id===nodeId);
@@ -28,6 +32,7 @@ export function godotExportDiagnostics(project){
 }
 
 export function godotFeatureLabel({code}){
+  if(code==='unsupported-image-track')return '图片关键帧';
   if(code==='unsupported-mesh-motion')return '三角网格与插槽动画';
   return code==='unsupported-clip-track'?'子场景 Clip 轨道':code==='unsupported-layer-swap'?'动作部件切换':'属性动画';
 }

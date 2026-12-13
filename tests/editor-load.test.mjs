@@ -134,7 +134,7 @@ function harness(initial, options = {}) {
   const build = new Function('initial', 'Image', 'validateProject', 'createSourceLayerProject', 'applyEdit', 'rebakeContacts', 'isActiveSource', 'createPosePreview', 'clearLayerSelection', 'createProjectController', 'prepareWorkspace', 'newPreset', 'isSpatialNode', 'options', `
     let project=initial, image=null, appearances={}, textureImages={}, drag=null, trackDrag=null, numericTransaction=null, numericScrubber=null;
     let projectLoadToken=0,imageLoadToken=0,workspaceBusy=null,recoveryIssue=null,workspaceReady=false,pendingSaves=0,saveTimer=null;
-    let projectController=null,selectionViewKey=null;
+    let projectController=null,selectionViewKey=null,motion=null;
     const state={revision:0,dirty:false,savePending:false,stage:'assets',animation:initial.animations[0].id,time:0,selected:initial.bones[0].id}, imageCache=new Map(), records=[], messages=[], elements=new Map(),history=[],future=[];
     const posePreview=createPosePreview();
     const saves=[],checkpoints=[],rawCheckpoints=[],events=[],access=[],timers=new Map(),listeners=new Map();

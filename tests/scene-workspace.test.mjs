@@ -67,7 +67,7 @@ function harness({stage='assets',selected=['branch'],autoKey=false}={}){
   const build=new Function('initial','options','helpers',`
     const {hasLockedTiming,setNodeSelection,syncNodeSelection,setLayerSelection,syncLayerSelection,clearLayerSelection,clickedSelection,localPoseDelta,localSetupVector,localAttachmentDelta,transformGesture,transformSelection,createPosePreview,canEditPose,
       assertCanTransformNodes,transformSceneNodes,getNodeSetupTransform,selectedBranchRoots,subtree,samplePose,applyEdit,getBoneWorld,validateProject,rebakeContacts,playbackStart,getSceneBindPose,isSpatialNode,getGizmo,hitGizmo,gizmoGesture,getNodeLocalTransform,sampleEditorPose}=helpers;
-    const projectController=null;
+    const projectController=null,motion=null,imageDesk={tick(){}};
     let project=initial,drag=null,hitId='branch',hitLayer='cloth',range=null,writable=true;
     const state={stage:options.stage,autoKey:options.autoKey,selected:null,selectedIds:[],selectedLayer:null,tree:'bones',inspectLayer:false,right:'properties',
       animation:'idle',time:.5,revision:0,playing:false,loop:false,tool:'move',zoom:1,panX:0,panY:0,cut:[],isolate:false};

@@ -11,7 +11,7 @@ npm run dev
 
 打开终端打印的地址。`dist/` 存放实际编辑器源文件，直接修改后刷新页面。网页工程按来源存储，切换 `localhost`、`127.0.0.1` 或端口会看到独立的项目列表。`npm run desktop:dev` 运行桌面版，工程保存在用户选择的目录。`desktop/electron/` 存放桌面入口与打包配置。修改 `dist/assets/app-icon.svg` 或 `dist/assets/wordmark.svg` 后，用 `npm run icons` 更新 PNG、Windows ICO 和仓库首页的组合标志。
 
-功能更新先按[版本规则](docs/VERSIONING.md)确定级别，在 `dist/releases.js` 记录改动和兼容范围，运行 `npm run version:sync`。提交时一并包含更新记录、包清单、锁文件和界面版本。
+更新时按[版本规则](docs/VERSIONING.md)确定版本号，在 `dist/releases.js` 记录改动和兼容范围，运行 `npm run version:sync`。提交时一并包含更新记录、包清单、锁文件和界面版本。
 
 ## 验证改动
 

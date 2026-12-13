@@ -47,7 +47,7 @@ function harness(initial){
   }
   new Element('sceneContext');new Element('dialogRoot');new Element('layerSearch');globalThis.document={getElementById:id=>elements.get(id)||null};
   const build=new Function('initial','validateProject','createSceneDesk','createPosePreview','clearLayerSelection',`
-    const clone=structuredClone,history=[],future=[],messages=[],writes=[],checkpoints=[],events=[],writer={writable:true},projectController=null;
+    const clone=structuredClone,history=[],future=[],messages=[],writes=[],checkpoints=[],events=[],writer={writable:true},projectController=null,motion=null;
     const $=id=>document.getElementById(id);
     let project=initial.project,navigation=initial.navigation,workspaceBusy=null,recoveryIssue=null,projectLoadToken=0,imageLoadToken=0,drag=null,trackDrag=null,numericTransaction=null,numericScrubber=null,saveTimer=null,scenes;
     let failure=null,writeGate=null,database=clone(initial);

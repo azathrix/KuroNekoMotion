@@ -3,6 +3,7 @@ import {fresh, typeOf, subtree, selectedBranchRoots, isSpatialNode, deleteBranch
 import {instantiateScene, refreshSceneInstances, relinkSceneInstance} from './scene-model.js';
 import {sceneEditSignature} from './scene-session.js';
 import {copyScene} from './scene-copy.js';
+import {forEachImageTexture,retainImageTracks} from './image-tracks.js';
 
 export const PROJECT_FORMAT = 'atelier-motion-project';
 export const PROJECT_VERSION = 2;
@@ -84,6 +85,7 @@ function definition(scene, readOnly = false) {
     delete node.preset;
   }
   result.layers = result.layers.filter(layer => !layer.instanceOwner);
+  retainImageTracks(result.animations,result.layers);
   result.textures = Object.fromEntries(Object.entries(result.textures).filter(([, texture]) => !texture.instanceOwner));
   for (const animation of result.animations) {
     animation.tracks = Object.fromEntries(Object.entries(animation.tracks || {}).filter(([id]) => ids.has(id)));
@@ -675,10 +677,10 @@ function textureLocations(rows,scene,base,src){
   }
   if(!matches.size)return;
   const layers=new Map();
-  function add(id,layer,clip){
+  function add(id,layer,clip,time){
     const match=matches.get(id);if(!match||!layer)return;
     match.uses.push({...match.row,nodeId:layer.bone,layerId:layer.id,nodeName:layer.name||layer.id,
-      ...(clip?{clipId:clip.id,clipName:clip.name||clip.id}:{})});
+      ...(clip?{clipId:clip.id,clipName:clip.name||clip.id}:{}),...(time!==undefined?{time}:{})});
   }
   for(const layer of scene.layers){
     if(layer.instanceOwner)continue;
@@ -693,6 +695,7 @@ function textureLocations(rows,scene,base,src){
   for(const clip of scene.animations)for(const [id,swap] of Object.entries(clip.layerSwaps||{})){
     if(swap.texture)add(swap.texture,layers.get(id),clip);
   }
+  forEachImageTexture(scene,(texture,id,clip,time)=>add(texture,layers.get(id),clip,time));
   for(const {row,uses} of matches.values())if(uses.length)rows.push(...uses);else rows.push(row);
 }
 
@@ -815,6 +818,7 @@ export function extractBranchPreset(scene, nodeIds, {name, id = uid('preset'), d
     if (!selected.has(root.id)) root.preset = {...root.preset, type:'generic'};
   }
   result.layers = result.layers.filter(layer => selected.has(layer.bone));
+  retainImageTracks(result.animations,result.layers);
   for (const layer of result.layers) {
     if (layer.appearanceRoot && !retained.has(layer.appearanceRoot)) delete layer.appearanceRoot;
     for (const row of layer.skin?.weights || []) for (const influence of row) check(retained.has(influence.bone), '「' + layer.name + '」的蒙皮引用了分支外骨骼「' + (byId.get(influence.bone)?.name || influence.bone) + '」。请一并选择该骨骼的完整分支后保存。');
@@ -850,6 +854,7 @@ export function extractBranchPreset(scene, nodeIds, {name, id = uid('preset'), d
     }
   }
   const textures = new Set();
+  forEachImageTexture(result,id=>textures.add(id));
   for (const layer of result.layers) { textures.add(layer.texture); for (const texture of Object.values(layer.textureOverrides || {})) textures.add(texture); }
   for (const appearance of Object.values(result.appearances || {})) if (appearance.texture) textures.add(appearance.texture);
   for (const node of result.bones) for (const appearance of Object.values(node.preset?.appearances || {})) if (appearance.texture) textures.add(appearance.texture);

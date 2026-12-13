@@ -16,3 +16,24 @@ contextBridge.exposeInMainWorld('atelierHost', Object.freeze({
   os: process.platform,
   smokeTest: process.argv.includes('--atelier-smoke-test')
 }));
+
+let handleMotion;
+ipcRenderer.on('kuro:motion:request', async (_event, request) => {
+  const { id } = request;
+  try {
+    if (!handleMotion) throw Error('动画编辑器尚未就绪。');
+    const result = await handleMotion(request);
+    ipcRenderer.send('kuro:motion:response', { id, result });
+  } catch (error) {
+    ipcRenderer.send('kuro:motion:response', { id, error: error?.message || '动画操作失败。' });
+  }
+});
+
+contextBridge.exposeInMainWorld('kuroMotion', Object.freeze({
+  setEnabled: enabled => ipcRenderer.invoke('kuro:motion:enable', enabled),
+  onRequest: callback => {
+    if (typeof callback !== 'function') throw TypeError('需要动画操作处理函数。');
+    handleMotion = callback;
+    return () => { if (handleMotion === callback) handleMotion = undefined; };
+  }
+}));

@@ -1,6 +1,7 @@
-import {samplePose,validateProject} from './engine.js';
+import {samplePose,validateProject,getLayerAppearance} from './engine.js';
 import {sliceEasing} from './easing.js';
 import {compileInsertedPropertyTracks,assertPropertyTrackLimits} from './property-timing.js';
+import {retainImageTracks,compileInsertedImages} from './image-tracks.js';
 import {emitterDefaults,trailDefaults} from './fx.js';
 import {assertEditableNode,assertEditableLayer,isInstanceChild,isSceneInstance,isSpatialNode,nodeClassName,VALID_NODE_KINDS,instancePlacementParents} from './scene-guards.js';
 export {isSpatialNode,isNode2D,nodeClassName,VALID_NODE_KINDS} from './scene-guards.js';
@@ -405,6 +406,7 @@ export function duplicateBranches(p,ids){
       if(duplicate.skin)for(const row of duplicate.skin.weights)for(const weight of row)weight.bone=mapping.get(weight.bone)??weight.bone;
       if(duplicate.appearanceRoot)duplicate.appearanceRoot=mapping.get(duplicate.appearanceRoot)??duplicate.appearanceRoot;
       next.layers.push(duplicate);
+      for(const animation of next.animations)if(animation.imageTracks?.[layer.id])animation.imageTracks[duplicate.id]=copy(animation.imageTracks[layer.id]);
     }
     return roots.map(id=>mapping.get(id));
   });
@@ -414,6 +416,7 @@ export function deleteBranches(p,ids){
   return atomicAssetChange(p,next=>{
     const {roots,all}=editableBranches(next,ids,'delete'),parent=nodeOf(next,roots[0]).parent;
     next.layers=next.layers.filter(layer=>!all.has(layer.bone));next.bones=next.bones.filter(node=>!all.has(node.id));
+    retainImageTracks(next.animations,next.layers);
     for(const animation of next.animations)for(const id of all){if(animation.tracks)delete animation.tracks[id];if(animation.effects)delete animation.effects[id];if(animation.propertyTracks)delete animation.propertyTracks[id];}
     if(all.has(next.selectedBone))next.selectedBone=parent;
     if(!next.layers.some(layer=>layer.id===next.selectedLayer))next.selectedLayer=(next.layers.find(layer=>!layer.carrier)||next.layers[0])?.id||null;
@@ -498,6 +501,7 @@ export function deleteBranch(p,id){
   if(keep.some(l=>l.skin?.weights.some(row=>row.some(w=>ids.has(w.bone)))))throw Error('其他图层仍在引用这个节点的蒙皮权重。');
   if(keep.some(l=>ids.has(l.appearanceRoot)))throw Error('其他图层仍在引用这个预设的外观，请先调整图层的外观来源。');
   p.layers=keep;p.bones=p.bones.filter(b=>!ids.has(b.id));
+  retainImageTracks(p.animations,keep);
   for(const a of p.animations)for(const i of ids){if(a.tracks)delete a.tracks[i];if(a.effects)delete a.effects[i];if(a.propertyTracks)delete a.propertyTracks[i];}
   if(ids.has(p.selectedBone))p.selectedBone=n.parent;
   if(!keep.some(l=>l.id===p.selectedLayer))p.selectedLayer=keep[0]?.id||null;
@@ -534,6 +538,7 @@ export function duplicateBranch(p,id){
     if(item.skin)for(const row of item.skin.weights)for(const w of row)w.bone=ids.get(w.bone)??w.bone;
     if(item.appearanceRoot)item.appearanceRoot=ids.get(item.appearanceRoot)??item.appearanceRoot;
     p.layers.push(item);
+    for(const animation of p.animations)if(animation.imageTracks?.[l.id])animation.imageTracks[item.id]=copy(animation.imageTracks[l.id]);
   });
   return ids.get(id);
 }
@@ -672,6 +677,7 @@ export function insertEffect(p,fx,{parent,clipId,sourceClip,at=0,x,y,scale=1,rep
     const keys=compiledTracks.get(b.id);if(keys)target.tracks[n.id]=keys;
     if(compiledProperties[b.id])(target.propertyTracks??={})[n.id]=compiledProperties[b.id];
   }
+  const layerMap=new Map(),textureMap=Object.fromEntries(textures);
   for(const src of fx.layers.filter(l=>!l.carrier).sort((a,b)=>a.z-b.z)){
     const l=copy(src);l.id=fresh(p.layers,'fx_'+l.id);l.bone=ids.get(l.bone);l.z=layerZ.get(src.id);
     if(l.skin)for(const row of l.skin.weights)for(const w of row)w.bone=ids.get(w.bone);
@@ -679,6 +685,14 @@ export function insertEffect(p,fx,{parent,clipId,sourceClip,at=0,x,y,scale=1,rep
     if(l.textureOverrides)l.textureOverrides=Object.fromEntries(Object.entries(l.textureOverrides).map(([appearance,texture])=>[appearance,textures.get(texture)]));
     l.appearanceRoot=src.appearanceRoot&&src.appearanceRoot!==sourceRoot.id?ids.get(src.appearanceRoot):place.id;
     p.layers.push(l);
+    layerMap.set(src.id,l.id);
+    if(a.imageTracks?.[src.id]?.length){
+      const {catalog}=getLayerAppearance(fx,src);
+      const base={texture:l.texture,rect:l.rect,textureOverrides:Object.fromEntries(Object.entries(catalog).map(([state,entry])=>
+        [state,l.textureOverrides?.[state]||(src.appearanceLinked!==false&&textures.get(entry.texture))||l.texture]))};
+      const keys=compileInsertedImages(a,src,textureMap,base,target.duration,at,repeat);
+      if(keys.length)(target.imageTracks??={})[l.id]=keys;
+    }
   }
-  return returnMapping?{rootId:place.id,nodeIds:Object.fromEntries(ids)}:place.id;
+  return returnMapping?{rootId:place.id,nodeIds:Object.fromEntries(ids),layerMap:Object.fromEntries(layerMap),textureMap}:place.id;
 }

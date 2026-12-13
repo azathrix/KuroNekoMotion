@@ -10,6 +10,8 @@ import {assertEditableNode,assertEditableLayer,assertCanRetime,assertCanChangeLo
 import {validateSceneCache} from './scene-cache.js';
 import {EASING_TYPES,validCurve,evaluateEasing} from './easing.js';
 import {validatePropertyAnimations} from './property-animation.js';
+import {getLayerAppearance,resolveImageLayer,sampleImageTracks,validateImageTracks,upsertImageKey,removeImageKey} from './image-tracks.js';
+export {getLayerAppearance} from './image-tracks.js';
 import {validateClipTracks,applyClipTracksToPose,evaluateClipTrackEffects,retimeClipTracks,rebuildTimedInstances} from './clip-track.js';
 import {validateAnimationTransitionMetadata} from './animation-blend.js';
 import {surfaceFrame,sampleMeshMotion,surfaceVertices,layerDepth,validateMeshMotion,retimeMeshMotion,inAppearance,rigidParent,layerMask} from './mesh-motion.js';
@@ -124,6 +126,7 @@ export function samplePose(project, animationId, time = 0, options = null) {
   const basePose = Object.fromEntries((project.bones || []).filter(isSpatialNode).map(b => [b.id,
     sampleTrack(animation?.tracks?.[b.id], t, duration, Boolean(animation?.loop),Boolean(animation?.meshMotion))]));
   if(animation?.meshMotion)basePose[surfaceFrame]=sampleMeshMotion(animation.meshMotion,t);
+  if(animation?.imageTracks)sampleImageTracks(animation,t,basePose);
   if (animation?.clipTracks || project.sceneLibrary) {
     applyClipTracksToPose(project, animation, t, basePose, {
       samplePoseFn: samplePose,
@@ -242,14 +245,6 @@ export function getBoneWorld(project, pose, id, matrices = null) {
     rotation: Math.atan2(tip.y - start.y, tip.x - start.x) / DEG, matrix };
 }
 
-export function getLayerAppearance(project, layer, appearance = project.appearance || 'normal') {
-  const owner=layer.appearanceRoot?project.bones?.find(node=>node.id===layer.appearanceRoot):null;
-  const scoped=owner?.parent ? owner.preset : null;
-  if(scoped)appearance=scoped.appearance||'normal';
-  const catalog=scoped?.appearances||project.appearances;
-  return {id:appearance,catalog:catalog||{},rootId:owner?.id||project.bones?.find(node=>!node.parent)?.id};
-}
-
 export function getLayerTextureId(project, layer, appearance = project.appearance || 'normal') {
   const context=getLayerAppearance(project,layer,appearance),catalog=context.catalog;appearance=context.id;
   return layer.textureOverrides?.[appearance] ||
@@ -266,7 +261,7 @@ function layerMatrix(layer, boneMatrix) {
 export function getLayerMatrix(project, pose = {}, layerOrId, matrices = null) {
   const layer = typeof layerOrId === 'string' ? project.layers?.find(item => item.id === layerOrId) : layerOrId;
   if (!layer) return null;
-  return layerMatrix(layer, (matrices ?? computeBoneMatrices(project, pose || {}))[layer.bone]);
+  return layerMatrix(resolveImageLayer(project,layer,pose), (matrices ?? computeBoneMatrices(project, pose || {}))[layer.bone]);
 }
 
 // Layer skins use a normalized, row-major grid. Geometry follows edits to the
@@ -324,7 +319,7 @@ function layerVertices(layer, matrices, project) {
 function selectVertices(project,pose,layerOrId,subset,matrices) {
   const layer = typeof layerOrId === 'string' ? project.layers?.find(item => item.id === layerOrId) : layerOrId;
   if (!layer) return [];
-  const vertices = layerVertices(layer,matrices??computeBoneMatrices(project,pose || {}),project);
+  const vertices = layerVertices(resolveImageLayer(project,layer,pose),matrices??computeBoneMatrices(project,pose || {}),project);
   if(layer.surface&&subset)return vertices.slice(0,layer.surface.hull);
   return layer.skin && subset ? gridFor(layer.skin)[subset].map(i=>vertices[i]) : vertices;
 }
@@ -348,7 +343,7 @@ export function collectBounds(project, pose = null, padding = 0) {
   else if (project.renderMode === 'layers') {
     const opacity = Object.create(null), matrices = computeBoneMatrices(project, pose || {}, opacity);
     points = (project.layers || []).filter(layer => layer.visible !== false && layerDepth(layer,pose,project.appearance)!==null && finite(layer.opacity,1) * (opacity[layer.bone] ?? 1) > 0)
-      .flatMap(layer => layerVertices(layer,matrices,project));
+      .flatMap(layer => layerVertices(resolveImageLayer(project,layer,pose),matrices,project));
   } else throw new Error('只支持当前格式的预设。');
   if (!points.length) {
     const width = project.canvas?.width || 1, height = project.canvas?.height || 1;
@@ -523,7 +518,7 @@ function drawRegion(ctx,image,grid,points,sx,sy,sw,sh){
 function renderLayers(ctx, project, pose, opts) {
   const opacity = Object.create(null), matrices = computeBoneMatrices(project, pose, opacity), layerMatrices = Object.create(null);
   const appearance = opts.appearance || project.appearance || 'normal';
-  const layers = (project.layers || []).map((layer,index) => ({layer,index,z:layerDepth(layer,pose,appearance),
+  const layers = (project.layers || []).map((layer,index) => ({layer:resolveImageLayer(project,layer,pose,appearance),index,z:layerDepth(layer,pose,appearance),
       alpha:clamp(finite(layer.opacity,1) * (opacity[layer.bone] ?? 1),0,1)}))
     .filter(({layer,alpha,z}) => z!==null && layer.visible !== false && alpha > 0)
     .sort((a,b) => finite(a.z) - finite(b.z) || a.index - b.index);
@@ -664,6 +659,14 @@ export function applyEdit(project, edit) {
         if(!Array.isArray(e.windows))throw new Error('Effect windows must be an array.');
         (animation.effects??={})[boneId]=clone(e.windows);break;
       }
+      case 'set_image_key': case 'delete_image_key': {
+        requireAnimation();
+        const layer=typeof e.layerId==='string'&&assertEditableLayer(out,e.layerId);
+        if(!layer||layer.locked||out.bones.find(b=>b.id===layer.bone)?.locked)throw Error('请选择未锁定的图片图层。');
+        if(type==='set_image_key')upsertImageKey(animation,layer.id,e.key);
+        else removeImageKey(animation,layer.id,e.time);
+        break;
+      }
       case 'delete_key': {
         requireAnimation(); const time = finite(e.time);
         assertEditableNode(out,bone);
@@ -684,6 +687,7 @@ export function applyEdit(project, edit) {
           if(duration!==old&&rebuildTiming)retimeClipTracks(out,animation,t=>t*factor);
           retimeMeshMotion(animation,t=>t*factor);
           for (const keys of Object.values(animation.tracks)) for (const key of keys) key.time *= factor;
+          for (const keys of Object.values(animation.imageTracks||{})) for (const key of keys) key.time *= factor;
           for (const properties of Object.values(animation.propertyTracks||{})) for (const keys of Object.values(properties)) for (const key of keys) key.time *= factor;
           for (const event of animation.events || []) event.time *= factor;
           for (const phase of animation.phases || []) phase.time *= factor;
@@ -918,6 +922,7 @@ export function validateProject(project) {
   if (project.appearance && !project.appearances?.[project.appearance]) errors.push('Selected appearance is missing.');
   errors.push(...validateEffects(project));
   errors.push(...validatePropertyAnimations(project));
+  errors.push(...validateImageTracks(project));
   errors.push(...validateClipTracks(project));
   errors.push(...validateAnimationTransitionMetadata(project));
   errors.push(...validateMeshMotion(project));

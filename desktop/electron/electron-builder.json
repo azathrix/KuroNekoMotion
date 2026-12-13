@@ -10,6 +10,8 @@
   },
   "files": [
     "desktop/electron/main.cjs",
+    "desktop/electron/motion-host.cjs",
+    "scripts/kuro-mcp.cjs",
     "desktop/electron/preload.cjs",
     "desktop/electron/folder-*.mjs",
     "desktop/electron/icon.png",
@@ -27,10 +29,10 @@
       }
     ],
     "icon": "desktop/electron/icon.ico",
-    "artifactName": "KuroNekoMotion-${version}-Preview-Portable.exe"
+    "artifactName": "KuroNekoMotion-${version}-Portable.exe"
   },
   "portable": {
     "unpackDirName": true,
-    "artifactName": "KuroNekoMotion-${version}-Preview-Portable.exe"
+    "artifactName": "KuroNekoMotion-${version}-Portable.exe"
   }
 }

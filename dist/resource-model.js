@@ -1,5 +1,6 @@
 import {addNode, fresh, nodeOf, assetNames, typeOf, sceneOrigin} from './asset-model.js';
 import {refreshSceneInstances} from './scene-model.js';
+import {forEachImageTexture} from './image-tracks.js';
 
 export const RESOURCE_MIME = 'application/x-atelier-resource';
 export const MAX_RESOURCE_PLACEMENT = 40;
@@ -19,10 +20,26 @@ function isCarrierTexture(project, id) {
   return texture?.width === 1 && texture?.height === 1 && layers.length > 0 && layers.every(layer => layer.carrier);
 }
 
+// Build this once for a browser listing, rather than scanning every picture
+// key again for each texture in a sequence. Single-item queries stay local.
+function imageUsages(project,only){
+  const byTexture=new Map();
+  let layers;
+  forEachImageTexture(project,(texture,layerId,clip,time)=>{
+    if(only!==undefined&&texture!==only)return;
+    layers??=new Map(project.layers.map(layer=>[layer.id,layer]));
+    const layer=layers.get(layerId);if(!layer)return;
+    if(!byTexture.has(texture))byTexture.set(texture,[]);
+    byTexture.get(texture).push({kind:'layer',id:layerId,nodeId:layer.bone,name:layer.name||layerId,clipId:clip.id,time,detail:`图片关键帧 · ${clip.name||clip.id} · ${time} s`});
+  });
+  return byTexture;
+}
+
 /** Report every dependency before allowing deletion, including nested sources. */
-export function resourceUsage(project, resource) {
+export function resourceUsage(project, resource, images=null) {
   const {kind, id} = resource || {}, usages = [];
   if (kind === 'texture') {
+    for(const usage of (images??imageUsages(project,id)).get(id)||[])usages.push(usage);
     for(const node of project.bones||[])for(const [stateId,state]of Object.entries(node.preset?.appearances||{})){
       if(state?.texture===id)usages.push({kind:'node',id:node.id,nodeId:node.id,name:node.name||node.id,detail:`子预设外观 · ${state.name||stateId}`});
     }
@@ -50,7 +67,7 @@ export function resourceUsage(project, resource) {
 }
 
 /** Read-only view over the actual document maps; no second resource store. */
-export function findResource(project, resource) {
+export function findResource(project, resource, images=null) {
   const {kind, id:rawId} = resource || {}, id = String(rawId ?? '');
   let entry;
   if (kind === 'texture' && own(project.textures, id)) {
@@ -70,7 +87,7 @@ export function findResource(project, resource) {
   }
   if (!entry) return null;
   entry.key = resourceKey(entry);
-  entry.usages = resourceUsage(project, entry);
+  entry.usages = resourceUsage(project, entry, images);
   entry.canRemove = entry.usages.length === 0;
   return entry;
 }
@@ -82,7 +99,8 @@ export function listResources(project, {kind='all', query=''}={}) {
     ...(project.references || []).map((_,index)=>({kind:'reference', id:String(index)}))
   ];
   const text = String(query).trim().toLocaleLowerCase();
-  return descriptors.filter(item=>kind === 'all' || item.kind === kind).map(item=>findResource(project, item)).filter(Boolean)
+  const images=kind==='all'||kind==='texture'?imageUsages(project):null;
+  return descriptors.filter(item=>kind === 'all' || item.kind === kind).map(item=>findResource(project, item, images)).filter(Boolean)
     .filter(item=>!text || `${item.name} ${item.id} ${resourceKinds[item.kind]} ${item.category || ''}`.toLocaleLowerCase().includes(text));
 }
 

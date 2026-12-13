@@ -73,6 +73,25 @@
 .t-key[data-easing=bezier]:before{border-radius:50%;transform:none}
 .t-key.frozen{pointer-events:none;opacity:.7}
 .t-key.frozen:before{width:3px;height:6px;background:var(--t-muted);border:none;transform:none}
+/* A picture cell spans its actual hold. The divider belongs to the next key. */
+.t-image-row{height:36px}
+.t-image-row .t-name{padding-left:26px;font-size:12px;color:var(--t-muted)}
+.t-image-row .t-name:before{content:"";position:absolute;left:15px;top:0;width:6px;height:50%;border:solid var(--line);border-width:0 0 1px 1px}
+.t-image-empty{position:absolute;inset:4px 0;border:1px dashed var(--line);color:var(--t-muted);font:12px/24px var(--font);padding-left:9px;pointer-events:none}
+.t-image-cell{box-sizing:border-box;display:flex;align-items:center;gap:5px;position:absolute;inset-block:3px;min-width:3px;overflow:hidden;container-type:inline-size;cursor:grab;padding:0;border:none;border-radius:2px;box-shadow:inset 0 0 0 1px var(--line);background:var(--t-hover);color:var(--text);touch-action:none;text-align:left}
+.t-image-cell.end{width:5px!important;transform:translateX(-100%);background:var(--t-muted)}
+.t-image-cell:hover,.t-image-cell.picked,.t-image-cell:focus-visible{box-shadow:inset 0 0 0 1px var(--accent);background:var(--t-selected)}
+.t-image-cell.picked{box-shadow:inset 0 0 0 2px var(--accent)}
+.t-image-cell.frozen{cursor:default;opacity:.7}
+.t-image-cell canvas{flex:none;width:min(30px,100%);height:auto;max-height:23px;object-fit:contain;pointer-events:none}
+.t-image-cell span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:12px var(--font)}
+.t-image-cell small{font:11px var(--mono);color:var(--t-muted);white-space:nowrap;margin-left:auto;padding-right:7px}
+.t-image-cell [data-image-edge]{position:absolute;inset:0 auto 0 0;width:min(7px,25%);cursor:ew-resize;box-shadow:inset 2px 0 var(--t-muted)}
+.t-image-cell [data-image-edge]:hover{background:var(--accent)}
+@container (max-width:132px){.t-image-cell small{display:none}}
+@container (max-width:55px){.t-image-cell span{display:none}}
+.t-lane.t-image-drop{background-color:var(--t-selected);outline:1px solid var(--accent)}
+.t-lane.t-image-drop:after{content:"";position:absolute;z-index:6;left:var(--image-drop-x);inset-block:0;width:2px;pointer-events:none;background:var(--accent)}
 .t-events{height:var(--t-row-height,26px)}
 #timelineTracks{container:tracks / size;scroll-padding-top:var(--t-ruler-height,26px)}
 @container tracks (min-height:104px){

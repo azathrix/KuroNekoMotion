@@ -160,3 +160,5 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .project-dependencies>summary{padding:4px 8px;color:var(--muted);font-size:11px;cursor:pointer;user-select:none}
 .project-dependencies>summary:hover{color:var(--text);background:var(--panel-soft)}
 .project-dependencies[open] .resource-panel{height:230px;max-height:40vh;min-height:120px}
+#motionCancel{position:fixed;z-index:9999;top:4px;left:50%;transform:translateX(-50%);background:var(--panel);color:var(--accent)}
+.save-state.motion-connected::before{content:'MCP · ';color:var(--accent)}

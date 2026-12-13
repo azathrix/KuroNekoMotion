@@ -38,7 +38,7 @@ function harness(options){
     let project=initial,drag=null,trackDrag=null,workspaceBusy=null,recoveryIssue=null,saveTimer=null,pendingSaves=0,nextTimer=0,numericScrubber=null,numericTransaction=null;
     const state={stage:options.stage,inspectLayer:!!options.inspectLayer,autoKey:!!options.autoKey,animation:'idle',selected,time:.5,revision:0,dirty:false,savePending:false,playing:false,tool:options.tool||'move',zoom:1,panX:0,panY:0,cut:[]};
     const clone=structuredClone,num=n=>Math.round(n*100)/100,clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
-    const posePreview=createPosePreview(),history=[],future=[],writes=[],messages=[],timers=new Map(),handlers={},writer={writable:true},projectController=null;
+    const posePreview=createPosePreview(),history=[],future=[],writes=[],messages=[],timers=new Map(),handlers={},writer={writable:true},projectController=null,motion=null;
     setNodeSelection(project,state,[selected],{primary:selected});
     const animation=()=>project.animations.find(a=>a.id===state.animation),bone=()=>project.bones.find(b=>b.id===state.selected),isLayered=()=>project.renderMode==='layers';
     const sceneHit=()=>({b:bone(),w:getBoneWorld(project,pose(),selected),tip:false,layer:project.layers.find(l=>l.bone===selected)}),screenPoint=(x,y)=>({x,y});

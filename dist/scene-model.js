@@ -2,6 +2,7 @@ import {addNode,fresh,insertEffect,nodeOf,subtree,sceneOrigin} from './asset-mod
 import {validateProject} from './engine.js';
 import {sealSceneCache,validateSceneCache} from './scene-cache.js';
 import {assertEditableNode} from './scene-guards.js';
+import {forEachImageTexture,retainImageTracks} from './image-tracks.js';
 import {reconcileClipTracksWithLibrary,registerSubSceneCompiler,addClipTrackSegment,defaultSourceClip,resolveSourceClip} from './clip-track.js';
 
 const clone=value=>structuredClone(value),own=(o,k)=>Object.hasOwn(o||{},k);
@@ -24,6 +25,7 @@ function atomic(project,fn){
 }
 function cleanupTextures(project,{clearingDerived=false}={}){
   const used=new Set((project.layers||[]).flatMap(l=>[l.texture,...Object.values(l.textureOverrides||{})]));
+  forEachImageTexture(project,id=>used.add(id));
   for(const a of Object.values(project.appearances||{}))if(a.texture)used.add(a.texture);
   for(const node of project.bones||[])for(const a of Object.values(node.preset?.appearances||{}))if(a.texture)used.add(a.texture);
   for(const [id,texture] of Object.entries(project.textures||{}))if(texture.instanceOwner){
@@ -40,8 +42,13 @@ function clearDerived(project){
   const removed=new Set((project.bones||[]).filter(n=>n.instanceOwner).map(n=>n.id));
   check(!(project.bones||[]).some(n=>!n.instanceOwner&&removed.has(n.parent)),'普通节点不能挂在引用预设的只读子节点下，请先解除引用。');
   project.bones=(project.bones||[]).filter(n=>!n.instanceOwner);
+  const removedLayers=(project.layers||[]).filter(l=>l.instanceOwner);
   project.layers=(project.layers||[]).filter(l=>!l.instanceOwner);
   for(const a of project.animations||[]){
+    if(removedLayers.length&&object(a.imageTracks)){
+      for(const layer of removedLayers)delete a.imageTracks[layer.id];
+      if(!Object.keys(a.imageTracks).length)delete a.imageTracks;
+    }
     for(const id of removed){if(a.tracks)delete a.tracks[id];if(a.effects)delete a.effects[id];if(a.propertyTracks)delete a.propertyTracks[id];}
   }
   for(const node of refs(project)){
@@ -130,17 +137,24 @@ function buildInstance(project,root,source,bindPose,sourceBindPose={}){
   // temporary copy no longer has instance roots. Linked tracks stay on the
   // library definition and are evaluated recursively at playback time.
   for(const clip of renderSource.animations)delete clip.clipTracks;
-  let result,generated,placementId,sourceNodeIds;
+  let result,generated,placementId,sourceNodeIds,images;
   for(const [clipId,options] of work){
     const stage=clone(base);
     const inserted=insertEffect(stage,renderSource,{parent:root.id,clipId,...options,x:root.x,y:root.y,scale:root.sceneInstance.scale??1,returnMapping:true});
     if(!result){
       result=stage;placementId=inserted.rootId;sourceNodeIds=inserted.nodeIds;generated=new Set(stage.bones.filter(n=>!baseNodes.has(n.id)).map(n=>n.id));
+      if(Object.values(project.sceneLibrary).some(entry=>entry.scene?.animations?.some(a=>a?.imageTracks))){
+        images={layerMap:inserted.layerMap,textureMap:inserted.textureMap};
+      }
       if(!bindings.length){
+        retainImageTracks(result.animations,base.layers);
         for(const a of result.animations){for(const id of generated){if(a.tracks?.[id])a.tracks[id]=a.tracks[id].map(k=>({...k,opacity:0}));if(a.effects)delete a.effects[id];if(a.propertyTracks)delete a.propertyTracks[id];}}
       }
     }else{
       const from=stage.animations.find(a=>a.id===clipId),to=result.animations.find(a=>a.id===clipId);
+      for(const id of Object.values(inserted.layerMap))if(from.imageTracks?.[id]){
+        (to.imageTracks??={})[id]=clone(from.imageTracks[id]);
+      }
       for(const id of generated){
         if(from.tracks?.[id])(to.tracks??={})[id]=clone(from.tracks[id]);else if(to.tracks)delete to.tracks[id];
         if(from.effects?.[id])(to.effects??={})[id]=clone(from.effects[id]);else if(to.effects)delete to.effects[id];
@@ -190,7 +204,7 @@ function buildInstance(project,root,source,bindPose,sourceBindPose={}){
   for(const [id,texture] of Object.entries(result.textures))if(!baseTextures.has(id))texture.instanceOwner=root.id;
   check(result.bones.length<=LIMITS.nodes,'引用展开后超过 2500 个节点，请减少实例或简化源预设。');
   replace(project,result);
-  return {placementId,nodeMap:sourceNodeIds,...(nestedPlacementIds.length?{nestedPlacementIds}:{})};
+  return {placementId,nodeMap:sourceNodeIds,...(images?{images}:{}),...(nestedPlacementIds.length?{nestedPlacementIds}:{})};
 }
 function rebuild(project){
   const lib=library(project);check(Object.keys(lib).length<=LIMITS.resources,'一个工程最多保存 32 份源预设。');
@@ -400,6 +414,7 @@ export function deleteSceneInstance(project,instanceId){
     check(!p.animations.some(a=>a.contactConstraints?.some(c=>ids.has(c.bone)))&&!Object.values(p.rig?.chains||{}).some(c=>[c.upper,c.lower,c.end].some(id=>ids.has(id))),'实例节点已被接地约束引用，请先移除对应约束。');
     check(!p.layers.some(l=>!ids.has(l.bone)&&l.skin?.weights.some(row=>row.some(w=>ids.has(w.bone)))),'其他图层仍在引用这个实例的蒙皮权重。');
     p.bones=p.bones.filter(n=>!ids.has(n.id));p.layers=p.layers.filter(l=>!ids.has(l.bone));
+    retainImageTracks(p.animations,p.layers);
     for(const a of p.animations){
       for(const id of ids){
         if(a.tracks)delete a.tracks[id];

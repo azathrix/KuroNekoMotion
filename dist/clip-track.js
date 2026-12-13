@@ -5,6 +5,7 @@
 // immediately while each runtime instance keeps isolated playback clock state.
 
 import {isSpatialNode} from './scene-guards.js';
+import {imageFrame,remapImageKey} from './image-tracks.js';
 
 const EPS = 1e-9;
 const MAX_SEGMENTS_PER_TRACK = 128;
@@ -658,6 +659,11 @@ export function applyClipTracksToPose(project, animation, parentTime, basePose, 
     const child = resolved.childClip;
     const sample = child.loop && resolved.childTime === child.duration ? {...child,loop:false} : child;
     const childPose = samplePoseFn(compiledSource, sample, resolved.childTime, {clipRuntime: runtime?.child(instanceId)});
+    const images=root.sceneInstance.cache?.images;
+    if(images&&childPose[imageFrame])for(const [id,key] of childPose[imageFrame]){
+      const derived=images.layerMap[id];
+      if(derived)(basePose[imageFrame]??=new Map()).set(derived,remapImageKey(key,images.textureMap));
+    }
     const srcRoot = (compiledSource.bones || []).find(n => !n.parent);
     const nested = resolved.segment.fixed ? new Set(compiledSource.bones.filter(n=>n.instanceOwner).map(n=>n.id)) : null;
     for (const [srcId, poseVal] of Object.entries(childPose)) {

@@ -8,13 +8,13 @@
 
 <p align="center">
   <a href="docs/USER_GUIDE.md">使用指南</a> ·
-  <a href="docs/PREVIEW.md">预览版范围</a> ·
+  <a href="docs/PREVIEW.md">验收范围</a> ·
   <a href="docs/TIMING.md">时间轴</a> ·
   <a href="docs/GODOT_RUNTIME.md">Godot 播放器</a> ·
   <a href="CONTRIBUTING.md">参与开发</a>
 </p>
 
-**0.26.0 预览版 · 中版本** · Windows 版新增工程目录、分文件保存、Spine 3.6 导入和当前帧变换预览。可从八个示例新建工程。查看[各版本改动](CHANGELOG.md)、[预览范围](docs/PREVIEW.md)和[开发计划](docs/VERSIONING.md)。
+**0.27.0** · 可给 Node2D 添加图片附件，在时间轴上记录[图片关键帧与序列帧](docs/IMAGE_KEYS.md)。桌面版可从工具菜单开启[本机 MCP](docs/MCP_TOOLS.md)，实时编辑当前动作。查看[各版本改动](CHANGELOG.md)、[验收范围](docs/PREVIEW.md)和[开发计划](docs/VERSIONING.md)。
 
 ## 风铃 · 云上引风
 

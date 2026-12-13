@@ -37,13 +37,16 @@ export function sceneSourceHash(project,root){
 export function sceneContentHash(project,root){
   const nodes=(project.bones||[]).filter(n=>n.instanceOwner===root.id),ids=new Set(nodes.map(n=>n.id));
   const layers=(project.layers||[]).filter(l=>l.instanceOwner===root.id),textureIds=new Set();
+  const layerIds=new Set(layers.map(layer=>layer.id));
   for(const layer of layers){textureIds.add(layer.texture);for(const t of Object.values(layer.textureOverrides||{}))textureIds.add(t);}
   for(const node of [root,...nodes])for(const appearance of Object.values(node.preset?.appearances||{}))if(appearance.texture)textureIds.add(appearance.texture);
   for(const [id,texture] of Object.entries(project.textures||{}))if(texture.instanceOwner===root.id)textureIds.add(id);
   const animations=(project.animations||[]).map(a=>{
     const propertyTracks=Object.fromEntries(Object.entries(a.propertyTracks||{}).filter(([id])=>ids.has(id)));
+    const imageTracks=Object.fromEntries(Object.entries(a.imageTracks||{}).filter(([id])=>layerIds.has(id)));
     return {id:a.id,tracks:Object.fromEntries(Object.entries(a.tracks||{}).filter(([id])=>ids.has(id))),
       effects:Object.fromEntries(Object.entries(a.effects||{}).filter(([id])=>ids.has(id))),
+      ...(Object.keys(imageTracks).length?{imageTracks}:{}),
       ...(Object.keys(propertyTracks).length?{propertyTracks}:{})};
   });
   return hash({preset:root.preset,nodes,layers,textures:Object.fromEntries([...textureIds].sort().map(id=>[id,project.textures?.[id]])),animations});

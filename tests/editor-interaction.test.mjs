@@ -123,7 +123,7 @@ function canvasHarness({stage='assets',autoKey=false,selected=['left'],hit='left
     const element=id=>{if(!elements.has(id))elements.set(id,{firstElementChild:null,classList:{remove(){}},querySelector(){return null;},querySelectorAll(){return[];}});return elements.get(id);};
     const $=element,canvas={tagName:'CANVAS',style:{},focus(){},setPointerCapture(){},closest(){return null;},addEventListener:(type,handler)=>handlers[type]=handler};
     const document={activeElement:null,addEventListener:(type,handler)=>{if(type==='keydown')keyHandler=handler;}};
-    const window={addEventListener(){}},writer={writable:true},workspaceBusy=null,recoveryIssue=null,projectController=null,numericScrubber=null;
+    const window={addEventListener(){}},writer={writable:true},workspaceBusy=null,recoveryIssue=null,projectController=null,numericScrubber=null,motion=null,imageDesk={tick(){}};
     const animation=()=>project.animations.find(a=>a.id===state.animation),bone=()=>project.bones.find(b=>b.id===state.selected),isLayered=()=>project.renderMode==='layers';
     const screenPoint=(x,y)=>({x,y}),sceneHit=(p,{deep=false}={})=>{
       const gizmo=activeGizmo(),handle=!deep&&hitGizmo(gizmo,p);

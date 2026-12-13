@@ -51,6 +51,7 @@ export function assertEditableLayer(project,layerOrId){
 }
 
 export function hasLockedTiming(project,clip){
+  if(clip.imageTracks&&project.layers.some(l=>!l.instanceOwner&&clip.imageTracks[l.id]?.length&&(l.locked||project.bones.find(n=>n.id===l.bone)?.locked)))return true;
   return project.bones.some(n=>n.locked&&!n.instanceOwner&&(clip.tracks[n.id]?.length||clip.effects?.[n.id]?.length||
     Object.values(clip.propertyTracks?.[n.id]||{}).some(keys=>keys.length)||clip.clipTracks?.[n.id]?.length||n.sceneInstance?.bindings?.[clip.id]));
 }

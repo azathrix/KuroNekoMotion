@@ -1,6 +1,6 @@
-KuroNeko Motion 0.26.0 preview source
+KuroNeko Motion 0.27.0 source
 
-See CHANGELOG.md for version levels, changes and project compatibility.
+See CHANGELOG.md for changes and project compatibility.
 Includes the web editor, desktop host, both Godot runtime copies, GitHub
 templates, tests, development scripts and documentation. See LICENSE for the
 MIT license and docs/LICENSING.md for artwork and third-party components.

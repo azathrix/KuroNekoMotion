@@ -4,6 +4,7 @@
 // default and opt into sparse transitions or additive overlays only when requested.
 
 import {samplePose, computeBoneMatrices, renderCharacter, getLayerTextureId} from './engine.js';
+import {imageFrame} from './image-tracks.js';
 import {isSpatialNode} from './scene-guards.js';
 import {playbackTracks} from './clip-track.js';
 
@@ -373,6 +374,16 @@ export function blendSparsePoses(project, sampleA, sampleB, weight, {
     if (mergedAuth.size > 0) outAuthored[id] = mergedAuth;
   }
 
+  // A sparse overlay leaves the underlying pictures in place unless it has
+  // explicitly keyed a replacement for a layer within the active bone mask.
+  if(sampleA?.pose?.[imageFrame])outPose[imageFrame]=sampleA.pose[imageFrame];
+  if(w>=.5&&sampleB?.pose?.[imageFrame]){
+    const frames=new Map(outPose[imageFrame]);
+    for(const [id,key] of sampleB.pose[imageFrame]){
+      if(!resolvedMask||resolvedMask.bones.has(project.layers.find(l=>l.id===id)?.bone))frames.set(id,key);
+    }
+    if(frames.size)outPose[imageFrame]=frames;
+  }
   return {pose: outPose, authored: outAuthored, weight: w};
 }
 
@@ -429,6 +440,7 @@ export function applyAdditivePose(project, baseSample, additiveSample, {
     if (mergedAuth.size > 0) outAuthored[id] = mergedAuth;
   }
 
+  if(baseSample?.pose?.[imageFrame])outPose[imageFrame]=baseSample.pose[imageFrame];
   return {pose: outPose, authored: outAuthored};
 }
 
@@ -526,6 +538,13 @@ function transitionPasses(projectFrom, sampleFrom, projectTo, sampleTo, rawWeigh
 
   const w = smoothstep(progress);
   const swappedIds = new Set(compat.swappedAttachments.map(s => s.layerId));
+  const fromImages=sampleFrom.pose[imageFrame],toImages=sampleTo.pose[imageFrame];
+  if(fromImages||toImages){
+    for(const id of fromImages?.keys()||[])swappedIds.add(id);
+    for(const id of toImages?.keys()||[])swappedIds.add(id);
+    const chosen=progress>=clamp(swapThreshold,0,1)?toImages:fromImages;
+    if(chosen)blended.pose[imageFrame]=chosen;else delete blended.pose[imageFrame];
+  }
 
   // Fast path: no attachment or mesh topology differences -> single clean render pass!
   if (swappedIds.size === 0) {
@@ -599,6 +618,10 @@ function transitionPasses(projectFrom, sampleFrom, projectTo, sampleTo, rawWeigh
   // Pose for outgoing/incoming incompatible meshes uses their own valid weights/bones, while compatible bones follow blended skeleton
   const poseFromSwapped = {...blended.pose};
   const poseToSwapped = {...blended.pose};
+  if(fromImages||toImages){
+    poseFromSwapped[imageFrame]=fromImages;
+    poseToSwapped[imageFrame]=toImages;
+  }
   for (const layer of outgoingSwappedProj.layers || []) {
     if (!swappedIds.has(layer.id)) continue;
     if (incompatibleIds.has(layer.id) || !(projectTo.bones || []).some(b => b.id === layer.bone)) {

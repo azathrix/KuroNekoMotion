@@ -1,7 +1,7 @@
 import {validateProject} from './engine.js';
 import {copyScene} from './scene-copy.js';
 import {rebakeContacts} from './kinematics.js';
-import {assertEditableNode,assertCanRetime} from './scene-guards.js';
+import {assertEditableNode,assertEditableLayer,assertCanRetime} from './scene-guards.js';
 import {EASING_TYPES,validCurve,sliceEasing} from './easing.js';
 import {retimePropertyTracks} from './property-timing.js';
 import {retimeMeshMotion} from './mesh-motion.js';
@@ -53,6 +53,17 @@ function changeKeys(project,clip,cmd,bones,automated) {
   }
   const groups=new Map();
   for(const ref of cmd.keys) {
+    if(ref?.layerId!==undefined){
+      const layer=typeof ref.layerId==='string'&&assertEditableLayer(project,ref.layerId);
+      check(layer&&!layer.skin&&!layer.surface&&!layer.carrier,'请选择普通图片图层。');
+      check(!layer.locked&&!bones.get(layer.bone)?.locked,'所选图片或节点已锁定。');
+      check(cmd.type!=='ease','图片关键帧会保持到下一帧，不支持连续插值。');
+      // Layer IDs and bone IDs may be identical. Keep separate groups so a
+      // mixed selection never overwrites transform data with a texture ID.
+      if(!groups.has(layer))groups.set(layer,[]);
+      groups.get(layer).push({...ref,time:boundedTime(ref.time,clip.duration)});
+      continue;
+    }
     const id=ref?.boneId, bone=bones.get(id);
     check(bone,'选中的骨骼不存在。');
     assertEditableNode(project,bone);
@@ -63,12 +74,22 @@ function changeKeys(project,clip,cmd,bones,automated) {
     groups.get(id).push({...ref,time});
   }
   clip.tracks??={};
-  for(const [id,refs] of groups) {
-    const track=Object.hasOwn(clip.tracks,id)?clip.tracks[id]:[];
+  for(const [target,refs] of groups) {
+    const image=typeof target==='object',id=image?target.id:target;
+    const tracks=image?(clip.imageTracks??={}):clip.tracks;
+    const track=Object.hasOwn(tracks,id)?tracks[id]:[];
     const selected=new Set(), additions=[];
     for(const ref of refs) {
       const existing=track.find(k=>k.time===ref.time) || track.find(k=>sameTime(k.time,ref.time));
       if(cmd.type==='paste') {
+        if(image){
+          const {layerId,boneId,kind,...key}=ref;
+          const time=existing?.time??key.time;
+          check(!additions.some(k=>sameTime(k.time,time)),'同一条轨道有重复的粘贴时间。');
+          if(existing)selected.add(existing);
+          additions.push({...copyScene(key),time});
+          continue;
+        }
         const {rotation=0,x=0,y=0,easing='smooth'}=ref;
         check([rotation,x,y].every(Number.isFinite) && easingOK(easing),'粘贴数据中有无效的位移、旋转或插值。');
         check(easing==='bezier'?validCurve(ref.curve):ref.curve===undefined,'粘贴数据中有无效的贝塞尔曲线。');
@@ -103,9 +124,10 @@ function changeKeys(project,clip,cmd,bones,automated) {
       }
     }
     const result=others.concat(additions).sort(byTime);
-    if(result.length) Object.defineProperty(clip.tracks,id,{value:result,writable:true,enumerable:true,configurable:true});
-    else delete clip.tracks[id];
+    if(result.length) Object.defineProperty(tracks,id,{value:result,writable:true,enumerable:true,configurable:true});
+    else delete tracks[id];
   }
+  if(clip.imageTracks&&!Object.keys(clip.imageTracks).length)delete clip.imageTracks;
   // Authored arm edits do not change leg placement. Avoid rewriting unrelated
   // baked tracks or adding new samples there when no leg ancestor was touched.
   for(const id of automated) {
@@ -121,7 +143,7 @@ function changeKeys(project,clip,cmd,bones,automated) {
 // Insert exact guards where a retimed interval cuts an interpolation span.
 // Smoothstep restrictions become equivalent cubic curves. Step spans remain
 // discontinuous; bezier spans are split with de Casteljau, never sampled away.
-function guardCuts(track,clip,start,end) {
+export function guardCuts(track,clip,start,end) {
   if(track.length<2 || (start===0 && end===clip.duration)) return;
   const extra=[], D=clip.duration;
   for(let i=0;i<track.length;i++) {
@@ -167,6 +189,12 @@ function stretch(project,clip,cmd,bones) {
   if(Math.abs(length-clip.duration)<1e-12) return false;
   retimeClipTracks(project,clip,remap,cmd);
   const propertyTracks=retimePropertyTracks(clip,{start,end,mapTime:remap},bones);
+  for(const layer of project.layers){
+    const keys=clip.imageTracks?.[layer.id];
+    if(!keys?.length||layer.instanceOwner)continue;
+    if(layer.locked||bones.get(layer.bone)?.locked)check(!keys.some(k=>k.time>start),'区间涉及锁定的图片关键帧，请先解锁对应图层和节点。');
+    for(const key of keys)key.time=remap(key.time);
+  }
   retimeMeshMotion(clip,remap,[start,end]);
   for(const [id,windows] of Object.entries(clip.effects||{})) {
     if(bones.get(id)?.locked)check(!windows.some(w=>w.start>start||w.end>start||(w.cutoff??clip.duration)>start),'区间涉及锁定的特效时段，请先解锁对应节点。');

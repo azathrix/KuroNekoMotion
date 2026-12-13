@@ -34,7 +34,7 @@ function harness(options={}){
     let timerId=0,refreshes=0,draws=0,definition=null,gesture=null;
     const state={selected:'root',selectedLayer:null,revision:0,animation:project.animations[0].id,time:.5,stage:'assets',autoKey:false,playing:false,dirty:false,...options.state};
     const writer={writable:true},projectController={ready:false,busy:false,historySnapshot:options.historySnapshot,capture:()=>captures.push(clone(project))};
-    const scenes={captureNavigation:()=>[]},posePreview={clears:0,clear(){this.clears++;}};
+    const scenes={captureNavigation:()=>[]},posePreview={clears:0,clear(){this.clears++;}},motion=null;
     const animation=()=>project.animations.find(a=>a.id===state.animation),bone=()=>project.bones.find(n=>n.id===state.selected);
     const toast=(message,error)=>messages.push({message,error}),refresh=()=>{refreshes++;},draw=()=>{draws++;};
     const renderSaveStatus=()=>{},syncWorkspaceAccess=()=>{},renderRight=()=>{},renderEditingContext=()=>{},renderPoseControls=()=>{},updateTransport=()=>{},updateTimelinePosition=()=>{},updateTransformInputs=()=>{},discardPosePreview=()=>posePreview.clear();

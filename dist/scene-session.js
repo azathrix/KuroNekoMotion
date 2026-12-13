@@ -1,5 +1,6 @@
 // Editing state is compared with the applied source, not with the last browser
 // autosave. Saving a draft must never make unapplied source changes look clean.
+import {retainImageTracks} from './image-tracks.js';
 const imageDigests=new Map(),IMAGE_DIGEST_BUDGET=32*1024*1024;let retainedBytes=0;
 function extendDigest(text,state){
   let a=state?.a??2166136261,b=state?.b??3335557771;
@@ -54,6 +55,7 @@ function editableScene(project){
   result.animations=(project.animations||[]).map(clip=>({...clip,
     tracks:Object.fromEntries(Object.entries(clip.tracks||{}).filter(([id])=>ids.has(id))),
     effects:Object.fromEntries(Object.entries(clip.effects||{}).filter(([id])=>ids.has(id)))}));
+  retainImageTracks(result.animations,result.layers);
   if(project.sceneLibrary)result.sceneLibrary=Object.fromEntries(Object.entries(project.sceneLibrary).map(([id,entry])=>[id,{...entry,scene:editableScene(entry.scene)}]));
   return result;
 }

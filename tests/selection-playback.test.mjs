@@ -74,7 +74,7 @@ test('context menus fit both lower and right viewport boundaries',()=>{
 test('actual canvas drag keyboard scope blocks playback, undo, deletion, seeking and saving until release',async()=>{
   const source=await readFile(new URL('../dist/app.js',import.meta.url),'utf8');
   const start=source.indexOf("document.addEventListener('keydown',e=>{"),end=source.indexOf("$('canvasWrap').addEventListener('dragover'",start);
-  const make=new Function(`let handler,cancelled=0,saved=0;const workspaceBusy=null,writer={writable:true},recoveryIssue=null,projectController=null,numericScrubber=null;
+  const make=new Function(`let handler,cancelled=0,saved=0;const workspaceBusy=null,writer={writable:true},recoveryIssue=null,projectController=null,numericScrubber=null,motion=null;
     let drag={kind:'pose'};const document={addEventListener:(type,fn)=>handler=fn},isContextMenuOpen=()=>false;
     const $=id=>id==='dialogRoot'?{firstElementChild:null}:{click(){saved++;}};
     const cancelCanvasDrag=()=>{cancelled++;drag=null;};

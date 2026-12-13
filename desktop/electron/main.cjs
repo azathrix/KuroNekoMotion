@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
+const { registerMotionHost } = require('./motion-host.cjs');
 
 const APP_SCHEME = 'app';
 const APP_HOST = 'atelier-motion';
@@ -125,7 +126,7 @@ function createWindow() {
     height: 900,
     minWidth: 1024,
     minHeight: 680,
-    title: `KuroNeko Motion · 黑猫动画编辑器 · ${app.getVersion()} 预览版`,
+    title: `KuroNeko Motion · 黑猫动画编辑器 · ${app.getVersion()}`,
     backgroundColor: '#1c1c1f',
     icon: fs.existsSync(ICON_PATH) ? ICON_PATH : undefined,
     autoHideMenuBar: true,
@@ -179,7 +180,7 @@ function createWindow() {
             const appHiddenOnLaunch = document.getElementById('app').hidden;
             const hasCloseOnLaunch = !!document.querySelector('#projectStartupScreen #pmClose, #projectStartupScreen .modal-close');
             const initialProjects = document.querySelectorAll('#projectStartupScreen .pm-row').length;
-            const version = document.getElementById('pmHistory').textContent;
+            const version = document.getElementById('pmHistory').firstChild.textContent;
             const title = document.title;
             if (${SMOKE_LAUNCHER}) document.getElementById('pmNewToggle').click();
             else {
@@ -230,7 +231,7 @@ function createWindow() {
         const reportArg = process.argv.find((arg) => arg.startsWith('--smoke-report='));
         const expected = path.join(app.getPath('userData'), 'Desktop Test Project');
         const ok = errors.length === 0 && result.persistenceNoticeHidden === true && result.saveStatus === 'ok' &&
-          result.title.includes(app.getVersion()) && result.version.includes(app.getVersion()) && result.destination === expected &&
+          result.title.endsWith(' · ' + app.getVersion()) && result.version === app.getVersion() && result.destination === expected &&
           fs.existsSync(path.join(expected,'project.kuro')) && result.treeRows > 0 &&
           Object.values(result.layout).every(({ width, height }) => width > 0 && height > 0) &&
           result.appHiddenOnLaunch && !result.hasCloseOnLaunch && result.appVisibleAfterCreate && result.startupHiddenAfterCreate;
@@ -261,6 +262,7 @@ app.whenReady().then(async () => {
   const {registerFolderHost} = await import('./folder-host.mjs');
   const picker = SMOKE_TEST || SMOKE_LAUNCHER ? {showOpenDialog:async()=>({canceled:false,filePaths:[app.getPath('userData')]})} : dialog;
   registerFolderHost({app, dialog:picker, ipcMain, shell}, () => mainWindow);
+  registerMotionHost({ app, ipcMain }, () => mainWindow);
   registerAppProtocol();
   createWindow();
   app.on('activate', () => {

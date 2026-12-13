@@ -1,5 +1,6 @@
 import {gradientSkin,makeSkin} from './skin-weights.js';
 import {samplePose,getLayerTriangles,getLayerVertices,getLayerMatrix,computeBoneMatrices} from './engine.js';
+import {resolveImageLayer} from './image-tracks.js';
 import {layerMask,surfaceFrame} from './mesh-motion.js';
 import {isSpatialNode,isInstanceChild} from './scene-guards.js';
 
@@ -79,6 +80,7 @@ export function layerUV(project,pose,l,p,matrices=null){
     }
   }
   if(!l.skin&&!l.surface){
+    l=resolveImageLayer(project,l,pose);
     const m=getLayerMatrix(project,pose,l,matrices),det=m[0]*m[3]-m[1]*m[2];if(Math.abs(det)<1e-8)return null;
     const px=p.x-m[4],py=p.y-m[5];
     const u=(m[3]*px-m[2]*py)/det/l.width,v=(-m[1]*px+m[0]*py)/det/l.height;
