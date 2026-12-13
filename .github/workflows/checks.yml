@@ -28,4 +28,4 @@ jobs:
       - run: npm test
       - run: node --check desktop/electron/main.cjs
       - run: node --check desktop/electron/preload.cjs
-      - run: python scripts/package-source.py --output release/preview-source.zip
+      - run: npm run package:source

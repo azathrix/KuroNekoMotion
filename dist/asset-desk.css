@@ -5,6 +5,9 @@
 #insertEffectBtn{white-space:nowrap;flex:none;color:#ddba9c}
 .an-node-settings{margin:12px 0 -7px 49px;font-size:11px!important;color:#a59b91}
 .an-row{gap:5px;min-height:33px;cursor:default}
+/* Match the workspace row height even when Chromium skips offscreen controls
+   or reveals the action buttons. Guides extend one pixel across the edge. */
+#treeList .tree-row{content-visibility:auto;height:var(--dcc-row);overflow-clip-margin:2px}
 .an-row .tree-name{font-size:14px}
 .an-row .tree-actions{gap:0}
 .an-guide{pointer-events:none;position:absolute;left:calc(12px + var(--level)*13px);top:-1px;bottom:-1px;border-left:1px solid #47464a}

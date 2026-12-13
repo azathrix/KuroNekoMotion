@@ -1,6 +1,7 @@
 'use strict';
 
-const { app, BrowserWindow, Menu, protocol, shell } = require('electron');
+const { app, BrowserWindow, Menu, protocol, shell, dialog, ipcMain } = require('electron');
+const { randomUUID } = require('node:crypto');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const os = require('node:os');
@@ -59,6 +60,27 @@ if (!gotLock) {
 
 let mainWindow = null;
 
+ipcMain.handle('kuro:export', async (event, filename, bytes) => {
+  const contents = mainWindow?.webContents;
+  if (!contents || event.sender !== contents || event.senderFrame !== contents.mainFrame || !contents.getURL().startsWith(APP_ORIGIN + '/')) throw Error('无效的工作区。');
+  const ext = path.extname(filename).slice(1).toLowerCase();
+  if (!['png','json','zip'].includes(ext) || path.basename(filename) !== filename || /[:\\/]/.test(filename) || !(bytes instanceof ArrayBuffer)) throw Error('导出格式无效。');
+  const {canceled, filePath} = await dialog.showSaveDialog(mainWindow, {
+    title:'导出文件', defaultPath:filename, filters:[{name:ext.toUpperCase(), extensions:[ext]}]
+  });
+  if (canceled || !filePath) return null;
+  if (path.extname(filePath).toLowerCase() !== '.' + ext) throw Error('请使用 .' + ext + ' 扩展名。');
+  const temp = path.join(path.dirname(filePath), '.kuro-export-' + randomUUID());
+  try {
+    await fsp.writeFile(temp, new Uint8Array(bytes), {flag:'wx', flush:true});
+    await fsp.rename(temp, filePath);
+  } catch (error) {
+    await fsp.unlink(temp).catch(()=>{});
+    throw error;
+  }
+  return filePath;
+});
+
 function resolveDistFile(urlString) {
   const parsed = new URL(urlString);
   if (parsed.hostname !== APP_HOST) return null;
@@ -103,7 +125,7 @@ function createWindow() {
     height: 900,
     minWidth: 1024,
     minHeight: 680,
-    title: 'KuroNeko Motion · 黑猫动画编辑器 · 预览版',
+    title: `KuroNeko Motion · 黑猫动画编辑器 · ${app.getVersion()} 预览版`,
     backgroundColor: '#1c1c1f',
     icon: fs.existsSync(ICON_PATH) ? ICON_PATH : undefined,
     autoHideMenuBar: true,
@@ -147,20 +169,31 @@ function createWindow() {
     });
     win.webContents.on('did-finish-load', async () => {
       try {
-        const script = SMOKE_LAUNCHER ? `
+        const script = `
           (async () => {
             const deadline = Date.now() + 15000;
-            while (!document.getElementById('projectStartupScreen') || document.getElementById('projectStartupScreen').hidden) {
+            while (!document.getElementById('pmNewToggle') || document.getElementById('projectStartupScreen').hidden) {
               if (Date.now() > deadline) throw new Error('Timed out waiting for startup project manager');
               await new Promise(r => setTimeout(r, 60));
             }
             const appHiddenOnLaunch = document.getElementById('app').hidden;
             const hasCloseOnLaunch = !!document.querySelector('#projectStartupScreen #pmClose, #projectStartupScreen .modal-close');
             const initialProjects = document.querySelectorAll('#projectStartupScreen .pm-row').length;
-            // Create a new project from the startup screen and enter editor
-            document.getElementById('pmNewToggle').click();
-            await new Promise(r => setTimeout(r, 50));
+            const version = document.getElementById('pmHistory').textContent;
+            const title = document.title;
+            if (${SMOKE_LAUNCHER}) document.getElementById('pmNewToggle').click();
+            else {
+              document.getElementById('pmExamples').click();
+              document.getElementById('pmOpenDemo').click();
+            }
             document.getElementById('pmNewName').value = 'Desktop Test Project';
+            if (!document.getElementById('pmCreateConfirm').disabled) throw Error('Missing path guard');
+            document.getElementById('pmChooseParent').click();
+            while (document.getElementById('pmCreateConfirm').disabled) {
+              if (Date.now() > deadline) throw Error('Timed out choosing project path');
+              await new Promise(r => setTimeout(r, 50));
+            }
+            const destination = document.getElementById('pmDestination').value;
             document.getElementById('pmCreateConfirm').click();
             while (!document.querySelector('#canvasWrap.is-ready') || !document.getElementById('projectStartupScreen').hidden) {
               if (Date.now() > deadline) throw new Error('Timed out entering editor after creating project');
@@ -170,7 +203,12 @@ function createWindow() {
             const notice = document.getElementById('persistenceNotice');
             const saveState = document.getElementById('saveState');
             return {
-              mode: 'launcher',
+              mode: ${SMOKE_LAUNCHER} ? 'launcher' : 'demo-save',
+              title, version, destination, origin: location.origin,
+              isSecureContext: window.isSecureContext, hasLocks: Boolean(navigator.locks), hasIndexedDB: Boolean(window.indexedDB),
+              host: {platform:window.atelierHost?.platform, os:window.atelierHost?.os, smokeTest:window.atelierHost?.smokeTest},
+              accent: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(),
+              saveText: saveState?.textContent.trim(),
               appHiddenOnLaunch,
               hasCloseOnLaunch,
               initialProjects,
@@ -181,37 +219,6 @@ function createWindow() {
               treeRows: document.querySelectorAll('#treeList .tree-row').length
             };
           })()
-        ` : `
-          new Promise((resolve, reject) => {
-            const deadline = Date.now() + 15000;
-            const poll = () => {
-              const ready = document.querySelector('#canvasWrap.is-ready');
-              const saveState = document.getElementById('saveState');
-              const notice = document.getElementById('persistenceNotice');
-              if (ready && saveState && !/正在保存|正在处理/.test(saveState.textContent || '')) {
-                const style = getComputedStyle(document.documentElement);
-                resolve({
-                  mode: 'demo-save',
-                  title: document.title,
-                  origin: location.origin,
-                  isSecureContext: window.isSecureContext,
-                  hasLocks: Boolean(navigator.locks),
-                  hasIndexedDB: Boolean(window.indexedDB),
-                  host: window.atelierHost || null,
-                  accent: style.getPropertyValue('--accent').trim(),
-                  treeRows: document.querySelectorAll('#treeList .tree-row').length,
-                  saveStatus: saveState.dataset.status || '',
-                  saveText: saveState.textContent.trim(),
-                  persistenceNoticeHidden: notice ? notice.hidden : true
-                });
-              } else if (Date.now() > deadline) {
-                reject(new Error('Timed out waiting for #canvasWrap.is-ready'));
-              } else {
-                setTimeout(poll, 100);
-              }
-            };
-            poll();
-          })
         `;
         const result = await win.webContents.executeJavaScript(script);
         result.layout = await win.webContents.executeJavaScript(`
@@ -221,9 +228,12 @@ function createWindow() {
           }))
         `);
         const reportArg = process.argv.find((arg) => arg.startsWith('--smoke-report='));
-        const ok = errors.length === 0 && result.persistenceNoticeHidden === true && result.saveStatus !== 'error' &&
+        const expected = path.join(app.getPath('userData'), 'Desktop Test Project');
+        const ok = errors.length === 0 && result.persistenceNoticeHidden === true && result.saveStatus === 'ok' &&
+          result.title.includes(app.getVersion()) && result.version.includes(app.getVersion()) && result.destination === expected &&
+          fs.existsSync(path.join(expected,'project.kuro')) && result.treeRows > 0 &&
           Object.values(result.layout).every(({ width, height }) => width > 0 && height > 0) &&
-          (!SMOKE_LAUNCHER || (result.appHiddenOnLaunch && !result.hasCloseOnLaunch && result.appVisibleAfterCreate && result.startupHiddenAfterCreate));
+          result.appHiddenOnLaunch && !result.hasCloseOnLaunch && result.appVisibleAfterCreate && result.startupHiddenAfterCreate;
         const payload = JSON.stringify({ ok, errors, result }, null, 2);
         if (reportArg) {
           fs.writeFileSync(reportArg.slice('--smoke-report='.length), payload, 'utf8');
@@ -247,7 +257,10 @@ app.on('second-instance', () => {
   mainWindow.focus();
 });
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  const {registerFolderHost} = await import('./folder-host.mjs');
+  const picker = SMOKE_TEST || SMOKE_LAUNCHER ? {showOpenDialog:async()=>({canceled:false,filePaths:[app.getPath('userData')]})} : dialog;
+  registerFolderHost({app, dialog:picker, ipcMain, shell}, () => mainWindow);
   registerAppProtocol();
   createWindow();
   app.on('activate', () => {

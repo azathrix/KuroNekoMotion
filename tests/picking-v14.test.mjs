@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import {newAsset,addNode,addImageNode,selectedBranchRoots,subtree,isSpatialNode} from '../dist/asset-model.js';
 import {addSceneResource,instantiateScene,getSceneBindPose} from '../dist/scene-model.js';
-import {getBoneWorld,samplePose,validateProject} from '../dist/engine.js';
+import {computeBoneMatrices,getBoneWorld,samplePose,validateProject} from '../dist/engine.js';
 import {assertCanTransformNodes,transformSceneNodes,getNodeSetupTransform} from '../dist/scene-authoring.js';
 import {rebakeContacts} from '../dist/kinematics.js';
 import {selectionGeometry,drawSelectionOverlay} from '../dist/selection-overlay.js';
@@ -54,6 +54,7 @@ function harness({project=fixture(),stage='assets',tool='move',autoKey=false,sel
       clickedSelection,createPosePreview,canEditPose,localPoseDelta,localSetupVector,localAttachmentDelta,
       transformGesture,getSceneBindPose,samplePose,sampleEditorPose,getBoneWorld,validateProject,selectedBranchRoots,
       subtree,assertCanTransformNodes,transformSceneNodes,getNodeSetupTransform,rebakeContacts,isSpatialNode,getGizmo,hitGizmo,gizmoGesture}=helpers;
+    const projectController=null;
     let project=initial,drag=null,hitLayerId=options.layer,nearId=options.near;
     const state={stage:options.stage,tool:options.tool,selected:null,selectedIds:[],autoKey:options.autoKey,
       time:0,revision:0,animation:project.animations[0].id,zoom:1,panX:0,panY:0,bones:options.bones,
@@ -154,11 +155,12 @@ test('the rendered rotation handle uses the same effective root as hit testing',
   const ui=harness({tool:'rotate',selected:['a','a_image'],primary:'a_image'}),arcs=[];
   const ctx=new Proxy({arc(x,y,r){arcs.push({x,y,r});},measureText:()=>({width:10})},{get:(target,key)=>target[key]||(()=>{})});
   const actual=excerpt('  const effective=transformSelection(project,selectedNodeIds(),state.selected);','\n  if(drag?.kind');
-  new Function('project','state','current','ctx','transformSelection','selectionGeometry','drawSelectionOverlay','getGizmo','getBoneWorld','drawGizmo',`
+  new Function('project','state','current','ctx','transformSelection','selectionGeometry','drawSelectionOverlay','getGizmo','getBoneWorld','drawGizmo','computeBoneMatrices',`
     const selectedLayers=null,selectedNodeIds=()=>state.selectedIds,drag=null;
+    ${excerpt('function poseGeometry(','function hitLayer(')}
     ${excerpt('function activeGizmo(','function startNodeDrag(')}
     ${actual}
-  `)(ui.project(),ui.state,ui.pose(),ctx,transformSelection,selectionGeometry,drawSelectionOverlay,getGizmo,getBoneWorld,drawGizmo);
+  `)(ui.project(),ui.state,ui.pose(),ctx,transformSelection,selectionGeometry,drawSelectionOverlay,getGizmo,getBoneWorld,drawGizmo,computeBoneMatrices);
   assert.deepEqual(arcs.filter(arc=>arc.r===48),[{x:100,y:100,r:48}]);
   const hit=ui.hit({x:148,y:100});assert.equal(hit.b.id,'a');close(hit.w.x,100);close(hit.w.y,100);
 });

@@ -8,7 +8,7 @@ export const DENSITY_KEY='atelier-motion.ui-density';
 export function normalizeDensity(value){return value==='comfortable'?'comfortable':'compact';}
 export function filterCommands(commands,query=''){
   const words=String(query).trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
-  return commands.filter(command=>words.every(word=>[command.label,command.group,command.keywords,command.shortcut].filter(Boolean).join(' ').toLocaleLowerCase().includes(word)));
+  return commands.filter(command=>words.every(word=>[command.label,command.group,command.submenu,command.keywords,command.shortcut].filter(Boolean).join(' ').toLocaleLowerCase().includes(word)));
 }
 export function commandAvailability(command,{writable=true,element=null}={}){
   if(command.mutates&&!writable)return{disabled:true,reason:'当前工程暂不可编辑'};
@@ -25,42 +25,45 @@ export function createDesktopShell({workspace,canEdit=()=>true,toast=()=>{},extr
   const button=(id,label,group,options={})=>({id,label,group,selector:'#'+id,...options});
   const commands=[
     button('createPipelineBtn','新建场景…','文件',{shortcut:'Ctrl N',keywords:'new node preset character effect scene',mutates:true}),
-    button('shelfBtn','项目资源库','文件',{keywords:'project assets 资源 目录'}),
-    button('importBtn','导入图片 / 场景…','文件',{keywords:'import png json psd',mutates:true}),
-    button('saveBtn','保存当前场景','文件',{shortcut:'Ctrl S',keywords:'save 保存',mutates:true}),
-    button('exportBtn','导出到 Godot / 图片…','文件',{keywords:'export runtime 导出'}),
-    button('fileName','重命名当前场景…','文件',{mutates:true}),
+    button('saveBtn','保存当前场景','文件',{section:1,shortcut:'Ctrl S',keywords:'save 保存',mutates:true}),
+    button('fileName','重命名当前场景…','文件',{section:2,mutates:true}),
+    button('sceneSettingsBtn','场景信息…','文件',{section:2}),
+    button('importBtn','添加图片节点…','文件',{section:4,submenu:'导入',keywords:'import png',mutates:true}),
+    button('exportBtn','导出场景…','文件',{section:5,keywords:'export runtime 导出 PNG 图片 Godot JSON 精灵图 序列帧'}),
     button('undoBtn','撤销','编辑',{shortcut:'Ctrl Z',mutates:true}),
     button('redoBtn','重做','编辑',{shortcut:'Ctrl Shift Z',mutates:true}),
-    button('manageAppearanceBtn','管理外观 / 换皮','编辑',{keywords:'skin 战损 皮肤',mutates:true}),
-    button('drawOrderBtn','绘制顺序…','编辑',{keywords:'遮挡 排序 图层',mutates:true}),
-    button('addPartBtn','添加节点…','创建',{keywords:'node 骨骼 图片 网格 分组',mutates:true}),
-    button('instanceSceneBtn','实例化子场景…','创建',{keywords:'instance 引用 嵌套',mutates:true}),
-    button('insertEffectBtn','添加特效…','创建',{keywords:'particle emitter trail 粒子 发射器 刀光',mutates:true}),
-    button('newAnimationBtn','新建动作…','创建',{keywords:'animation 动画',mutates:true}),
+    button('manageAppearanceBtn','管理外观与换皮…','编辑',{section:1,keywords:'skin 战损 皮肤',mutates:true}),
+    button('drawOrderBtn','绘制顺序…','编辑',{section:1,keywords:'遮挡 排序 图层',mutates:true}),
+    button('addPartBtn','添加节点…','节点',{keywords:'node 骨骼 图片 网格 分组',mutates:true}),
+    button('instanceSceneBtn','实例化子场景…','节点',{keywords:'instance 引用 嵌套',mutates:true}),
+    button('insertEffectBtn','添加特效…','节点',{keywords:'particle emitter trail 粒子 发射器 刀光',mutates:true}),
+    button('newAnimationBtn','新建动作…','动画',{keywords:'animation 动画',mutates:true}),
+    button('manageClip','动作设置…','动画',{mutates:true}),
+    button('playBtn','播放 / 暂停','动画',{section:1,shortcut:'Space'}),
+    button('enterAnimateBtn','切换动画预览','动画',{section:1}),
+    button('autoKeyBtn','切换录制','动画',{section:2,mutates:true}),
+    button('addKeyBtn','记录当前姿势','动画',{section:2,shortcut:'K',mutates:true}),
+    button('motionReviewBtn','姿势对照…','动画',{section:3}),
+    button('topSeeds','动作起稿…','动画',{section:3,keywords:'animation',mutates:true}),
     button('topCut','精细拆层…','工具',{keywords:'layer 拆图',mutates:true}),
     button('topRepair','关节补绘…','工具',{keywords:'edge repair',mutates:true}),
-    button('topRig','快速绑定…','工具',{keywords:'bone rig 骨骼',mutates:true}),
-    button('topSkin','柔性蒙皮…','工具',{keywords:'weight mesh 网格 权重',mutates:true}),
-    button('topSeeds','动作起稿…','工具',{keywords:'animation',mutates:true}),
-    button('settingsBtn','AI 服务设置…','工具',{keywords:'provider 模型 API'}),
+    button('topRig','快速绑定…','工具',{section:1,keywords:'bone rig 骨骼',mutates:true}),
+    button('topSkin','柔性蒙皮…','工具',{section:1,keywords:'weight mesh 网格 权重',mutates:true}),
     button('fitBtn','适应画布','视图',{shortcut:'Home',keywords:'frame fit'}),
-    button('bonesToggle','切换骨骼控制点','视图',{keywords:'bone'}),
-    button('meshToggle','切换网格显示','视图',{keywords:'mesh'}),
-    button('bgToggle','切换透明背景','视图',{keywords:'checker'}),
-    button('onionToggle','切换前后帧叠影','视图',{keywords:'onion skin'}),
-    button('onionSettingsBtn','叠影设置…','视图'),
-    button('trajectoryToggle','切换武器轨迹','视图'),
-    button('motionReviewBtn','姿势对照…','视图'),
-    button('sceneCheckBtn','实机预览…','视图'),
-    button('enterAnimateBtn','切换动画预览','视图'),
-    ...Object.entries(workspacePanels).map(([id,panel])=>({id:'panel.'+id,label:panel.title,group:'窗口',run:()=>workspace.focusPanel(id)})),
-    {id:'layout.standard',label:'布局：标准',group:'窗口',run:()=>workspace.setPreset('standard')},
-    {id:'layout.animation',label:'布局：动画',group:'窗口',run:()=>workspace.setPreset('animation')},
-    {id:'layout.scene',label:'布局：场景',group:'窗口',run:()=>workspace.setPreset('scene')},
-    {id:'density.compact',label:'界面密度：紧凑',group:'窗口',run:()=>setDensity('compact')},
-    {id:'density.comfortable',label:'界面密度：舒适',group:'窗口',run:()=>setDensity('comfortable')},
-    button('wsFocusBtn','专注画布 / 还原','窗口',{shortcut:'Shift F'}),
+    button('bonesToggle','骨骼控制点','视图',{section:1,keywords:'bone'}),
+    button('meshToggle','变形网格','视图',{section:1,keywords:'mesh'}),
+    button('bgToggle','透明棋盘背景','视图',{section:1,keywords:'checker'}),
+    button('onionToggle','前后帧叠影','视图',{section:2,submenu:'叠影',keywords:'onion skin'}),
+    button('onionSettingsBtn','叠影设置…','视图',{section:2,submenu:'叠影'}),
+    button('trajectoryToggle','武器轨迹','视图',{section:2}),
+    button('sceneCheckBtn','实机预览…','视图',{section:3}),
+    button('wsFocusBtn','专注画布 / 还原','视图',{section:3,shortcut:'Shift F'}),
+    ...Object.entries(workspacePanels).map(([id,panel])=>({id:'panel.'+id,label:id==='hierarchy'?'场景树':id==='animation'?'动画时间轴':panel.title,group:'窗口',submenu:'面板',
+      section:id.startsWith('ai')?2:['hierarchy','inspector','resources','animation','tools'].includes(id)?0:1,
+       keywords:id==='ai-settings'?'provider 模型 API 服务':'',checked:()=>!workspace.getLayout().hidden.includes(id),run:()=>workspace.focusPanel(id)})),
+    ...[['standard','标准布局'],['animation','动画布局'],['scene','场景布局']].map(([preset,label])=>({id:'layout.'+preset,label,section:3,group:'窗口',submenu:'工作区布局',checked:()=>workspace.getLayout().preset===preset,run:()=>workspace.setPreset(preset)})),
+    {id:'density.compact',label:'紧凑间距',section:3,group:'窗口',submenu:'界面密度',run:()=>setDensity('compact'),checked:()=>density==='compact'},
+    {id:'density.comfortable',label:'舒适间距',section:3,group:'窗口',submenu:'界面密度',run:()=>setDensity('comfortable'),checked:()=>density==='comfortable'},
     button('helpBtn','使用指南与快捷键…','帮助',{keywords:'help 文档'}),
     {id:'commands',label:'搜索命令…',group:'帮助',shortcut:'Ctrl Shift P',run:()=>openPalette()},
     ...extraCommands
@@ -70,7 +73,7 @@ export function createDesktopShell({workspace,canEdit=()=>true,toast=()=>{},extr
   function invoke(command){
     const status=availability(command);if(status.disabled){toast(status.reason,true);return false;}
     // Keep file-input clicks in the original user gesture.
-    if(command.run)command.run();else findElement(command).click();return true;
+    if(command.run)Promise.resolve(command.run()).catch(error=>toast(error.message||String(error),true));else findElement(command).click();return true;
   }
   let menuIndex=-1,menuElement=null,menuObserver=null,palette=null,previousFocus=null,results=[],activeIndex=0;
   const menuButtons=[];
@@ -79,11 +82,24 @@ export function createDesktopShell({workspace,canEdit=()=>true,toast=()=>{},extr
     closeContextMenu({restoreFocus:false});resetMenu();
     const trigger=menuButtons[index],group=trigger.textContent,bounds=trigger.getBoundingClientRect();
     menuIndex=index;trigger.setAttribute('aria-expanded','true');
-    const items=commands.filter(command=>command.group===group).map(command=>({label:command.label,shortcut:command.shortcut,...availability(command),action:()=>invoke(command)}));
-    menuElement=openContextMenu({x:bounds.left,y:bounds.bottom+1,label:group,items,ignoreOutside:target=>bar?.contains(target)});menuElement.classList.add('dcc-app-menu');
+    const items=[],branches=new Map(),sections=new Map();
+    function append(list,row,section){
+      if(list.length&&sections.get(list)!==section)list.push({separator:true});
+      sections.set(list,section);list.push(row);
+    }
+    for(const command of commands.filter(c=>c.group===group).sort((a,b)=>(a.section||0)-(b.section||0))){
+      const {section=0,submenu}=command;
+      if(submenu&&!branches.has(submenu)){
+        const children=[];branches.set(submenu,children);append(items,{label:submenu,children},section);
+      }
+      const pressed=findElement(command)?.getAttribute('aria-pressed');
+      const checked=command.checked?.()??(pressed==null?undefined:pressed==='true');
+      append(branches.get(submenu)||items,{label:command.label,shortcut:command.shortcut,checked,...availability(command),action:()=>invoke(command)},section);
+    }
+    menuElement=openContextMenu({x:bounds.left,y:bounds.bottom+1,label:group,items,menuClass:'dcc-app-menu',ignoreOutside:target=>bar?.contains(target)});
     menuObserver=new MutationObserver(()=>{if(!menuElement?.isConnected)resetMenu();});menuObserver.observe(document.body,{childList:true});
   }
-  for(const group of ['文件','编辑','创建','工具','视图','窗口','帮助']){
+  for(const group of ['文件','编辑','项目','节点','动画','工具','视图','窗口','帮助']){
     const trigger=document.createElement('button'),index=menuButtons.length;
     trigger.type='button';trigger.className='dcc-menu-trigger';trigger.textContent=group;trigger.setAttribute('role','menuitem');trigger.setAttribute('aria-haspopup','menu');trigger.setAttribute('aria-expanded','false');
     // Top-level triggers handle their own toggle, including pointerdown/click
@@ -130,7 +146,7 @@ export function createDesktopShell({workspace,canEdit=()=>true,toast=()=>{},extr
     const input=palette.querySelector('input');input.oninput=()=>renderResults(input.value);renderResults('');input.focus();
   }
   function keyboard(event){
-    if(event.isComposing)return;
+    if(event.isComposing||$('projectStartupScreen')?.dataset.active==='true')return;
     if(palette){
       event.stopImmediatePropagation();
       if((event.ctrlKey||event.metaKey)&&['s','p'].includes(event.key.toLowerCase())){
@@ -146,6 +162,7 @@ export function createDesktopShell({workspace,canEdit=()=>true,toast=()=>{},extr
       event.preventDefault();event.stopImmediatePropagation();openPalette();return;
     }
     if(menuIndex>=0&&['ArrowLeft','ArrowRight'].includes(event.key)){
+      if(event.key==='ArrowRight'&&event.target.getAttribute('aria-haspopup')==='menu'||event.key==='ArrowLeft'&&menuElement.querySelector('[aria-expanded=true]'))return;
       event.preventDefault();event.stopImmediatePropagation();showMenu((menuIndex+(event.key==='ArrowRight'?1:-1)+menuButtons.length)%menuButtons.length);
     }else if(event.key==='F10'&&!event.shiftKey&&!event.ctrlKey&&!event.metaKey&&!$('dialogRoot')?.firstElementChild&&!$('app')?.inert){
       event.preventDefault();event.stopImmediatePropagation();showMenu(0);

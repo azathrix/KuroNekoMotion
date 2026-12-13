@@ -9,7 +9,9 @@ npm ci
 npm run dev
 ```
 
-打开终端打印的地址。`dist/` 存放实际编辑器源文件，直接修改后刷新页面。工程按来源存储，切换 `localhost`、`127.0.0.1` 或端口会看到独立的本地项目列表。`desktop/electron/` 存放桌面入口与打包配置。修改 `dist/assets/app-icon.svg` 或 `dist/assets/wordmark.svg` 后，用 `npm run icons` 更新 PNG、Windows ICO 和仓库首页的组合标志。
+打开终端打印的地址。`dist/` 存放实际编辑器源文件，直接修改后刷新页面。网页工程按来源存储，切换 `localhost`、`127.0.0.1` 或端口会看到独立的项目列表。`npm run desktop:dev` 运行桌面版，工程保存在用户选择的目录。`desktop/electron/` 存放桌面入口与打包配置。修改 `dist/assets/app-icon.svg` 或 `dist/assets/wordmark.svg` 后，用 `npm run icons` 更新 PNG、Windows ICO 和仓库首页的组合标志。
+
+功能更新先按[版本规则](docs/VERSIONING.md)确定级别，在 `dist/releases.js` 记录改动和兼容范围，运行 `npm run version:sync`。提交时一并包含更新记录、包清单、锁文件和界面版本。
 
 ## 验证改动
 
@@ -37,6 +39,8 @@ python scripts/moonbell/check.py
 - `check-drag.py` 通过 Chromium 文件拖放接口传入真实 PNG，检查待保存贴图、放置、撤销、重做、重载和目录移动。随后取消一次根节点导出，把子分支拖入资源库，放置两次，编辑源场景并重新打开项目，检查两个实例的更新、各自的位置与 Clip。
 - `check-motion.py` 分别从模拟桌面启动页和网页角色示例开始。它记录标签动画的开始和结束事件，检查键盘焦点、重排、取消拖动、窗口停靠和最大化、检查器保存、播放头跟随、场景树恢复及断网重载。覆盖 1440 和 1024 像素宽度，并模拟不同设备像素比和减少动态效果。
 - `moonbell/check.py` 检查月铃的取景、阶段跳转、单招和连击事件、编辑后重新导出、撤销重做及离线导出。下载的文件保存在 `release/moonbell-check/`。修改示例后按[月铃指南](docs/MOONBELL.md)同步脚本、图集和动作文件。
+
+Windows 版可用 `node scripts/check-projects.cjs` 检查新建工程、目录选择、示例、旧版文件拖入、带引用的备份导入与重启恢复。脚本需要 Node 版 `playwright`，也可用 `PLAYWRIGHT_PACKAGE` 指向已安装的模块。默认启动开发版，用 `KURO_EXE` 指定 `win-unpacked/KuroNekoMotion.exe` 可检查打包版。测试使用独立的临时用户目录，文件选择器由脚本指定路径。
 
 Windows 文件管理器的拖放手势、中文输入法候选窗和多屏缩放仍需在实际设备上验收。
 

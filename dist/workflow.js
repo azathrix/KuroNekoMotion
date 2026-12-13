@@ -168,15 +168,14 @@ export function createWorkflowController({getProject,replaceProject,modal,closeM
   function render(){
     if(!open)return;
     modal('AI 重绘部件图集 · 实验流程',
-      '<div class="workflow-lead"><span class="eyebrow">IMAGE TO LAYERS</span><h2>生成部件，再校准动作。</h2><p>模型会重新绘制图片，可能改变服装、比例和细节。需要保留原画时，请返回“创建角色 → 保留原画 · 圈选拆层”。</p></div>'+
+      '<div class="workflow-lead"><p>重绘可能改变服装、比例和细节。保留原画可使用「工具 → 精细拆层」。</p></div>'+
       '<div class="workflow-source"><div class="workflow-source-image">'+(source?'<img alt="输入角色" src="'+escape(source)+'">':icon('image',32))+'</div><div><strong>'+escape(sourceName||'当前角色')+'</strong><p>一张完整角色图</p><button class="btn secondary small" id="workflowChooseImage"'+(busy?' disabled':'')+'>选择图片</button> <button class="btn ghost small" id="workflowCurrentImage"'+(busy?' disabled':'')+'>使用当前角色</button></div></div>'+
       '<div class="workflow-steps">'+labels.map((label,i)=>'<div class="workflow-step '+(stage===i?'current':stage>i?'done':'')+'"><span>'+icon(stage>i?'check':i===0?'scissors':i===2?'bone':i===5?'folder':'image',15)+'</span><strong>'+label+'</strong><small>'+(i===0?'AI 图像编辑':i===1?'透明度与布局':i===2?'绑定 + 动作模板':i<5?'AI 图像编辑':'可编辑工程')+'</small></div>').join('')+'</div>'+
       '<div class="workflow-status" aria-live="polite">'+(busy?'<span class="loading-dot"></span>':'')+escape(status)+'</div>'+
       (error?'<div class="workflow-error" role="alert">'+escape(error)+'</div>':'')+
       (outputs.normal?'<div class="workflow-outputs">'+['normal','light','heavy'].filter(id=>outputs[id]).map(id=>'<div><img alt="'+id+' 图集" src="'+escape(outputs[id])+'"><span>'+({normal:'常态 · 16 部件',light:'轻度战损',heavy:'重度战损'}[id])+'</span></div>').join('')+'</div>':'')+
       '<details class="workflow-connection"'+(!config.url?' open':'')+'><summary>图像服务连接 '+(config.url?'· 已配置':'· 尚未配置')+'</summary>'+settingsHTML()+'</details>'+
-      '<details class="workflow-options"><summary>生成选项与补充要求</summary><label class="checkbox-row"><input type="checkbox" id="workflowDamage"'+(scopeDamage?' checked':'')+(busy?' disabled':'')+'>同时生成轻度与重度战损</label><label class="field"><span>补充要求</span><textarea id="workflowExtra" class="input" rows="3"'+(busy?' disabled':'')+' placeholder="保留角色设计、服装颜色、武器形状等">'+escape(extraPrompt)+'</textarea></label><p class="help-text">绑定使用可调整的双足角色模板；模型的关节补绘和部件比例仍需在画布中检查。动作由可编辑模板初始化，可继续用动作 AI 修改。</p></details>'+
-      '<div class="workflow-demo"><span>也可以查看手工校准的动作示例。</span><button id="workflowDemoBtn" class="btn ghost small"'+(busy?' disabled':'')+'>打开改进的动作示例</button></div>',
+      '<details class="workflow-options"><summary>生成选项与补充要求</summary><label class="checkbox-row"><input type="checkbox" id="workflowDamage"'+(scopeDamage?' checked':'')+(busy?' disabled':'')+'>同时生成轻度与重度战损</label><label class="field"><span>补充要求</span><textarea id="workflowExtra" class="input" rows="3"'+(busy?' disabled':'')+' placeholder="保留角色设计、服装颜色、武器形状等">'+escape(extraPrompt)+'</textarea></label><p class="help-text">绑定使用可调整的双足角色模板，请在画布中检查关节和部件比例。</p></details>',
       (busy?'<button class="btn secondary" id="cancelPipelineBtn">取消当前请求</button>':
       (outputs.normal?'<button class="btn ghost" id="resetPipelineBtn">重新生成全部</button>':'')+'<button class="btn secondary" id="startPipelineBtn"'+(!source||!config.url?' disabled':'')+'>'+icon('sparkles',16)+(outputs.normal?'继续未完成步骤':'开始生成部件')+'</button>')+
       (candidate&&!busy?'<button class="btn primary" id="applyPipelineBtn">'+(stage===5?'应用完整角色包':'保留已完成部分')+'</button>':''));
@@ -193,7 +192,6 @@ export function createWorkflowController({getProject,replaceProject,modal,closeM
     document.getElementById('resetPipelineBtn')?.addEventListener('click',()=>{outputs={};candidate=null;stage=-1;error='';status='已清空创作候选；点击开始后重新生成全部部件与战损。';render();});
     document.getElementById('cancelPipelineBtn')?.addEventListener('click',()=>controller?.abort('cancel'));
     document.getElementById('applyPipelineBtn')?.addEventListener('click',async()=>{try{if(!candidate)throw new Error('尚无可应用的角色包');const errors=validateProject(candidate);if(errors.length)throw new Error(errors[0]);await replaceProject(copy(candidate),'应用分层角色包');open=false;closeModal();toast('图层、动作与外观已载入，可以继续手工编辑');}catch(e){toast(cleanError(e),true);}});
-    document.getElementById('workflowDemoBtn').onclick=async()=>{try{await replaceProject(await loadLayeredDemo(),'打开改进的动作示例');open=false;closeModal();toast('动作示例已打开');}catch(e){toast(cleanError(e),true);}};
     const close=document.getElementById('closeDialogBtn');close?.addEventListener('click',()=>{open=false;});
   }
   return {

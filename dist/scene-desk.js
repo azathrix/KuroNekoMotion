@@ -1,7 +1,6 @@
 import {icon} from './icons.js';
 import {nodeOf,newAsset,sceneOrigin} from './asset-model.js';
 import {transparent} from './sigil.js';
-import {slashDemo} from './fx-presets.js';
 import {importProjectFile,loadSceneNavigation,saveSourceDraft,loadSourceDraft,deleteSourceDraft,prepareWorkspace} from './io.js';
 import {addSceneResource,instantiateScene,updateSceneResource,setSceneBinding,setSceneAppearance,localClipLosses,makeSceneLocal,deleteSceneInstance,duplicateSceneInstance,openSceneResource,refreshSceneInstances} from './scene-model.js';
 import {sceneEditSignature,isActiveSource,sourceEditStatus,validateSourceDraft} from './scene-session.js';
@@ -32,7 +31,7 @@ export function createSceneDesk(api){
   }
   function tree(query=''){
     const q=query.trim().toLowerCase(),p=project(),items=Object.entries(library()).filter(([id,r])=>(id+' '+r.name).toLowerCase().includes(q));
-    $('treeList').innerHTML='<div class="sc-resource-head"><p>预设是可复用的节点树。</p><button class="btn secondary small full" id="sc-add-resource">'+icon('plus',14)+'加入预设资源</button></div>'+items.map(([id,r])=>`<div class="sc-resource"><button data-sc-instantiate="${esc(id)}"><span class="sc-resource-icon">${icon('scene',21)}</span><span><strong>${esc(r.name||r.scene.name)}</strong><small>版本 ${r.revision} · ${instances(id,p).length} 个实例</small></span></button><div><button class="icon-btn" data-sc-open="${esc(id)}" title="编辑源预设" aria-label="编辑源预设 ${esc(r.name)}">${icon('settings',14)}</button></div></div>`).join('')+(items.length?'':'<div class="sc-resource-empty">导入预设文件，或从现有示例开始。角色、特效和环境都可实例化。</div>');
+    $('treeList').innerHTML='<div class="sc-resource-head"><p>预设是可复用的节点树。</p><button class="btn secondary small full" id="sc-add-resource">'+icon('plus',14)+'加入预设资源</button></div>'+items.map(([id,r])=>`<div class="sc-resource"><button data-sc-instantiate="${esc(id)}"><span class="sc-resource-icon">${icon('scene',21)}</span><span><strong>${esc(r.name||r.scene.name)}</strong><small>版本 ${r.revision} · ${instances(id,p).length} 个实例</small></span></button><div><button class="icon-btn" data-sc-open="${esc(id)}" title="编辑源预设" aria-label="编辑源预设 ${esc(r.name)}">${icon('settings',14)}</button></div></div>`).join('')+(items.length?'':'<div class="sc-resource-empty">导入或新建预设即可实例化。</div>');
     $('sc-add-resource').onclick=chooser;
     $('treeList').querySelectorAll('[data-sc-instantiate]').forEach(el=>el.onclick=()=>instanceDialog(el.dataset.scInstantiate));
     $('treeList').querySelectorAll('[data-sc-open]').forEach(el=>el.onclick=()=>openSource(el.dataset.scOpen));
@@ -41,7 +40,7 @@ export function createSceneDesk(api){
     const resources=Object.entries(library());
     const host=show('预设资源',`<div class="sc-intro"><span class="eyebrow">PRESETS & NODES</span><h3>一份源预设，多个实例。</h3><p>实例保留自己的位置与动作绑定。修改源预设后，所有引用它的实例一起更新。</p></div>
       <div class="sc-choices">${resources.map(([id,r])=>`<button class="sc-choice" data-sc-use="${esc(id)}">${icon('scene',24)}<span><strong>${esc(r.name)}</strong><small>${r.scene.bones.filter(b=>!b.instanceOwner).length} 个源节点 · ${instances(id).length} 个实例</small></span><span class="badge">引用</span></button>`).join('')||'<p class="sc-empty">当前预设还没有引用资源。</p>'}</div>
-      <div class="sc-tools">${btn('import','导入预设文件','upload')+btn('demo','加入刀光示例','sparkles')+btn('blank','新建源预设','plus')}</div><input id="sc-file" type="file" accept=".json" hidden><p class="help-text">支持已有 .atelier.json 文件。Godot 运行包会展开引用结果，播放端继续使用同一个播放器。</p>`);
+      <div class="sc-tools">${btn('import','导入预设文件','upload')+btn('blank','新建源预设','plus')}</div><input id="sc-file" type="file" accept=".json" hidden><p class="help-text">支持已有 .atelier.json 文件。</p>`);
     host.querySelectorAll('[data-sc-use]').forEach(el=>el.onclick=()=>instanceDialog(el.dataset.scUse));
     field('import').onclick=()=>field('file').click();
     field('file').onchange=async e=>{
@@ -50,7 +49,6 @@ export function createSceneDesk(api){
         const id=addSceneResource(next,source);if(await loadChange(next,'导入源预设',context,host)){instanceDialog(id);}
       }catch(error){toast(error.message,true);}
     };
-    field('demo').onclick=()=>{let id;if(commit('加入刀光源预设',p=>id=addSceneResource(p,slashDemo()))){instanceDialog(id);}};
     field('blank').onclick=async()=>{
       let id;if(commit('新建源预设',p=>id=addSceneResource(p,newAsset('generic','未命名子预设',800,800,transparent()))))await openSource(id);
     };

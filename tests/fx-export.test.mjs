@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {readFile} from 'node:fs/promises';
 import {exportFrame,exportSpriteSheet,exportGodot,downloadProject,importProjectFile,exportLayers} from '../dist/io.js';
-import {newAsset,addNode} from '../dist/asset-model.js';
+import {newAsset,addNode,addImageNode} from '../dist/asset-model.js';
 import {validateProject,sampleEffects} from '../dist/engine.js';
 const require=createRequire(import.meta.url);
 let canvasAPI;try{canvasAPI=require('@napi-rs/canvas');}catch(e){if(!process.env.CODEX_PRIMARY_RUNTIME_NODE_MODULES)throw e;canvasAPI=require(process.env.CODEX_PRIMARY_RUNTIME_NODE_MODULES+'/@napi-rs/canvas');}
@@ -70,6 +70,28 @@ test('looped frame exports use the same phase instead of accumulating random sta
   const p=fixture();p.animations[0].loop=true;
   const a=await exportFrame(p,'strike',.25),b=await exportFrame(p,'strike',1.25);
   assert.deepEqual((await pixels(a.blob)).data,(await pixels(b.blob)).data);
+});
+test('exported frames honor the selected action artwork and preserve the authored loop end',async()=>{
+  const p=newAsset('generic','换图',64,64),clip=p.animations[0];
+  const square=color=>{
+    const canvas=canvasAPI.createCanvas(12,12),ctx=canvas.getContext('2d');ctx.fillStyle=color;ctx.fillRect(0,0,12,12);
+    return {src:canvas.toDataURL('image/png'),width:12,height:12,name:color};
+  };
+  const actor=addImageNode(p,'root',square('red'),32,32),layer=p.layers[0];
+  p.textures.blue=square('blue');clip.layerSwaps={[layer.id]:{texture:'blue'}};
+  clip.tracks[actor.id]=[{time:0,sx:1},{time:clip.duration,sx:.25}];
+  const start=colored(await pixels((await exportFrame(p,clip.id,0)).blob));
+  const end=colored(await pixels((await exportFrame(p,clip.id,clip.duration)).blob));
+  assert(start.blue>0);assert.equal(start.red,0);assert(end.blue>0&&end.blue<start.blue/2);
+  assert(clip.loop);assert.notEqual(layer.texture,'blue');
+});
+test('custom sprite sheet rates keep a single loop boundary and preserve real event times after capping',async()=>{
+  const p=fixture(),clip=p.animations[0];clip.loop=true;clip.duration=4.8;
+  const out=await exportSpriteSheet(p,clip.id,60),meta=json(await unzip(out.blob),'spritesheet.json');
+  assert.equal(meta.requestedFps,60);assert.equal(meta.fps,20);assert.equal(meta.frameCount,96);assert.equal(meta.frames.length,96);
+  assert(meta.capped);const last=meta.frames.at(-1);assert.equal(last.time,4.75);assert.equal(last.duration+last.time,clip.duration);
+  assert.equal(meta.events[0].frame,5);assert.equal(meta.events[0].time,.25);
+  await assert.rejects(exportSpriteSheet(p,clip.id,0),/帧率/);
 });
 test('spritesheet ZIP contains time-sampled FX pixels, stable sheet transforms, metadata and end transparency',async()=>{
   const p=fixture(),original=structuredClone(p),out=await exportSpriteSheet(p,'strike'),files=await unzip(out.blob),meta=json(files,'spritesheet.json'),sheet=await pixels(files.get('spritesheet.png'));

@@ -3,6 +3,7 @@ import { exportRuntime, validateProject, samplePose, renderCharacter, collectBou
 import {VALID_NODE_KINDS} from './scene-guards.js';
 import {refreshSceneInstances,flattenScene} from './scene-model.js';
 import {assertGodotExportSupported} from './build-diagnostics.js';
+import {applyLayerSwapsToProject} from './animation-blend.js';
 
 const DATABASE = 'atelier-motion';
 const STORE = 'projects';
@@ -718,7 +719,7 @@ export async function exportLayers(value) {
   entries.push({ name: 'rig.atelier.json', data: JSON.stringify(project, null, 2) });
   entries.push({ name: 'manifest.json', data: JSON.stringify(manifest, null, 2) });
   const blob = await makeZip(entries);
-  return { ...download(blob, `${safeName(project.name)}-layers.zip`), manifest };
+  return { ...await download(blob, `${safeName(project.name)}-layers.zip`), manifest };
 }
 
 function fittedTransform(width, height, bounds, padding = 4) {
@@ -746,11 +747,12 @@ function drawFrame(context, resources, pose, transform, effects) {
 
 export async function exportFrame(value, animationId, time = 0) {
   const resources = await renderingResources(value);
-  const { project } = resources;
-  const animation = findAnimation(project, animationId);
+  const animation = findAnimation(resources.project, animationId);
+  const project = resources.project = applyLayerSwapsToProject(resources.project, animation.appearance, animation.layerSwaps);
   const seconds = Number.isFinite(Number(time)) ? Number(time) : 0;
-  const pose = samplePose(project, animation.id, seconds);
-  const effects=sampleEffects(project,animation.id,seconds);
+  const clip = animation.loop && seconds === animation.duration ? {...animation,loop:false} : animation;
+  const pose = samplePose(project, clip, seconds);
+  const effects=sampleEffects(project,clip,seconds);
   const bounds = frameBounds(project, pose, effects);
   const canvas = makeCanvas(project.canvas.width, project.canvas.height);
   drawFrame(canvas.getContext('2d'), resources, pose, fittedTransform(canvas.width, canvas.height, bounds), effects);
@@ -758,15 +760,25 @@ export async function exportFrame(value, animationId, time = 0) {
   return download(blob, `${safeName(project.name)}-${safeName(animation.id)}-${Math.max(0, seconds).toFixed(2).replace('.', '_')}.png`);
 }
 
-export async function exportSpriteSheet(value, animationId) {
-  const resources = await renderingResources(value);
-  const { project } = resources;
-  const animation = findAnimation(project, animationId);
-  const requestedFps = 24;
+export function spriteSheetLayout(project, animation, requestedFps = 24) {
+  if (!Number.isInteger(requestedFps) || requestedFps < 1 || requestedFps > 60) throw Error('帧率需为 1 到 60 的整数。');
   const desiredCount = Math.max(1, Math.ceil(animation.duration * requestedFps)) + (animation.loop ? 0 : 1);
   const frameCount = Math.min(96, desiredCount);
   const capped = desiredCount > 96;
   const step = capped ? animation.duration / Math.max(1, frameCount - (animation.loop ? 0 : 1)) : 1 / requestedFps;
+  const ratio = project.canvas.width / project.canvas.height;
+  const frameWidth = Math.max(1, Math.min(256, Math.round(384 * ratio)));
+  const frameHeight = Math.max(1, Math.min(384, Math.round(frameWidth / ratio)));
+  const columns = Math.min(frameCount, Math.max(1, Math.ceil(Math.sqrt(frameCount * frameHeight / frameWidth))));
+  const rows = Math.ceil(frameCount / columns);
+  return {frameCount,capped,step,frameWidth,frameHeight,columns,rows};
+}
+
+export async function exportSpriteSheet(value, animationId, requestedFps = 24) {
+  const resources = await renderingResources(value);
+  const animation = findAnimation(resources.project, animationId);
+  const project = resources.project = applyLayerSwapsToProject(resources.project, animation.appearance, animation.layerSwaps);
+  const {frameCount,capped,step,frameWidth,frameHeight,columns,rows} = spriteSheetLayout(project, animation, requestedFps);
   const samples = Array.from({ length: frameCount }, (_, index) => {
     const time = Math.min(animation.duration, index * step);
     return { time, pose: samplePose(project, animation.id, time),effects:sampleEffects(project,animation.id,time) };
@@ -778,11 +790,6 @@ export async function exportSpriteSheet(value, animationId) {
     bounds.maxX = Math.max(bounds.maxX, currentBounds.maxX); bounds.maxY = Math.max(bounds.maxY, currentBounds.maxY);
   }
   bounds.width = bounds.maxX - bounds.x; bounds.height = bounds.maxY - bounds.y;
-  const ratio = project.canvas.width / project.canvas.height;
-  const frameWidth = Math.max(1, Math.min(256, Math.round(384 * ratio)));
-  const frameHeight = Math.max(1, Math.min(384, Math.round(frameWidth / ratio)));
-  const columns = Math.min(frameCount, Math.max(1, Math.ceil(Math.sqrt(frameCount * frameHeight / frameWidth))));
-  const rows = Math.ceil(frameCount / columns);
   const canvas = makeCanvas(columns * frameWidth, rows * frameHeight);
   const context = canvas.getContext('2d');
   const transform = fittedTransform(frameWidth, frameHeight, bounds);
@@ -810,14 +817,18 @@ export async function exportSpriteSheet(value, animationId) {
     { name: 'spritesheet.png', data: await canvasPNG(canvas) },
     { name: 'spritesheet.json', data: JSON.stringify(metadata, null, 2) }
   ]);
-  return { ...download(blob, `${safeName(project.name)}-${safeName(animation.id)}-spritesheet.zip`), metadata };
+  return { ...await download(blob, `${safeName(project.name)}-${safeName(animation.id)}-spritesheet.zip`), metadata };
 }
 
 function safeName(value) {
   return String(value || 'character').normalize('NFKC').replace(/[^\p{L}\p{N}._ -]+/gu, '-').replace(/\s+/g, '-').replace(/-+/g, '-').replace(/^[.-]+|[.-]+$/g, '').slice(0, 80) || 'character';
 }
 
-function download(blob, filename) {
+export async function download(blob, filename) {
+  if (globalThis.atelierHost?.saveOutput) {
+    const path = await globalThis.atelierHost.saveOutput(filename, await blob.arrayBuffer());
+    return {filename, blob, path, canceled:!path};
+  }
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;

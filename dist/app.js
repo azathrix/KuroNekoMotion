@@ -1,12 +1,18 @@
-import {transparent} from './sigil.js';
+import {transparent,sealEffect} from './sigil.js';
 import {assetDesk} from './asset-desk.js';
 import {createFxDesk} from './fx-desk.js';
 import {createSceneDesk} from './scene-desk.js';
 import {refreshSceneInstances,getSceneBindPose} from './scene-model.js';
 import {typeOf,presetRoot,presetRootNames,setPresetType,newPreset,addNode,assetNames,nodeNames,nodeIcons,nodeTypeCatalog,fresh,selectedBranchRoots,reorderLayers,subtree,isSpatialNode,nodeClassName,sceneOrigin,nodeCreationSupport} from './asset-model.js';
 import {createProjectController} from './project-controller.js';
+import {copyScene} from './scene-copy.js';
 import {createProjectUI,PROJECT_ASSET_MIME,PROJECT_FOLDER_MIME} from './project-ui.js';
-import {nodeOpacity,sampleEffects} from './engine.js';
+import {showProjectManager} from './project-manager.js';
+import {versionLabel,releaseHistoryHTML} from './releases.js';
+import {slashDemo,withAtmosphere,withSwordFx} from './fx-presets.js';
+import {computeBoneMatrices,sampleEffects} from './engine.js';
+import {layerDepth,inAppearance} from './mesh-motion.js';
+import {projectFileTypes,hasSpineFiles,readProjectDrop,openSpineImport,isSpineDrop} from './spine-import.js';
 import {openSkinStudio} from './skin-studio.js';
 import {layerUV,softParts,listSkinInfluenceNodes,listRigParentNodes} from './skin-tools.js';
 import {remapSkin,paintSkin} from './skin-weights.js';
@@ -25,12 +31,11 @@ import {createInspectorFocus} from './inspector-focus.js';
 import {openRigTools} from './rig-tools.js';
 import {openShelf} from './project-shelf.js';
 import {openSceneCheck} from './scene-check.js';
-import {samplePose,renderCharacter,getBoneWorld,applyEdit,validateProject,getLayerMatrix,getLayerCorners,getLayerOutline,getLayerTextureId,getLayerAppearance,collectBounds} from './engine.js';
-import {saveProject,loadSavedProject,downloadProject,exportGodot,exportSpriteSheet,exportFrame,exportLayers,importProjectFile} from './io.js';
+import {samplePose,renderCharacter,getBoneWorld,applyEdit,validateProject,getLayerTextureId,getLayerAppearance,collectBounds} from './engine.js';
+import {saveProject,loadSavedProject,download,importProjectFile} from './io.js';
 import {createAIController} from './ai.js';
 import {createWorkflowController,loadLayeredDemo,loadMoonbellDemo,loadWindbellDemo} from './workflow.js';
-import {moonbellPackage} from './moonbell.js';
-import {windbellPackage} from './windbell.js';
+import {showExportDialog} from './export-dialog.js';
 import {icon} from './icons.js';
 import {createSourceLayerProject,splitLayerByPolygon} from './source-layers.js';
 import {rebakeContacts} from './kinematics.js';
@@ -56,13 +61,14 @@ import {createSkeletonDesk,createSkinDesk,createImageCutDesk,createParticlesDesk
 import {createToolSessionStore} from './tool-session-store.js';
 import {sampleSparsePose,blendSparsePoses,applyAdditivePose,buildTransitionRenderPlan,renderTransitionPlan,applyLayerSwapsToProject} from './animation-blend.js';
 import {createPropertyDemo} from './property-demo.js';
-import {godotExportDiagnostics,godotFeatureLabel} from './build-diagnostics.js';
 
 const $ = id => document.getElementById(id);
+const appTitle=document.title;
 const esc = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const clone = x => structuredClone(x);
+const clone = x => x?.bones && x?.animations ? copyScene(x) : structuredClone(x);
 const clamp = (n,a,b) => Math.min(b,Math.max(a,n));
 const num = n => Math.round(n*100)/100;
+let displayedFrame=null;
 const state = {autoKey:false,selectedIds:[],stage:'assets',tool:'move',tree:'bones',treeKindFilter:'all',weightBrush:{boneId:null,mode:'add',radius:22,power:35},inspectLayer:false,right:'properties',animation:'idle',selected:'chest',selectedLayer:'torso',time:0,playing:false,speed:1,loop:true,zoom:1,panX:0,panY:0,bones:false,mesh:false,checker:false,timeline:'keys',cut:[],activePart:null,isolate:false,trajectory:false,cutting:false,dirty:false,revision:0};
 const posePreview=createPosePreview();
 const selectionGlow=createSelectionGlow();
@@ -118,6 +124,10 @@ function hasAutomaticContact(id){
 
 let noticeTimer;
 function toast(message,error=false){
+  const feedback=$('pmFeedback');
+  if(feedback&&$('projectStartupScreen')?.dataset.active==='true'){
+    feedback.hidden=false;feedback.dataset.error=String(error);feedback.textContent=message;return;
+  }
   const notice=$('statusNotice');
   if(!error&&!$('dialogRoot').firstElementChild&&notice.parentElement.getClientRects().length){
     clearTimeout(noticeTimer);
@@ -129,15 +139,16 @@ function toast(message,error=false){
   node.innerHTML=icon(error?'x':'check',16)+'<span>'+esc(message)+'</span>';
   $('toastRegion').append(node);setTimeout(()=>node.remove(),4500);
 }
-function record(label,before=clone(project),previousTime,navigation=scenes.captureNavigation()){
+function record(label,before=clone(project),previousTime,navigation=scenes.captureNavigation(),keysOnly=false){
   posePreview.clear();
+  if(keysOnly)before=projectController?.historySnapshot?.()||before;
   history.push({project:before,label,previousTime,clipId:state.animation,navigation:clone(navigation)});if(history.length>35)history.shift();future.length=0;
-  markChanged();
+  markChanged(keysOnly);
 }
-function markChanged(){
+function markChanged(keysOnly=false){
   state.playback?.clear();
-  state.dirty=true;state.revision++;projectController?.capture();renderSaveStatus();
-  clearTimeout(saveTimer);saveTimer=setTimeout(autoSave,700);refresh();
+  state.dirty=true;state.revision++;projectController?.capture(keysOnly?{recordedAnimation:state.animation}:undefined);renderSaveStatus();
+  clearTimeout(saveTimer);saveTimer=setTimeout(autoSave,700);refresh({keysOnly});
 }
 function canEdit(){return writer.writable&&!workspaceBusy&&!recoveryIssue&&!projectController?.busy;}
 function saveCurrentPreset(asCopy=false){
@@ -162,6 +173,8 @@ function renderSaveStatus(){
   const el=$('saveState'),source=scenes.status();
   if(projectController?.ready){
     const status=projectController.status();
+    const title=status.projectName+' — '+appTitle;
+    if(document.title!==title)document.title=title;
     el.textContent=!writer.writable?'另一窗口正在编辑':projectController.busy?'正在处理场景…':state.saveError?'保存失败':state.savePending?'正在保存恢复副本…':status.unsaved?'未保存场景':status.dirty?'有未保存修改':'已保存到项目';
     if(writer.writable&&!projectController.busy&&!state.saveError&&!state.savePending&&(status.unsaved||status.dirty)){
       const detail=document.createElement('span');detail.textContent=' · 恢复副本自动保存';el.append(detail);
@@ -174,7 +187,7 @@ function renderSaveStatus(){
   scenes.renderContext();
 }
 function syncWorkspaceAccess(){
-  $('app').inert=!workspaceReady||!writer.writable||!!workspaceBusy||!!recoveryIssue||!!projectController?.busy;
+  $('app').inert=!workspaceReady||$('projectStartupScreen')?.dataset.active==='true'||!writer.writable||!!workspaceBusy||!!recoveryIssue||!!projectController?.busy;
   $('dialogRoot').inert=!writer.writable||!!workspaceBusy;
   $('documentBusy').hidden=workspaceReady&&!workspaceBusy;
   if($('documentBusy').firstElementChild)$('documentBusy').firstElementChild.textContent=workspaceBusy?'正在保存并打开预设…':'正在载入工程与图片…';
@@ -191,10 +204,13 @@ function syncWorkspaceAccess(){
 }
 function setWorkspaceBusy(operation){workspaceBusy=operation;syncWorkspaceAccess();}
 function persistenceFailure(error){state.saveError=error.message||String(error);renderSaveStatus();syncWorkspaceAccess();}
-function commit(label,fn){
+function commit(label,fn,keysOnly=false){
   if(!canEdit()){toast('当前工作区正在保存或只读，请稍后再修改。',true);return false;}
-  const previous=clone(project),next=clone(project);
-  try{fn(next);const errors=validateProject(next);if(errors.length)throw new Error(errors[0]);project=next;record(label,previous);return true;}
+  // Recorded transform inputs write only to this clip. Never alias the live
+  // canvas to the snapshot used for an undo or a pending storage operation.
+  const base=keysOnly&&projectController?.historySnapshot?.();
+  const previous=base||project,next=base?{...project,animations:project.animations.map(a=>a.id===state.animation?copyScene(a):a)}:clone(project);
+  try{fn(next);const errors=validateProject(next);if(errors.length)throw new Error(errors[0]);project=next;record(label,previous,undefined,undefined,keysOnly);return true;}
   catch(e){toast(e.message,true);return false;}
 }
 async function autoSave(){
@@ -216,7 +232,7 @@ async function undo(redo=false){
   if(posePreview.has(poseContext())){discardPosePreview();refresh();return;}
   const source=redo?future:history,target=redo?history:future,item=source.at(-1);if(!item)return;
   const follow=Number.isFinite(item.previousTime)&&item.clipId===state.animation;
-  const counterpart={project:clone(project),label:item.label,clipId:item.clipId,previousTime:follow?state.time:undefined,navigation:clone(scenes.captureNavigation()),workspaceBoundary:item.workspaceBoundary};
+  const counterpart={project:projectController?.historySnapshot?.()||project,label:item.label,clipId:item.clipId,previousTime:follow?state.time:undefined,navigation:clone(scenes.captureNavigation()),workspaceBoundary:item.workspaceBoundary};
   if(item.workspaceBoundary||(!projectController?.ready&&documentKey(project)!==documentKey(item.project))){
     const nextSource=source.slice(0,-1),nextTarget=[...target,counterpart];
     const operation={...beginProjectLoad(),nextNavigation:item.navigation||[],sceneHistory:{past:redo?nextTarget:nextSource,future:redo?nextSource:nextTarget}};
@@ -227,13 +243,20 @@ async function undo(redo=false){
   catch(error){toast('无法恢复此步骤 · '+error.message,true);return;}
   source.pop();target.push(counterpart);
   if(follow)state.time=item.previousTime;
-  project=next;state.revision++;projectController?.capture();
-  timeline.reset();state.playing=false;state.time=Math.min(state.time,animation().duration);state.dirty=true;loadImages().then(refresh);
+  project=next;state.revision++;projectController?.capture({restoredScene:item.project});
+  timeline.reset();state.playing=false;state.time=Math.min(state.time,animation().duration);state.dirty=true;
+  const prior=counterpart.project,changedImages=key=>Object.entries(next[key]||{}).some(([id,item])=>item.src!==prior[key]?.[id]?.src);
+  if(prior.asset?.src!==next.asset?.src||changedImages('textures')||changedImages('appearances'))loadImages().then(refresh);
   clearTimeout(saveTimer);saveTimer=setTimeout(autoSave,400);toast((redo?'重做：':'撤销：')+item.label);refresh();renderSaveStatus();
 }
 function editCommands(edits,label='AI 调整',previousTime){
   if(!canEdit()){toast('工作区正在保存或只读，候选修改尚未应用。',true);return false;}
-  try{const before=clone(project);let next=applyEdit(project,{type:'batch',edits});for(const id of new Set(edits.map(e=>e.animationId).filter(Boolean)))next=rebakeContacts(next,id);project=next;record(label,before,previousTime);toast('已应用，可随时撤销');return true;}
+  try{
+    const before=project;let next=applyEdit(project,{type:'batch',edits});
+    for(const id of new Set(edits.map(e=>e.animationId).filter(Boolean)))if(next.animations.find(a=>a.id===id)?.contactConstraints?.length)next=rebakeContacts(next,id);
+    const keysOnly=edits.length>0&&edits.every(e=>['set_key','delete_key'].includes(e.type)&&e.animationId===state.animation);
+    project=next;record(label,before,previousTime,undefined,keysOnly);toast('已应用，可随时撤销');return true;
+  }
   catch(e){toast(e.message,true);return false;}
 }
 const ai=createAIController({getProject:()=>project,getAnimationId:()=>animation().id,getSelectedBone:()=>state.selected,getTimelineSelection:()=>timeline.selection(),applyEdits:editCommands,toast,markDirty:()=>{},onOpenSettings:()=>openAiSettingsPanel()});
@@ -309,7 +332,15 @@ async function loadImages(){
 function tabs(selector,key,value){
   document.querySelectorAll(selector).forEach(el=>{const on=el.dataset[key]===value;el.classList.toggle('active',on);el.setAttribute(el.hasAttribute('aria-pressed')?'aria-pressed':'aria-selected',String(on));});
 }
-function refresh({treeView}={}){
+function refresh({treeView,keysOnly=false}={}){
+  // Recording a transform doesn't change the hierarchy, images or inspector
+  // controls. Keep the active input (including native Tab focus) mounted.
+  if(keysOnly&&state.stage==='animate'&&state.autoKey&&selectionViewKey===documentKey(project)+'|'+state.selected){
+    editorCore?.syncContext();timeline.prepare();preview.sync(project,animation(),state.time);
+    $('undoBtn').disabled=!history.length;$('redoBtn').disabled=!future.length;
+    renderTimeline();updateTransport();renderPoseControls();draw();
+    projectController?.render();renderVisibleTools();return;
+  }
   const placements=instancePlacementParents(project);
   // A view saved with the earlier hierarchy can point at a compiled wrapper.
   if(placements.size){
@@ -327,7 +358,7 @@ function refresh({treeView}={}){
   state.tree='bones';
   const hasBones=project.bones.some(b=>!b.kind||b.kind==='bone');
   $('topSeeds').hidden=!hasBones;$('topRig').hidden=!hasBones;
-  $('sceneCheckBtn').hidden=typeOf(project)!=='character';
+  $('sceneCheckBtn').hidden=false;
   $('trajectoryToggle').hidden=!project.bones.some(b=>b.id==='sword');
   state.time=clamp(state.time,0,animation().duration);state.loop=state.previewLoop??animation().loop;timeline.prepare();$('app').dataset.stage=state.stage;
   state.transitionSession=toolSessionStore.getSession(projectController?.getActiveDocumentId()||documentKey(project),'transition');
@@ -342,8 +373,10 @@ function refresh({treeView}={}){
   tabs('#stageTabs [data-stage]','stage',state.stage);tabs('[data-tree]','tree',state.tree);tabs('[data-right]','right',state.right);
   tabs('[data-tool]','tool',state.tool);tabs('[data-timeline]','timeline',state.timeline);
   $('actionSelect').innerHTML=project.animations.map(a=>'<option value="'+esc(a.id)+'"'+(a.id===state.animation?' selected':'')+'>'+esc(a.name)+'</option>').join('');
-  renderTree();renderAssets();resourceBrowser.render();renderRight();renderAiPanel();renderAiSettingsPanel();renderTimeline();renderPhases();renderRevisionNotice();updateTransport();updateStatus(project.bones.length-placements.size);renderSaveStatus();renderPoseControls();renderEditingContext();draw();projectController?.render();
-  toolShelf?.render();propertyDesk?.render();skeletonDesk?.render();skinDesk?.render();cutDesk?.render();particlesDesk?.render();transitionDesk?.render();
+  renderTree();renderAssets();
+  if($('projectDependenciesDrawer').open)resourceBrowser.render();
+  renderRight();renderAiPanel();renderAiSettingsPanel();renderTimeline();renderPhases();updateTransport();updateStatus(project.bones.length-placements.size);renderSaveStatus();renderPoseControls();renderEditingContext();draw();projectController?.render();
+  renderVisibleTools();
   if(restoringTree&&Number.isFinite(treeView.scrollTop))$('treeList').scrollTop=treeView.scrollTop;
   else if(selectionChanged)$('treeList').querySelector('.selected')?.scrollIntoView({block:'nearest'});
 }
@@ -353,6 +386,13 @@ function renderTree(){
   desk.tree($('layerSearch').value.toLowerCase(),kindFilter);
 }
 function isAnimationPreview(){return ['animate','preview','states'].includes(state.stage);}
+// Most drags end in a commit. Keep the controller's pre-drag snapshot for
+// undo and only detach it for editing if the gesture actually rolls back.
+function gestureSnapshot(){
+  const snapshot=projectController?.historySnapshot?.();
+  return {before:snapshot||clone(project),sharedBefore:!!snapshot};
+}
+function restoreGesture({before,sharedBefore}){project=sharedBefore?clone(before):before;}
 function prepareTransformEdit(){
   state.playing=false;
   if(state.autoKey){state.stage='animate';return;}
@@ -409,7 +449,7 @@ function sceneMoveError(id){
   try{assertCanTransformNodes(project,[id]);return '';}catch(error){return error.message;}
 }
 function renderSceneNodeProperties(){
-  const area=$('rightContent'),b=bone(),kind=b.kind||'bone',preview=['preview','states'].includes(state.stage),readonly=!!b.locked||!!b.instanceOwner;
+  const area=$('rightContent'),b=bone(),kind=b.kind||'bone',preview=isAnimationPreview(),readonly=!!b.locked||!!b.instanceOwner;
   const linked=!!b.sceneInstance&&!b.instanceOwner;
   const caption=nodeClassName(b)+(b.instanceOwner?' · 引用只读':linked?' · 引用实例':'');
   const heading=`<div class="selected-heading" title="${esc(b.name)} · ID ${esc(b.id)}"><span class="selection-icon" data-kind="${linked?'instance':esc(kind)}">${icon(linked?'link':nodeIcons[kind],21)}</span><div><h2>${esc(b.name)}</h2><div class="node-type-caption">${caption}</div></div>${b.locked&&!b.instanceOwner?'<span class="badge">已锁定</span>':''}</div>`;
@@ -429,7 +469,7 @@ function renderSceneNodeProperties(){
   const own=(project.layers||[]).filter(l=>l.bone===b.id&&!l.carrier);
   function attachmentRow(layer){
     const inherited=!!(b.instanceOwner||layer.instanceOwner),empty=project.textures?.[layer.texture]?.placeholder;
-    const description=empty?'尚未指定贴图':layer.skin?'柔性蒙皮':'刚性图片';
+    const description=empty?'尚未指定贴图':layer.surface?'三角网格 · '+layer.surface.uv.length+' 顶点':layer.skin?'柔性蒙皮':'刚性图片';
     const preview=`<canvas width="44" height="52" data-layer-preview="${esc(layer.id)}"></canvas>`;
     const text=`<span><strong>${esc(layer.name)}</strong><small>${description}${inherited?'':empty?' · 点击设置':' · 点击编辑'}</small></span>`;
     if(inherited)return `<div class="node-image-card is-inherited">${preview}${text}</div>`;
@@ -437,10 +477,10 @@ function renderSceneNodeProperties(){
   }
   const recording=state.autoKey&&state.stage!=='rig',options={recording,animationId:animation().id,time:state.time};
   const moveError=sceneMoveError(b.id),positionReadonly=readonly||!!moveError,setup=getNodeLocalTransform(project,b.id,options);
-  const positionHelp=b.instanceOwner?'':moveError||(preview?'修改变换会退出动画预览。':'');
+  const positionHelp=b.instanceOwner?'':moveError||(preview&&!recording?'显示当前帧。修改会退出预览并编辑基础值。':'');
   const axisField=(label,axis,id,value,unit='')=>field(`<span>${label} </span><b>${axis}</b>${unit?`<span> ${unit}</span>`:''}`,id,value,.1);
   area.innerHTML='<div class="scene-node-properties"><section class="panel-section">'+heading+(kind==='bone'&&!readonly?'<button class="btn ghost small" id="editNodeBinding">编辑绑定</button>':'')+'</section>'+
-    '<section class="panel-section node-transform-section" data-recording="'+recording+'"><h3 class="section-title">'+(recording?'当前帧变换':'基础变换')+'</h3><div class="property-grid setup-transform-grid">'+
+    '<section class="panel-section node-transform-section" data-recording="'+recording+'" data-preview="'+(preview&&!recording)+'"><h3 class="section-title">'+(recording?'录制变换':preview?'预览变换':'基础变换')+((preview||recording)?'<span id="transformTime" class="badge">'+state.time.toFixed(2)+' s</span>':'')+'</h3><div class="property-grid setup-transform-grid">'+
       axisField('位置','X','nodeSceneX',setup.x)+axisField('位置','Y','nodeSceneY',setup.y)+field('旋转 °','nodeSceneRotation',setup.rotation,.1)+
       axisField('缩放','X','nodeSceneSx',setup.sx*100,'%')+axisField('缩放','Y','nodeSceneSy',setup.sy*100,'%')+'</div>'+(positionHelp?'<p class="help-text">'+esc(positionHelp)+'</p>':'')+'</section>'+
     (own.length?'<section class="panel-section"><h3 class="section-title">图片附件 <span class="badge">'+own.length+'</span></h3><div class="node-image-list">'+own.map(attachmentRow).join('')+'</div></section>':'')+
@@ -449,7 +489,8 @@ function renderSceneNodeProperties(){
   for(const [id,key]of [['nodeSceneX','x'],['nodeSceneY','y'],['nodeSceneRotation','rotation'],['nodeSceneSx','sx'],['nodeSceneSy','sy']]){
     const input=$(id),scale=key==='sx'||key==='sy';input.disabled=positionReadonly;
     if(scale){const base=getNodeSetupTransform(project,b.id)[key];input.min=String(recording?Math.max(.1,base*.1):.1);input.max=String(recording?Math.min(10000,base*10000):10000);}
-    bindNumeric(input,{label:recording?'记录节点变换':'调整节点变换',prepare:prepareTransformEdit,pixelsPerStep:scale||key==='rotation'?.4:.1,
+    bindNumeric(input,{label:recording?'记录节点变换':'调整节点变换',keysOnly:recording,prepare:prepareTransformEdit,pixelsPerStep:scale||key==='rotation'?.4:.1,
+      scrubStart:()=>!recording&&isAnimationPreview()?getNodeLocalTransform(project,b.id)[key]*(scale?100:1):undefined,
       apply:(doc,value)=>setNodeLocalTransform(doc,b.id,{[key]:scale?value/100:value},{...options,animationId:state.animation,time:state.time})});
   }
   area.querySelectorAll('[data-open-attachment]').forEach(el=>el.onclick=()=>openImageAttachment(el.dataset.openAttachment));drawLayerThumbnails(area);
@@ -460,6 +501,7 @@ function renderSceneNodeProperties(){
   }
   if(isLayered()&&fx.isFx(b)){const section=document.createElement('div');section.innerHTML=fx.panelHTML(b,animation());area.append(section);fx.bindPanel(section,b,animation());}
   showSource();
+  updateTransformInputs();
 }
 function sceneSettingsDialog(){
   stopForDialog();modal('场景设置','<div class="readonly-pose"><div><small>画布宽</small><strong>'+project.canvas.width+' px</strong></div><div><small>画布高</small><strong>'+project.canvas.height+' px</strong></div><div><small>根节点类型</small><strong>'+esc(nodeClassName(presetRoot(project)))+'</strong></div></div><p class="help-text">场景能力由根节点及其子节点类型决定，不再需要单独选择用途分类。如需更改根节点类型，请在节点树右键选择「更改类型…」。</p>','<button class="btn primary" id="closeSceneSettings">完成</button>');
@@ -515,7 +557,7 @@ function bindNumeric(input,spec){
     if(!Number.isFinite(value)||input.min!==''&&value<Number(input.min)||input.max!==''&&value>Number(input.max)){toast('数值超出允许范围。',true);renderRight();return;}
     if(!canEdit())return;
     spec.prepare?.();
-    commit(spec.label||'修改属性',doc=>{spec.apply(doc,value);});
+    commit(spec.label||'修改属性',doc=>{spec.apply(doc,value);},spec.keysOnly);
   };
 }
 function installNumericScrubbing(){
@@ -525,7 +567,7 @@ function installNumericScrubbing(){
       if(!canEdit()||drag)return false;
       const spec=numericBindings.get(input);if(!spec)return false;
       if(state.playing){state.playing=false;updateTransport();}
-      return {spec,before:clone(project),projectRef:project,revision:state.revision,selected:state.selected,layer:state.selectedLayer,clip:state.animation,time:state.time,stage:state.stage,beforeStage:state.stage,started:false};
+      return {spec,overrideStartValue:spec.scrubStart?.(),...gestureSnapshot(),projectRef:project,revision:state.revision,selected:state.selected,layer:state.selectedLayer,clip:state.animation,time:state.time,stage:state.stage,beforeStage:state.stage,started:false};
     },
     isCurrent:({context:c})=>c.projectRef===project&&c.revision===state.revision&&c.selected===state.selected&&c.layer===state.selectedLayer&&c.clip===state.animation&&c.time===state.time&&c.stage===state.stage,
     preview:({context:c,value})=>{
@@ -535,13 +577,20 @@ function installNumericScrubbing(){
     },
     commit:({context:c})=>{
       try{
-        if(state.autoKey&&state.stage==='animate')project=rebakeContacts(project,animation().id);
+        if(state.autoKey&&state.stage==='animate'&&animation().contactConstraints?.length)project=rebakeContacts(project,animation().id);
         const errors=validateProject(project);if(errors.length)throw Error(errors[0]);
-        numericTransaction=null;record(c.spec.label||'调整数值',c.before);return true;
-      }catch(error){project=c.before;numericTransaction=null;refresh();toast(error.message,true);return false;}
+        numericTransaction=null;record(c.spec.label||'调整数值',c.before,undefined,undefined,c.spec.keysOnly);return true;
+      }catch(error){restoreGesture(c);numericTransaction=null;refresh();toast(error.message,true);return false;}
     },
     cancel:({context:c,current})=>{
-      if(c.started&&c.projectRef===project&&c.revision===state.revision){project=c.before;if(current)state.stage=c.beforeStage;numericTransaction=null;refresh();}
+      if(c.started&&c.projectRef===project&&c.revision===state.revision){
+        restoreGesture(c);
+        if(current){
+          state.stage=c.beforeStage;
+          if(c.stage!==c.beforeStage&&isAnimationPreview())toast('已取消调整，恢复动画预览。');
+        }
+        numericTransaction=null;refresh();
+      }
       else if(numericTransaction===c)numericTransaction=null;
     },
     onError:error=>toast(error.message,true)
@@ -602,7 +651,7 @@ function renderLayerProperties(){
   $('isolateLayerBtn').onclick=()=>{state.isolate=!state.isolate;renderRight();draw();};
   $('replaceLayerBtn').onclick=()=>importLayerDialog(true);
   $('importExtraLayerBtn').onclick=()=>importLayerDialog(false);
-  $('layerExportBtn').onclick=async()=>{try{await exportLayers(project);toast('部件图层包已导出');}catch(e){toast(e.message,true);}};
+  $('layerExportBtn').onclick=()=>exportDialog('layers');
   $('layerName').onchange=e=>changeLayer('重命名图层',l=>{l.name=e.target.value.trim()||l.name;});
   $('layerBone').onchange=e=>{const id=e.target.value;changeLayer('重新绑定图层',l=>{if(l.skin)l.skin=remapSkin(l.skin,l.bone,id);l.bone=id;state.selected=id;});};
   const fields={layerX:'x',layerY:'y',layerWidth:'width',layerHeight:'height',layerRotation:'rotation',layerOpacity:'opacity'};
@@ -667,9 +716,6 @@ function renderLayeredStates(){
     renderCharacter(g,project,getSceneBindPose(project),image,{textureImages,appearance:c.dataset.statePreview});
   });
 }
-async function openLayeredDemo(){
-  const operation=beginProjectLoad();try{await replaceProject(await loadLayeredDemo(),'打开分层动作示例',operation);toast('动作示例与战损已载入');}catch(e){toast(e.message,true);}
-}
 function importLayerDialog(replace=false){
   if(!isLayered()){workflow.open();return;}
   const operation=captureContext(),targetId=layer()?.id,boneId=bone().instanceOwner||bone().id,input=document.createElement('input');input.type='file';input.accept='image/*';
@@ -694,12 +740,19 @@ function importLayerDialog(replace=false){
   };input.click();
 }
 const alphaCache=new WeakMap();
-function hitLayer(p){
+// Only share transforms within one operation. A provisional drag can change
+// the pose between events without changing the document revision or time.
+function poseGeometry(current,layerIds=null){
+  const opacity=Object.create(null),matrices=computeBoneMatrices(project,current,opacity);
+  return {opacity,matrices,layerIds};
+}
+function hitLayer(p,current){
   if(!isLayered())return null;
-  const current=pose();
-  for(const l of [...project.layers].reverse().sort((a,b)=>b.z-a.z)){
-    if(l.visible===false||(l.opacity??1)*nodeOpacity(project,current,l.bone)<.03||(state.isolate&&l.id!==state.selectedLayer))continue;
-    const uv=layerUV(project,current,l,p);if(!uv)continue;
+  const {opacity,matrices}=poseGeometry(current);
+  const depth=layer=>layerDepth(layer,current,project.appearance);
+  for(const l of project.layers.filter(l=>depth(l)!==null).reverse().sort((a,b)=>depth(b)-depth(a))){
+    if(l.visible===false||(l.opacity??1)*(opacity[l.bone]??1)<.03||(state.isolate&&l.id!==state.selectedLayer))continue;
+    const uv=layerUV(project,current,l,p,matrices);if(!uv)continue;
     const im=textureImages[getLayerTextureId(project,l)];if(!im)return l;
     try{
       if(!alphaCache.has(im)){const c=document.createElement('canvas');c.width=im.naturalWidth;c.height=im.naturalHeight;const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(im,0,0);alphaCache.set(im,g.getImageData(0,0,c.width,c.height).data);}
@@ -796,13 +849,6 @@ function updateTransport(){
   $('phaseRail').querySelectorAll('[data-phase-time]').forEach(el=>el.classList.toggle('active',active&&Number(el.dataset.phaseTime)===active.time));
 }
 function renderPhases(){timeline.phases();}
-function renderRevisionNotice(){
-  const oldDemo=project.id==='char_selene_layered'&&project.editorRevision!=='motion-r3'&&!state.noticeDismissed;
-  $('revisionNotice').hidden=!oldDemo;
-  $('revisionNotice').innerHTML=oldDemo?'<span>有新的动作示例：已重做挥剑与脚底约束</span><button id="loadRevisedDemo">载入改进示例</button><button id="dismissRevisionNotice" aria-label="暂时关闭更新提示">×</button>':'';
-  $('loadRevisedDemo')?.addEventListener('click',openLayeredDemo);
-  $('dismissRevisionNotice')?.addEventListener('click',()=>{state.noticeDismissed=true;renderRevisionNotice();});
-}
 function motionReviewDialog(){
   state.playing=false;updateTransport();
   const a=animation(),phases=(a.phases?.length?a.phases:[{name:'起始',time:0},{name:'预备',time:a.duration*.25},{name:'动作中段',time:a.duration*.5},{name:'收势',time:a.duration*.85}]),bounds=motionBounds();
@@ -817,7 +863,7 @@ function motionReviewDialog(){
   $('dialogRoot').querySelectorAll('[data-review-time]').forEach(el=>el.onclick=()=>{closeDialog();seek(Number(el.dataset.reviewTime));refresh();});
 }
 function updateStatus(nodeCount){
-  $('statusLeft').textContent=(project.layers.filter(l=>l.visible!==false).length+' 图片 · '+project.layers.filter(l=>l.skin&&l.visible!==false).length+' 蒙皮')+'  ·  '+nodeCount+' 节点  ·  '+project.animations.length+' 动作';
+  $('statusLeft').textContent=(project.layers.filter(l=>l.visible!==false).length+' 图片 · '+project.layers.filter(l=>(l.skin||l.surface&&!l.surface.region)&&l.visible!==false).length+' 蒙皮')+'  ·  '+nodeCount+' 节点  ·  '+project.animations.length+' 动作';
   $('statusMiddle').textContent=state.stage==='rig'?'绑定姿势':animation().name+' · '+(project.appearances[project.appearance]?.name||'原始外观');
   $('statusRight').textContent={select:'Q 选择 · W 移动 · E 旋转 · R 缩放',move:'W 移动 · Shift 锁轴 · Ctrl 吸附',rotate:'E 旋转 · Ctrl 吸附 15°',scale:'R 缩放 · 中心等比 · Ctrl 吸附',pan:'H 平移 · 滚轮缩放',cut:'单击加点 · 双击完成 · Esc 取消',weights:'涂抹增加所选骨骼权重'}[state.tool]||'';
   $('canvasInfo').textContent=state.tool==='cut'?'圈出部件 · Enter 完成':state.stage==='rig'?'拖动关节调整绑定 · 完成后返回场景':state.inspectLayer?'图片附件布局 · 返回节点可操作整个分支':state.autoKey?'● 录制已开启 · 修改写入当前帧':isAnimationPreview()?'预览中 · 拖时间尺可预览 · 修改对象会返回基础变换':'W 移动 · E 旋转 · R 缩放 · F 聚焦 · Alt 点选内部节点';
@@ -835,8 +881,8 @@ function viewport(){
   return {w:r.width,h:r.height,ox:r.width/2-project.canvas.width*state.zoom/2+state.panX,oy:r.height/2-project.canvas.height*state.zoom/2+state.panY};
 }
 let motionBoundsCache=null;
-function motionBounds(){
-  const key=state.revision+'|'+animation().id+'|'+state.stage;
+function motionBounds(automatic=false){
+  const key=state.revision+'|'+animation().id+'|'+state.stage+'|'+automatic;
   if(motionBoundsCache?.key===key)return motionBoundsCache.bounds;
   let points=[];
   const count=['animate','states','preview'].includes(state.stage)?48:0;
@@ -844,16 +890,20 @@ function motionBounds(){
   const hasFxNodes=project.bones.some(fx.isFx);
   const onlyEffects=!hasArtwork&&hasFxNodes&&count;
   if(!hasArtwork&&!onlyEffects){
-    const bindPose=getSceneBindPose(project);
-    const pivots=project.bones.filter(isSpatialNode).map(b=>getBoneWorld(project,bindPose,b.id)).filter(Boolean);
+    const bindPose=getSceneBindPose(project),matrices=computeBoneMatrices(project,bindPose);
+    const pivots=project.bones.filter(isSpatialNode).map(b=>getBoneWorld(project,bindPose,b.id,matrices)).filter(Boolean);
     const cx=pivots.length?pivots.reduce((s,p)=>s+p.x,0)/pivots.length:0;
     const cy=pivots.length?pivots.reduce((s,p)=>s+p.y,0)/pivots.length:0;
     const halfW=180,halfH=140;
     points=[{x:cx-halfW,y:cy-halfH},{x:cx+halfW,y:cy+halfH},...pivots];
     const bounds=collectBounds(points,null,18);motionBoundsCache={key,bounds};return bounds;
   }
+  // Compare costumes at the same scale and ground line. Explicit Fit still
+  // frames just the current look, including a user-selected effects-free view.
+  const framing=automatic&&project.layers?.some(l=>l.appearanceIds)?
+    {...project,layers:project.layers.map(l=>({...l,appearanceIds:undefined}))}:project;
   for(let i=0;i<=count;i++){
-    const b=collectBounds(project,count?samplePose(project,animation().id,animation().duration*i/count):getSceneBindPose(project));
+    const b=collectBounds(framing,count?samplePose(project,animation().id,animation().duration*i/count):getSceneBindPose(project));
     if(!onlyEffects)points.push({x:b.minX,y:b.minY},{x:b.maxX,y:b.maxY});
     if(count){const e=sampleEffects(project,animation().id,animation().duration*i/count).bounds;if(e)points.push({x:e.minX??e.x,y:e.minY??e.y},{x:e.maxX,y:e.maxY});}
   }
@@ -869,13 +919,14 @@ function fit({automatic=false}={}){
     state.zoom=clamp(Math.min((v.w-40)/project.canvas.width,(v.h-40)/project.canvas.height),.06,1);
     state.panX=state.panY=0;draw();return;
   }
-  const b=motionBounds();
+  const b=motionBounds(automatic);
   state.zoom=clamp(Math.min((v.w-85)/Math.max(1,b.width),(v.h-72)/Math.max(1,b.height)),.06,1);
   state.panX=(project.canvas.width/2-(b.minX+b.maxX)/2)*state.zoom;
   state.panY=(project.canvas.height/2-(b.minY+b.maxY)/2)*state.zoom;draw();
 }
 function frameSelection(){
-  const current=pose(),layerIds=state.stage==='assets'&&state.layerSelectionSource==='layers'?selectedLayerIds():null,bounds=selectedNodeIds().map(id=>selectionGeometry(project,current,id,id===state.selected?state.selectedLayer:null,{layerIds})?.bounds).filter(Boolean);if(!bounds.length)return fit();
+  const current=pose(),frame=poseGeometry(current,state.stage==='assets'&&state.layerSelectionSource==='layers'?selectedLayerIds():null);
+  const bounds=selectedNodeIds().map(id=>selectionGeometry(project,current,id,id===state.selected?state.selectedLayer:null,frame)?.bounds).filter(Boolean);if(!bounds.length)return fit();
   const b=collectBounds(bounds.flatMap(b=>[{x:b.minX,y:b.minY},{x:b.maxX,y:b.maxY}]));
   const v=viewport(),w=Math.max(80,b.width),h=Math.max(80,b.height);
   state.manualView=true;
@@ -894,7 +945,7 @@ function draw(){
   ctx.fillStyle='#29292c';ctx.fillRect(0,0,v.w,v.h);
   if(state.checker){for(let y=0;y<v.h;y+=20)for(let x=0;x<v.w;x+=20){ctx.fillStyle=((x+y)/20)%2?'#39383e':'#323137';ctx.fillRect(x,y,20,20);}}
   ctx.save();ctx.translate(v.ox,v.oy);ctx.scale(state.zoom,state.zoom);
-  if(!state.checker&&typeOf(project)==='character'){const radius=project.canvas.width*.25;ctx.save();ctx.translate(project.canvas.width*.5,(project.rig?.groundY??project.canvas.height*.94)+5);ctx.scale(1,.12);const shadow=ctx.createRadialGradient(0,0,3,0,0,radius);shadow.addColorStop(0,'#00000066');shadow.addColorStop(1,'#00000000');ctx.fillStyle=shadow;ctx.fillRect(-radius,-radius,radius*2,radius*2);ctx.restore();}
+  if(!state.checker&&!project.rig?.ownShadow&&typeOf(project)==='character'){const radius=project.canvas.width*.25;ctx.save();ctx.translate(project.canvas.width*.5,(project.rig?.groundY??project.canvas.height*.94)+5);ctx.scale(1,.12);const shadow=ctx.createRadialGradient(0,0,3,0,0,radius);shadow.addColorStop(0,'#00000066');shadow.addColorStop(1,'#00000000');ctx.fillStyle=shadow;ctx.fillRect(-radius,-radius,radius*2,radius*2);ctx.restore();}
   let current=pose();
   const onionAllowed=['animate','preview'].includes(state.stage),onionVisible=state.onionEnabled&&onionAllowed&&!state.playing;
   if(onionVisible)onionSkin.draw(ctx,{project,animationId:animation().id,time:state.time,textureImages,revision:state.revision,fps:1/timeline.step(),...state.onion});
@@ -953,12 +1004,17 @@ function draw(){
   }else{
     result=renderCharacter(ctx,drawProject,current,image,{...options,appearance:drawProject.appearance,animationId:effectsClip,time:effectsTime});
   }
+  displayedFrame=isAnimationPreview()?{project,time:state.time,animation:activeAnim,pose:current,
+    transition:plan&&trSession?.previewActive?trSession.scrubProgress:null,
+    overlay:live&&!plan&&trSession?.overlayEnabled&&trSession.overlayClipId}:null;
+  updateTransformInputs();
   fx.updateStats(result.effects);
   if(state.bones||state.stage==='rig'){
+    const matrices=plan?computeBoneMatrices(project,current):result.matrices;
     for(const b of project.bones){
       const selected=b.id===state.selected;
-      if(b.visible===false||selected)continue;
-      const p=getBoneWorld(project,current,b.id);if(!p)continue;
+      if(b.visible===false||selected||!inAppearance(b,project.appearance))continue;
+      const p=getBoneWorld(project,current,b.id,matrices);if(!p)continue;
       const kind=b.kind||'bone',r=(selected?6:4)/state.zoom;
       ctx.strokeStyle=selected?'#f2ae8c':kind==='anchor'?'#9acbd5':'#b5b0c78a';ctx.fillStyle=selected?'#f2ae8c':'#b5b0c7';
       ctx.lineWidth=(selected?1.6:1)/state.zoom;ctx.beginPath();
@@ -975,27 +1031,33 @@ function draw(){
     }
   }
   const selectedLayers=state.stage==='assets'&&state.layerSelectionSource==='layers'?selectedLayerIds():null;
-  selectionGlow.draw(ctx,{project:drawProject,pose:current,image,textureImages,appearanceImages:appearances,selectedIds:selectedNodeIds(),layerIds:selectedLayers,animationId:animation().id,time:state.time,revision:state.revision,cache:!drag&&!numericTransaction,zoom:state.zoom,pixelRatio:dpr,fxFrame:result.effects,effects:!state.isolate&&!['rig','assets'].includes(state.stage)});
-  const effective=transformSelection(project,selectedNodeIds(),state.selected);
-  const gizmo=activeGizmo(current);
-  for(const id of selectedNodeIds())drawSelectionOverlay(ctx,selectionGeometry(project,current,id,id===state.selected?state.selectedLayer:null,{layerIds:selectedLayers}),{zoom:state.zoom,tool:state.tool,stage:state.stage,primary:id===(state.stage==='rig'?state.selected:effective.primary),showBones:state.bones,showOrigin:!gizmo||id!==effective.primary});
-  drawGizmo(ctx,gizmo,{hover:state.gizmoHover,active:drag?.handle});
-  if(drag?.kind==='box'){const a=drag.start,b=drag.current;ctx.fillStyle='#e8b18a18';ctx.strokeStyle='#e8b18a';ctx.lineWidth=1/state.zoom;ctx.setLineDash([4/state.zoom,3/state.zoom]);ctx.fillRect(a.x,a.y,b.x-a.x,b.y-a.y);ctx.strokeRect(a.x,a.y,b.x-a.x,b.y-a.y);ctx.setLineDash([]);}
+  const cleanPreview=state.playing&&activeAnim.meshMotion&&!state.bones&&!state.autoKey;
+  if(!cleanPreview){
+    selectionGlow.draw(ctx,{project:drawProject,pose:current,image,textureImages,appearanceImages:appearances,selectedIds:selectedNodeIds(),layerIds:selectedLayers,animationId:animation().id,time:state.time,revision:state.revision,cache:!drag&&!numericTransaction,zoom:state.zoom,pixelRatio:dpr,fxFrame:result.effects,effects:!state.isolate&&!['rig','assets'].includes(state.stage)});
+    drawEditorSelection(current,selectedLayers);
+  }
   const part=(project.parts||[]).find(p=>p.id===state.activePart);
   if(part&&state.stage==='assets'&&state.tool==='cut')drawPolygon(part.points,true);
   if(state.cut.length)drawPolygon(state.cut,false);
   ctx.restore();$('zoomLabel').textContent=Math.round(state.zoom*100)+'%';
   for(const id of ['bones','mesh','bg']){const el=$(id+'Toggle'),on=id==='bg'?state.checker:state[id];el.classList.toggle('active',on);el.setAttribute('aria-pressed',String(on));}
 }
+function drawEditorSelection(current,selectedLayers){
+  const effective=transformSelection(project,selectedNodeIds(),state.selected);
+  const frame=poseGeometry(current,selectedLayers),gizmo=activeGizmo(current,frame.matrices);
+  for(const id of selectedNodeIds())drawSelectionOverlay(ctx,selectionGeometry(project,current,id,id===state.selected?state.selectedLayer:null,frame),{zoom:state.zoom,tool:state.tool,stage:state.stage,primary:id===(state.stage==='rig'?state.selected:effective.primary),showBones:state.bones,showOrigin:!gizmo||id!==effective.primary});
+  drawGizmo(ctx,gizmo,{hover:state.gizmoHover,active:drag?.handle});
+  if(drag?.kind==='box'){const a=drag.start,b=drag.current;ctx.fillStyle='#e8b18a18';ctx.strokeStyle='#e8b18a';ctx.lineWidth=1/state.zoom;ctx.setLineDash([4/state.zoom,3/state.zoom]);ctx.fillRect(a.x,a.y,b.x-a.x,b.y-a.y);ctx.strokeRect(a.x,a.y,b.x-a.x,b.y-a.y);ctx.setLineDash([]);}
+}
 function drawPolygon(points,closed){
   ctx.beginPath();points.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));if(closed)ctx.closePath();
   ctx.strokeStyle='#f2ae8c';ctx.lineWidth=1.5/state.zoom;ctx.fillStyle='#f2ae8c20';if(closed)ctx.fill();ctx.stroke();
   for(const p of points){ctx.fillStyle='#f2ae8c';ctx.beginPath();ctx.arc(p.x,p.y,3/state.zoom,0,Math.PI*2);ctx.fill();}
 }
-function nearestBone(p){
-  let best=null;const current=pose();
+function nearestBone(p,current){
+  let best=null;const matrices=computeBoneMatrices(project,current);
   for(const b of project.bones){
-    if(b.visible===false&&b.id!==state.selected)continue;const w=getBoneWorld(project,current,b.id);if(!w)continue;
+    if(!inAppearance(b,project.appearance)||b.visible===false&&b.id!==state.selected)continue;const w=getBoneWorld(project,current,b.id,matrices);if(!w)continue;
     if(b.kind&&b.kind!=='bone'){const d=Math.hypot(p.x-w.x,p.y-w.y)*state.zoom;if(d<17&&(!best||d<best.d))best={b,w,d,tip:false};continue;}
     const length=(w.tipX-w.x)**2+(w.tipY-w.y)**2;
     const t=length?clamp(((p.x-w.x)*(w.tipX-w.x)+(p.y-w.y)*(w.tipY-w.y))/length,0,1):0;
@@ -1004,12 +1066,13 @@ function nearestBone(p){
   }return best;
 }
 function sceneHit(p,{deep=false}={}){
-  const touched=hitLayer(p),near=nearestBone(p),current=pose();
+  const current=pose();
   const transformable=state.stage!=='rig'&&!state.inspectLayer;
   const ids=selectedNodeIds(),effective=transformSelection(project,ids,state.selected);
   const selected=transformable?project.bones.find(node=>node.id===effective.primary)||bone():bone(),pivot=getBoneWorld(project,current,selected.id);
   const gizmo=activeGizmo(current),handle=!deep&&hitGizmo(gizmo,p);
   if(handle)return{b:selected,w:pivot,tip:false,gizmo,handle};
+  const touched=hitLayer(p,current),near=nearestBone(p,current);
   // Visible controls take precedence. When all controls are hidden, only the
   // current selection's drawn handle can intercept artwork picking.
   if(near&&(!deep||!touched)&&(state.stage==='rig'||state.bones||pivot&&near.b.id===selected.id&&Math.hypot(p.x-pivot.x,p.y-pivot.y)*state.zoom<8))return{...near,layer:touched?.bone===near.b.id?touched:project.layers?.find(l=>l.bone===near.b.id&&!l.carrier)};
@@ -1055,8 +1118,9 @@ function selectFromTree(id,e,layerId){
 }
 function boxSelection(a,b){
   const left=Math.min(a.x,b.x),right=Math.max(a.x,b.x),top=Math.min(a.y,b.y),bottom=Math.max(a.y,b.y),current=pose();
+  const frame=poseGeometry(current);
   return project.bones.filter(n=>n.parent&&!n.instanceOwner).filter(n=>{
-    const geometry=selectionGeometry(project,current,n.id);if(!geometry)return false;
+    const geometry=selectionGeometry(project,current,n.id,null,frame);if(!geometry)return false;
     const own=geometry.outlines.filter(out=>project.layers?.find(l=>l.id===out.id)?.bone===n.id),points=own.flatMap(out=>out.points);
     if(points.length){const xs=points.map(p=>p.x),ys=points.map(p=>p.y);return Math.max(...xs)>=left&&Math.min(...xs)<=right&&Math.max(...ys)>=top&&Math.min(...ys)<=bottom;}
     if(n.kind==='group'||n.visible===false)return false;
@@ -1125,16 +1189,21 @@ function seek(t){
   if(!['select','move','rotate','scale','pan'].includes(state.tool))state.tool='move';
   state.time=clamp(t,0,animation().duration);state.playing=false;state.playback?.seek(project,animation(),state.time);
   if(state.transitionSession)state.transitionSession.previewActive=false;
-  if(changed)refresh();else{updateTransport();draw();updateTimelinePosition();updateTransformInputs();}
+  if(changed)refresh();else{draw();updateTimelinePosition();}
 }
 function updateTransformInputs(){
-  if(!state.autoKey||!isSpatialNode(bone())||numericScrubber?.active)return;
-  const value=getNodeLocalTransform(project,bone().id,{recording:true,animationId:animation().id,time:state.time});
-  for(const [id,key]of [['nodeSceneX','x'],['nodeSceneY','y'],['nodeSceneRotation','rotation'],['nodeSceneSx','sx'],['nodeSceneSy','sy']]){const input=$(id);if(input&&input!==document.activeElement)input.value=num(value[key]*(key==='sx'||key==='sy'?100:1));}
-  const badge=$('rightContent').querySelector('.node-transform-section .badge');if(badge)badge.textContent='● 录制 · '+state.time.toFixed(2)+' s';
+  const frame=displayedFrame,badge=$('transformTime');
+  if(!badge||!isAnimationPreview()||frame?.project!==project||frame.animation!==animation()||frame.time!==state.time||numericScrubber?.active||!isSpatialNode(bone()))return;
+  const value=getNodeLocalTransform(project,bone().id,{displayPose:frame.pose});
+  for(const [id,key]of [['nodeSceneX','x'],['nodeSceneY','y'],['nodeSceneRotation','rotation'],['nodeSceneSx','sx'],['nodeSceneSy','sy']]){
+    const input=$(id),text=String(num(value[key]*(key==='sx'||key==='sy'?100:1)));
+    if(input&&input!==document.activeElement&&input.value!==text)input.value=text;
+  }
+  const stamp=(frame.transition!=null?'过渡 '+Math.round(frame.transition*100)+'% · ':frame.overlay?'叠加 · ':'')+frame.time.toFixed(2)+' s';
+  if(badge.textContent!==stamp)badge.textContent=stamp;
 }
 function updateTimelinePosition(){
-  timeline.position();updateTransport();propertyDesk?.tick();updateTransformInputs();
+  timeline.position();updateTransport();if(!$('propertyAnimationPanel').hidden)propertyDesk?.tick();
   const label=$('editingContext').querySelector('.write-time');if(label&&isAnimationPreview())label.textContent=animation().name+' · '+state.time.toFixed(2)+' s';
 }
 function writePoseKey(id,time,values){
@@ -1143,11 +1212,11 @@ function writePoseKey(id,time,values){
   if(!key){key={time,rotation:0,x:0,y:0,easing:'smooth'};a.tracks[id].push(key);}
   Object.assign(key,values);a.tracks[id].sort((a,b)=>a.time-b.time);
 }
-function activeGizmo(current=pose()){
+function activeGizmo(current=pose(),matrices=null){
   if(state.stage==='rig'||state.inspectLayer||!state.selected)return null;
   const effective=transformSelection(project,selectedNodeIds(),state.selected),node=project.bones.find(n=>n.id===effective.primary);
   if(!node)return null;
-  return getGizmo({tool:state.tool,world:getBoneWorld(project,current,node.id),zoom:state.zoom,locked:node.locked||node.instanceOwner});
+  return getGizmo({tool:state.tool,world:getBoneWorld(project,current,node.id,matrices),zoom:state.zoom,locked:node.locked||node.instanceOwner});
 }
 function startNodeDrag(start,hit){
   if(!canEdit())return;
@@ -1161,7 +1230,7 @@ function startNodeDrag(start,hit){
     if(!gizmo)return;
     const scales=ids.map(id=>recording?initial[id]:getNodeSetupTransform(project,id));
     const limits=Object.fromEntries(['sx','sy'].map(key=>[key,{min:Math.max(...scales.map(v=>.001/(v[key]??1))),max:Math.min(...scales.map(v=>100/(v[key]??1)))}]));
-    drag={kind:recording?'pose':'scene',before:clone(project),projectRef:project,revision:state.revision,clipId:state.animation,time:state.time,stage:state.stage,
+    drag={kind:recording?'pose':'scene',...gestureSnapshot(),projectRef:project,revision:state.revision,clipId:state.animation,time:state.time,stage:state.stage,
       start,changed:false,ids,initial,primary:effective.primary,pivot,operation,gizmo,handle,limits,angle:Math.atan2(vector.y,vector.x),
       autoKey:recording,previewBefore:posePreview.capture(),last:{dx:0,dy:0,rotation:0,sx:1,sy:1}};
   }catch(error){toast(error.message,true);}
@@ -1191,7 +1260,7 @@ canvas.addEventListener('pointerdown',e=>{
     const fallbackBone=preferredBone===target.bone?(validControllers.find(n=>n.id!==target.bone)?.id||target.bone):target.bone;
     const poseSnap=pose();
     const uv=layerUV(project,poseSnap,target,p);
-    drag={before:clone(project),projectRef:project,revision:state.revision,clipId:state.animation,time:state.time,stage:state.stage,start:p,changed:false,
+    drag={...gestureSnapshot(),projectRef:project,revision:state.revision,clipId:state.animation,time:state.time,stage:state.stage,start:p,changed:false,
       kind:'weights',layerId:target.id,boneId:preferredBone,fallbackBone,poseSnap,prevUV:uv||null,shiftKey:e.shiftKey};
     if(uv){
       const liveLayer=project.layers.find(l=>l.id===target.id);
@@ -1218,7 +1287,7 @@ canvas.addEventListener('pointerdown',e=>{
   if(isAnimationPreview()&&!state.autoKey){
     drag={kind:'preview-gesture',start:p,hit,projectRef:project,revision:state.revision,selected:state.selected,time:state.time};refresh();return;
   }
-  const selected=selectedNodeIds(),context={before:clone(project),projectRef:project,revision:state.revision,clipId:state.animation,time:state.time,stage:state.stage,start:p,changed:false};
+  const selected=selectedNodeIds(),context={projectRef:project,revision:state.revision,clipId:state.animation,time:state.time,stage:state.stage,start:p,changed:false};
   const effective=transformSelection(project,selected,state.selected),editable=state.stage==='animate'||state.stage==='assets'&&!state.inspectLayer?effective.roots:selected;
   if(editable.some(id=>{const n=project.bones.find(b=>b.id===id);return n?.locked||n?.instanceOwner;})||!canEdit()){refresh();toast('选择中有锁定或引用节点，不能拖动。');return;}
   if(state.stage==='assets'&&isLayered()){
@@ -1226,13 +1295,13 @@ canvas.addEventListener('pointerdown',e=>{
     const affected=new Set(selected.flatMap(id=>[...subtree(project,id)]));
     const layerIds=selectedLayerIds(),layers=state.layerSelectionSource==='layers'?project.layers.filter(l=>layerIds.includes(l.id)):project.layers.filter(l=>affected.has(l.bone)&&!l.carrier);
     if(layers.some(l=>l.locked||l.instanceOwner)){refresh();toast('选择中有锁定或引用图层。');return;}
-    if(layers.length){drag={...context,kind:'layer',initial:pose(),layers:layers.map(l=>({id:l.id,bone:l.bone,x:l.x,y:l.y}))};refresh();return;}
+    if(layers.length){drag={...context,...gestureSnapshot(),kind:'layer',initial:pose(),layers:layers.map(l=>({id:l.id,bone:l.bone,x:l.x,y:l.y}))};refresh();return;}
   }
   if(state.stage==='assets'){refresh();return;}
   if(state.stage==='rig'){
     if(selected.some(id=>(project.bones.find(n=>n.id===id)?.kind||'bone')!=='bone')){refresh();toast('绑定工具仅调整骨骼；其他节点请返回预设编辑。');return;}
     if(selected.some(id=>project.bones.find(n=>n.id===id)?.sceneInstance)){refresh();toast('实例根节点请在动画模式调整。');return;}
-    drag={...context,kind:'bind',initial:pose(),id:hit.b.id,tip:hit.tip&&selected.length===1,binds:selected.map(id=>{const n=project.bones.find(b=>b.id===id);return{id,x:n.x,y:n.y,tipX:n.tipX,tipY:n.tipY};})};refresh();return;
+    drag={...context,...gestureSnapshot(),kind:'bind',initial:pose(),id:hit.b.id,tip:hit.tip&&selected.length===1,binds:selected.map(id=>{const n=project.bones.find(b=>b.id===id);return{id,x:n.x,y:n.y,tipX:n.tipX,tipY:n.tipY};})};refresh();return;
   }
   startNodeDrag(p,hit);refresh();
 });
@@ -1314,18 +1383,18 @@ function endCanvasDrag(){
   if(drag.before&&(drag.projectRef!==project||drag.revision!==state.revision||drag.clipId!==state.animation||drag.stage!==state.stage||drag.time!==state.time)){cancelCanvasDrag();return;}
   const active=drag;drag=null;
   try{
-    if(active.kind==='pose'&&active.changed&&active.autoKey)project=rebakeContacts(project,animation().id);
+    if(active.kind==='pose'&&active.changed&&active.autoKey&&animation().contactConstraints?.length)project=rebakeContacts(project,animation().id);
     if(active.changed&&['bind','weights','layer','scene','pose'].includes(active.kind)&&(active.kind!=='pose'||active.autoKey)){const errors=validateProject(project);if(errors.length)throw Error(errors[0]);}
     if(['bind','weights','layer','scene'].includes(active.kind)&&active.changed||active.kind==='pose'&&active.changed&&active.autoKey)
-      record({pose:'拖动姿势',bind:'调整关节',weights:'涂抹权重',layer:'移动图层',scene:'调整初始变换'}[active.kind],active.before);
-  }catch(error){project=active.before;toast(error.message,true);}
+      return record({pose:'拖动姿势',bind:'调整关节',weights:'涂抹权重',layer:'移动图层',scene:'调整初始变换'}[active.kind],active.before,undefined,undefined,active.kind==='pose');
+  }catch(error){restoreGesture(active);toast(error.message,true);}
   refresh();
 }
 function cancelCanvasDrag(){
   if(!drag)return;
   if(drag.kind==='pan'){state.panX=drag.panX;state.panY=drag.panY;drag=null;draw();return;}
   if(drag.kind==='pose'&&!drag.autoKey)posePreview.restore(drag.previewBefore);
-  else if(drag.before&&drag.projectRef===project&&drag.revision===state.revision)project=drag.before;
+  else if(drag.before&&drag.projectRef===project&&drag.revision===state.revision)restoreGesture(drag);
   drag=null;refresh();
 }
 canvas.addEventListener('pointerup',endCanvasDrag);canvas.addEventListener('pointercancel',cancelCanvasDrag);
@@ -1362,7 +1431,6 @@ async function cutLayerSelection(){
 }
 
 function inside(p,points){let yes=false;for(let i=0,j=points.length-1;i<points.length;j=i++){const a=points[i],b=points[j];if(((a.y>p.y)!==(b.y>p.y))&&p.x<(b.x-a.x)*(p.y-a.y)/(b.y-a.y)+a.x)yes=!yes;}return yes;}
-function downloadBlob(blob,name){const a=document.createElement('a'),url=URL.createObjectURL(blob);a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);}
 
 let trackDrag=null;
 function openContacts(){
@@ -1370,7 +1438,7 @@ function openContacts(){
   openRigTools({project,animationId:animation().id,selectedBone:state.selected,time:state.time,modal,closeDialog,toast,commit});
 }
 const timeline=createTimeline({state,project:()=>project,clip:animation,seek,refresh,updateTransport,editable:()=>canEdit()&&state.stage!=='rig',
-  edit:(next,label,previousTime)=>{if(!canEdit())return;ensureAnimationContext();const before=project;project=next;record(label,before,previousTime);},
+  edit:(next,label,previousTime,keysOnly)=>{if(!canEdit())return;ensureAnimationContext();const before=project;project=next;record(label,before,previousTime,undefined,keysOnly);},
   editSource:(id,location)=>scenes.openSource(id,location),commit:(label,fn)=>{ensureAnimationContext();return commit(label,fn);},commands:(edits,label,time)=>{ensureAnimationContext();return editCommands(edits,label,time);},toast,modal,closeDialog,rig:openContacts,onDrag:d=>trackDrag=d,insert:setKey});
 const desk=assetDesk({project:()=>project,state,modal,closeDialog,beginProjectLoad,replaceProject,prepareImages,
   commit,refresh,fit,toast,fileData,loadImage,animation,stop:stopForDialog,creationDialog,captureContext,getSelectedIds:selectedNodeIds,selectNodes,
@@ -1380,11 +1448,14 @@ const desk=assetDesk({project:()=>project,state,modal,closeDialog,beginProjectLo
   sceneAction:(action,id)=>{const node=project.bones.find(item=>item.id===id),root=node&&scenes.owner(node);if(!root)return;if(action==='settings')scenes.instanceDialog(root.sceneInstance.resourceId,root.id);else if(action==='source')scenes.openSource(root.sceneInstance.resourceId);},
   recordNew:(next,context,host,label)=>insertLayers(next,label,context,host,null,{preserveContext:true})});
 const fx=createFxDesk({project:()=>project,state,animation,commit,refresh,modal,closeDialog,toast,onAnimateProperty:openPropertyAnimation,bindNumeric,
-  stop:stopForDialog,focus:(id)=>desk.focus(id),fit,openLegacy:()=>desk.effectDialog(),beginProjectLoad,replaceProject});
+  stop:stopForDialog,focus:(id)=>desk.focus(id),openLegacy:()=>desk.effectDialog()});
 const legacyScenes=createSceneDesk({project:()=>project,state,animation,modal,closeDialog,commit,refresh,toast,
   focus:id=>desk.focus(id),fit,stop:stopForDialog,captureContext,beginProjectLoad,replaceProject,
   openProjectSource:id=>projectController.openSource(id),
-  getProjectAsset:id=>projectController?.getProject?.()?.assets?.[id]||null,
+  getProjectAsset:id=>{
+    const asset=projectController?.getProject?.()?.assets?.[id];
+    return asset?{...asset,path:projectController.displayPath(asset)}:null;
+  },
   openClipDialog:(instanceId,segId)=>{
     workspace.focusPanel('animation');
     $('timelineTracks').focus({preventScroll:true});
@@ -1395,6 +1466,7 @@ const legacyScenes=createSceneDesk({project:()=>project,state,animation,modal,cl
 const scenes={...legacyScenes,openSource:(id,location)=>projectController?.ready?projectController.openSource(id,location):legacyScenes.openSource(id)};
 const resourceBrowser=initResourceBrowser({container:$('resourcePanel'),getProject:()=>project,commit,canEdit,toast,
   onImport:importResources,onImportFiles:importResourceFiles,onPlace:placeResource,onPlaceMany:placeResources,onReimport:reimportTexture,onOpenScene:id=>scenes.openSource(id),onReveal:revealResourceUsage});
+$('projectDependenciesDrawer').addEventListener('toggle',event=>{if(event.target.open)resourceBrowser.render();});
 registerWorkspacePanel('tools',{element:'editorToolsPanel',title:'工具',icon:'settings',home:'left',defaultVisible:true,floatingSize:{width:290,height:510}});
 registerWorkspacePanel('property-animation',{element:'propertyAnimationPanel',title:'属性动画',icon:'key',home:'right',defaultVisible:true,floatingSize:{width:430,height:600}});
 registerWorkspacePanel('skeleton',{element:'skeletonPanel',title:'骨骼',icon:'bone',home:'right',defaultVisible:false,floatingSize:{width:360,height:520}});
@@ -1416,7 +1488,18 @@ function promptPendingToolDraft({title,summary,onDiscard,onApply}){
   $('draftPromptDiscard').onclick=()=>{closeDialog();onDiscard?.();};
   if(onApply&&$('draftPromptApply'))$('draftPromptApply').onclick=()=>{closeDialog();void onApply();};
 }
+function renderVisibleTools(only){
+  const render=(id,panel,tool)=>{if((!only||only===id)&&!$(panel).hidden)tool?.render();};
+  render('tools','editorToolsPanel',toolShelf);
+  render('property-animation','propertyAnimationPanel',propertyDesk);
+  render('skeleton','skeletonPanel',skeletonDesk);
+  render('skin','skinPanel',skinDesk);
+  render('cut','cutPanel',cutDesk);
+  render('particles','particlesPanel',particlesDesk);
+  render('transition','transitionPanel',transitionDesk);
+}
 const workspace=setupWorkspace({
+  onPanelShown:renderVisibleTools,
   fit:()=>{if(!state.manualView&&canvas.clientWidth&&canvas.clientHeight)fit({automatic:true});},
   onPanelActivated:id=>{
     if(id==='property-animation'&&state.stage!=='animate'){ensureAnimationContext();state.playing=false;refresh();}
@@ -1514,7 +1597,6 @@ editorCore.registerTool({id:'particles.desk',title:'粒子与拖尾工作台',ic
 editorCore.registerTool({id:'particles.add',title:'新建粒子 / 拖尾…',icon:'plus',group:'粒子与参数',description:'选择模板快速添加粒子或光带节点',canRun:()=>canEdit()&&isLayered(),disabledReason:'请先打开一个 2D 场景',run:session=>{fx.addDialog();session.dispose('completed');}});
 editorCore.registerTool({id:'ai.assistant',title:'AI 对话',icon:'sparkles',group:'辅助窗口',description:'动作生成与本地快捷调整窗口',readOnly:true,run:session=>{openAiChatPanel();session.dispose('completed');}});
 editorCore.registerTool({id:'ai.settings',title:'AI 设置',icon:'settings',group:'辅助窗口',description:'配置动作与图像模型 API 连接',readOnly:true,run:session=>{openAiSettingsPanel();session.dispose('completed');}});
-editorCore.registerTool({id:'example.properties',title:'打开属性动画示例',icon:'scene',group:'示例',description:'检查发射速率与透明度随时间变化',canRun:()=>canEdit(),run:async session=>{await projectController.add(createPropertyDemo(),{open:true});selectNode(project.selectedBone);openPropertyAnimation('emitter.rate');seek(.8);fit();session.dispose('completed');}});
 toolShelf=createToolShelf({host:$('editorToolsBody'),core:editorCore,getContext:editorContext,runTool:runEditorTool});
 propertyDesk=createPropertyDesk({host:$('propertyAnimationBody'),getContext:()=>({...editorContext(),selectedNodeId:state.selected}),commit:(label,change)=>editorCore.commit(label,change),seek,toast,refresh,canEdit});
 skeletonDesk=createSkeletonDesk({
@@ -1597,13 +1679,16 @@ particlesDesk=createParticlesDesk({
 transitionDesk=createTransitionDesk({
   host:$('transitionBody'),getContext:editorContext,sessionStore:toolSessionStore,
   onPreviewChange:(session,opts={})=>{
+    const entering=(opts.scrubbing||session.overlayEnabled)&&!isAnimationPreview();
+    if(entering){state.stage='preview';state.isolate=false;state.inspectLayer=false;}
     if(opts.scrubbing){
-      if(!['animate','preview'].includes(state.stage))state.stage='preview';
       state.playing=false;
       preview.seek(project,animation(),state.time);
     }else{
       session.previewActive=false;
     }
+    if(entering){renderRight();renderEditingContext();$('app').dataset.stage=state.stage;}
+    if(opts.scrubbing)updateTransport();
     draw();
   },
   onTriggerTransition:session=>{
@@ -1629,31 +1714,43 @@ inspectorFocus=createInspectorFocus({root:$('rightContent'),
   getContext:()=>JSON.stringify([documentKey(project),state.selectedIds,state.selected,state.selectedLayer,state.stage,state.right,state.animation,state.inspectLayer]),
   isBlocked:()=>!!$('dialogRoot').firstElementChild||state.playing||!!workspaceBusy||!writer.writable});
 installNumericScrubbing();
+const folderHost=globalThis.atelierHost?.folders;
 const desktopShell=createDesktopShell({workspace,canEdit,toast,extraCommands:[
-  {id:'project.manager',label:'项目管理 / 切换项目…',group:'文件',run:()=>openProjectManager()},
-  {id:'project.open',label:'打开工程或导入资源…',group:'文件',shortcut:'Ctrl O',mutates:true,run:()=>importProjectAssets()},
+  {id:'project.new',label:'新建工程…',group:'项目',run:()=>openProjectManager({create:true})},
+  ...(folderHost?[{id:'project.folder-open',label:'打开工程…',group:'项目',shortcut:'Ctrl Shift O',keywords:'project.kuro',run:()=>projectController.openFolder()}]:[]),
+  {id:'project.manager',label:'工程管理…',keywords:'切换 最近 项目管理',group:'项目',run:()=>openProjectManager()},
+  ...(folderHost?[{id:'project.reveal',label:'打开工程目录',group:'项目',section:1,run:()=>projectController.reveal()}]:[]),
+  {id:'project.backup',label:'导出完整项目备份…',group:'项目',section:1,run:()=>projectController.backup()},
+  {id:'project.open',label:'导入场景或资源…',group:'文件',section:3,submenu:'导入',shortcut:'Ctrl O',keywords:'JSON PNG 图片 备份',mutates:true,run:()=>importProjectAssets()},
+  {id:'project.spine',label:'导入 Spine 文件夹…',group:'文件',section:3,submenu:'导入',mutates:true,run:()=>pickSpineFolder(files=>importProjectFiles(files,projectUI.getFolder()))},
+  {id:'image.reference',label:'添加参考图…',group:'文件',section:4,submenu:'导入',mutates:true,run:()=>chooseImage('reference')},
+  {id:'image.source',label:'从原画新建场景…',group:'文件',section:4,submenu:'导入',mutates:true,run:()=>chooseImage('character')},
+  {id:'project.restore',label:'导入备份或恢复文件…',group:'项目',section:1,mutates:true,run:()=>$('projectInput').click()},
   {id:'view.frame-selection',label:'聚焦选中节点',group:'视图',shortcut:'F',run:frameSelection},
   ...[['all','全部节点'],['bone','骨骼节点'],['sprite','图片节点'],['fx','特效节点']].map(([kind,label])=>({
-    id:'view.hierarchy.'+kind,label:'场景树：'+label,group:'视图',run:()=>{state.treeKindFilter=kind;renderTree();}
+    id:'view.hierarchy.'+kind,label,group:'视图',section:1,submenu:'场景树筛选',checked:()=>(state.treeKindFilter||'all')===kind,run:()=>{state.treeKindFilter=kind;renderTree();}
   })),
-  {id:'project.save-as',label:'场景另存为…',group:'文件',shortcut:'Ctrl Shift S',mutates:true,run:()=>saveCurrentPreset(true)},
-  {id:'project.backup',label:'下载完整项目备份',group:'文件',run:()=>projectController.backup()},
-  {id:'project.save-branch',label:'保存为场景…',group:'文件',mutates:true,run:()=>projectController.saveBranch()},
-  {id:'project.new-2d',label:'新建空白 2D 草稿',group:'创建',mutates:true,run:()=>projectController.newPreset({rootKind:'group'})},
-  {id:'node.change-type',label:'更改节点类型…',group:'编辑',mutates:true,run:()=>desk.changeTypeDialog()},
-  {id:'project.demo',label:'打开示例与原画工具…',group:'文件',run:creationDialog},
-  {id:'editor.tools',label:'编辑工具窗口',group:'工具',run:()=>workspace.focusPanel('tools')},
-  {id:'editor.properties',label:'属性动画',group:'工具',keywords:'particle curve key rate 发射速率',run:()=>openPropertyAnimation()},
-  {id:'editor.bind',label:'编辑骨骼绑定姿势',group:'工具',mutates:true,run:()=>runEditorTool('skeleton.bind')},
-  {id:'example.properties',label:'打开属性动画示例',group:'文件',mutates:true,run:()=>runEditorTool('example.properties')}
+  {id:'project.new-2d',label:'新建 2D 场景…',group:'文件',shortcut:'Ctrl Shift N',mutates:true,run:()=>projectController.newPresetDialog({rootKind:'group'})},
+  {id:'project.save-as',label:'场景另存为…',group:'文件',section:1,shortcut:'Ctrl Shift S',mutates:true,run:()=>saveCurrentPreset(true)},
+  {id:'project.close',label:'关闭当前场景',group:'文件',section:2,shortcut:'Ctrl W',run:()=>projectController.close()},
+  {id:'node.change-type',label:'更改节点类型…',group:'节点',section:1,mutates:true,run:()=>desk.changeTypeDialog()},
+  {id:'project.save-branch',label:'将选中节点保存为场景…',group:'节点',section:1,mutates:true,run:()=>projectController.saveBranch()},
+  {id:'project.demo',label:'示例工程…',group:'项目',section:2,run:()=>openProjectManager({examples:true})},
+  {id:'help.versions',label:'版本与更新记录…',group:'帮助',keywords:'更新日志 版本号 changelog',run:()=>{stopForDialog();modal('KuroNeko Motion · '+versionLabel,releaseHistoryHTML(esc));}},
+  {id:'editor.artwork',label:'原画与部件重绘…',group:'工具',run:creationDialog},
+  {id:'editor.properties',label:'编辑属性动画',section:3,group:'动画',keywords:'particle curve key rate 发射速率',run:()=>openPropertyAnimation()},
+  {id:'editor.bind',label:'编辑骨骼绑定姿势',section:1,group:'工具',mutates:true,run:()=>runEditorTool('skeleton.bind')},
 ]});
 const viewKeys=['stage','tool','right','animation','selected','selectedIds','selectedLayer','selectedLayerIds','time','speed','loop','previewLoop','autoKey','zoom','panX','panY','manualView','bones','mesh','checker','timeline','inspectLayer','isolate','onionEnabled','onion','trajectory','importedTextureIds'];
 function captureEditorView(){return{interactionVersion:19,...Object.fromEntries(viewKeys.map(key=>[key,clone(state[key])])),layerSearch:$('layerSearch').value};}
 async function activateProjectDocument(next,document={},options={}){
   const errors=validateProject(next);if(errors.length)throw Error(errors[0]);
   if(['moonbell','windbell'].includes(next.id)&&!document.view?.stage&&next.animations.some(a=>a.id==='showcase')){
-    const folded=next.id==='windbell'?['terrace','glow','silk','head','train','effects']:['garden','travel','palm','spells','lantern','bloom'];
+    const folded=next.id==='windbell'?['terrace','glow','silk','head','train','effects','hand_l','hand_r']:['garden','travel','palm','spells','lantern','bloom'];
     document={...document,view:{stage:'preview',animation:'showcase',mesh:false,treeView:{folded},grid:{fps:30,showPhases:true},...document.view}};
+  }
+  if(!document.view?.stage&&next.animations[0].meshMotion){
+    document={...document,view:{stage:'preview',mesh:false,grid:{fps:30,showPhases:true},...document.view}};
   }
   numericScrubber?.cancel('document-change');
   const pending=options.preserveView?posePreview.entries(poseContext()):{};
@@ -1716,7 +1813,7 @@ function projectBusyChanged(busy){
     for(const type of ['pointerdown','focusin'])document.addEventListener(type,cancel,{capture:true,signal:guard.signal});
     window.addEventListener('blur',cancel,{signal:guard.signal});
   }
-  syncWorkspaceAccess();renderSaveStatus();propertyDesk?.render();toolShelf?.render();skeletonDesk?.render();skinDesk?.render();cutDesk?.render();particlesDesk?.render();
+  syncWorkspaceAccess();renderSaveStatus();renderVisibleTools();
   if(!busy&&tabFocus){
     const {guard,projectId}=tabFocus;tabFocus=null;
     const resume=!guard.signal.aborted&&projectController.getProject()?.id===projectId;
@@ -1726,8 +1823,10 @@ function projectBusyChanged(busy){
     }
   }
 }
-projectController=createProjectController({getScene:()=>project,getRevision:()=>state.revision,captureView:()=>({...captureEditorView(),grid:timeline.captureGrid(),treeView:desk.captureTreeView()}),captureHistory:()=>({past:[...history],future:[...future]}),revealLocation,
+projectController=createProjectController({folders:folderHost,getScene:()=>project,getRevision:()=>state.revision,captureView:()=>({...captureEditorView(),grid:timeline.captureGrid(),treeView:desk.captureTreeView()}),captureHistory:()=>({past:[...history],future:[...future]}),revealLocation,
+  onPathsChanged:()=>{if($('sc-open-source'))renderRight();},
   activateScene:activateProjectDocument,installSceneChange:installProjectSceneChange,prepareScene:async scene=>(await prepareWorkspace(scene,[])).project,
+  onSceneSaved:()=>{clearTimeout(saveTimer);state.dirty=false;state.saveError=null;state.hasSaved=true;state.importedTextureIds=[];},
   canRecover:()=>workspaceReady&&writer.writable&&!workspaceBusy&&!!recoveryIssue,
   canEdit:()=>writer.writable&&!workspaceBusy&&!recoveryIssue&&!drag&&!trackDrag&&!numericScrubber?.active,onBusy:projectBusyChanged,onFailure:persistenceFailure,renderStatus:renderSaveStatus,toast,modal,closeDialog,stop:stopForDialog,
   beforeCloseDocument:docId=>{
@@ -1749,11 +1848,12 @@ projectController=createProjectController({getScene:()=>project,getRevision:()=>
   },
   onDocumentClosed:docId=>toolSessionStore.deleteDocument(docId),
   newPreset:(name,rootKind,opts={})=>newPreset(opts.type||'generic',name,opts.width||1024,opts.height||1024,transparent(),{rootKind,rootName:opts.rootName,rootOrigin:opts.rootOrigin??{x:0,y:0}}),getAnimation:animation,getSelectedIds:selectedNodeIds,
-  getSelectedNode:placementParent,hasPoseDraft:()=>posePreview.has(poseContext()),download:downloadBlob});
+  getSelectedNode:placementParent,hasPoseDraft:()=>posePreview.has(poseContext()),download});
 projectUI=createProjectUI({tabsHost:$('documentTabs'),resourcesHost:$('projectAssets'),getProject:projectController.getProject,getActiveScene:()=>project,getAssetItems:projectController.getBrowserTextures,
   onOpen:id=>id.startsWith('texture:')?showProjectTexture(id):projectController.openAsset(id),onActivateDocument:id=>projectController.openDocument(id),onNew:opts=>projectController.newPresetDialog(opts),onSave:projectController.save,onSaveAs:projectController.saveAs,onClose:projectController.close,onReorder:projectController.reorder,
   onInstantiate:(id,placement)=>id.startsWith('texture:')?placeProjectTexture(id,placement):projectController.instantiate(id,placement),onNewFolder:projectController.newFolder,onRename:projectController.rename,onSaveBranch:opts=>projectController.saveBranch(opts),
   onLocations:projectController.showLocations,onDuplicate:projectController.duplicateAsset,onDelete:projectController.deleteAsset,onMove:projectController.moveItem,
+  folderPath:projectController.folderPath,displayPath:projectController.displayPath,texturePath:projectController.texturePath,onReveal:projectController.reveal,itemPath:projectController.itemPath,
   showPath:path=>{modal('复制资源路径','<input class="input" id="puPath" readonly aria-label="资源路径">');$('puPath').value=path;$('puPath').select();},
   onImport:importProjectAssets,onSelectResource:item=>{if(item.kind==='texture')showProjectTexture(item.id);},canEdit,toast,contextMenu:openContextMenu});
 projectController.attachUI(projectUI);
@@ -1772,8 +1872,17 @@ async function installResourceChange(next,label,context,selectedId=null,imported
   record(label,before);return true;
 }
 function importProjectAssets({folderId=projectUI.getFolder()}={}){
-  const input=document.createElement('input');input.type='file';input.multiple=true;input.accept='image/*,.json';
+  const input=document.createElement('input');input.type='file';input.multiple=true;input.accept=projectFileTypes;
   input.onchange=()=>importProjectFiles([...input.files],folderId);input.click();
+}
+function pickSpineFolder(receive){
+  const input=document.createElement('input');input.type='file';input.webkitdirectory=true;
+  input.onchange=()=>{
+    const files=[...input.files];
+    if(!hasSpineFiles(files))return toast('请选择包含 .skel 或 Spine JSON、.atlas 和 PNG 的角色目录。',true);
+    void receive(files);
+  };
+  input.click();
 }
 function imageFile(file){
   if(file.type.startsWith('image/'))return file;
@@ -1781,29 +1890,44 @@ function imageFile(file){
   if(!type||typeof type!=='string')throw Error('无法导入「'+file.name+'」。请选择 PNG、JPG 或 WebP 图片。');
   return new File([file],file.name,{type:'image/'+type});
 }
+async function importSpineScene(files,folderId){
+  const context=captureContext();
+  if(workspaceReady)stopForDialog();
+  const scene=await openSpineImport(files);
+  if(!scene)return;
+  if(!contextIsCurrent(context)||!canEdit())throw Error('当前项目已改变，请重新导入。');
+  if(!await projectController.add(scene,{folderId,open:true}))return;
+  const loose=scene.sourceRig.loosePages?' · 已用同名拆件补齐图集':'';
+  toast(`已导入 ${scene.name} · ${scene.animations.length} 个动作 · ${scene.layers.length} 个附件${loose}`);
+}
 async function importProjectFiles(files,folderId){
   try{
+    const original=projectController.getProject()?.id;
+    files=await files;
+    if(original!==projectController.getProject()?.id)throw Error('项目已改变，请重新导入。');
     if(!canEdit())throw Error('当前项目暂不可编辑。');
-    if(!files.length)throw Error('请拖入图片或 JSON 文件，暂不支持整个目录。');
+    if(!files.length)throw Error('请拖入图片、场景 JSON 或 Spine 角色文件夹。');
+    if(hasSpineFiles(files))return await importSpineScene(files,folderId);
     const context=captureContext(),images=[],scenes=[];
     for(const file of files){
       if(!/\.json$/i.test(file.name)){images.push(imageFile(file));continue;}
       const data=JSON.parse(await file.text());
+      if(data.skeleton?.spine)return await importSpineScene(files,folderId);
       if(data.format==='atelier-motion-project'){
         if(files.length!==1)throw Error('请单独打开完整项目备份。');
         if(!contextIsCurrent(context))throw Error('项目已改变，请重新导入。');
-        await projectController.importBundle(data);return;
+        await projectController.importBundle(data,folderId);return;
       }
-      scenes.push(await importProjectFile(file));
+      scenes.push((await importWorkspaceFile(file)).project);
     }
     if(!contextIsCurrent(context))throw Error('项目已改变，请重新导入。');
     if(images.length)await importResourceFiles(images,'texture',{fromProject:true});
     const target=captureContext();
     for(const scene of scenes){
       if(!contextIsCurrent(target))throw Error('项目已改变，已停止后续导入。');
-      if(!await projectController.add(scene,{open:false,folderId}))return;
+      if(!await projectController.add(scene,{open:scenes.length===1&&!images.length,folderId}))return;
     }
-    if(scenes.length)workspace.showPanel('resources');
+    if(scenes.length){workspace.showPanel('resources');toast('已导入当前工程 · '+(scenes.length===1?scenes[0].name:scenes.length+' 个场景'));}
     projectController.render();
   }catch(error){toast(error.message,true);}
 }
@@ -1821,9 +1945,18 @@ async function placeProjectTexture(id,placement={}){
 function showProjectTexture(id){
   const item=getProjectTexture(id);if(!item)return;
   workspace.showPanel('inspector');state.right='properties';
-  $('rightContent').innerHTML='<section class="panel-section project-texture"><h2>'+esc(item.name)+'</h2><p class="node-type-caption">Texture2D · '+(item.draft?'当前场景 · 待保存':'项目资源')+'</p><img class="project-texture-preview" src="'+esc(item.src)+'" alt="'+esc(item.name)+'"><p class="help-text">'+item.width+' × '+item.height+' px</p><p class="help-text">'+(item.draft?'Ctrl S 保存场景后可在其他场景使用':esc(item.path))+'</p><button class="btn primary full" id="projectTexturePlace">放入当前场景</button>'+(item.draft?'':'<button class="btn secondary full" id="projectTextureSource">打开所属场景</button>')+'</section>';
+  $('rightContent').innerHTML='<section class="panel-section project-texture"><h2>'+esc(item.name)+'</h2><p class="node-type-caption">Texture2D · '+(item.draft?'当前场景 · 待保存':'项目资源')+'</p><img class="project-texture-preview" src="'+esc(item.src)+'" alt="'+esc(item.name)+'"><p class="help-text">'+item.width+' × '+item.height+' px</p><p class="help-text" id="projectTexturePath">'+(item.draft?'Ctrl S 保存场景后可在其他场景使用':esc(item.path))+'</p><button class="btn primary full" id="projectTexturePlace">放入当前场景</button>'+(item.draft?'':'<button class="btn secondary full" id="projectTextureSource">打开所属场景</button>')+'</section>';
   $('projectTexturePlace').onclick=()=>placeProjectTexture(id);
-  if(!item.draft)$('projectTextureSource').onclick=()=>projectController.open(item.sourceAssetId);
+  if(!item.draft){
+    $('projectTextureSource').onclick=()=>projectController.openAsset(item.sourceAssetId);
+    if(projectController.folderPath()){
+      const label=$('projectTexturePath');
+      label.classList.add('sc-source-path');
+      projectController.texturePath(item).then(file=>{
+        if(label.isConnected)label.textContent=label.title=file;
+      }).catch(error=>{if(label.isConnected)label.textContent=error.message;});
+    }
+  }
 }
 function importResources(kind='texture'){
   const input=document.createElement('input');input.type='file';input.multiple=kind!=='scene';input.accept=kind==='scene'?'.json,application/json':'image/*';
@@ -1901,7 +2034,7 @@ function revealResourceUsage(usage){
 }
 
 let lastFocus=null,disposeScenePreview=null;
-function closeDialog(){if(workspaceBusy)return;disposeScenePreview?.();disposeScenePreview=null;const session=authoringSession;authoringSession=null;session?.dispose('closed');workflow.notifyClosed();$('dialogRoot').innerHTML='';lastFocus?.focus?.();}
+function closeDialog(){if(workspaceBusy||$('dialogRoot').querySelector('[data-exporting]'))return;disposeScenePreview?.();disposeScenePreview=null;const session=authoringSession;authoringSession=null;session?.dispose('closed');workflow.notifyClosed();$('dialogRoot').innerHTML='';lastFocus?.focus?.();}
 function modal(title,body,footer=''){
   if(workspaceBusy)return;
   $('toastRegion').replaceChildren();
@@ -1936,69 +2069,23 @@ async function openSourceImage(src,name,operation=beginProjectLoad(),{openCut=tr
   refresh();fit();if(openCut)startStudio();
 }
 function creationDialog(){
-  modal('示例与原画工具','<div class="export-options">'+
-    '<button class="export-option" id="moonbellDemoOption"><span class="export-icon">'+icon('play',24)+'</span><span><strong>月铃 · 枫庭连舞</strong><small>逐帧角色、三段连击、灯灵受击与动态庭院。空格播放，点击阶段定位命中。</small></span></button>'+
-    '<button class="export-option" id="windbellDemoOption"><span class="export-icon">'+icon('bone',24)+'</span><span><strong>风铃 · 云上引风</strong><small>澪的骨骼动画。查看脚底接触、双臂挂点和飘带的网格权重。</small></span></button>'+
-    '<button class="export-option" id="motionDemoOption"><span class="export-icon">'+icon('bone',24)+'</span><span><strong>SELENE · 分层动作示例</strong><small>查看骨骼绑定、支撑脚与三种外观。</small></span></button>'+
-    '<button class="export-option" id="sourceCreateOption"><span class="export-icon">'+icon('scissors',24)+'</span><span><strong>保留原画 · 精细拆层</strong><small>框选、点选、画笔修边或 AI 建议轮廓，可同时指定关节。</small></span></button>'+
-    '<button class="export-option" id="sourceCurrentOption"><span class="export-icon">'+icon('image',24)+'</span><span><strong>拆分当前设计参考</strong><small>从当前设计参考建立新的图片预设，再拆层、补绘与绑定。</small></span></button>'+
-    '<button class="export-option" id="aiRedrawOption"><span class="export-icon">'+icon('sparkles',24)+'</span><span><strong>AI 重绘部件图集</strong><small>实验流程 · 需要图像接口，会改变原图像素，需检查比例与绑定。</small></span></button></div>');
-  $('sourceCreateOption').onclick=()=>{state.importMode='character';closeDialog();$('fileInput').click();};
+  stopForDialog();
+  modal('原画与部件重绘','<div class="art-choices">'+
+    '<h3>拆分原画</h3><button id="sourceCreateOption">'+icon('folder',18)+'从图片文件新建场景…</button>'+
+    '<button id="sourceCurrentOption">'+icon('image',18)+'从当前原画新建场景<span>'+esc(project.asset?.src?project.name:'无原画')+'</span></button>'+
+    '<h3>部件重绘</h3><button id="aiRedrawOption">'+icon('sparkles',18)+'AI 重绘部件图集…<span>需要图像服务</span></button></div>');
+  $('sourceCreateOption').onclick=()=>{closeDialog();chooseImage('character');};
   $('sourceCurrentOption').disabled=!project.asset?.src;
   $('sourceCurrentOption').onclick=async()=>{try{const src=project.asset.src,name=project.name;closeDialog();await openSourceImage(src,name+' · 原画拆层');}catch(e){toast(e.message,true);}};
   $('aiRedrawOption').onclick=()=>workflow.open();
-  const openDemo=(load,label)=>async event=>{
-    const host=event.currentTarget,operation=beginProjectLoad();host.disabled=true;
-    try{if(await replaceProject(await load(),label,{...operation,host}))closeDialog();}
-    catch(error){toast(error.message,true);}finally{host.disabled=false;}
-  };
-  $('moonbellDemoOption').onclick=openDemo(loadMoonbellDemo,'打开月铃示例');
-  $('windbellDemoOption').onclick=openDemo(loadWindbellDemo,'打开风铃示例');
-  $('motionDemoOption').onclick=async()=>{await openLayeredDemo();closeDialog();};
 }
-function importDialog(){
-  modal('导入素材', '<p class="help-text">选择图片用途，或打开已有的项目与场景文件。</p><div class="export-options">'+
-    '<button class="export-option" id="importAppendOption"><span class="export-icon">'+icon('plus',25)+'</span><span><strong>追加图片节点</strong><small>加入当前场景，可多选，支持移动、绑定和制作动画</small></span>'+icon('arrow-right')+'</button>'+
-    '<button class="export-option" id="importCharacterOption"><span class="export-icon">'+icon('image',25)+'</span><span><strong>从原画新建工程</strong><small>切换到独立工程，保留原画像素进行精细拆层</small></span>'+icon('arrow-right')+'</button>'+
-    '<button class="export-option" id="importReferenceOption"><span class="export-icon">'+icon('layers',25)+'</span><span><strong>添加参考图</strong><small>加入素材栏供对照，不参与场景渲染与动画</small></span>'+icon('arrow-right')+'</button>'+
-    '<button class="export-option" id="importProjectOption"><span class="export-icon">'+icon('file',25)+'</span><span><strong>打开项目或场景文件</strong><small>继续编辑已有项目、场景或包含返回路径的恢复数据</small></span>'+icon('arrow-right')+'</button></div><p class="help-text">图片保存在本机。发起 AI 请求时，相关数据才会传给你配置的接口。</p>');
-  $('importAppendOption').onclick=()=>{state.importMode='append';closeDialog();$('fileInput').click();};
-  $('importCharacterOption').onclick=()=>{state.importMode='character';closeDialog();$('fileInput').click();};
-  $('importReferenceOption').onclick=()=>{state.importMode='reference';closeDialog();$('fileInput').click();};
-  $('importProjectOption').onclick=()=>{closeDialog();$('projectInput').click();};
+function chooseImage(mode){
+  state.importMode=mode;$('fileInput').multiple=mode!=='character';$('fileInput').click();
 }
-async function runExport(kind,button){
-  const label=button.innerHTML;button.disabled=true;button.textContent='正在准备文件…';
-  try{
-    if(kind==='godot')await exportGodot(project);
-    if(kind==='moonbell')await exportGodot(project,{packageRuntime:moonbellPackage});
-    if(kind==='windbell')await exportGodot(project,{packageRuntime:windbellPackage});
-    if(kind==='project')await downloadProject(project);
-    if(kind==='spritesheet')await exportSpriteSheet(project,animation().id);
-    if(kind==='frame')await exportFrame(project,animation().id,state.time);
-    if(kind==='layers')await exportLayers(project);
-    toast('文件已生成，已交给浏览器下载');closeDialog();
-  }catch(e){toast('导出失败：'+e.message,true);button.disabled=false;button.innerHTML=label;}
-}
-function exportDialog(){
-  modal('导出你的作品','<p class="help-text">编辑器负责制作。Godot 读取导出的资产数据，在游戏内播放。</p>'+(posePreview.has(poseContext())?'<p class="help-text recovery-inline">当前有未记录试摆。导出使用已记录的姿势；需要当前试摆时，请返回画布按 K 记录。</p>':'')+'<div class="export-options">'+[
-    ...(project.id==='moonbell'?[['moonbell','play','月铃 · Godot 交互示例','使用单招、连击、待机与受击动作，附独立资源、控制和音效 · ZIP']]:[]),
-    ...(project.id==='windbell'?[['windbell','play','风铃 · Godot 交互示例','独立角色与云台，支持骨架、网格、慢放和单招 · ZIP']]:[]),
-    ['godot','bone','Godot 运行包','统一预设数据 + Godot 播放器 + 演示项目 · ZIP'],
-    ['project','scene','可编辑场景','当前场景、引用的子场景、贴图与动画 · JSON'],
-    ['spritesheet','layers','当前动作序列帧','透明精灵图 + 帧与事件数据 · ZIP'],
-    ['frame','image','当前画面','不包含控制点的透明 PNG']
-  ].concat(isLayered()?[['layers','scissors','独立图层素材包','各状态部件 PNG + 绑定工程 + 清单 · ZIP']]:[]).map(([kind,i,title,desc])=>'<button class="export-option" data-export="'+kind+'"><span class="export-icon">'+icon(i,25)+'</span><span><strong>'+title+'</strong><small>'+desc+'</small></span></button>').join('')+'</div><p class="help-text tiny">以上内容按当前场景导出。要备份所有场景、目录和草稿，请选择「文件 → 下载完整项目备份」。</p>');
-  $('dialogRoot').querySelectorAll('[data-export]').forEach(el=>el.onclick=()=>runExport(el.dataset.export,el));
-  const diagnostics=godotExportDiagnostics(project);
-  if(diagnostics.length){
-    const features=[...new Set(diagnostics.map(godotFeatureLabel))].join('、');
-    for(const button of $('dialogRoot').querySelectorAll('[data-export="godot"],[data-export="moonbell"],[data-export="windbell"]')){
-      button.disabled=true;button.querySelector('small').textContent='当前 Godot 播放器暂不支持'+features;
-    }
-    const note=document.createElement('p');note.className='help-text recovery-inline';note.textContent='可编辑工程会保留全部轨道，也可以导出画面和序列帧。受影响的位置包括 '+diagnostics[0].message+'。';
-    $('dialogRoot').querySelector('.export-options').after(note);
-  }
+function exportDialog(initial){
+  stopForDialog();
+  showExportDialog({scene:project,clip:animation(),time:state.time,hasDraft:posePreview.has(poseContext()),
+    blending:displayedFrame?.transition!=null||!!displayedFrame?.overlay,modal,closeDialog,toast,initial});
 }
 function newAnimationDialog(){
   modal('新建动作','<label class="field"><span>动作名称</span><input class="input" id="newActionName" value="新动作" maxlength="40"></label><label class="field"><span>创建方式</span><select class="input" id="newActionMode"><option value="clone">复制当前动作，继续调整</option><option value="empty">从空白动作开始</option></select></label>', '<button class="btn primary" id="createActionBtn">创建动作</button>');
@@ -2014,15 +2101,16 @@ function newAnimationDialog(){
 }
 function eventDialog(){timeline.marker('events');}
 function helpDialog(){
-  modal('编辑器使用指南',`<div class="help-intro"><span class="eyebrow">KuroNeko Motion · 0.25.1 · 预览版</span><h2>从一个场景开始</h2><p>在资源库点「新建」创建场景。骨骼、蒙皮、时间轴和属性动画共用当前场景与撤销历史。</p></div><div class="help-steps">
-    <div><b>01</b><span><strong>拖入图片与场景</strong><small>把图片拖到画布或节点树可创建图片节点。拖到资源库会显示可直接放置的贴图，Ctrl S 保存后可跨场景复用。场景 JSON 拖到目标目录导入，双击打开。切到另一个场景，再把源场景拖到画布创建引用实例。</small></span></div>
+  modal('编辑器使用指南',`<div class="help-intro"><span class="eyebrow">KuroNeko Motion · ${esc(versionLabel)}</span><h2>从一个场景开始</h2><p>在资源库点「新建」创建场景。旧版场景 JSON 可以直接拖入资源库。骨骼、蒙皮、时间轴和属性动画共用当前场景与撤销历史。</p></div><div class="help-steps">
+    <div><b>01</b><span><strong>拖入图片与场景</strong><small>把图片拖到画布或节点树可创建图片节点。拖到资源库会显示可直接放置的贴图，Ctrl S 保存后可跨场景复用。拖入单个场景 JSON 会导入并打开。切到另一个场景，再把源场景拖到画布创建引用实例。</small></span></div>
+    <div><b>Spine</b><span><strong>导入 Spine 3.6 动作</strong><small>拖入角色文件夹，或按 Ctrl O 一起选中 .skel 或 Spine JSON、.atlas 和图集 PNG。每次导入新建一个场景，约束烘焙为关键帧。若只有 .spine 源工程，请先在 Spine 中导出骨架与图集。</small></span></div>
     <div><b>02</b><span><strong>选择与编辑</strong><small>点击“添加节点”选择 Node、Node2D、图片、骨骼、挂点、粒子或刀光。Node 只组织层级，Node2D 及空间节点才有变换。点击画布或场景树选中，Ctrl / Cmd 多选，Shift 连选。W 移动、E 旋转、R 缩放，F 聚焦；Alt 点击选择引用内部节点。</small></span></div>
-    <div><b>03</b><span><strong>预览与录制</strong><small>普通操作直接修改基础变换；拖时间尺只预览，不会开启录制。打开“录制”后，使用同一组变换工具在当前时间写入关键帧。绑定、蒙皮等工具独立打开。</small></span></div>
+    <div><b>03</b><span><strong>预览与录制</strong><small>拖动标尺或播放时，检查器显示当前帧的局部变换。退出预览可查看基础值。开启「录制」后，修改变换会在当前时间写入关键帧。</small></span></div>
     <div><b>04</b><span><strong>预览与绑定工具</strong><small>拖动时间尺或播放头只改变时间。Shift 拖标尺建立循环选区；清除选区回到整段。循环按钮只控制预览，动作默认循环在“管理动作”里设置。骨骼绑定、网格、权重各从选中节点的检查器进入，完成工具后继续当前文档。</small></span></div>
     <div><b>05</b><span><strong>整理自己的工作区</strong><small>在场景标签上按左右键切换，配合 Alt 调整顺序。拖窗口标签可停靠或浮动，双击最大化，Esc 恢复。把场景或目录拖到文件夹或路径栏可移动资源。将节点拖进资源库能另存为场景。</small></span></div>
     <div><b>06</b><span><strong>属性动画与保存</strong><small>选中粒子或拖尾，点击参数旁的菱形，或打开属性动画窗口。改值或点击菱形在当前时间打帧，可调整曲线、移动和删除关键帧。Ctrl S 保存预设，完整项目备份可迁移工程。本版属性动画先支持编辑器与图片导出，Godot 接入后续完成。</small></span></div></div>
     <h3 class="section-title">常用快捷键</h3><div class="shortcut-grid">${[['空格','播放 / 暂停'],['K','记录当前姿势'],['Ctrl Z / Ctrl Shift Z','撤销 / 重做'],['Ctrl S / Ctrl Shift S','保存预设 / 另存为'],['Ctrl N / Ctrl Shift N','新建场景 / 新建 2D 场景'],['F / Home','聚焦选择 / 查看全部'],['W / E / R / H','移动 / 旋转 / 缩放 / 平移画布'],['拖动标尺','连续预览'],['Shift 拖标尺','建立循环选区'],['Ctrl C / V','时间轴内复制 / 粘贴关键帧'],['Ctrl D','层级内复制分支'],['Delete','删除所在面板选中的内容'],['F2','重命名节点或资源'],['Shift F','专注画布'],['Ctrl Shift P','搜索编辑器命令'],['F10','打开应用菜单']].map(([key,desc])=>'<span class="shortcut">'+key+'</span><span>'+desc+'</span>').join('')}</div>
-    <div class="connection-note">通过「文件 → 下载完整项目备份」迁移整个项目。导入已有项目的备份会创建副本。Godot 运行包暂不支持子场景 Clip、属性动画和动作换图，请使用可编辑场景或序列帧保留这些效果。</div>`);
+    <div class="connection-note">${folderHost?'Ctrl Shift O 打开 project.kuro。「项目 → 打开工程目录」查看当前工程。右键资源、文件夹或动作可在资源管理器中定位。<br>':''}「文件 → 导出场景」输出场景、图片或运行包。「项目 → 导出完整项目备份」保留全部场景与草稿。Godot 运行包暂不支持子场景 Clip、属性动画、三角网格与动作换图。</div>`);
 }
 function fileData(file){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error('无法读取文件'));reader.readAsDataURL(file);});}
 async function importImages(files,mode){
@@ -2044,6 +2132,7 @@ async function importImages(files,mode){
 }
 $('fileInput').addEventListener('change',async e=>{await importImages(e.target.files,state.importMode||'reference');e.target.value='';});
 $('projectInput').addEventListener('change',async e=>{
+  if(projectController.ready){const files=[...e.target.files];e.target.value='';if(files.length)await importProjectFiles(files,projectUI.getFolder());return;}
   try{if(!e.target.files[0])return;const file=e.target.files[0],data=JSON.parse(await file.text());if(data.format==='atelier-motion-project'){await projectController.importBundle(data);return;}const operation=beginProjectLoad(),workspace=await importWorkspaceFile(file);await restoreWorkspace(workspace,'打开预设',operation);toast('预设已打开');}
   catch(error){toast(error.message,true);}e.target.value='';
 });
@@ -2175,7 +2264,7 @@ function openQuickInstantiateDialog(){
   if(!projectController?.ready)return scenes.chooser();
   stopForDialog();
   const activeAssetId=projectController.getActiveAssetId();
-  const allAssets=projectController.getAssetList().filter(a=>a.id!==activeAssetId);
+  const allAssets=projectController.getAssetList().filter(a=>a.id!==activeAssetId).map(a=>({...a,path:projectController.displayPath(a)}));
   const selected=project.bones.find(n=>n.id===state.selected);
   const targetParent=selected?.instanceOwner||selected?.id||presetRoot(project)?.id;
   const parentName=project.bones.find(n=>n.id===targetParent)?.name||'根节点';
@@ -2235,8 +2324,8 @@ $('drawOrderBtn').onclick=drawOrderDialog;
 $('appearancePreview').onchange=e=>changeAppearance(e.target.value);
 $('manageAppearanceBtn').onclick=()=>{state.right='appearance';refresh();};
 $('insertEffectBtn').onclick=()=>fx.addDialog();
-$('uploadAssetBtn').onclick=()=>{state.importMode='reference';$('fileInput').click();};
-$('importBtn').onclick=importDialog;$('exportBtn').onclick=exportDialog;$('settingsBtn').onclick=openAiSettingsPanel;$('helpBtn').onclick=helpDialog;
+$('uploadAssetBtn').onclick=()=>chooseImage('reference');
+$('importBtn').onclick=()=>chooseImage('append');$('exportBtn').onclick=()=>exportDialog();$('settingsBtn').onclick=openAiSettingsPanel;$('helpBtn').onclick=helpDialog;
 async function insertLayers(next,label,context,host,result=null,{preserveContext=false}={}){
   const errors=validateProject(next);if(errors.length)throw Error(errors[0]);
   const prepared=await prepareImages(next);
@@ -2344,6 +2433,16 @@ function openProjectShelf(){
   openShelf({project,navigation:scenes.captureNavigation(),modal,closeDialog,toast,replaceProject,restoreWorkspace,beginProjectLoad,thumbnail});
 }
 $('shelfBtn').onclick=()=>{workspace.focusPanel('resources');projectUI.focusSearch();};
+$('actionSelect').addEventListener('contextmenu',event=>{
+  if(!projectController.folderPath())return;
+  event.preventDefault();
+  const clip=animation(),sourceAssetId=projectController.getActiveAssetId();
+  const published=projectController.getProject().assets[sourceAssetId]?.scene.animations.some(a=>a.id===clip.id);
+  openContextMenu({x:event.clientX,y:event.clientY,label:clip.name,items:[
+    {label:'动作设置…',action:()=>$('manageClip').click()},{separator:true},
+    ...published?projectUI.diskItems({kind:'animation',sourceAssetId,id:clip.id}):[{label:'在资源管理器中显示',disabled:true,reason:'请先保存场景'}]
+  ]});
+});
 $('manageClip').onclick=()=>{
   stopForDialog();const a=animation(),blocked=hasLockedTiming(project,a);
   modal('动作设置','<label class="field"><span>名称</span><input id="clipName" class="input" maxlength="64" value="'+esc(a.name)+'"></label><p class="help-text">播放 ID：'+esc(a.id)+'</p>'+field('时长（秒）','clipDuration',a.duration,.01)+'<label class="field checkbox"><input id="clipLoop" type="checkbox" '+(a.loop?'checked':'')+'>默认循环播放</label>'+(a.contactConstraints?.length?'<label class="field checkbox"><input id="clipContacts" type="checkbox" '+(a.contactConstraintsEnabled!==false?'checked':'')+'>保持脚底接触</label>':'')+'<p class="help-text">'+(blocked?'请先解锁参与此动作的轨道，再修改时长。':'关键帧、事件和同步 Clip 等比缩放，独立 Clip 仅移动起点。')+'</p><button class="btn secondary small" id="clipAddEvent">添加游戏事件…</button><p class="help-text">已有 '+a.events.length+' 个事件。可在时间轴中选择、移动或右键删除。</p>',
@@ -2370,7 +2469,7 @@ $('manageClip').onclick=()=>{
     if(commit('删除动作',p=>{p.animations=p.animations.filter(x=>x.id!==a.id);for(const b of p.bones)if(b.sceneInstance)delete b.sceneInstance.bindings[a.id];if(p.bones.some(b=>b.sceneInstance))refreshSceneInstances(p);state.time=0;}))closeDialog();
   };
 };
-$('createPipelineBtn').onclick=()=>projectController.newPresetDialog();
+$('createPipelineBtn').onclick=()=>projectController.newPresetDialog({rootKind:'node'});
 $('undoBtn').onclick=()=>undo();$('redoBtn').onclick=()=>undo(true);
 $('saveBtn').onclick=()=>saveCurrentPreset();
 $('fileName').onclick=()=>projectController.renameDocument();
@@ -2383,6 +2482,7 @@ $('actionSelect').onchange=e=>{
   state.animation=e.target.value;state.time=0;state.previewLoop=null;state.loop=animation().loop;
   if(state.playing)state.playback?.switchTo(animation());else state.playback?.seek(project,animation(),0);
   state.inspectLayer=false;state.isolate=false;state.tool='move';state.cut=[];state.stage=state.autoKey?'animate':'preview';refresh();
+  if(animation().meshMotion&&!state.manualView)fit({automatic:true});
 };
 $('speedSelect').onchange=e=>{state.speed=Number(e.target.value);};
 function togglePlay(){
@@ -2419,7 +2519,7 @@ document.addEventListener('keydown',e=>{
   if(numericScrubber?.active){if(e.key!=='Shift')e.preventDefault();return;}
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();saveCurrentPreset(e.shiftKey);return;}
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='n'){e.preventDefault();projectController.newPresetDialog({rootKind:e.shiftKey?'group':'node'});return;}
-  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='o'){e.preventDefault();importProjectAssets();return;}
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='o'){e.preventDefault();if(e.shiftKey&&folderHost)void projectController.openFolder();else importProjectAssets();return;}
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='w'){e.preventDefault();projectController.close();return;}
   if((e.ctrlKey||e.metaKey)&&e.key==='Tab'){e.preventDefault();const p=projectController.getProject(),ids=p.openTabIds,i=ids.indexOf(p.activeDocumentId);projectController.openDocument(ids[(i+(e.shiftKey?-1:1)+ids.length)%ids.length]);return;}
   if(editing)return;
@@ -2464,8 +2564,11 @@ function placementError(event,parent){
   return isLayered()?nodeCreationSupport(project,'sprite',parent).reason:'';
 }
 function clearCanvasDrop(){ $('canvasWrap').classList.remove('drag-over','drop-blocked');dropHint.remove(); }
+const projectDrop=transfer=>isSpineDrop(transfer)||[...transfer.files].some(file=>/\.json$/i.test(file.name));
+const jsonDrag=transfer=>Array.from(transfer.items||[]).some(item=>item.type==='application/json');
 $('canvasWrap').addEventListener('dragover',e=>{
   if(![...e.dataTransfer.types].some(type=>type==='Files'||type===RESOURCE_MIME||type===PROJECT_ASSET_MIME))return;
+  if(jsonDrag(e.dataTransfer))return showDropHint(e,'导入当前工程');
   const reason=placementError(e,placementParent()),source=projectUI.getDrag();
   showDropHint(e,source?.kind==='preset'?'创建引用实例 · '+source.name:e.dataTransfer.types.includes(RESOURCE_MIME)?'放置所选资源':isLayered()?'在此添加图片节点':'添加为参考图',reason);
   $('canvasWrap').classList.toggle('drag-over',!reason);$('canvasWrap').classList.toggle('drop-blocked',!!reason);
@@ -2474,11 +2577,11 @@ $('canvasWrap').addEventListener('dragleave',e=>{if(!$('canvasWrap').contains(e.
 $('canvasWrap').addEventListener('drop',async e=>{
   e.preventDefault();clearCanvasDrop();if(!canEdit())return;
   try{
+    if(projectDrop(e.dataTransfer))return importProjectFiles(readProjectDrop(e.dataTransfer),projectUI.getFolder());
     const reason=placementError(e,placementParent());if(reason)throw Error(reason);
     const point=canvasDropPlacement(project,pose(),placementParent(),screenPoint(e.clientX,e.clientY));
     if(e.dataTransfer.types.includes(PROJECT_ASSET_MIME)){await dropProjectAsset(e,point);return;}
     if(resourceBrowser.handleDrop(e,point))return;
-    if([...e.dataTransfer.files].some(file=>/\.json$/i.test(file.name)))throw Error('场景 JSON 请拖入资源库，再拖到画布创建实例。');
     const files=[...e.dataTransfer.files].map(imageFile);
     if(files.length){
       if(isLayered())await desk.addImages(files,point.parent,point.x,point.y,$('canvasWrap'));
@@ -2541,6 +2644,7 @@ function clearTreePresetDrop(){$('treeList').querySelectorAll('.is-drop-preset,.
 const isTreeDrop=event=>[PROJECT_ASSET_MIME,RESOURCE_MIME,'Files'].some(type=>event.dataTransfer.types.includes(type));
 $('treeList').addEventListener('dragover',event=>{
   if(!isTreeDrop(event))return;
+  if(jsonDrag(event.dataTransfer))return showDropHint(event,'导入当前工程');
   const row=event.target.closest('[data-bone]'),targetNode=row?project.bones.find(n=>n.id===row.dataset.bone):presetRoot(project);
   const reason=!isLayered()?'请先打开分层场景':placementError(event,targetNode?.id);
   showDropHint(event,'添加到「'+targetNode?.name+'」下',reason);
@@ -2554,6 +2658,7 @@ $('treeList').addEventListener('drop',async event=>{
   event.preventDefault();event.stopPropagation();
   const parent=event.target.closest('[data-bone]')?.dataset.bone||project.bones.find(n=>!n.parent)?.id||project.bones[0].id;
   try{
+    if(projectDrop(event.dataTransfer))return importProjectFiles(readProjectDrop(event.dataTransfer),projectUI.getFolder());
     const reason=placementError(event,parent);if(reason)throw Error(reason);
     if(!isLayered())throw Error('请先打开分层场景。');
     if(event.dataTransfer.types.includes(PROJECT_ASSET_MIME))return dropProjectAsset(event,{parent});
@@ -2606,7 +2711,7 @@ $('projectAssets').addEventListener('drop',event=>{
   try{
     const {element,folderId}=dropFolderTarget(event);
     if(!canEdit())throw Error('当前项目暂不可编辑。');
-    if(kind==='files')return void importProjectFiles([...event.dataTransfer.files],folderId);
+    if(kind==='files')return void importProjectFiles(readProjectDrop(event.dataTransfer),folderId);
     if(kind==='move'){
       const source=projectUI.getDrag();
       if(!source||!element&&(!event.target.closest('.pu-file-list')||event.target.closest('[data-pu-item]')))return;
@@ -2638,10 +2743,10 @@ function tick(now){
     const next=preview.advance(dt,{speed:state.speed,loop:state.loop,range:timeline.playRange()});
     if(state.playing&&!next.interrupted&&preview.time===next.time){
       state.time=next.time;state.playing=next.playing;
-      if(!state.playing){updateTransport();updateTimelinePosition();draw();renderRight();}
+      if(!state.playing){updateTransport();updateTimelinePosition();renderRight();draw();}
     }
   }
-  if(now-lastDraw>30){if(state.playing)draw();lastDraw=now;}
+  if(now-lastDraw>(state.playing&&animation().meshMotion?14:30)){if(state.playing)draw();lastDraw=now;}
   if(state.playing&&now-lastTimeline>35){updateTimelinePosition();lastTimeline=now;}requestAnimationFrame(tick);
 }
 async function trimOfflineDownloads(){
@@ -2667,143 +2772,59 @@ function enterEditorWorkspace(){
   workspaceReady=true;state.tree='bones';
   refresh();syncWorkspaceAccess();$('canvasWrap').classList.add('is-ready');
 }
-async function openProjectManager({startup=false}={}){
-  if(!startup)stopForDialog();
-  const formatWhen=iso=>{if(!iso)return '';try{return new Date(iso).toLocaleString('zh-CN',{hour12:false});}catch{return iso;}};
-  const finishEnter=()=>{
-    if(startup)enterEditorWorkspace();
-    else closeDialog();
-  };
-  const render=async()=>{
-    let projects=[];
-    try{projects=await projectController.listProjects();}catch(error){toast(error.message||String(error),true);}
-    const currentId=projectController.ready?projectController.getProject()?.id:null;
-    const rows=projects.map(item=>{
-      const current=item.id===currentId;
-      return '<div class="pm-row'+(current?' is-current':'')+'" data-pm-row="'+esc(item.id)+'">'+
-        '<div class="pm-row-info"><strong>'+esc(item.name||'未命名项目')+(current?' <span class="badge">当前</span>':'')+'</strong>'+
-        '<small>'+item.assetCount+' 个场景 · '+item.openTabCount+' 个打开标签'+(item.savedAt?' · '+esc(formatWhen(item.savedAt)):'')+'</small></div>'+
-        '<div class="pm-row-buttons">'+
-        '<button type="button" class="btn '+(current?'secondary':'primary')+' small" data-pm-open="'+esc(item.id)+'">'+(current?'继续编辑':'打开')+'</button>'+
-        (current?'':'<button type="button" class="btn ghost small" data-pm-delete="'+esc(item.id)+'" title="删除本地项目">删除</button>')+
-        '</div></div>';
-    }).join('')||'<div class="pm-empty">'+icon('folder',24)+'<strong>还没有本地项目</strong><span>将图片、场景或项目 JSON 拖到这里开始创作</span></div>';
-    const content='<div class="pm-actions">'+
-      '<button type="button" class="btn primary" id="pmNewToggle">'+icon('plus',15)+'新建项目</button>'+
-      '<button type="button" class="btn secondary" id="pmImportFile">'+icon('upload',15)+'导入项目 / 场景…</button>'+
-      '<button type="button" class="btn secondary" id="pmOpenDemo">'+icon('play',15)+'月铃 · 连击示例</button>'+
-      '<button type="button" class="btn secondary" id="pmOpenWindbell">'+icon('bone',15)+'风铃 · 骨骼示例</button>'+
-      '</div>'+
-      '<div class="pm-create-form" id="pmCreateForm" hidden>'+
-      '<p class="pm-section-title">新建空白项目</p>'+
-      '<div class="pm-create-row">'+
-      '<label class="field"><span>项目名称</span><input class="input" id="pmNewName" value="" placeholder="例如：主角动画项目" maxlength="80"></label>'+
-      '<label class="field"><span>主场景根类型</span><select class="input" id="pmNewRoot">'+nodeTypeCatalog.map(t=>'<option value="'+esc(t.kind)+'"'+(t.kind==='group'?' selected':'')+'>'+esc(t.className+'（'+t.name+'）')+'</option>').join('')+'</select></label>'+
-      '<button type="button" class="btn primary" id="pmCreateConfirm">创建并打开</button>'+
-      '</div></div>'+
-      '<p class="pm-section-title">本地项目列表（'+projects.length+'）</p>'+
-      '<div class="pm-list">'+rows+'</div>';
-    let host;
-    if(startup){
-      $('app').hidden=true;
-      host=ensureStartupScreen();
-      host.hidden=false;host.dataset.active='true';
-      host.innerHTML=`<div class="pm-startup-card"><header class="pm-startup-head">
-        <img class="brand-mark" src="./assets/app-icon.svg" alt="" draggable="false">
-        <div class="pm-signature"><h1><img src="./assets/wordmark.svg" alt="KuroNeko Motion" draggable="false"></h1><p>黑猫动画编辑器 <span>预览版</span></p></div>
-        <svg class="pm-curve" viewBox="0 0 280 96" aria-hidden="true" fill="none">
-          <path d="M0 80C99 104 102 7 174 31S262 84 313 -8" stroke="#827ca5" stroke-dasharray="3 6"/>
-          <path d="M4 99C101 99 117 31 186 43S259 63 300 3" stroke="#f4b88c"/>
-          <path d="M70 66L154 37M128 32L226 50" stroke="#736c89"/>
-          <path d="M99 47l8 7-7 8-8-7zM252 37l7 7-7 7-7-7z" fill="#9d93c2"/>
-          <path d="M174 23Q175 39 192 41Q175 42 174 59Q173 42 156 41Q173 40 174 23" fill="#ffcf85"/>
-          <circle cx="66" cy="39" r="2" fill="#a0e3db"/><circle cx="208" cy="77" r="2.5" fill="#f3b680"/>
-        </svg>
-      </header><div class="pm-startup-body">${content}</div></div>`;
-    }else{
-      modal('项目管理',content,'<button type="button" class="btn ghost" id="pmClose">关闭</button>');
-      host=$('dialogRoot');
-      host.querySelector('.modal')?.classList.add('pm-modal');
-      if($('pmClose'))$('pmClose').onclick=closeDialog;
-    }
-    const toggleBtn=host.querySelector('#pmNewToggle'),createForm=host.querySelector('#pmCreateForm');
-    const nameInput=host.querySelector('#pmNewName'),rootSelect=host.querySelector('#pmNewRoot'),confirmBtn=host.querySelector('#pmCreateConfirm');
-    toggleBtn.onclick=()=>{createForm.hidden=!createForm.hidden;if(!createForm.hidden)nameInput?.focus();};
-    const createNow=async()=>{
-      const name=nameInput.value.trim()||'未命名项目',rootKind=rootSelect.value||'group';
-      confirmBtn.disabled=true;
-      try{if(await projectController.createNewProject({name,rootKind}))finishEnter();}
-      finally{if(confirmBtn.isConnected)confirmBtn.disabled=false;}
+async function openProjectManager({startup=false,create=false,examples=false}={}){
+    if(!startup)stopForDialog();
+    const host=ensureStartupScreen();
+    if(startup)$('app').hidden=true;
+    host.innerHTML='<div class="pm-loading" role="status">正在读取最近项目…</div>';
+    host.hidden=false;host.dataset.active='true';syncWorkspaceAccess();
+    let projects=[],legacy=null;
+    try{
+      projects=await projectController.listProjects();
+      if(!folderHost&&!projects.length&&startup)legacy=await loadSavedProject();
+    }catch(error){toast(error.message||String(error),true);}
+    const previous=projectController.projectKey();
+    const finishEnter=id=>{
+      if(startup||previous!==projectController.projectKey()){
+        enterEditorWorkspace();
+        const layout=workspace.getLayout();
+        if(Object.entries(layout.active).some(([zone,id])=>id==='property-animation'&&layout.zones[zone].includes('inspector'))&&!fx.isFx(bone()))workspace.showPanel('inspector');
+      }
+      else {host.hidden=true;host.dataset.active='false';syncWorkspaceAccess();}
+      host.replaceChildren();host.onkeydown=host.ondrop=host.ondragover=host.ondragleave=null;
+      $('stageCanvas').focus({preventScroll:true});
+      if(id==='pmOpenProperties'){selectNode(project.selectedBone);openPropertyAnimation('emitter.rate');seek(.8);fit();}
+      if(id==='pmOpenSlash'){selectNode(project.selectedBone);seek(.52);fit();}
     };
-    confirmBtn.onclick=createNow;
-    nameInput.onkeydown=e=>{if(!e.isComposing&&e.key==='Enter'){e.preventDefault();void createNow();}};
-    const importFile=async file=>{
-      if(!file)return;
-      try{
-        let scene;
-        if(/\.json$/i.test(file.name)){
-          const data=JSON.parse(await file.text());
-          if(data.format==='atelier-motion-project'){
-            if(await projectController.importBundle(data))finishEnter();
-            return;
-          }
-          scene=await importProjectFile(file);
-        }else{
-          const src=await fileData(imageFile(file)),im=await loadImage(src);
-          scene=createSourceLayerProject({src,width:im.naturalWidth,height:im.naturalHeight,name:file.name.replace(/\.[^.]+$/,'')});
-        }
-        if(await projectController.createNewProject({name:scene.name||'导入的项目',scene}))finishEnter();
-      }catch(error){toast(error.message||String(error),true);}
-    };
-    const dropHost=startup?host:host.querySelector('.pm-modal');
+    const demos={pmOpenDemo:loadMoonbellDemo,pmOpenWindbell:loadWindbellDemo,pmOpenLayered:loadLayeredDemo,
+      pmOpenProperties:createPropertyDemo,pmOpenSlash:slashDemo,pmOpenSeal:sealEffect,
+      pmOpenSword:async()=>({...withSwordFx(await loadLayeredDemo()),name:'SELENE · 动作特效'}),pmOpenNight:async()=>{
+        const response=await fetch('./assets/night/project.json');
+        if(!response.ok)throw Error('无法载入场景示例。');
+        return withAtmosphere(await response.json());
+      }};
+    const stageImport=showProjectManager(host,{projects,controller:projectController,folders:folderHost,finish:finishEnter,demos,toast,
+      importFiles:files=>importProjectFiles(files,'root'),
+      initial:create?'new':examples?'examples':'recent',legacy:legacy?async()=>{if(await projectController.createNewProject({name:legacy.name,scene:legacy}))finishEnter();}:null});
+    const dropHost=host;
     dropHost.ondragover=event=>{
       if(!event.dataTransfer.types.includes('Files'))return;
-      showDropHint(event,'打开一张图片、场景或项目备份');dropHost.classList.add('pm-drop');
+      showDropHint(event,'新建工程后导入');dropHost.classList.add('pm-drop');
     };
     const leave=()=>{dropHost.classList.remove('pm-drop');dropHint.remove();};
     dropHost.ondragleave=event=>{if(!dropHost.contains(event.relatedTarget))leave();};
     dropHost.ondrop=event=>{
       if(!event.dataTransfer.types.includes('Files'))return;
       event.preventDefault();leave();
-      if(event.dataTransfer.files.length!==1)return toast('请每次拖入一个文件。',true);
-      void importFile(event.dataTransfer.files[0]);
+      void stageImport(readProjectDrop(event.dataTransfer));
     };
-    host.querySelector('#pmImportFile').onclick=()=>{
-      const input=document.createElement('input');input.type='file';input.accept='image/*,.json,application/json';
-      input.onchange=()=>importFile(input.files?.[0]);
-      input.click();
-    };
-    const createDemo=load=>async event=>{
-      const btn=event.currentTarget;btn.disabled=true;
-      try{
-        const demo=await load();
-        if(btn.isConnected&&await projectController.createNewProject({name:demo.name,scene:demo,draft:false}))finishEnter();
-      }catch(error){toast(error.message||String(error),true);}
-      finally{if(btn.isConnected)btn.disabled=false;}
-    };
-    host.querySelector('#pmOpenDemo').onclick=createDemo(loadMoonbellDemo);
-    host.querySelector('#pmOpenWindbell').onclick=createDemo(loadWindbellDemo);
-    const openById=async(id,btn)=>{
-      if(id===currentId&&!startup){closeDialog();return;}
-      if(btn)btn.disabled=true;
-      try{if(await projectController.switchProject(id))finishEnter();}
-      finally{if(btn?.isConnected)btn.disabled=false;}
-    };
-    host.querySelectorAll('[data-pm-open]').forEach(el=>el.onclick=()=>openById(el.dataset.pmOpen,el));
-    host.querySelectorAll('[data-pm-row]').forEach(el=>el.ondblclick=e=>{if(!e.target.closest('button'))void openById(el.dataset.pmRow);});
-    host.querySelectorAll('[data-pm-delete]').forEach(el=>el.onclick=async()=>{
-      const id=el.dataset.pmDelete;
-      try{await projectController.deleteProject(id);toast('已删除本地项目');await render();}
-      catch(error){toast(error.message||String(error),true);}
-    });
-  };
-  await render();
 }
 async function init(){
   let installed=false;
-  const isDesktopApp=globalThis.atelierHost?.platform==='electron'&&!globalThis.atelierHost?.smokeTest;
+  const startInManager=document.body?.dataset.startup==='manager';
   syncWorkspaceAccess();await writer.acquire();await trimOfflineDownloads();
-  if(isDesktopApp){
+  if('serviceWorker' in navigator&&location.protocol!=='app:')navigator.serviceWorker.register('./sw.js').catch(()=>{});
+  if(startInManager&&writer.writable){
     await openProjectManager({startup:true});
     return;
   }
@@ -2815,7 +2836,6 @@ async function init(){
   }
   enterEditorWorkspace();
   if(installed&&writer.writable&&!recoveryIssue)await autoSave();
-  if('serviceWorker' in navigator&&location.protocol!=='app:')navigator.serviceWorker.register('./sw.js').catch(()=>{});
 }
 window.addEventListener('beforeunload',event=>{
   if(writer.writable&&(state.dirty||state.savePending||workspaceBusy)){event.preventDefault();event.returnValue='';}

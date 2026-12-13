@@ -10,7 +10,7 @@ const preview = src => /^data:image\/(png|jpeg|webp);base64,/i.test(src||'') ?
 // List thumbnails independently of the much larger project data. Both stores
 // participate in one transaction for create/delete, including quota failures.
 async function transaction(write, action) {
-  if (!globalThis.indexedDB) throw new Error('当前浏览器没有可用的本地存储。请使用顶部“保存”下载工程。');
+  if (!globalThis.indexedDB) throw new Error('当前浏览器没有可用的本地存储。请用「文件 → 导出场景」保存可编辑场景。');
   const db = await new Promise((resolve,reject)=>{
     const open = indexedDB.open(DB,1);
     open.onupgradeneeded = ()=>{
@@ -153,7 +153,7 @@ export function openShelf({project,navigation=[],modal,closeDialog,toast,replace
     if(view!=='manual'){
       const kind=view,opening=action==='open',operation=opening?{...beginProjectLoad(),host:root}:null;
       run(opening?'正在恢复工作区…':'正在准备下载…',async()=>{
-        if(action==='raw'){await downloadStoredProject(kind,key);toast('恢复数据已下载，可通过打开工程恢复有效记录');return;}
+        if(action==='raw'){if(!(await downloadStoredProject(kind,key)).canceled)toast('已导出恢复数据');return;}
         const workspace=await(kind==='recent'?loadRecentProject(key):loadRecoveryProject(key));
         if(!root.isConnected)return;
         if(opening){
@@ -161,7 +161,7 @@ export function openShelf({project,navigation=[],modal,closeDialog,toast,replace
           else if(workspace.navigation.length)throw new Error('此版本需要恢复源预设路径，请更新编辑器后打开。');
           else await replaceProject(workspace.project,'恢复工程',operation);
           if(root.isConnected)closeDialog();toast('工作区已恢复，当前修改已另存恢复版本');
-        }else{await downloadProject(workspace.project);toast('可编辑工程已下载；完整返回路径可用“下载恢复数据”备份');}
+        }else if(!(await downloadProject(workspace.project)).canceled)toast('已导出可编辑场景');
       });return;
     }
     const id=Number(key);editId=deleteId=null;
@@ -183,7 +183,7 @@ export function openShelf({project,navigation=[],modal,closeDialog,toast,replace
       if(!root.isConnected)return;
       const version=entries.find(v=>v.id===id),workspace=saved.workspaceVersion===1?saved:{project:saved,navigation:[]};
       if(action==='raw'){
-        downloadRecoveryData({...workspace,rawSnapshot:saved},{name:version.name});toast('完整快照与返回路径已下载');return;
+        if(!(await downloadRecoveryData({...workspace,rawSnapshot:saved},{name:version.name})).canceled)toast('已导出完整快照与返回路径');return;
       }
       if(opening){
         if(restoreWorkspace)await restoreWorkspace(workspace,'打开快照「'+version.name+'」',operation);
@@ -192,8 +192,7 @@ export function openShelf({project,navigation=[],modal,closeDialog,toast,replace
         if(root.isConnected)closeDialog();
         toast('已打开快照，继续编辑不会覆盖原版本');
       }else{
-        await downloadProject({...workspace.project,name:version.name});
-        toast('已下载可编辑工程');
+        if(!(await downloadProject({...workspace.project,name:version.name})).canceled)toast('已导出可编辑场景');
       }
     });
   };

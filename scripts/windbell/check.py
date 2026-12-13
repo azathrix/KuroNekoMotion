@@ -8,8 +8,9 @@ from playwright.sync_api import expect, sync_playwright
 
 def download(page, kind, path):
     page.locator('#exportBtn').click()
+    page.locator(f'[data-export="{kind}"]').click()
     with page.expect_download() as pending:
-        page.locator(f'[data-export="{kind}"]').click()
+        page.locator('#exportConfirm').click()
     pending.value.save_as(path)
     if path.suffix == '.zip':
         with ZipFile(path) as bundle:
@@ -20,11 +21,10 @@ def download(page, kind, path):
 
 
 def example(page, name):
-    page.locator('.dcc-menu-trigger', has_text='文件').click()
-    page.get_by_text('打开示例与原画工具…', exact=True).click()
-    page.locator(f'#{name}DemoOption').click()
-    # The tree is drawn before the new tab has been persisted to IndexedDB.
-    expect(page.locator(f'#{name}DemoOption')).not_to_be_visible()
+    page.locator('#pmExamples').click()
+    page.locator('#pmOpenWindbell' if name == 'windbell' else '#pmOpenDemo').click()
+    page.locator('#pmCreateConfirm').click()
+    expect(page.locator('#app:not([inert]) #canvasWrap.is-ready')).to_be_visible()
     expect(page.locator('#saveState')).to_have_text('已保存到项目')
 
 
@@ -39,8 +39,7 @@ def check(browser, url, out):
     q = page.locator
     ready = q('#app:not([inert]) #canvasWrap.is-ready')
     page.goto(url, wait_until='networkidle')
-    expect(q('#pmOpenDemo')).to_be_visible()
-    q('#pmOpenWindbell').click()
+    example(page, 'windbell')
     expect(ready).to_be_visible()
     expect(q('#gridFps')).to_have_value('30')
     expect(q('#actionSelect')).to_have_value('showcase')
@@ -138,10 +137,12 @@ def check(browser, url, out):
     game = json.loads((out/'Edited-Game/mio.motion.json').read_text(encoding='utf-8'))
     assert rotation(game) == rotation(changed) and mesh(game) == mesh(saved)
     print('PASS weight brush, dual view, save/reload and edited Godot player')
+    page.reload()
     example(page, 'moonbell')
-    expect(q('.pu-tab-button')).to_have_count(2)
+    expect(q('.pu-tab-button')).to_have_count(1)
     expect(q('[data-bone=moonbell]')).to_be_visible()
-    q('.pu-tab-button').first.click()
+    page.reload()
+    q('[data-pm-open]').filter(has_text='云上引风').click()
     expect(q('[data-bone=silk]')).to_be_visible()
     assert not errors, errors
     page.close()
@@ -149,11 +150,11 @@ def check(browser, url, out):
     web = browser.new_page(viewport={'width':1440,'height':900})
     web.goto(url,wait_until='networkidle')
     web.wait_for_function("() => navigator.serviceWorker.controller?.state === 'activated'")
-    expect(web.locator('[data-bone=moonbell]')).to_be_visible()
     web.context.set_offline(True)
     example(web, 'windbell')
     expect(web.locator('[data-bone=silk]')).to_be_visible()
     web.reload()
+    web.locator('[data-pm-open]').click()
     expect(web.locator('[data-bone=silk]')).to_be_visible()
     download(web, 'windbell', out/'Offline.zip')
     with ZipFile(out/'Offline.zip') as offline, ZipFile(out/'Windbell-Godot.zip') as online:

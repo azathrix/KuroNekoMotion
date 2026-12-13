@@ -288,6 +288,108 @@ test('inline queued saves capture their own scene and backup strips copied histo
   assert.deepEqual(validateProjectWorkspace(backup),[]);
 });
 
+test('recording replaces the edited tracks and keeps the previous frame and other clips isolated from the canvas',async()=>{
+  const initial=scene('Record'),app=harness(),c=app.controller;
+  initial.animations[0].tracks.root=[{time:0,rotation:5}];
+  initial.animations.push({...copy(initial.animations[0]),id:'other',name:'Other'});
+  await c.initialize(initial);
+  const id=c.getActiveId(),before=c.getDocument().scene,clip=before.animations[0].id;
+  app.edit(p=>p.animations[0].tracks.root[0].rotation=7);
+  c.capture({recordedAnimation:clip});
+  const after=c.getDocument().scene;
+  assert.equal(after.animations[0].tracks.root[0].rotation,7);
+  assert.equal(before.animations[0].tracks.root[0].rotation,5);
+  assert.equal(c.status().dirty,true);
+  assert.equal(after.animations[1]===before.animations[1],true,'the second animation should not be copied for each undo step');
+  assert.notStrictEqual(after.animations[1],app.scene().animations[1]);
+  const pending=c.persistDraft();
+  app.scene().animations[0].tracks.root[0].rotation=9;
+  await pending;
+  assert.equal((await loadProjectWorkspace()).documents[id].scene.animations[0].tracks.root[0].rotation,7);
+  app.edit(p=>p.animations[0].tracks.root[0].rotation=5);
+  c.capture({recordedAnimation:clip});assert.equal(c.status().dirty,false);
+  app.edit(p=>p.bones[0].name='Renamed');app.edit(p=>p.animations[0].tracks.root[0].rotation=11);
+  c.capture({recordedAnimation:clip});
+  assert.equal(c.getDocument().scene.bones[0].name,'Renamed','an uncaptured revision must use a complete snapshot');
+  assert.deepEqual(validateProjectWorkspace(c.getProject()),[]);
+});
+
+test('undo and redo restore detached snapshots against the latest published baseline',async()=>{
+  const app=harness(),c=app.controller;await c.initialize(scene('History'));
+  const old=c.historySnapshot();
+  app.edit(p=>p.layers[0].width=51);c.capture();const next=c.historySnapshot();
+  await c.save();
+  for(const snapshot of [old,next]){
+    app.edit(p=>Object.assign(p,c.normalizeScene(snapshot)));
+    c.capture({restoredScene:snapshot});
+    assert.strictEqual(c.getDocument().scene,snapshot);
+    assert.notStrictEqual(app.scene().layers[0],snapshot.layers[0]);
+    assert.equal(c.status().dirty,snapshot===old);
+    assert.deepEqual(validateProjectWorkspace(c.getProject()),[]);
+  }
+  const unknown=copy(old);unknown.layers[0].width=73;
+  app.edit(p=>Object.assign(p,c.normalizeScene(unknown)));c.capture({restoredScene:unknown});
+  unknown.layers[0].width=29;
+  assert.equal(c.getDocument().scene.layers[0].width,73);
+  assert.equal(c.status().dirty,true);
+});
+
+test('switching tabs only transfers newly captured scenes and failed writes cannot advance the worker cache',async()=>{
+  const previous=globalThis.Worker,counts=[];
+  const {createWorkspaceReceiver}=await import('../dist/project-writer.js');
+  const {createSnapshotSaver}=await import('../dist/project-store.js');
+  globalThis.Worker=class {
+    receive=createWorkspaceReceiver(createSnapshotSaver());
+    postMessage(packet){
+      counts.push(packet.changes.length);
+      const data=structuredClone(packet);
+      this.receive(data).then(result=>this.onmessage({data:{result}}),error=>this.onmessage({data:{error:{message:error.message}}}));
+    }
+    terminate(){}
+  };
+  try{
+    const app=harness(),c=app.controller;await c.initialize(scene('One'));const first=c.getActiveId();
+    const other=await c.add(scene('Two'));assert.ok(other);
+    app.edit(p=>{p.layers[0].width=36;});
+    failNextWrite=true;await assert.rejects(c.persistDraft(),/失败/);
+    assert.equal((await loadProjectWorkspace()).documents[other].scene.layers[0].width,20);
+    await c.persistDraft();app.setView({time:.37,stage:'preview'});
+    await c.open(first);await c.open(other);
+    const p=await loadProjectWorkspace();
+    assert.equal(p.documents[other].scene.layers[0].width,36);
+    assert.equal(p.assets[other].scene.layers[0].width,20);
+    assert.equal(p.documents[other].view.time,.37);
+    assert.deepEqual(counts.slice(-4),[1,1,0,0]);
+    assert.deepEqual(validateProjectWorkspace(p),[]);
+    await c.save();
+    assert.equal(counts.at(-1),0,'publishing the committed draft can reuse the existing worker snapshot');
+    const published=await loadProjectWorkspace();
+    assert.equal(published.assets[other].scene.layers[0].width,36);
+    published.documents[other].scene.layers[0].width=80;
+    assert.equal(published.assets[other].scene.layers[0].width,36,'the stored document and source must still be isolated');
+    app.edit(p=>{p.layers[0].width=63;});await c.persistDraft();
+    const revised=await loadProjectWorkspace();
+    assert.equal(revised.documents[other].scene.layers[0].width,63);
+    assert.equal(revised.assets[other].scene.layers[0].width,36);
+  }finally{if(previous===undefined)delete globalThis.Worker;else globalThis.Worker=previous;}
+});
+
+test('a module worker startup fault falls back to local storage, keeping the next draft save usable',async()=>{
+  const previous=globalThis.Worker;let failures=0,terminated=0;
+  globalThis.Worker=class {
+    postMessage(){failures++;queueMicrotask(()=>this.onerror({preventDefault(){}}));}
+    terminate(){terminated++;}
+  };
+  try{
+    const app=harness(),c=app.controller;await c.initialize(scene('Fallback'));const id=c.getActiveId();
+    await c.persistDraft();app.edit(p=>p.layers[0].width=41);await c.persistDraft();
+    const restored=await loadProjectWorkspace();
+    assert.equal(restored.documents[id].scene.layers[0].width,41);
+    assert.equal(restored.assets[id].scene.layers[0].width,20);
+    assert.deepEqual([failures,terminated],[1,1]);
+  }finally{if(previous===undefined)delete globalThis.Worker;else globalThis.Worker=previous;}
+});
+
 test('external images still use real portable preparation and stored source/reference caches agree after conversion',async()=>{
   const previousFetch=globalThis.fetch,previousReader=globalThis.FileReader,url='https://assets.test/portable-v17-source.png';
   let fetches=0,preparations=0;

@@ -2,11 +2,11 @@
 
 ## 当前交付
 
-0.25.1 提供可独立运行的静态网页编辑器和 Windows x64 便携版。两者共用 `dist/` 下的编辑器。便携版通过 `app://atelier-motion` 载入本地文件，启动后先进入项目管理器。已有项目保存在本机用户数据中，复制 EXE 到另一台电脑时，请另外下载完整项目备份并在目标电脑导入。
+静态网页编辑器和 Windows x64 便携版共用 `dist/` 下的编辑器。便携版通过 `app://atelier-motion` 载入本地文件，启动后先进入工程管理。Windows 版直接在所选路径创建工程，迁移时请复制含 `project.kuro` 和 `.kuro/` 的整个文件夹，或在目标工程导入完整备份。
 
-本地预览构建名为 `KuroNekoMotion-0.25.1-Preview-Portable.exe`。沿用 `atelier-motion` 包名和应用来源，保留旧项目的存储位置。本地构建未签名。请先查看[预览版范围](PREVIEW.md)和[许可清单](LICENSING.md)。
+本地预览构建名为 `KuroNekoMotion-<版本>-Preview-Portable.exe`，同时生成对应的 `-Changes.md`。本地构建未签名。请查看[版本规则](VERSIONING.md)、[预览版范围](PREVIEW.md)和[许可清单](LICENSING.md)。
 
-`npm run package:source` 按 `package.json` 中的版本号生成 `release/KuroNekoMotion-0.25.1-Preview-Source.zip`。也可用 `python scripts/package-source.py --output 路径` 指定文件名。
+`npm run package:source` 使用 Node 校验版本并由 Python 生成 `release/KuroNekoMotion-<版本>-Preview-Source.zip`。`--output` 可改输出路径，文件名须与当前版本一致。
 
 ## 1. 浏览器运行
 
@@ -30,7 +30,7 @@ Windows Python Launcher 使用 `py -m http.server 3000 --directory dist`。
 
 支持网页应用安装的浏览器可能提供“安装应用”入口；以目标浏览器实际提示为准。Service Worker 一般需要 HTTPS 或本机 localhost 等安全上下文；`file://` 不属于支持的打开方式。官方说明见 [MDN：Making PWAs installable](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable)。
 
-网页的 Service Worker 使用 `atelier-motion-v25-1-windbell` 缓存名，缓存编辑器模块、随附角色与场景素材、月铃和风铃交互导出模板以及 Godot 播放端资源。读取优先尝试网络，失败时回退缓存。资源获取、Service Worker 注册与缓存完成后可离线使用。桌面版直接从应用包读取这些文件。
+网页的 Service Worker 使用 `atelier-motion-v<版本>` 缓存编辑器、更新记录、随附角色与场景素材、月铃和风铃交互导出模板以及 Godot 播放端资源。读取优先尝试网络，失败时回退缓存。资源获取、Service Worker 注册与缓存完成后可离线使用。桌面版直接从应用包读取这些文件。
 
 | 内容 | 离线范围 |
 | --- | --- |
@@ -58,7 +58,7 @@ npm run desktop:build
 
 2026-12-12 的 `npm audit` 结果还包括 [glob 的忽略规则问题](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g)。该项影响使用带花括号的路径和绝对排除规则的构建。`@electron/asar` 和 `rimraf` 的旧版调用依赖回调接口，直接强制替换为新版 glob 会破坏接口。更新打包链时运行 `npm audit`、`npm ls glob`，并解包核对应用文件。`npm audit --omit=dev` 的统计范围不含 Electron 自身，不能用它证明桌面版没有风险。
 
-`desktop/electron/electron-builder.json` 配置 `release/KuroNekoMotion-0.25.1-Preview-Portable.exe`。已有与锁定版本匹配的 Electron ZIP 时，可将完整路径放入 `$electronZip`，运行 `npm run desktop:build -- "--config.electronDist=$electronZip"`。
+`desktop/electron/electron-builder.json` 使用包清单中的版本号。已有与锁定版本匹配的 Electron ZIP 时，可将完整路径放入 `$electronZip`，运行 `npm run desktop:build -- "--config.electronDist=$electronZip"`。
 
 需要保留旧版解包目录时，可单独指定输出目录。
 

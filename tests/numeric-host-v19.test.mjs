@@ -33,7 +33,7 @@ function harness(options={}){
     const clone=structuredClone,history=[],future=[],numericBindings=new WeakMap(),messages=[],writes=[],captures=[],timers=new Map(),elements=new Map();
     let timerId=0,refreshes=0,draws=0,definition=null,gesture=null;
     const state={selected:'root',selectedLayer:null,revision:0,animation:project.animations[0].id,time:.5,stage:'assets',autoKey:false,playing:false,dirty:false,...options.state};
-    const writer={writable:true},projectController={ready:false,busy:false,capture:()=>captures.push(clone(project))};
+    const writer={writable:true},projectController={ready:false,busy:false,historySnapshot:options.historySnapshot,capture:()=>captures.push(clone(project))};
     const scenes={captureNavigation:()=>[]},posePreview={clears:0,clear(){this.clears++;}};
     const animation=()=>project.animations.find(a=>a.id===state.animation),bone=()=>project.bones.find(n=>n.id===state.selected);
     const toast=(message,error)=>messages.push({message,error}),refresh=()=>{refreshes++;},draw=()=>{draws++;};
@@ -82,6 +82,18 @@ test('Esc restores the complete before-state without a history entry or persiste
   const h=harness({state:{stage:'preview'}}),before=structuredClone(h.project());h.start();h.move(222);
   assert.equal(h.state.stage,'assets');h.cancel('escape');assert.deepEqual(h.project(),before);assert.equal(h.state.stage,'preview');
   assert.equal(h.history.length,0);assert.equal(h.state.revision,0);assert.equal(h.captures.length,0);assert.equal(h.writes.length,0);assert.equal(h.transaction(),null);assert.equal(h.active(),false);
+});
+
+test('a second gesture after Esc cannot mutate the snapshot held by a pending save or undo',()=>{
+  const h=harness({state:{stage:'animate',autoKey:true},historySnapshot:()=>pending});
+  const pending=structuredClone(h.project()),original=structuredClone(pending);
+  h.start();h.move(235);assert.notDeepEqual(h.project(),original);h.cancel('escape');
+  assert.deepEqual(h.project(),original);assert.equal(h.history.length,0);
+  h.start();h.move(258);assert.equal(h.finish(),true);
+  assert.deepEqual(pending,original);assert.deepEqual(h.history[0].project,original);
+  assert.equal(h.captures.length,1);assert.deepEqual(h.captures[0],h.project());
+  assert.equal(getNodeLocalTransform(h.project(),'root',{recording:true,animationId:h.state.animation,time:h.state.time}).x,258);
+  h.dispose();
 });
 
 test('a scheduled autosave cannot persist provisional numbers and resumes with restored values after cancellation',async()=>{

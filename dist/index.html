@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#16181b">
   <meta name="description" content="KuroNeko Motion 黑猫动画编辑器 · 用场景、骨骼与关键帧制作可复用的 2D 角色动画和特效。">
-  <title>KuroNeko Motion · 黑猫动画编辑器 · 预览版</title>
+  <title>KuroNeko Motion · 黑猫动画编辑器 · 0.26.0 预览版 · 中版本</title>
   <link rel="icon" href="./assets/app-icon.svg" type="image/svg+xml">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="stylesheet" href="./styles.css">
@@ -41,20 +41,21 @@
   <link rel="stylesheet" href="./numeric-scrub.css">
   <link rel="stylesheet" href="./engine-ux.css">
 </head>
-<body>
+<body data-startup="manager">
+  <div id="projectStartupScreen" class="pm-startup" data-active="true"><span class="pm-loading">正在读取最近项目…</span></div>
   <div class="app" id="app" data-stage="assets">
     <header class="app-header">
-      <div class="brand" aria-label="KuroNeko Motion" title="KuroNeko Motion · くろねこモーション · 预览版">
+      <div class="brand" aria-label="KuroNeko Motion" title="KuroNeko Motion · くろねこモーション · 0.26.0 预览版 · 中版本">
         <img class="brand-mark" src="./assets/app-icon.svg" alt="" draggable="false">
         <span class="brand-name">KuroNeko <span>Motion</span></span>
       </div>
       <nav id="appMenuBar" class="dcc-menubar" role="menubar" aria-label="应用菜单"></nav>
       <div class="project-heading"><button id="fileName" class="project-name-button" title="重命名当前场景" aria-label="重命名当前场景">未命名场景</button><span id="saveState" class="save-state">尚未保存</span></div>
-      <div class="header-history"><button id="undoBtn" class="icon-btn" aria-label="撤销" title="撤销 · Ctrl Z" data-icon="undo"></button><button id="redoBtn" class="icon-btn" aria-label="重做" title="重做 · Ctrl Shift Z" data-icon="redo"></button></div>
       <button id="commandPaletteBtn" class="dcc-command-button" aria-label="搜索命令" title="搜索命令 · Ctrl Shift P"><span data-icon="search"></span><span class="dcc-command-label">搜索命令</span><kbd>Ctrl ⇧ P</kbd></button>
+      <div class="header-history" role="group" aria-label="编辑历史"><button id="undoBtn" class="icon-btn" aria-label="撤销" title="撤销 · Ctrl Z" data-icon="undo"></button><button id="redoBtn" class="icon-btn" aria-label="重做" title="重做 · Ctrl Shift Z" data-icon="redo"></button></div>
       <div class="header-actions">
-        <button id="sceneCheckBtn" class="btn ghost small" title="实机预览" aria-label="实机预览"><span data-icon="play"></span><span>实机预览</span></button>
         <button id="saveBtn" class="btn secondary small" title="保存当前场景 · Ctrl S" aria-label="保存当前场景"><span data-icon="save"></span><span>保存</span></button>
+        <button id="sceneCheckBtn" class="btn ghost small" title="实机预览" aria-label="实机预览"><span data-icon="play"></span><span>实机预览</span></button>
         <button id="exportBtn" class="btn primary small export-button" title="导出" aria-label="导出"><span data-icon="download"></span><span>导出</span></button>
         <div class="workspace-note"></div>
         <button class="btn ghost shelf-button dcc-command-source" id="shelfBtn" aria-label="工程管理" title="工程管理" hidden><span data-icon="folder"></span><span class="wide-label">工程管理</span></button>

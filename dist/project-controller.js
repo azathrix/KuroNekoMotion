@@ -1,9 +1,12 @@
 import {createProject,createDocument,activateDocument,addPreset,openDocument,updateDocument,saveDocument,saveDocumentAs,closeDocument,reorderDocuments,createFolder,renameAsset,renameFolder,getAssetList,extractBranchPreset,extractAndReplaceBranch,instantiateProjectAsset,resolveProjectScene,refreshProjectReferences,validateProjectWorkspace,normalizeProjectWorkspace} from './project-model.js';
 import {saveProjectWorkspace,loadProjectWorkspace,listProjectWorkspaces,deleteProjectWorkspace,hasProjectWorkspace} from './project-store.js';
+import {createWorkspaceWriter} from './project-writer.js';
+import {folderSession,folderScenePath,folderResourceName} from './folder-project.js';
 import {nodeTypeCatalog,findNodeTypes,nodeInheritanceChain,assetNames,selectedBranchRoots,branchEditError,nodeIcons} from './asset-model.js';
 import {renderNodeTypeTreeHTML} from './asset-desk.js';
 import {icon} from './icons.js';
-import {projectAssetLocations,projectTextureLocations,duplicateProjectAsset,removeProjectAsset,relinkProjectAsset,moveProjectItem,projectMovePath} from './project-model.js';
+import {projectAssetLocations,projectTextureLocations,duplicateProjectAsset,removeProjectAsset,relinkProjectAsset,moveProjectItem,projectMovePath,importProjectBundle} from './project-model.js';
+import {copyScene} from './scene-copy.js';
 
 const copy=value=>structuredClone(value);
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -13,11 +16,32 @@ const join=(folder,name)=>[String(folder||'').replace(/^\/+|\/+$/g,''),cleanName
 /** Project ownership and document lifecycle. The canvas remains an adapter. */
 export function createProjectController(api){
   let project=null,ui=null,busy=false,ready=false,lastCapture=null,saveQueue=Promise.resolve();
+  const publishedCopies=new WeakMap(),inlineScenes=new WeakSet();
+  const writeWorkspace=createWorkspaceWriter(saveProjectWorkspace,publishedCopies);
+  const folders=api.folders;
+  let folder=null;
+  const projectKey=()=>folder?.key??project?.id;
+  const displayPath=asset=>folder&&asset?.path&&asset.kind!=='texture'?folderScenePath(asset.path):asset?.path||'';
+  async function texturePath({kind,sourceAssetId,textureId}){
+    const destination=folder;
+    const file=await destination.itemPath({kind,sourceAssetId,textureId});
+    return file.slice(destination.path.length+1).replaceAll('\\','/');
+  }
   const active=()=>project?.activeDocumentId;
   const current=()=>project?.documents[active()];
   const setBusy=value=>{busy=value;api.onBusy?.(value);ui?.render();};
   const render=()=>{ui?.render();api.renderStatus?.();};
-  function capture(){
+  // A standalone scene can share its previous, immutable snapshot with the
+  // undo stack. Missing revisions and linked presets require full resolution.
+  const historySignatures=new WeakMap();
+  function historySnapshot(revision=api.getRevision?.()){
+    const scene=current()?.scene;
+    if(!ready||!scene||!Number.isInteger(revision)||lastCapture?.revision!==revision||lastCapture.documentId!==active()||
+        Object.keys(scene.sceneLibrary||{}).length)return null;
+    historySignatures.set(scene,{projectId:project.id,documentId:active(),signature:current().signature});
+    return scene;
+  }
+  function capture({recordedAnimation,restoredScene}={}){
     if(!ready||!active()||!api.getScene())return;
     const scene=api.getScene(),revision=api.getRevision?.();
     const view=api.captureView(),history=api.captureHistory();
@@ -25,20 +49,40 @@ export function createProjectController(api){
     if(lastCapture?.scene===scene&&lastCapture.revision===revision&&lastCapture.documentId===active()){
       project={...project,documents:{...project.documents,[active()]:{...current(),view,history}}};
     }else{
-      project=updateDocument(project,active(),{scene,view,history});
+      const known=historySignatures.get(restoredScene);
+      if(known?.projectId===project.id&&known.documentId===active()){
+        const doc=current(),signature=known.signature;
+        const restored={...doc,scene:restoredScene,view,history,signature,dirty:signature!==doc.savedSignature};
+        project={...project,documents:{...project.documents,[active()]:restored}};
+      }else{
+        const base=recordedAnimation&&historySnapshot(revision-1);
+        const clip=base&&scene.id===base.id&&scene.animations.find(a=>a.id===recordedAnimation);
+        const change=clip&&base.animations.some(a=>a.id===clip.id)?{recordedAnimation:clip}:{scene};
+        project=updateDocument(project,active(),{...change,view,history});
+      }
       lastCapture={scene,revision,documentId:active()};
     }
   }
-  const snapshotWorkspace=value=>copy({...value,documents:Object.fromEntries(Object.entries(value.documents).map(([id,doc])=>[id,{...doc,history:{past:[],future:[]}}]))});
+  // Scene snapshots belong to the model and are replaced, never edited in
+  // place. Copy the small mutable view state before awaiting the save queue.
+  const snapshotWorkspace=value=>({...value,session:copy(value.session),openTabIds:[...value.openTabIds],
+    folders:copy(value.folders),assets:Object.fromEntries(Object.entries(value.assets).map(([id,asset])=>[id,{...asset}])),
+    documents:Object.fromEntries(Object.entries(value.documents).map(([id,doc])=>[id,{...doc,view:copy(doc.view),history:{past:[],future:[]}}]))});
   async function portable(snapshot){
     const result=snapshot,cache=new WeakMap();let converted=false;
     const needsPreparation=value=>{
       if(!value||typeof value!=='object')return false;
-      return Object.entries(value).some(([key,item])=>key==='src'&&typeof item==='string'&&item&&!/^data:image\/(?:png|jpe?g|webp);base64,/i.test(item)||item&&typeof item==='object'&&needsPreparation(item));
+      for(const key of Object.keys(value)){
+        const item=value[key];
+        if(key==='src'&&typeof item==='string'&&item&&!/^data:image\/(?:png|jpe?g|webp);base64,/i.test(item))return true;
+        if(item&&typeof item==='object'&&needsPreparation(item))return true;
+      }
+      return false;
     };
     const prepare=async scene=>{
-      if(!needsPreparation(scene))return scene;
-      converted=true;if(!cache.has(scene))cache.set(scene,api.prepareScene(scene));return await cache.get(scene);
+      if(inlineScenes.has(scene))return scene;
+      if(!needsPreparation(scene)){inlineScenes.add(scene);return scene;}
+      converted=true;if(!cache.has(scene))cache.set(scene,api.prepareScene(copy(scene)));return await cache.get(scene);
     };
     for(const asset of Object.values(result.assets)){if(asset.scene)asset.scene=await prepare(asset.scene);}
     for(const doc of Object.values(result.documents)){doc.scene=await prepare(doc.scene);doc.history={past:[],future:[]};}
@@ -48,23 +92,40 @@ export function createProjectController(api){
   }
   async function persist(){
     if(!ready)return false;
-    capture();const snapshot=snapshotWorkspace(project);
-    const task=saveQueue.catch(()=>{}).then(async()=>saveProjectWorkspace(await portable(snapshot))).catch(error=>{error.persistenceFailure=true;throw error;});saveQueue=task;await task;return true;
+    capture();const snapshot=snapshotWorkspace(project),destination=folder;
+    const task=saveQueue.catch(()=>{}).then(async()=>{
+      const payload=await portable(snapshot);
+      return destination?destination.write(payload):writeWorkspace(payload);
+    }).catch(error=>{error.persistenceFailure=true;throw error;});saveQueue=task;await task;return true;
   }
   async function install(id,options={}){
     options.assertCurrent?.();
     project=activateDocument(project,id);lastCapture=null;
     const document=project.documents[id];
-    await api.activateScene(copy(document.scene),document,options);
+    await api.activateScene(copyScene(document.scene),document,options);
     lastCapture={scene:api.getScene(),revision:api.getRevision?.(),documentId:id};
     render();
   }
-  async function perform(work){
+  async function perform(work,required=[]){
     if(busy||!ready||api.canEdit?.()===false)return false;
-    capture();const previous=project,previousActive=active(),previousScene=api.getScene();
+    capture();let previous=project;const previousActive=active(),previousScene=api.getScene(),previousFolder=folder;
     setBusy(true);
-    try{return await work();}catch(error){
-      project=previous;lastCapture=null;
+    try{
+      if(folder?.deferred.size){
+        for(const id of required==='all'?[...folder.deferred]:required){
+          if(!folder.deferred.has(id))continue;
+          await saveQueue.catch(()=>{});
+          const scene=await folder.hydrate(id);
+          project={...project,assets:{...project.assets,[id]:{...project.assets[id],scene}}};
+          previous=project;
+        }
+      }
+      const result=await work();
+      if(folder!==previousFolder)previousFolder?.close();
+      return result;
+    }catch(error){
+      if(folder!==previousFolder)folder?.close();
+      folder=previousFolder;project=previous;lastCapture=null;
       if(api.getScene()!==previousScene&&previous.documents[previousActive]){
         try{await api.activateScene(copy(previous.documents[previousActive].scene),previous.documents[previousActive],{preserveView:true});}catch{}
       }
@@ -96,13 +157,13 @@ export function createProjectController(api){
     unwatch=watchDialogClosed(()=>{if(!finished){finished=true;onCancel();}});
     nameInput.select();
   }
-  async function openExistingDocument(id){return perform(async()=>{if(id===active())return true;capture();await install(id);await persist();return true;});}
-  async function openAsset(id){return perform(async()=>{capture();project=openDocument(project,id);await install(active());await persist();return true;});}
+  async function openExistingDocument(id){return perform(async()=>{if(id===active())return true;await install(id);await persist();return true;});}
+  async function openAsset(id){return perform(async()=>{project=openDocument(project,id);await install(active());await persist();return true;},[id]);}
   function open(id){return project?.documents[id]?openExistingDocument(id):openAsset(id);}
   async function add(scene,{folderId='',untitled=false,open=true,assertCurrent,path}={}){
     return perform(async()=>{
       assertCurrent?.();
-      capture();const folder=folderPath(folderId);
+      const folder=folderPath(folderId);
       if(untitled){
         if(!open)throw Error('未保存文档需要在标签页中打开。');
         project=createDocument(project,scene,{suggestedFolder:folder});const id=active();
@@ -250,13 +311,23 @@ export function createProjectController(api){
     }finally{setBusy(false);render();}
   }
   async function saveNow(id,{name,folder,persistSave=true}={}){
-    capture();
     const document=project.documents[id];if(!document)throw Error('这个文档已经关闭。');
     if(name&&document.assetId)project=renameAsset(project,document.assetId,{name,path:join(folder,name)});
     const before=current().scene;
     project=saveDocument(project,id,name?{name,path:join(folder,name)}:{});
+    // saveDocument keeps the draft object only when the asset is its exact
+    // standalone copy. Reuse this provenance solely for the worker transfer.
+    if(project.documents[id].scene===document.scene&&!Object.hasOwn(document.scene,'editorSceneResource')){
+      const published=project.assets[document.assetId].scene;
+      publishedCopies.set(published,document.scene);
+      if(inlineScenes.has(document.scene))inlineScenes.add(published);
+    }
     if(current().scene!==before)await install(active(),{preserveView:true});
-    if(persistSave){await persist();api.toast('已保存到项目资源 · '+project.assets[project.documents[id].assetId].path+(api.hasPoseDraft?.()?' · 试摆尚未记录':''));}
+    if(persistSave){
+      await persist();
+      if(active()===id)api.onSceneSaved?.();
+      api.toast('已保存到项目资源 · '+displayPath(project.assets[project.documents[id].assetId])+(api.hasPoseDraft?.()?' · 试摆尚未记录':''));
+    }
     return true;
   }
   function requestSave(id,{closeAfter=false,onComplete=()=>{},onCancel=()=>{}}={}){
@@ -283,10 +354,10 @@ export function createProjectController(api){
     const asset=project.assets[document?.assetId||id];if(!asset)return;
     prompt('场景另存为',{name:asset.name+' 副本',folder:options.folderId?folderPath(options.folderId):asset.path.split('/').slice(0,-1).join('/')},(name,folder)=>perform(async()=>{
       capture();
-      if(!document){project=addPreset(project,{...asset.scene,id:'preset_'+crypto.randomUUID()},{name,path:join(folder,name),open:true});}
+      if(!document){project=addPreset(project,{...project.assets[id].scene,id:'preset_'+crypto.randomUUID()},{name,path:join(folder,name),open:true});}
       else project=saveDocumentAs(project,id,{name,path:join(folder,name)});
       await install(active());await persist();api.toast('新场景已保存，原资源保持独立');return true;
-    }));
+    },[asset.id]));
   }
   async function closeNow(id,discard=false){
     capture();const closingActive=id===active();project=closeDocument(project,id,{discard});
@@ -324,7 +395,7 @@ export function createProjectController(api){
       // The canvas command records one undo transaction, then capture installs it.
       await api.installSceneChange(next,'实例化场景 · '+project.assets[id].name,result.instanceId);
       project=result.project;lastCapture=null;capture();await persist();api.toast('已创建引用实例 · '+project.assets[id].name);return result.instanceId;
-    });
+    },[id]);
   }
   function saveBranch(options={}){
     if(!ready||busy||api.canEdit?.()===false)return;
@@ -376,11 +447,11 @@ export function createProjectController(api){
           await api.installSceneChange(nextScene,'保存为场景并替换为引用实例 · '+value,result.instanceId);
           project=result.project;lastCapture=null;capture();await persist();
           ui?.focusAsset?.(result.assetId);
-          api.toast('已保存场景并替换为引用实例 · '+project.assets[result.assetId].path);
+          api.toast('已保存场景并替换为引用实例 · '+displayPath(project.assets[result.assetId]));
         }else{
           project=result.project;await persist();render();
           ui?.focusAsset?.(result.assetId);
-          api.toast('已保存到项目资源 · '+project.assets[result.assetId].path);
+          api.toast('已保存到项目资源 · '+displayPath(project.assets[result.assetId]));
         }
         return result.assetId;
       });
@@ -396,15 +467,23 @@ export function createProjectController(api){
   function moveItem(source,folderId){
     return perform(async()=>{
       project=moveProjectItem(project,source,folderId);
-      await persist();
+      await persist();api.onPathsChanged?.();
       api.toast('已移至 '+(folderPath(folderId)||'根目录')+' · '+source.name);
       return true;
-    });
+    },moveAssets(source));
+  }
+  function moveAssets(item){
+    if(item.kind!=='folder')return [item.id];
+    const prefix=folderPath(item.id)+'/';
+    return Object.values(project.assets).filter(asset=>asset.path.startsWith(prefix)).map(asset=>asset.id);
   }
   function rename(item){
     if(item.kind==='folder'){
       const source=project.folders[item.id];if(!source||item.id==='root')return;
-      prompt('重命名 / 移动目录',{name:source.name,folder:source.path.split('/').slice(0,-1).join('/'),label:'应用'},(name,folder)=>perform(async()=>{capture();project=renameFolder(project,item.id,[folder,name].filter(Boolean).join('/'));await persist();render();return true;}));return;
+      prompt('重命名 / 移动目录',{name:source.name,folder:source.path.split('/').slice(0,-1).join('/'),label:'应用'},(name,folder)=>perform(async()=>{
+        capture();project=renameFolder(project,item.id,[folder,name].filter(Boolean).join('/'));
+        await persist();api.onPathsChanged?.();render();return true;
+      },moveAssets(item)));return;
     }
     const asset=project.assets[item.id];if(!asset)return;
     prompt('重命名 / 移动场景',{name:asset.name,folder:asset.path.split('/').slice(0,-1).join('/'),label:'应用'},(name,folder)=>perform(async()=>{
@@ -412,7 +491,7 @@ export function createProjectController(api){
       project=renameAsset(project,item.id,{name,path:join(folder,name)});
       if(current().scene!==before)await install(active(),{preserveView:true});
       await persist();render();ui?.focusAsset?.(item.id);return true;
-    }));
+    },[item.id]));
   }
   function renameDocument(id=active()){
     const doc=project?.documents[id];if(!doc)return;
@@ -437,13 +516,23 @@ export function createProjectController(api){
     return location?openLocation({...location,assetId}):openAsset(assetId);
   }
   function showLocations(id,direction){
+    if(folder?.deferred.size&&id.startsWith('texture:'))return perform(()=>showLocations(id,direction),'all');
     capture();api.stop?.();
     const asset=project.assets[id]||assetItems().find(item=>item.id===id);if(!asset)return;
     const rows=asset.kind==='texture'?projectTextureLocations(project,asset.src):projectAssetLocations(project,id,direction),users=direction==='users';
-    api.modal(users?'查看引用者':'查看依赖',`<section class="pu-locations"><div class="pu-location-title"><b>${escape(asset.path)}</b><span id="puMatchCount"></span></div>
+    if(folder)for(const row of rows){
+      if(row.assetId)row.owner=displayPath(project.assets[row.assetId]);
+      if(row.sourceId)row.source=displayPath(project.assets[row.sourceId]);
+    }
+    api.modal(users?'查看引用者':'查看依赖',`<section class="pu-locations"><div class="pu-location-title"><b>${escape(displayPath(asset))}</b><span id="puMatchCount"></span></div>
       <input id="puLocationSearch" class="input" type="search" placeholder="搜索场景、节点或动作" aria-label="筛选引用位置">
       <div id="puMatches"></div></section>`);
     const input=document.getElementById('puLocationSearch'),host=document.getElementById('puMatches');
+    if(folder&&asset.kind==='texture'){
+      const title=host.closest('.pu-locations').querySelector('.pu-location-title b');
+      texturePath(asset).then(path=>{if(title.isConnected)title.textContent=path;})
+        .catch(error=>{if(title.isConnected)title.textContent=error.message;});
+    }
     function renderMatches(){
       const query=input.value.trim().toLowerCase();let count=0;
       host.innerHTML=rows.map((row,i)=>{
@@ -478,13 +567,13 @@ export function createProjectController(api){
       const assetId='asset_'+crypto.randomUUID();
       project=duplicateProjectAsset(project,id,{assetId,name,path:join(folder,name)});
       await persist();ui?.focusAsset?.(assetId);api.toast('已复制场景 · '+name);return true;
-    }));
+    },[id]));
   }
   function deleteAsset(id){
     capture();const asset=project.assets[id];if(!asset)return;
     if(projectAssetLocations(project,id).length){showLocations(id,'users');api.toast('此场景仍在使用，请先移除引用或重新关联。',true);return;}
     if(Object.values(project.documents).some(doc=>doc.assetId===id)){api.toast('请先关闭要删除的场景标签。',true);return;}
-    api.modal('删除场景',`<p>从项目中删除「${escape(asset.path)}」？此操作无法撤销。</p>`,
+    api.modal('删除场景',`<p>从项目中删除「${escape(displayPath(asset))}」？此操作无法撤销。</p>`,
       '<button id="puKeep" class="btn secondary">取消</button><button id="puRemove" class="btn danger">删除</button>');
     document.getElementById('puKeep').onclick=api.closeDialog;
     document.getElementById('puRemove').onclick=()=>{
@@ -492,17 +581,18 @@ export function createProjectController(api){
         const before=current().scene;project=removeProjectAsset(project,id);
         if(before!==current().scene)await install(active(),{preserveView:true});
         await persist();api.toast('已删除场景 · '+asset.name);return true;
-      });
+      },[id]);
     };
   }
   function relink(instanceId){
+    if(folder?.deferred.size)return perform(()=>relink(instanceId),'all');
     capture();const target=active(),scene=current().scene,ref=scene.bones.find(n=>n.id===instanceId)?.sceneInstance;
     if(!ref)return;
     const old=scene.sceneLibrary[ref.resourceId];
     const choices=getAssetList(project).filter(a=>a.id!==old.projectAssetId&&a.id!==current().assetId);
     if(!choices.length){api.toast('项目中暂无其他可关联的场景。');return;}
-    api.modal('重新关联场景',`<p class="help-text">当前来源 · ${escape(project.assets[old.projectAssetId]?.path||old.name)}</p>
-      <label class="field">新来源<select class="input" id="puNewSource">${choices.map(a=>`<option value="${escape(a.id)}">${escape(a.path)}</option>`).join('')}</select></label>
+    api.modal('重新关联场景',`<p class="help-text">当前来源 · ${escape(displayPath(project.assets[old.projectAssetId])||old.name)}</p>
+      <label class="field">新来源<select class="input" id="puNewSource">${choices.map(a=>`<option value="${escape(a.id)}">${escape(displayPath(a))}</option>`).join('')}</select></label>
       <p class="help-text">仅更新此实例。按动作 ID 或唯一同名动作匹配，保留变换、外观和片段时间。</p><p id="puRelinkError" role="alert"></p>`,
       '<button id="puRelinkCancel" class="btn secondary">取消</button><button id="puRelinkApply" class="btn primary">应用</button>');
     document.getElementById('puRelinkCancel').onclick=api.closeDialog;
@@ -517,8 +607,35 @@ export function createProjectController(api){
       });
     };
   }
-  async function backup(){return perform(async()=>{capture();const payload=await portable(snapshotWorkspace(project));api.download(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}),cleanName(project.name)+'.atelier-project.json');api.toast('完整项目备份已下载，包含预设、贴图和未保存文档');return true;});}
-  async function importBundle(value){
+  async function backup(){return perform(async()=>{
+    capture();const payload=await portable(snapshotWorkspace(project));
+    const file=await api.download(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}),cleanName(project.name)+'.atelier-project.json');
+    if(file?.canceled)return false;
+    api.toast(file?.path?'备份已保存 · '+file.path:'已生成完整项目备份，包含场景、贴图和未保存文档');return true;
+  },'all');}
+  async function importBundle(value,folderId){
+    // An explicit drop target always imports into the current project. Only
+    // the legacy browser recovery path can open a backup as its own workspace.
+    if(folders||folderId!==undefined){
+      if(!ready||(folders&&!folder))throw Error('请先新建或打开工程。');
+      return perform(async()=>{
+        const parent=project.folders[folderId??'root']?.path;
+        if(parent===undefined)throw Error('目标目录已改变，请重新选择。');
+        const base=folderResourceName(String(value.name||'导入备份').slice(0,76));
+        const used=new Set(Object.values(project.folders).map(item=>item.path.toLowerCase()));
+        for(const asset of Object.values(project.assets)){
+          used.add(asset.path.toLowerCase());
+          if(folder)used.add(displayPath(asset).split('/').slice(1,-1).join('/').toLowerCase());
+        }
+        const prefix=parent?parent+'/':'';
+        let directory=prefix+base,index=2;
+        while(used.has(directory.toLowerCase()))directory=prefix+base+' '+index++;
+        const previous=active();
+        project=importProjectBundle(project,value,directory);
+        if(active()!==previous)await install(active());
+        await persist();api.toast('备份已导入 · '+(folder?'Assets/':'')+directory);return true;
+      });
+    }
     async function openBackup(){
       const next=normalizeProjectWorkspace(copy(value)),errors=validateProjectWorkspace(next);
       if(errors.length)throw Error(errors[0]);
@@ -527,7 +644,7 @@ export function createProjectController(api){
       const duplicate=project?.id===next.id||await hasProjectWorkspace(next.id);
       if(duplicate){next.id=createProject().id;next.name=next.name.slice(0,112)+' · 导入副本';}
       if(ready)await persist();
-      project=next;ensureOpenDocument();await install(active());ready=true;await persist();
+      folder=null;project=next;ensureOpenDocument();await install(active());ready=true;await persist();
       api.toast('项目已打开 · '+project.name);return true;
     }
     if(!ready){
@@ -541,54 +658,56 @@ export function createProjectController(api){
     }
     return perform(openBackup);
   }
-  async function listProjects(){return listProjectWorkspaces();}
-  async function switchProject(projectId){
+  async function listProjects(){
+    return folders?folders.list():listProjectWorkspaces();
+  }
+  // Retain the old destination until both scene activation and storage succeed.
+  // On a failed switch perform() reinstalls the old tab, including its drafts.
+  async function enterProject(load){
     if(busy)return false;
-    if(!ready){
-      setBusy(true);
-      try{
-        const loaded=await loadProjectWorkspace(projectId);
-        if(!loaded)throw Error('找不到所选项目。');
-        project=loaded;ensureOpenDocument();await install(active());ready=true;await persist();
-        api.toast('已打开项目 · '+project.name);return true;
-      }catch(error){
-        api.toast(error.message||String(error),true);return false;
-      }finally{setBusy(false);render();}
+    async function enter(){
+      if(ready)await persist();
+      const target=await load();if(!target)return false;
+      if(!target.project)throw Error('找不到所选项目。');
+      folder=target.folder||null;project=target.project;ensureOpenDocument();
+      await install(active());ready=true;await persist();
+      api.toast('已打开项目 · '+project.name);return true;
     }
-    return perform(async()=>{
-      if(projectId===project?.id)return true;
-      capture();await persist();
-      const loaded=await loadProjectWorkspace(projectId);
-      if(!loaded)throw Error('找不到所选项目。');
-      project=loaded;ensureOpenDocument();await install(active());await persist();
-      api.toast('已切换项目 · '+project.name);return true;
+    if(ready)return perform(enter);
+    setBusy(true);
+    try{return await enter();}
+    catch(error){
+      folder?.close();folder=null;ready=false;project=null;lastCapture=null;
+      api.toast(error.message||String(error),true);return false;
+    }finally{setBusy(false);render();}
+  }
+  async function openFolder(key){
+    return enterProject(async()=>{
+      const opened=await folders.open(key);
+      return opened&&{project:opened.project,folder:folderSession(folders,opened,publishedCopies)};
     });
   }
-  async function createNewProject({name='未命名项目',rootKind='group',scene,draft=!!scene}={}){
+  async function switchProject(projectId){
+    if(ready&&projectId===projectKey())return true;
+    if(folders)return openFolder(projectId);
+    return enterProject(async()=>({project:await loadProjectWorkspace(projectId)}));
+  }
+  async function createNewProject({name='未命名项目',rootKind='group',scene,loadScene,parentToken}={}){
     const projectName=String(name||'').trim()||'未命名项目';
-    const initialScene=scene||api.newPreset('主场景',rootKind,{rootName:'主场景',rootOrigin:{x:0,y:0}});
-    if(busy)return false;
-    const makeProject=()=>draft?createDocument(createProject(undefined,{name:projectName}),initialScene):
-      createProject(initialScene,{name:projectName,path:join('',initialScene.name)});
-    if(!ready){
-      setBusy(true);
+    return enterProject(async()=>{
+      if(folders&&!parentToken)throw Error('请先选择工程路径。');
+      const opened=folders&&await folders.create(projectName,parentToken);
+      if(folders&&!opened)return null;
+      const destination=opened&&folderSession(folders,opened,publishedCopies);
       try{
-        project=makeProject();
-        ensureOpenDocument();await install(active());ready=true;await persist();
-        api.toast('已创建项目 · '+project.name);return true;
-      }catch(error){
-        api.toast(error.message||String(error),true);return false;
-      }finally{setBusy(false);render();}
-    }
-    return perform(async()=>{
-      capture();await persist();
-      project=makeProject();
-      ensureOpenDocument();await install(active());await persist();
-      api.toast('已创建项目 · '+project.name);return true;
+        const initial=loadScene?await loadScene():scene||api.newPreset('主场景',rootKind,{rootName:'主场景',rootOrigin:{x:0,y:0}});
+        return {project:createProject(initial,{name:projectName,path:join('',initial.name)}),folder:destination};
+      }catch(error){destination?.close();throw error;}
     });
   }
   async function deleteProject(projectId){
-    if(ready&&projectId===project?.id)throw Error('不能删除当前正在打开的项目，请先切换到其他项目。');
+    if(ready&&projectId===projectKey())throw Error('不能删除当前正在打开的项目，请先切换到其他项目。');
+    if(folders)return folders.forget(projectId);
     await deleteProjectWorkspace(projectId);
     return true;
   }
@@ -621,9 +740,11 @@ export function createProjectController(api){
     return textures;
   }
   return{
+    projectKey,openFolder,displayPath,texturePath,folderPath:()=>folder?.path,
+    reveal:item=>folder?.reveal(item),itemPath:item=>folder?.itemPath(item),
     get ready(){return ready;},get busy(){return busy;},getProject:()=>project,getActiveId:active,getActiveDocumentId:active,getActiveAssetId:()=>current()?.assetId||null,getDocument:current,
     getAssetList:options=>project?getAssetList(project,options):[],getAssetItems:assetItems,getBrowserTextures:browserTextures,
-    attachUI(value){ui=value;render();},capture,render,persistDraft:persist,
+    attachUI(value){ui=value;render();},capture,historySnapshot,render,persistDraft:persist,
     async initialize(fallback,{draft=true,example}={}){
       if(busy)throw Error('项目正在载入，请稍候。');
       ready=false;setBusy(true);
@@ -644,6 +765,6 @@ export function createProjectController(api){
     showLocations,duplicateAsset,deleteAsset,relink,moveItem,
     checkMove(source,folderId){return projectMovePath(project,source,folderId);},
     open,openDocument:openExistingDocument,openAsset,add,recover,newPreset:create,newPresetDialog,save,saveAs,close,reorder,instantiate,saveBranch,createPresetFromNodes:saveBranch,newFolder,rename,renameDocument,openSource,backup,importBundle,listProjects,switchProject,createNewProject,deleteProject,
-    status(){const doc=current(),asset=project?.assets[doc?.assetId];return{ready,dirty:!!doc?.dirty,unsaved:!!doc&&!asset,documentId:active(),assetId:doc?.assetId||null,path:asset?.path||'',name:doc?.scene.name||'',projectName:project?.name||''};}
+    status(){const doc=current(),asset=project?.assets[doc?.assetId];return{ready,dirty:!!doc?.dirty,unsaved:!!doc&&!asset,documentId:active(),assetId:doc?.assetId||null,path:asset?displayPath(asset):'',name:doc?.scene.name||'',projectName:project?.name||''};}
   };
 }

@@ -2,6 +2,7 @@ import {samplePose, collectBounds, renderCharacter, getLayerTextureId} from './e
 import {sampleSparsePose, buildTransitionRenderPlan, renderTransitionPlan, applyLayerSwapsToProject} from './animation-blend.js';
 import {icon} from './icons.js';
 import {createPreviewPlayback} from './playback.js';
+import {download} from './io.js';
 
 const W=1920, H=1080;
 const clamp=(n,lo,hi)=>Math.min(Math.max(n,lo),hi);
@@ -246,10 +247,12 @@ export function openSceneCheck({project,animationId,time,image,textureImages,app
     play(false);
     const file=('scene_'+clip.id+'_'+frame.appearance+'_'+frame.time.toFixed(3)).replace(/[^A-Za-z0-9._-]/g,'_')+'.png';
     try{
-      canvas.toBlob(blob=>{
+      canvas.toBlob(async blob=>{
         if(!blob){toast('当前画面无法编码为 PNG。',true);return;}
-        const url=URL.createObjectURL(blob),a=document.createElement('a');
-        a.download=file;a.href=url;a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);
+        try{
+          const result=await download(blob,file);
+          if(!result.canceled)toast(result.path?'画面已保存 · '+result.path:'已开始下载 · '+file);
+        }catch(error){toast('画面导出失败 · '+error.message,true);}
       },'image/png');
     }catch{toast('无法导出此画面，请检查图片权限。',true);}
   };

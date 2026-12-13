@@ -10,8 +10,9 @@ READY = '#app:not([inert]) #canvasWrap.is-ready'
 
 def download(page, kind, path):
     page.locator('#exportBtn').click()
+    page.locator(f'[data-export="{kind}"]').click()
     with page.expect_download() as pending:
-        page.locator(f'[data-export="{kind}"]').click()
+        page.locator('#exportConfirm').click()
     pending.value.save_as(path)
     if path.suffix == '.zip':
         with ZipFile(path) as archive:
@@ -26,13 +27,17 @@ def check_offline(browser, url, out):
     assert page.evaluate("async () => !!await caches.match('./assets/moonbell/duel.json')")
     page.context.set_offline(True)
     page.reload()
+    page.locator('#pmExamples').click()
+    page.locator('#pmOpenDemo').click()
+    page.locator('#pmCreateConfirm').click()
     expect(page.locator(READY)).to_be_visible()
     expect(page.locator('#actionSelect')).to_have_value('showcase')
     expect(page.locator('#gridFps')).to_have_value('30')
     expect(page.locator('[data-phase-time]')).to_have_count(7)
     page.locator('#exportBtn').click()
+    page.locator('[data-export=moonbell]').click()
     with page.expect_download() as pending:
-        page.locator('[data-export=moonbell]').click()
+        page.locator('#exportConfirm').click()
     with ZipFile(pending.value.path()) as offline, ZipFile(out/'Moonbell-Godot.zip') as online:
         assert set(offline.namelist()) == set(online.namelist())
         for name in online.namelist():
@@ -52,7 +57,9 @@ def check(browser, url, out):
         document.addEventListener('atelier:animation-event', e=>markers.push(e.detail.name), true)''')
     page.goto(url, wait_until='networkidle')
     locate = page.locator
+    locate('#pmExamples').click()
     locate('#pmOpenDemo').click()
+    locate('#pmCreateConfirm').click()
     expect(locate(READY)).to_be_visible()
     expect(locate('#gridFps')).to_have_value('30')
     expect(locate('#actionSelect')).to_have_value('showcase')
@@ -103,17 +110,22 @@ def check(browser, url, out):
     def mio(folder):
         return json.loads((out/folder/'mio.motion.json').read_text(encoding='utf-8'))['bones'][0]
     assert mio('Edited') != mio('Moonbell-Godot')
-    # Opening a new example tab must leave the edited one available.
-    locate('.dcc-menu-trigger', has_text='文件').click()
-    page.get_by_text('打开示例与原画工具…', exact=True).click()
-    locate('#moonbellDemoOption').click()
-    expect(locate('.pu-tab-button')).to_have_count(2)
+    # Another project from the same template must start with the original art.
+    page.get_by_role('menuitem', name='项目', exact=True).click()
+    page.get_by_role('menuitem', name='示例工程…', exact=True).click()
+    locate('#pmOpenDemo').click()
+    locate('#pmNewName').fill('独立副本')
+    locate('#pmCreateConfirm').click()
     expect(locate(READY)).to_be_visible()
-    locate('.pu-tab-button').first.click()
+    locate('[data-bone="mio"] .tree-name').click()
+    expect(field).to_have_value(orig)
+    page.reload()
+    locate('[data-pm-open]').filter(has_text='枫庭连舞').click()
+    expect(locate(READY)).to_be_visible()
     expect(field).to_have_value(changed)
     page.close()
     assert not errors, errors
-    print('PASS launcher, phase seek, 4 actions, event ownership, edit, undo/redo, reload, both Godot exports and original tab')
+    print('PASS launcher, phase seek, 4 actions, events, edit, undo/redo, reload, both Godot exports and template isolation')
 
 
 if __name__ == '__main__':

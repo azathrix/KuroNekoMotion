@@ -1,11 +1,8 @@
 import {icon} from './icons.js';
 import {syncRows} from './ui-rows.js';
-import {renderCharacter,samplePose} from './engine.js';
 import {newAsset,nodeOf,addNode,subtree,orderedNodes,insertEffect,addImageNode,addEmptyImageNode,typeOf,assetNames,presetRoot,presetRootNames,sceneOrigin,isPresetProject,setPresetType,nodeNames,nodeIcons,nodeTypeCatalog,findNodeTypes,nodeInheritanceChain,nodeCreationSupport,selectedBranchRoots,reparentNodes,reparentNodeError,duplicateBranches,deleteBranches,setNodesLocked,branchEditError,previewNodeTypeChange,changeNodeType} from './asset-model.js';
 import {transparent,sealEffect,emberEffect} from './sigil.js';
-import {slashDemo,withAtmosphere,withSwordFx} from './fx-presets.js';
 import {importProjectFile} from './io.js';
-import {loadLayeredDemo} from './workflow.js';
 import {assertEditableNode,isInstanceChild,isSceneInstance,isSpatialNode,nodeClassName} from './scene-guards.js';
 import {openContextMenu} from './context-menu.js';
 const $=id=>document.getElementById(id);
@@ -19,10 +16,6 @@ const btn=(id,t,ic='plus')=>`<button id="an-${id}" class="btn secondary small">$
 const field=id=>$('an-'+id);
 const value=id=>field(id).value;
 const number=id=>field(id).valueAsNumber;
-async function night(){
-  const r=await fetch('./assets/night/project.json');if(!r.ok)throw Error('示例场景无法载入。');
-  return withAtmosphere(await r.json());
-}
 export function renderNodeTypeTreeHTML(visibleTypes,{idPrefix='an-type-',folded=null,query='',currentKind=null}={}){
   if(!visibleTypes.length)return '<div class="an-node-empty">没有匹配的节点类型<br><small>试试 Node2D、Sprite2D、骨骼或粒子</small></div>';
   const searching=!!String(query).trim();
@@ -74,7 +67,7 @@ export function nodeBranchActions(p,id){
     reason:referenced?'分支包含引用预设，请从实例设置管理。':root?'预设根节点不能复制或删除。':locked?'分支内有锁定节点，请先解锁。':!layered?'请打开有效的当前格式预设。':''};
 }
 export function assetDesk(api){
-  const {project,state,modal,closeDialog,beginProjectLoad,replaceProject,prepareImages,commit,refresh,fit,toast,fileData,loadImage,animation,stop,creationDialog,recordNew,sceneAction,onNewPreset,onSaveBranch,contextMenu=openContextMenu}=api;
+  const {project,state,modal,closeDialog,beginProjectLoad,replaceProject,commit,refresh,fit,toast,fileData,loadImage,animation,stop,recordNew,sceneAction,onNewPreset,onSaveBranch,contextMenu=openContextMenu}=api;
   const folds=createNodeFoldState();
   let treeDrag=null;
   const current=()=>nodeOf(project(),state.selected)||project().bones[0];
@@ -524,38 +517,7 @@ export function assetDesk(api){
     fit();
   }
   function hub(){
-    if(onNewPreset)return emptyDialog();
-    stop();
-    const cards=[['character','角色','瑟琳 · 分层与蒙皮'],['effect','特效','流火 · 刀光与星屑'],['scene','场景','月蚀礼拜堂 · 环境循环']];
-    modal('新建预设',`<p class="an-intro">所有作品都是可复用的预设。根节点定义用途，内部自由组合图片、骨骼、蒙皮、动作、粒子与特效。场景也使用同一套编辑方式。</p>
-      <div class="an-starts"><button id="an-char" class="an-start primary">${icon('image',22)}<span><strong>从图片开始</strong><small>创建图片节点，再按需要拆分与制作动作</small></span>${icon('arrow-right',18)}</button><button id="an-empty" class="an-start">${icon('plus',22)}<span><strong>空白预设</strong><small>选择根节点用途，自由添加内容</small></span>${icon('arrow-right',18)}</button><button id="an-load" class="an-start">${icon('scene',22)}<span><strong>打开预设</strong><small>继续编辑已保存的预设工程</small></span>${icon('arrow-right',18)}</button></div>
-      <div class="an-examples-title"><h3>先看看示例</h3><p>演示素材会作为独立工程打开，可随时回到你的工程。</p></div>
-      <div class="an-cards">${cards.map(([k,title,sub])=>`<button class="an-card" data-demo="${k}"><canvas width="560" height="338" aria-label="${title}示例预览"></canvas><div><strong>${title}示例</strong><small>${sub}</small></div></button>`).join('')}</div>
-      <div class="an-links">${btn('dust','更多示例：星仪分层','sparkles')}<span>示例用于熟悉工具，正式作品可从自己的图片开始。</span></div>`);
-    const host=$('dialogRoot').querySelector('.modal');host.classList.add('an-hub');
-    const tasks={scene:night,effect:async()=>slashDemo(),character:async()=>withSwordFx(await loadLayeredDemo())};
-    for(const card of host.querySelectorAll('[data-demo]')){
-      const key=card.dataset.demo;let job;
-      const ready=()=>job||(job=tasks[key]().catch(error=>{job=null;throw error;}));
-      card.onclick=async()=>{
-        card.disabled=true;
-        try{await swap(ready(),host);if(key==='effect'){state.time=.52;refresh();}}catch(error){toast(error.message,true);}
-        finally{card.disabled=false;}
-      };
-      ready().then(async d=>{
-        if(!host.isConnected)return;
-        const res=await prepareImages(d);if(!host.isConnected)return;
-        const c=card.querySelector('canvas'),g=c.getContext('2d'),w=d.canvas.width,h=d.canvas.height;
-        const z=key==='scene'?Math.max(c.width/w,c.height/h):c.height/h*(key==='character'?1.58:1.04);
-        g.translate(c.width/2,key==='character'?6:c.height/2);g.scale(z,z);g.translate(-w/2,key==='character'?0:-h/2);
-        const time=key==='effect'?.52:.15;
-        renderCharacter(g,d,samplePose(d,d.animations[0].id,time),res.image,{textureImages:res.textures,appearanceImages:res.appearances,animationId:d.animations[0].id,time});
-      }).catch(e=>{if(card.isConnected)card.querySelector('small').textContent='预览加载失败，点按重试';});
-    }
-    field('char').onclick=creationDialog;
-    field('empty').onclick=emptyDialog;
-    field('dust').onclick=async()=>{try{await swap(sealEffect(),host);}catch(e){toast(e.message,true);}};
-    field('load').onclick=()=>{closeDialog();$('projectInput').click();};
+    return emptyDialog();
   }
   function emptyDialog(){
     stop();

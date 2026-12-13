@@ -8,6 +8,7 @@ import {validateProject,applyEdit,samplePose} from '../dist/engine.js';
 import {canEditPose,createPosePreview,syncNodeSelection,clearLayerSelection} from '../dist/editor-interaction.js';
 import {getNodeLocalTransform,setNodeLocalTransform,sampleEditorPose} from '../dist/node-transform.js';
 import {getNodeSetupTransform} from '../dist/scene-authoring.js';
+import {copyScene} from '../dist/scene-copy.js';
 import {formatCurveValue,dragCurveValue} from '../dist/timeline.js';
 
 const [app,desk]=await Promise.all([
@@ -149,8 +150,9 @@ function numericInspector(initial,{recording=false}={}){
     excerpt(app,'function prepareTransformEdit(){','\nfunction renderEditingContext('),
     excerpt(app,'function bindNumeric(','\nfunction installNumericScrubbing('),
     excerpt(app,"  for(const [id,key]of [['nodeSceneX','x']", "\n  area.querySelectorAll('[data-open-attachment]')")].join('\n');
-  const build=new Function('initial','$','recording','validateProject','setNodeLocalTransform','getNodeSetupTransform','createPosePreview',`
+  const build=new Function('initial','$','recording','validateProject','setNodeLocalTransform','getNodeSetupTransform','createPosePreview','copyScene',`
     let project=structuredClone(initial),renders=0;
+    const projectController={historySnapshot:()=>copyScene(project)};
     const clone=structuredClone,numericBindings=new WeakMap(),history=[],messages=[],b=project.bones[0],positionReadonly=false;
     const state={stage:recording?'animate':'assets',autoKey:recording,animation:project.animations[0].id,time:0,playing:false};
     const options={recording,animationId:project.animations[0].id,time:0},posePreview=createPosePreview();
@@ -160,7 +162,7 @@ function numericInspector(initial,{recording=false}={}){
     ${source}
     return {get:()=>project,history,messages,renders:()=>renders,bindings:()=>numericBindings};
   `);
-  const inspector=build(initial,id=>fields[id],recording,validateProject,setNodeLocalTransform,getNodeSetupTransform,createPosePreview);
+  const inspector=build(initial,id=>fields[id],recording,validateProject,setNodeLocalTransform,getNodeSetupTransform,createPosePreview,copyScene);
   return {...inspector,fields,change(id,value){fields[id].value=String(value);fields[id].onchange();}};
 }
 
@@ -183,6 +185,8 @@ test('recording through the same inspector preserves position, rotation and zero
   editor.change('nodeSceneSx',400);editor.change('nodeSceneSy',100);
   assert.deepEqual(editor.messages.filter(item=>item.error),[],'valid changes must target the live selected animation');
   assert.deepEqual(samplePose(editor.get(),'idle',0).root,{rotation:15,x:10,y:20,sx:2,sy:2,opacity:0});assert.equal(editor.history.length,2);
+  assert.equal(editor.history[0].before.animations[0].tracks.root[0].sx,1.5);
+  assert.equal(editor.history[1].before.animations[0].tracks.root[0].sy,.75);
   assert.deepEqual(editor.get().bones,setup,'recording must not change the skeleton setup');
   const before=structuredClone(editor.get());editor.change('nodeSceneSx',.1);editor.change('nodeSceneSy',6000);assert.deepEqual(editor.get(),before);assert.equal(editor.history.length,2);
   assert.deepEqual(validateProject(editor.get()),[]);

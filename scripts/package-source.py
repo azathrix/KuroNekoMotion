@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import zipfile
 
@@ -24,7 +25,7 @@ PREFIX = "KuroNekoMotion/"
 FIXED_TIME = (1980, 1, 1, 0, 0, 0)
 SOURCE_DIRS = (".github", "desktop", "dist", "runtime", "tests", "scripts", "docs", "art/moonbell", "art/windbell")
 ROOT_FILES = (
-    ".gitignore", "README.md", "CONTRIBUTING.md", "LICENSE", "LICENSE.md", "NOTICE", "package.json",
+    ".gitignore", "README.md", "CHANGELOG.md", "CONTRIBUTING.md", "LICENSE", "LICENSE.md", "NOTICE", "package.json",
     "package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock",
     "dev-server.mjs", "SOURCE_PACKAGE.txt", ".gitattributes",
 )
@@ -84,6 +85,9 @@ def write_entry(archive, name, data):
 
 
 def build(output):
+    if output.name != DEFAULT_OUTPUT.name:
+        raise ValueError(f"Expected versioned source filename {DEFAULT_OUTPUT.name}")
+    subprocess.run(["node", "scripts/version.mjs"], cwd=ROOT, check=True)
     files = source_files(output)
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = output.with_name(output.name + ".tmp")
@@ -123,7 +127,7 @@ def main():
     args = parser.parse_args()
     try:
         build(args.output.resolve())
-    except (OSError, ValueError, zipfile.BadZipFile) as error:
+    except (OSError, ValueError, zipfile.BadZipFile, subprocess.CalledProcessError) as error:
         print(f"Packaging failed: {error}", file=sys.stderr)
         return 1
     return 0

@@ -100,11 +100,9 @@ def verify_demo(page, url, reduced):
     locate = page.locator
     key = page.keyboard.press
     page.goto(url, wait_until='networkidle')
-    expect(locate(READY)).to_be_visible()
-    expect(locate('#actionSelect')).to_have_value('showcase')
-    locate('.dcc-menu-trigger', has_text='文件').click()
-    page.get_by_text('打开示例与原画工具…', exact=True).click()
-    locate('#motionDemoOption').click()
+    locate('#pmExamples').click()
+    locate('#pmOpenLayered').click()
+    locate('#pmCreateConfirm').click()
     expect(locate(READY)).to_be_visible()
     head = locate('.an-row[data-bone=head]')
     root = locate('.an-row').first
@@ -136,7 +134,7 @@ def verify_demo(page, url, reduced):
     scroll = tree.evaluate('e => {e.scrollTop=60;return e.scrollTop}')
     assert scroll > 0
     new_scene(page, '回到原处')
-    locate('.pu-tab-button').nth(1).click()
+    locate('.pu-tab-button').first.click()
     expect(head).to_have_attribute('aria-expanded', 'false')
     expect(locate(READY)).to_be_visible()
     assert tree.evaluate('e => e.scrollTop') == scroll
@@ -153,6 +151,7 @@ def verify_demo(page, url, reduced):
     assert page.evaluate("async () => !!await caches.match('./ui-rows.js')")
     page.context.set_offline(True)
     page.reload()
+    locate('[data-pm-open]').click()
     expect(locate(READY)).to_be_visible()
     expect(head).to_have_attribute('aria-expanded', 'false')
     assert tree.evaluate('e => e.scrollTop') == scroll

@@ -10,7 +10,7 @@ const zoneNames={left:'左侧',right:'右侧',project:'底部左侧',bottom:'底
 function loadLayout(){try{return normalizeWorkspace(JSON.parse(localStorage.getItem(storageKey)));}catch{return defaultWorkspace();}}
 function el(tag,className,parent){const node=document.createElement(tag);node.className=className;if(parent)parent.append(node);return node;}
 
-export function setupWorkspace({fit=()=>{},onPanelActivated=()=>{},beforeClosePanel=null}={}) {
+export function setupWorkspace({fit=()=>{},onPanelActivated=()=>{},onPanelShown=()=>{},beforeClosePanel=null}={}) {
   const app=$('app'),grid=app.querySelector('.editor-grid'),note=app.querySelector('.workspace-note');
   if(app.workspaceController)return app.workspaceController;
   app.classList.add('ws-docked');
@@ -170,6 +170,7 @@ export function setupWorkspace({fit=()=>{},onPanelActivated=()=>{},beforeClosePa
   }
 
   function render(){
+    const hidden=Object.keys(panels).filter(id=>panels[id].hidden);
     for(const zone of workspaceZones){
       const group=zones[zone],ids=layout.zones[zone],previous=group.root.dataset.activePanel;
       const maximizedHere=ids.includes(maximized)?maximized:null;
@@ -199,6 +200,7 @@ export function setupWorkspace({fit=()=>{},onPanelActivated=()=>{},beforeClosePa
     lower.hidden=!layout.zones.project.length&&!layout.zones.bottom.length;
     lower.dataset.only=!layout.zones.project.length?'bottom':!layout.zones.bottom.length?'project':'split';
     layoutSizes();paintFloating();refit();
+    for(const id of hidden)if(!panels[id].hidden)onPanelShown(id);
   }
 
   function createDockTab(group,zone,id,def){
