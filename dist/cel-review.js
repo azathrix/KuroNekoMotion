@@ -1,0 +1,190 @@
+import {clipInfo,examine,canAppend,toScene} from './cel-frames.js';
+import {download,makeZip} from './io.js';
+
+export function surface(width,height){
+  const canvas=document.createElement('canvas');
+  canvas.width=width;canvas.height=height;
+  return canvas;
+}
+export const png=canvas=>new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error('无法编码 PNG。')),'image/png'));
+
+export async function picture(file){
+  if(!file||file.size>24*1024*1024)throw Error('请选取 24 MiB 以内的 PNG。');
+  const header=new DataView(await file.slice(0,24).arrayBuffer());
+  if(header.byteLength<24||header.getUint32(0)!==0x89504e47||header.getUint32(4)!==0x0d0a1a0a
+    ||header.getUint32(16)>4096||header.getUint32(20)>4096)throw Error('只支持宽高不超过 4096 的 PNG。');
+  return createImageBitmap(file);
+}
+
+export function review({root,get,num,note,bind,api,onPick}){
+  let source,index=0,serial=0,timer,playId=0,playing=false,busy=false;
+  const screen=get('screen'),ctx=screen.getContext('2d');
+  const cache=new Map();
+  const opts=()=>({key:get('key').checked,color:get('color').value,threshold:num('threshold')});
+  const buttons=['play','prev','next','pick','seek','mark','zip','append','create'];
+  function controls(){
+    for(const id of buttons)get(id).disabled=!source||busy;
+    get('append').disabled||=!canAppend(api.captureContext().project);
+    get('append').title=get('append').disabled?'先打开工坊创建的整身角色':'向当前整身角色追加动作';
+  }
+  controls();
+  function stop(){
+    clearTimeout(timer);playId++;playing=false;get('play').textContent='播放';
+  }
+  function clear(){
+    stop();serial++;cache.clear();
+  }
+  async function decode(src,i,options){
+    const bitmap=await picture(await src.read(i));
+    try{
+      if(bitmap.width!==src.width||bitmap.height!==src.height)throw Error('F'+i+' 画幅与首帧不符，已中止。');
+      const plane=surface(src.width,src.height),c=plane.getContext('2d',{willReadFrequently:true});
+      c.drawImage(bitmap,0,0);
+      const pixels=c.getImageData(0,0,src.width,src.height);
+      const meta=examine(pixels.data,src.width,src.height,options);
+      if(options.key)c.putImageData(pixels,0,0);
+      return {plane,meta};
+    }finally{bitmap.close();}
+  }
+  function frame(n){
+    if(!cache.has(n)){
+      const entry=decode(source,n,opts());
+      cache.set(n,entry);
+      entry.catch(()=>{if(cache.get(n)===entry)cache.delete(n);});
+      if(cache.size>5)cache.delete(cache.keys().next().value);
+    }
+    return cache.get(n);
+  }
+  async function show(n){
+    if(!source||busy)return;
+    const token=++serial;
+    const i=Math.max(0,Math.min(source.frames-1,n));
+    index=i;get('seek').value=i;get('frame').textContent='F'+i+' / '+(source.frames-1);
+    const {plane,meta}=await frame(i);
+    const prev=get('onion').checked&&i>0?await frame(i-1):null;
+    if(token!==serial||!root.isConnected)return;
+    const {width:w,height:h}=source;
+    ctx.clearRect(0,0,w,h);ctx.drawImage(plane,0,0);
+    if(prev){ctx.globalAlpha=.38;ctx.drawImage(prev.plane,0,0);ctx.globalAlpha=1;}
+    if(get('cross').checked){
+      const x=num('x'),y=num('y'),s=Math.max(1,Math.round(w/680));
+      ctx.save();ctx.strokeStyle='#ffac62';ctx.lineWidth=s;ctx.setLineDash([4*s,4*s]);ctx.beginPath();
+      ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.moveTo(x,0);ctx.lineTo(x,h);ctx.stroke();
+      ctx.setLineDash([]);ctx.beginPath();ctx.arc(x,y,5*s,0,Math.PI*2);ctx.stroke();ctx.restore();
+    }
+    get('edge').hidden=!!meta.box&&!meta.touch;
+    get('edge').textContent=meta.box?'触边 · 检查裁切或底色':'空画格';
+    if(playing&&i+1<source.frames)void frame(i+1);
+  }
+  async function load(src){
+    if(busy)return;
+    clear();source=src;screen.width=src.width;screen.height=src.height;
+    screen.hidden=false;get('empty').hidden=true;
+    get('badge').hidden=false;get('badge').textContent=src.width+' × '+src.height+'   /   '+src.frames+' F';
+    get('fps').value=src.fps;get('fps').readOnly=!!src.locked;
+    get('in').value=0;get('out').value=get('seek').max=src.frames-1;get('hit').value='';
+    get('key').checked=src.key===true;
+    if(src.foot){get('x').value=src.foot[0];get('y').value=src.foot[1];}
+    if(num('x')>src.width||num('y')>src.height){
+      get('x').value=Math.floor(src.width/2);get('y').value=Math.floor(src.height*.9);
+    }
+    controls();await show(0);note('已载入 '+src.frames+' 帧。请核对脚底和色键，起止帧均包含。');
+  }
+  const redraw=()=>show(index).catch(e=>note(e.message,true));
+  for(const id of ['key','color','threshold','cross','onion','x','y'])get(id).oninput=()=>{
+    if(['key','color','threshold'].includes(id))cache.clear();
+    redraw();
+  };
+  screen.onclick=e=>{
+    const b=screen.getBoundingClientRect();
+    get('x').value=Math.round((e.clientX-b.left)*screen.width/b.width);
+    get('y').value=Math.round((e.clientY-b.top)*screen.height/b.height);redraw();
+  };
+  get('background').onchange=e=>screen.dataset.base=e.target.value;
+  get('seek').oninput=()=>{stop();index=num('seek');redraw();};
+  bind('prev',()=>{stop();return show(index-1);});
+  bind('next',()=>{stop();return show(index+1);});
+  bind('mark',()=>{stop();get('hit').value=index;note('选段内的接触帧会写入 hit_frame 事件。');});
+  bind('play',async()=>{
+    if(playing)return stop();
+    const {sourceRange:[a,b],fps}=settings();
+    const id=++playId;
+    playing=true;get('play').textContent='暂停';
+    let next=index>=a&&index<b?index:a,deadline=performance.now();
+    async function tick(){
+      if(!playing||id!==playId||!root.isConnected)return;
+      try{await show(next);}catch(error){stop();throw error;}
+      if(!playing||id!==playId)return;
+      if(next===b&&!get('loop').checked)return stop();
+      next=next===b?a:next+1;
+      deadline+=1000/fps/num('speed');
+      timer=setTimeout(()=>tick().catch(e=>{stop();note(e.message,true);}),Math.max(0,deadline-performance.now()));
+    }
+    await tick();
+  });
+  bind('pick',async()=>{
+    stop();const {plane}=await frame(index);await onPick(await png(plane),index);
+    note('已用当前整身帧作下一段首帧。叠影和辅助线不会写入。');
+  });
+  bind('load',()=>get('sequence').click());
+  get('sequence').onchange=async e=>{
+    const files=[...e.target.files].sort((a,b)=>a.name.localeCompare(b.name,'en',{numeric:true}));
+    e.target.value='';
+    try{
+      if(!files.length)return;
+      if(new Set(files.map(f=>f.name)).size!==files.length)throw Error('检测到同名画格，请只选取一个动作。');
+      if(files.length>240)throw Error('每段最多导入 240 帧。');
+      const first=await picture(files[0]),{width,height}=first;first.close();
+      await load({width,height,frames:files.length,fps:24,read:i=>files[i]});
+      note('已载入 '+files.length+' 帧，按文件名自然排序。请填写原帧率并核对脚底。');
+    }catch(error){note(error.message,true);}
+  };
+  function settings(){
+    return clipInfo({...source,action:get('motion').value,name:get('title').value,loop:get('loop').checked,
+      first:num('in'),last:num('out'),contact:get('hit').value===''?null:num('hit'),fps:num('fps'),foot:[num('x'),num('y')]});
+  }
+  async function apply(mode){
+    if(!source||busy)return;
+    stop();
+    const context=api.captureContext(),src=source,info=settings(),options=opts(),character=get('character').value.trim()||'整身角色';
+    const [a,b]=info.sourceRange,images=[],entries=[],frames=[];
+    if(mode!=='zip'&&src.width*src.height*info.frameCount>160e6)throw Error('当前片段解码后过大，请缩短选段，或导出序列。');
+    busy=true;controls();root.dataset.exporting='true';root.inert=true;
+    try{
+      let bytes=0;
+      for(let n=a;n<=b;n++){
+        if(!root.isConnected)return;
+        note('正在处理 '+(n-a+1)+' / '+info.frameCount+' 帧…');
+        const {plane,meta}=await decode(src,n,options);
+        if(!meta.box)throw Error('F'+n+' 为空，请检查色键和选段。');
+        const name=String(n-a).padStart(4,'0')+'.png';
+        frames.push({i:n-a,source:n,...meta});
+        if(mode==='zip'){
+          const data=await png(plane);
+          entries.push({name,data});bytes+=data.size;
+        }else{
+          const url=plane.toDataURL('image/png');
+          images.push({name,src:url,width:src.width,height:src.height});bytes+=url.length;
+        }
+        plane.width=1;
+        if(bytes>256*1024*1024)throw Error('选段超过 256 MiB，请分段处理。');
+      }
+      const edges=frames.filter(f=>f.touch);
+      const warning=edges.length?'有 '+edges.length+' 帧触边，从 F'+edges[0].source+' 开始。':'';
+      if(mode==='zip'){
+        entries.push({name:'manifest.json',data:JSON.stringify({...info,character,matte:options,frames},null,2)});
+        const result=await download(await makeZip(entries),info.action+'-frames.zip');
+        note(result.canceled?'已取消导出。':'已导出 '+frames.length+' 张原尺寸 PNG 与清单。'+warning,!!warning);
+        return;
+      }
+      if(!api.canEdit()||!api.contextIsCurrent(context))throw Error('工程已改变，请重新导入。');
+      const result=toScene(info,images,character,mode==='append'?context.project:null);
+      const ok=mode==='append'?await api.append(result,context):await api.add(result.next);
+      if(!ok)throw Error('预设未写入，请检查当前工程。');
+      delete root.dataset.exporting;api.closeDialog();
+      api.toast((mode==='append'?'已追加动作':'已新建角色')+' · '+frames.length+' 帧。'+warning,!!warning);
+    }finally{busy=false;delete root.dataset.exporting;root.inert=false;controls();}
+  }
+  for(const mode of ['zip','create','append'])bind(mode,()=>apply(mode));
+  return {load,clear};
+}

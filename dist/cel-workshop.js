@@ -1,0 +1,245 @@
+import {readRecipe} from './cel-recipe.js';
+import {panel} from './cel-panel.js';
+import {motions,suggestion} from './cel-frames.js';
+import {review,surface,png,picture} from './cel-review.js';
+
+const hints={
+  h3:'常规动作与衔接优先。用上一段末姿起步，必要时补中间姿势。',
+  wan3:'连续演出与弧光。远端 4 秒，原片通常为 30 fps。',
+  seedance:'单次发力与重击。远端 4 秒，给动作上方和前方多留空间。',
+  art:'透明整身原画，1024 × 1536。请在提示词里补充角色特征和画风。'
+};
+const states={running:'待取回',done:'完成',failed:'失败',submitting:'提交中',unknown:'需核对'};
+const credentials={none:'未设置',saved:'已保存',env:'环境变量',locked:'已锁定'};
+
+export function openWorkshop(api){
+  const {host}=api;
+  api.modal('整身动画工坊',panel);
+  const root=document.getElementById('celWorkshop');
+  if(!root)return;
+  const get=id=>root.querySelector('#cel-'+id),num=id=>get(id).value===''?NaN:Number(get(id).value);
+  const value=id=>get(id).value;
+  function note(text,warn=false){
+    get('note').textContent=text;get('note').dataset.warn=warn;
+  }
+  const report=e=>note(e.message||'操作失败。',true);
+  function bind(id,fn){
+    get(id).onclick=async()=>{try{await fn();}catch(e){report(e);}};
+  }
+  const player=review({api,root,get,num,note,bind,onPick:async(blob,n)=>{
+    const transfer=new DataTransfer();
+    transfer.items.add(new File([blob],'F'+n+'.png',{type:'image/png'}));
+    get('first').files=transfer.files;
+    get('end').value='no';get('end').onchange();get('poses').replaceChildren();get('recipe').value='';get('plates-import').value='';get('plates-import').disabled=true;recipe=null;
+    get('dx').value=get('dy').value=0;
+    if(value('model')==='art'){get('model').value='h3';changeModel();get('end').value='same';}
+  }});
+  const observer=new MutationObserver(()=>{
+    if(root.isConnected)return;
+    observer.disconnect();player.clear();void host.cancel().catch(()=>{});
+  });
+  observer.observe(document.getElementById('dialogRoot'),{childList:true,subtree:true});
+
+  function motion(){
+    const action=value('motion');
+    get('title').value=motions[action][0];get('loop').checked=action==='idle';
+    get('end').value=action==='idle'?'same':'no';
+    get('last-row').hidden=true;
+    if(!value('prompt')||Object.keys(motions).some(key=>suggestion(key)===value('prompt')))get('prompt').value=suggestion(action);
+  }
+  function changeModel(){
+    const id=value('model'),local=id==='h3',art=id==='art';
+    get('plates').hidden=art;get('length').hidden=get('guides').hidden=!local;
+    get('seed-wrap').hidden=!(local||id==='wan3');
+    get('hint').textContent=hints[id];get('send').textContent=local?'本地生成':'确认付费生成…';
+    const sizes=local?['1280×672','960×704','640×640','1280×736','1280×768','1152×736','1728×800','1024×1536','1536×1024']:['1280×720','640×640'];
+    get('dim').replaceChildren(...sizes.map(s=>new Option(s,s)));
+    if(art||value('motion')==='art'){
+      get('motion').value=art?'art':'idle';get('prompt').value='';motion();
+      if(art){get('x').value=512;get('y').value=1440;}
+      else get('dim').value='1024×1536';
+    }
+  }
+  get('motion').onchange=()=>{
+    if(value('motion')==='art'){get('model').value='art';changeModel();}
+    else if(value('model')==='art'){get('model').value='h3';changeModel();}
+    motion();
+  };
+  get('model').onchange=changeModel;changeModel();motion();
+  get('end').onchange=()=>{get('last-row').hidden=value('end')!=='own';};
+  get('dim').onchange=()=>{
+    const [w,h]=value('dim').split('×').map(Number);
+    if(num('x')>w||num('y')>h){get('x').value=Math.round(w/2);get('y').value=Math.floor(h*.9);}
+  };
+  bind('template',()=>{get('prompt').value=suggestion(value('motion'));});
+  function addGuide(){
+    if(get('poses').childElementCount>=8)throw Error('最多添加 8 张中间姿势。');
+    const row=document.createElement('div');row.className='cel-row';
+    row.innerHTML='<label style="max-width:64px">帧号<input type="number" min="1" placeholder="F"></label><label>姿势 PNG<input type="file" accept=".png,image/png"></label><button>移除</button>';
+    row.querySelector('button').onclick=()=>row.remove();get('poses').append(row);return row;
+  }
+  bind('guide',addGuide);
+  let recipe;
+  get('recipe').onchange=async e=>{
+    recipe=null;get('plates-import').disabled=true;get('plates-import').value='';
+    try{
+      const file=e.target.files[0];
+      if(!file||file.size>512*1024)throw Error('请选择 512 KiB 以内的 H3 参数 JSON。');
+      recipe=readRecipe(JSON.parse(await file.text()));
+      get('plates-import').disabled=false;
+      note('请选择配套输入板，可一起选择 input 下所有 PNG。首图 '+recipe.first);
+    }catch(error){report(error);}
+  };
+  get('plates-import').onchange=async e=>{
+    const config=recipe,files=[...e.target.files];
+    if(!config||!files.length)return;
+    const {width,height,first,last,guides,frames,seed,foot,prompt}=config;
+    const byName=new Map(files.map(file=>[file.name,file]));
+    function fill(input,name){
+      const transfer=new DataTransfer();transfer.items.add(byName.get(name));input.files=transfer.files;
+    }
+    try{
+      for(const name of new Set([first,last,...guides.map(g=>g.name)].filter(Boolean))){
+        if(!byName.has(name))throw Error('缺少输入板 '+name);
+        const image=await picture(byName.get(name));
+        const match=image.width===width&&image.height===height;image.close();
+        if(!match)throw Error(name+' 与配方画幅不同。');
+      }
+      if(recipe!==config||!root.isConnected)return;
+      get('model').value='h3';changeModel();
+      const dim=width+'×'+height;
+      if(![...get('dim').options].some(o=>o.value===dim))get('dim').add(new Option(dim,dim));
+      get('dim').value=dim;get('seed').value=seed;get('frames').value=frames;
+      get('end').value=!last?'no':last===first?'same':'own';get('end').onchange();
+      get('prompt').value=prompt;get('dx').value=get('dy').value=0;
+      fill(get('first'),first);
+      if(last)fill(get('last'),last);
+      get('poses').replaceChildren();
+      for(const pose of guides){
+        const [n,file]=addGuide().querySelectorAll('input');n.value=pose.at;fill(file,pose.name);
+      }
+      await player.load({width,height,frames:1,foot,fps:24,key:true,read:()=>byName.get(first)});
+      note('已读取 '+frames+' 帧配方和 '+guides.length+' 张中间姿势。请核对动作名及提示词，尚未提交。');
+    }catch(error){report(error);}
+  };
+  function spec(){
+    const provider=value('model'),art=provider==='art';
+    const [width,height]=art?[1024,1536]:value('dim').split('×').map(Number);
+    return {provider,width,height,character:value('character'),action:value('motion'),prompt:value('prompt'),
+      frames:art?1:provider==='h3'?num('frames'):provider==='wan3'?120:96,fps:provider==='wan3'?30:24,
+      foot:[num('x'),num('y')],port:num('port'),seed:['seedance','art'].includes(provider)?0:num('seed'),color:value('color'),
+      end:!art&&value('end')!=='no',guides:[],poses:[]};
+  }
+  async function board(file,job,dx,dy){
+    const image=await picture(file);
+    try{
+      if(!Number.isInteger(dx)||!Number.isInteger(dy)||dx<0||dy<0||dx+image.width>job.width||dy+image.height>job.height)
+        throw Error('参考图 '+image.width+' × '+image.height+' 超出输入板。请扩大画幅或调整平移，工坊不会压缩或裁掉参考图。');
+      const canvas=surface(job.width,job.height),c=canvas.getContext('2d');
+      c.fillStyle=job.color;c.fillRect(0,0,job.width,job.height);c.drawImage(image,dx,dy);
+      return await png(canvas);
+    }finally{image.close();}
+  }
+  bind('board',async()=>{
+    const job=spec(),data=await board(get('first').files[0],job,num('dx'),num('dy'));
+    await player.load({...job,frames:1,key:true,read:()=>data});
+    note('已按 1∶1 放置首帧。单击画面设置脚底，十字线不参与生成。');
+  });
+  async function status(){
+    const info=await host.status();
+    get('environment').textContent=[
+      info.codex?'Codex '+info.version:'未找到 Codex CLI',info.decoder?'FFmpeg 就绪':'缺 FFmpeg 或 ffprobe',
+      'GRSai '+credentials[info.grsai],'EVA '+credentials[info.eva],info.encrypted?'系统加密可用':'系统加密不可用'
+    ].join(' · ');
+  }
+  for(const id of ['grsai','eva']){
+    bind(id+'-save',async()=>{
+      const key=value(id);get(id).value='';
+      await host.save(id,key);await status();note('已加密保存本机凭据。');
+    });
+    bind(id+'-clear',async()=>{
+      get(id).value='';await host.clear(id);await status();note('已清除工坊保存的凭据。');
+    });
+  }
+  bind('probe',async()=>{
+    const result=await host.probe(num('port'));
+    get('server').textContent=result.ready?(result.busy?'本机队列正忙':'本机模型与节点就绪'):(result.error||'缺少 '+result.missing.join('、'));
+  });
+  let planning=false,proposal='';
+  bind('plan',async()=>{
+    if(planning){await host.cancel();return;}
+    planning=true;get('plan').textContent='取消分镜';get('advice').hidden=true;
+    const {width,height,frames,fps,provider,character,action,prompt}=spec();
+    try{
+      const result=await host.plan({width,height,frames,fps,character,action:motions[action][0],prompt,model:provider});
+      proposal=result.prompt;get('advice').hidden=false;
+      get('advice').querySelector('p').textContent=[result.plan,result.prompt,result.advice].join('\n\n');
+      note('分镜已返回，请核对后采用。');
+    }finally{planning=false;get('plan').textContent='用 Codex 写分镜';}
+  });
+  bind('use',()=>{get('prompt').value=proposal;});
+  let jobs=[];
+  function select(){
+    const job=jobs.find(j=>j.localId===value('library'));
+    get('poll').disabled=!job||!['running','done'].includes(job.status);get('open').disabled=!job;
+    get('poll').textContent=job?.status==='done'?'载入结果':'取回结果';
+    if(job)note(job.error||states[job.status]+' · '+(job.id||job.localId),!!job.error);
+    return job;
+  }
+  async function library(selected){
+    jobs=await host.list();
+    get('library').replaceChildren(new Option('生成记录 · '+jobs.length,''),
+      ...jobs.map(j=>new Option([new Date(j.created).toLocaleString(),j.character,j.action,j.provider,states[j.status]].join('  '),j.localId)));
+    get('library').value=selected||jobs[0]?.localId||'';
+    return select();
+  }
+  get('library').onchange=select;
+  bind('send',async()=>{
+    const job=spec(),dx=num('dx'),dy=num('dy');
+    if(!job.prompt.trim())throw Error('请先填写提示词。');
+    if(!job.character.trim()&&job.provider==='art')throw Error('请填写角色名并在提示词里描述造型。');
+    if(job.provider==='art'&&job.prompt===suggestion('art'))throw Error('请补充角色的外貌、服饰和画风。');
+    const rows=job.provider!=='h3'?[]:[...get('poses').children].map(row=>{
+      const [number,file]=row.querySelectorAll('input');return {n:Number(number.value),file:file.files[0]};
+    }).sort((a,b)=>a.n-b.n);
+    const head=get('first').files[0],tail=get('last').files[0],same=value('end')==='same';
+    root.inert=true;
+    try{
+      if(job.provider!=='art'){
+        const plate=async file=>(await board(file,job,dx,dy)).arrayBuffer();
+        job.first=await plate(head);
+        if(job.end)job.last=same?job.first:await plate(tail);
+        for(const row of rows){job.guides.push(row.n);job.poses.push(await plate(row.file));}
+      }
+      if(!root.isConnected)return;
+      note('正在检查并提交任务，勿重复点击。');
+      const created=await host.submit(job);
+      if(!created)return note('已取消。');
+      await library(created.localId);
+      if(created.status==='running')note('已提交。稍后点「取回结果」，关闭工坊后仍可从生成记录继续。');
+    }finally{root.inert=false;}
+  });
+  bind('poll',async()=>{
+    const id=value('library');if(!id)return;
+    root.inert=true;
+    try{
+      note('正在检查任务并读取原片…');
+      const job=await host.poll(id);await library(id);
+      if(job.status!=='done'||!root.isConnected)return;
+      get('model').value=job.provider;get('motion').value=job.action;changeModel();motion();
+      get('character').value=job.character;get('prompt').value=job.prompt;get('color').value=job.color;
+      get('seed').value=job.seed;get('port').value=job.port;
+      get('poses').replaceChildren();get('first').value='';get('last').value='';
+      get('end').value='no';get('end').onchange();
+      if(job.provider!=='art'){
+        const dim=job.width+'×'+job.height;
+        if(![...get('dim').options].some(o=>o.value===dim))get('dim').add(new Option(dim,dim));
+        get('dim').value=dim;
+      }
+      if(job.provider==='h3')get('frames').value=job.frames;
+      await player.load({...job,locked:true,key:job.provider!=='art',read:async i=>new Blob([await host.frame(id,i)],{type:'image/png'})});
+    }finally{root.inert=false;}
+  });
+  bind('open',()=>host.reveal(value('library')));
+  select();library().catch(report);status().catch(report);
+}

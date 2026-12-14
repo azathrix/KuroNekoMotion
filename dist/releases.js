@@ -1,5 +1,10 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.28.0',kind:'feature',title:'整身动画工坊',changes:[
+    '桌面版工具菜单加入整身动画工坊。可从透明原画、已有 PNG 序列或本机 ComfyUI 的 H3 动作开始。',
+    '可选用本机 Codex CLI 编写分镜，或经单次确认将生成任务交给 GRSai 和 EVA。凭据用系统加密保存在本机。',
+    '支持逐帧检查、色键、脚底定位、接触事件和裁段。可新建角色、追加动作或导出 PNG 序列与清单。'
+  ],compatibility:'旧工程无需迁移。在线生成需单独配置服务，远端视频解码依赖 FFmpeg 和 ffprobe。带图片轨的工程仍不支持直接导出 Godot 运行包。'},
   {version:'0.27.0',kind:'feature',title:'图片关键帧、序列帧导入与桌面 MCP',changes:[
     '可直接给 Node2D 添加图片附件。普通图片支持在关键帧切换贴图、裁区、尺寸和偏移。',
     '支持批量导入序列帧。时间轴显示图片缩略图，方便核对帧序和换图时机。',

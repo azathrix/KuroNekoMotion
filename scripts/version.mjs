@@ -76,7 +76,7 @@ export function afterAllArtifactBuild({artifactPaths}){
   for(const exe of artifactPaths.filter(file=>file.endsWith('.exe'))){
     assert.equal(path.basename(exe),portable,'便携版文件名与应用版本不一致');
     fs.writeFileSync(exe.replace(/-Portable\.exe$/,'-Changes.md'),'# KuroNeko Motion\n\n'+notes(currentRelease));
-    for(const source of ['scripts/kuro-mcp.cjs','docs/MCP_TOOLS.md','docs/IMAGE_KEYS.md']){
+    for(const source of ['scripts/kuro-mcp.cjs','docs/MCP_TOOLS.md','docs/IMAGE_KEYS.md','docs/CEL_WORKSHOP.md']){
       fs.copyFileSync(path.join(root,source),path.join(path.dirname(exe),path.basename(source)));
     }
   }

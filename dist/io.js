@@ -862,7 +862,7 @@ async function bytesOf(value) {
 }
 
 /** Standard ZIP store records, UTF-8 filenames, CRC32, no CDN or compression library. */
-async function makeZip(entries) {
+export async function makeZip(entries) {
   if (entries.length > 65535) throw new Error('导出文件数量过多。');
   const chunks = [], central = [];
   let offset = 0, centralSize = 0;
