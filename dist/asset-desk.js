@@ -3,7 +3,7 @@ import {syncRows} from './ui-rows.js';
 import {newAsset,nodeOf,addNode,subtree,orderedNodes,insertEffect,addImageNode,addEmptyImageNode,typeOf,assetNames,presetRoot,presetRootNames,sceneOrigin,isPresetProject,setPresetType,nodeNames,nodeIcons,nodeTypeCatalog,findNodeTypes,nodeInheritanceChain,nodeCreationSupport,selectedBranchRoots,reparentNodes,reparentNodeError,duplicateBranches,deleteBranches,setNodesLocked,branchEditError,previewNodeTypeChange,changeNodeType} from './asset-model.js';
 import {transparent,sealEffect,emberEffect} from './sigil.js';
 import {importProjectFile} from './io.js';
-import {assertEditableNode,isInstanceChild,isSceneInstance,isSpatialNode,nodeClassName} from './scene-guards.js';
+import {assertEditableNode,isInstanceChild,isSceneInstance,isSpatialNode,nodeClassName,hiddenNodeIds,setNodeHidden} from './scene-guards.js';
 import {openContextMenu} from './context-menu.js';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -103,7 +103,7 @@ export function assetDesk(api){
   }
   function tree(q,kindFilter='all'){
     const p=project(),folded=folds.sync(p),selected=new Set(selectedIds());
-    const list=$('treeList');
+    const list=$('treeList'),hidden=hiddenNodeIds(p);
     list.setAttribute('aria-multiselectable','true');
     const accept=kindFilter&&kindFilter!=='all'?node=>matchesTreeKind(p,node,kindFilter):null;
     const rows=orderedNodes(p,q,folded,accept),filtering=!!(q?.trim()||accept);
@@ -115,15 +115,15 @@ export function assetDesk(api){
       row.guides=branches.slice(1,level).join('')+(level?`<i class="an-guide joint${last?' last':''}" style="--level:${level-1}"></i>`:'');
       branches[level]=last?'':`<i class="an-guide" style="--level:${level-1}"></i>`;
       row.key=b.id;
-      row.revision=JSON.stringify([b.name,b.kind,b.visible,!!b.instanceOwner,!!b.sceneInstance,nodeClassName(b),parentId,depth,row.folder,row.contextOnly,filtering,row.guides]);
+      row.revision=JSON.stringify([b.name,b.kind,b.hidden,hidden.has(b.id),!!b.instanceOwner,!!b.sceneInstance,nodeClassName(b),parentId,depth,row.folder,row.contextOnly,filtering,row.guides]);
     }
     syncRows(list,rows,({node:b,parentId,depth,folder,closed,contextOnly,guides})=>{
       const kind=b.kind||'bone',id=esc(b.id),typeLabel=nodeClassName(b),level=Math.min(8,depth);
       const hint=b.instanceOwner?'引用子节点只读 · 双击编辑源场景':b.sceneInstance?'引用实例 · 双击设置外观':'拖到节点改父级，或拖到资源库保存为场景';
       return `<div role="treeitem" aria-level="${depth+1}" tabindex="${b.id===state.selected?'0':'-1'}" class="tree-row an-row ${selected.has(b.id)?'selected':''} ${b.id===state.selected?'primary-selection':''} ${b.sceneInstance?'sc-instance-row':''} ${b.instanceOwner?'sc-inherited-row':''} ${contextOnly?'an-context-only':''}" data-bone="${id}" draggable="${!b.instanceOwner}" data-tree-parent="${esc(parentId)}" title="${esc(b.name)} · ${esc(typeLabel)}&#10;${hint}" aria-selected="${selected.has(b.id)}" ${folder?`aria-expanded="${!closed}"`:''} style="padding-left:${level*13+5}px">${guides}
       ${folder&&!filtering?`<button class="an-fold ${closed?'closed':''}" data-fold="${id}" aria-label="${closed?'展开':'折叠'}${esc(b.name)}">${icon('chevron-down',13)}</button>`:'<i class="an-space"></i>'}<span class="an-ic an-${kind}">${icon(b.sceneInstance?'link':nodeIcons[kind],16)}</span>
-      <span class="tree-name">${esc(b.name)}</span>
-      <span class="tree-actions"><button class="icon-btn" data-visible="${id}" title="显示或隐藏控制点" aria-label="${b.visible===false?'显示':'隐藏'}${esc(b.name)}的控制点" ${b.instanceOwner?'disabled':''}>${icon(b.visible===false?'eye-off':'eye',13)}</button><button class="icon-btn an-node-menu" data-node-menu="${id}" title="节点操作" aria-label="节点操作 · ${esc(b.name)}" aria-haspopup="menu">${icon(b.instanceOwner?'link':'more',14)}</button></span></div>`;
+      <span class="tree-name${hidden.has(b.id)?' branch-hidden':''}">${esc(b.name)}</span>
+      <span class="tree-actions"><button class="icon-btn" data-visible="${id}" title="${!b.hidden&&hidden.has(b.id)?'父节点已隐藏':b.hidden?'显示节点及子节点':'隐藏节点及子节点'}" aria-label="${b.hidden?'显示':'隐藏'}${esc(b.name)}" aria-pressed="${!!b.hidden}" ${b.instanceOwner?'disabled':''}>${icon(b.hidden?'eye-off':'eye',13)}</button><button class="icon-btn an-node-menu" data-node-menu="${id}" title="节点操作" aria-label="节点操作 · ${esc(b.name)}" aria-haspopup="menu">${icon(b.instanceOwner?'link':'more',14)}</button></span></div>`;
     },'<div class="empty-state">未找到匹配节点</div>');
     let index=0;
     for(let el=list.firstElementChild;el&&index<rows.length;el=el.nextElementSibling){
@@ -230,7 +230,7 @@ export function assetDesk(api){
     modal('节点操作 · '+b.name,`<div class="an-action-menu"><p class="an-action-caption">${source?'引用子节点只读。修改源预设后，应用到实例即可更新。':instance?'引用实例的变换可在当前预设调整；内部节点由源预设管理。':`${esc(nodeNames[b.kind||'bone'])} · ${esc(b.id)}`}</p>
       ${source?item('source','编辑源场景','scene')+item('owner','选择实例根节点','link'):
         item('settings',instance?'实例设置':'节点设置','settings')+(instance?item('source','编辑源场景','scene'):'')+item('add',instance?'添加本地子节点':'添加子节点','plus')+
-        item('visible',b.visible===false?'显示控制点':'隐藏控制点',b.visible===false?'eye':'eye-off')+
+        item('visible',b.hidden?'显示节点':'隐藏节点',b.hidden?'eye':'eye-off')+
         item('lock',b.locked?'解锁节点':'锁定节点',b.locked?'unlock':'lock')+
         (instance?'':`<div class="an-action-separator"></div>${item('copy','复制分支','copy',!access.canCopy)}${item('remove','删除分支','trash',!access.canDelete)}${access.reason?`<p class="an-action-caption">${access.reason}</p>`:''}`)}
       </div>`);
@@ -239,9 +239,9 @@ export function assetDesk(api){
     bind('settings',()=>instance?routeScene('settings',id):details());
     bind('add',()=>nodeDialog());bind('copy',()=>duplicate(id));bind('remove',()=>removeDialog(id));
     for(const key of ['visible','lock'])bind(key,()=>{
-      if(commit(key==='visible'?'切换控制点可见性':'切换节点锁定',doc=>{
+      if(commit(key==='visible'?'切换节点显隐':'切换节点锁定',doc=>{
         const node=assertEditableNode(doc,id);if(!node)throw Error('节点已不存在。');
-        if(key==='visible')node.visible=node.visible===false;else node.locked=!node.locked;
+        if(key==='visible')setNodeHidden(doc,id,!node.hidden);else node.locked=!node.locked;
       }))closeDialog();
     });
   }
@@ -279,7 +279,7 @@ export function assetDesk(api){
       {label:'添加子节点…',action:()=>nodeDialog()},
       ...(onSaveBranch?[{label:'保存为场景…',action:()=>onSaveBranch(id)}]:[]),
       {separator:true},
-      {label:b.visible===false?'显示控制点':'隐藏控制点',action:()=>commit('切换控制点可见性',doc=>{const n=assertEditableNode(doc,id);n.visible=n.visible===false;})},
+      {label:b.hidden?'显示节点':'隐藏节点',action:()=>commit('切换节点显隐',doc=>setNodeHidden(doc,id,!b.hidden))},
       {label:b.locked?'解锁节点':'锁定节点',action:()=>commit('切换节点锁定',doc=>{const n=assertEditableNode(doc,id);n.locked=!n.locked;})},
       {separator:true},
       {label:'复制分支',shortcut:'Ctrl D',disabled:!access.canCopy,reason:access.reason,action:()=>duplicate(id)},

@@ -50,6 +50,22 @@ export function resolveNumericLabel(target,root){
   return within(root,label)&&within(root,input)?{input,label}:null;
 }
 
+// Keep the focused editor native for caret placement, selection and typing.
+// In compact tools a number may have no separate label at all.
+export function resolveNumericField(target,root){
+  if(target?.matches?.('input[type="number"]')&&within(root,target)){
+    if(target.ownerDocument.activeElement===target)return null;
+    return {input:target,label:target};
+  }
+  const named=resolveNumericLabel(target,root);
+  if(named)return named;
+  if(target?.closest?.('input,select,textarea,button,a,[contenteditable="true"]'))return null;
+  const label=target?.closest?.('label');
+  if(!label||!within(root,label))return null;
+  const inputs=label.querySelectorAll('input[type="number"]');
+  return inputs.length===1?{label,input:inputs[0]}:null;
+}
+
 export function createNumericScrubber({root,resolve,begin=()=>undefined,preview=()=>{},commit=()=>{},cancel:cancelHost=()=>{},isCurrent=()=>true,threshold=3,pixelsPerStep=4,fineScale=.1,onError=()=>{}}={}){
   if(!root?.addEventListener)throw new TypeError('Numeric scrubber requires a DOM root.');
   const document=root.ownerDocument||root,window=document.defaultView;

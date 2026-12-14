@@ -4,7 +4,7 @@
 // child keyframes into parent tracks. Edits to a child scene's clip propagate
 // immediately while each runtime instance keeps isolated playback clock state.
 
-import {isSpatialNode} from './scene-guards.js';
+import {isSpatialNode,hiddenNodeIds} from './scene-guards.js';
 import {imageFrame,remapImageKey} from './image-tracks.js';
 
 const EPS = 1e-9;
@@ -202,7 +202,10 @@ export function clipDragPatch(seg,child,parentDuration,{edge,stretch=false,delta
 export function playbackTracks(project, animation, includeEvents = false) {
   const library = project?.sceneLibrary;
   let tracks = animation?.clipTracks;
-  if (!library || !animation) return tracks;
+  if (!animation) return tracks;
+  const hidden=hiddenNodeIds(project);
+  if(tracks&&hidden.size)tracks=Object.fromEntries(Object.entries(tracks).filter(([id])=>!hidden.has(id)));
+  if(!library)return tracks;
   function needsPlayback(source, clipId, depth) {
     const clip = source?.animations?.find(a => a.id === clipId);
     if (!clip || depth > 8) return false;
@@ -214,7 +217,7 @@ export function playbackTracks(project, animation, includeEvents = false) {
   }
   for (const node of project.bones || []) {
     const ref = node.sceneInstance, binding = ref?.bindings?.[animation.id];
-    if (!binding || node.instanceOwner || tracks?.[node.id]) continue;
+    if (!binding || node.instanceOwner || tracks?.[node.id] || hidden.has(node.id)) continue;
     if (!needsPlayback(library[ref.resourceId]?.scene, binding.sourceClip, 1)) continue;
     if (tracks === animation.clipTracks) tracks = {...tracks};
     const start = binding.at || 0;

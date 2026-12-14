@@ -28,6 +28,7 @@ export function captureContact(p, animationId, chain, time, bind = false) {
   checkChain(p, chain, false);
   const pose = bind ? {} : samplePose(p, animationId, time);
   const [hip,knee,ankle] = joints(chain).map(id => getBoneWorld(p,pose,id));
+  if(!hip||!knee||!ankle)throw Error('请先显示接触链上的所有节点。');
   const cross = (ankle.x-hip.x)*(knee.y-hip.y) - (ankle.y-hip.y)*(knee.x-hip.x);
   const rotation = Math.atan2(ankle.matrix[1], ankle.matrix[0]) * 180 / Math.PI;
   return {target:{x:ankle.x,y:ankle.y}, rotation, bendSign:cross>1e-6 ? 1 : -1};

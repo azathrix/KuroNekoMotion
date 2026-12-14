@@ -1,10 +1,10 @@
-# KuroNeko Motion 0.38.0 · Godot Bank 试用
+# KuroNeko Motion · Godot Bank 试用
 
 Bank v1 把**当前场景**和它引用的动作、贴图打成可增量更新的播放数据。请保留原工程或者完整项目备份。重新编辑子场景需要源定义，播放数据只带运行所需的片段。
 
 ## 首次接入
 
-快速体验可以直接解压本地交付目录的 `KuroNekoMotion-0.38.0-GodotBank.zip`，从第 2 步开始。这份工程用的是「SELENE · 分层角色」示例，含 9 个动作。要试改动作，请在编辑器的示例工程里选择同一个角色新建工程。
+快速体验可以直接解压本地交付目录的 `KuroNekoMotion-<版本>-GodotBank.zip`，从第 2 步开始。这份工程用的是「SELENE · 分层角色」示例，含 9 个动作。要试改动作，请在编辑器的示例工程里选择同一个角色新建工程。
 
 1. 打开场景，选「文件 → 导出场景 → Godot Bank 试用 → 新建试用工程 ZIP」。网页版直接导出 ZIP。若项目用到了暂不支持的通道，展开导出格式下面的诊断查看具体节点。
 2. 解压整个 ZIP，用 Godot 4.7 打开 `project.godot`。运行 `preview.tscn`，默认播放第一个动作。验证环境是 Windows 上的 Godot 4.7.1 Mono。

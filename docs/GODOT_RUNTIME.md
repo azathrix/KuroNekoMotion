@@ -22,7 +22,9 @@ v1 整图网格和缺少根用途声明的旧文件直接拒绝，不会自动�
 godot --path runtime/godot -- --asset=/absolute/path/scene.motion.json
 ```
 
-0.36.0 至 0.38.0 的原生对照使用 Windows 上的 **Godot 4.7.1 Mono**。历史版本的 Godot 4.7.2 检查见文末。播放器使用 Godot 4 的 GDScript、`Transform2D`、`Image` 和 `Polygon2D` API。
+0.36.0 至 0.39.0 的原生对照使用 Windows 上的 **Godot 4.7.1 Mono**。历史版本的 Godot 4.7.2 检查见文末。播放器使用 Godot 4 的 GDScript、`Transform2D`、`Image` 和 `Polygon2D` API。
+
+从 0.39.0 起，导出时将节点的隐藏设置应用到整条分支。隐藏实例的子动画、事件和特效不会运行。需要重新显示时，在编辑器中恢复节点并重新导出。旧工程首次打开时保留原有控制点设置。
 
 ## 可运行的游戏调用示例
 

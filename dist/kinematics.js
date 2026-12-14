@@ -1,4 +1,5 @@
 import {computeBoneMatrices,getBoneWorld,samplePose,transformPoint,getSetupMatrix,multiplyMatrices} from './engine.js';
+import {hiddenNodeIds} from './scene-guards.js';
 
 const DEG=Math.PI/180,EPS=1e-7;
 const clone=value=>structuredClone(value);
@@ -180,7 +181,8 @@ export function rebakeContacts(project,animationId,{fps=project.rig?.bakeFps||60
     const {times:checks}=contactSampleTimes(animation,clamp(fps,24,120),animation.contactConstraints.flatMap(c=>[c.start,c.end]),controlledIds);
     for(const time of checks)for(const error of contactError(output,animationId,time))if(lockedEnds.has(error.bone)&&(error.position>1||error.rotation>.5))throw new Error(`锁定的 ${error.bone} 接地约束会失效；请减小重心修改、解锁该腿，或关闭接触约束。`);
   }
-  const chains=Object.values(output.rig.chains).filter(chain=>chain.end&&[chain.upper,chain.lower,chain.end].every(id=>bones.has(id)&&!bones.get(id).locked));
+  const hidden=hiddenNodeIds(output);
+  const chains=Object.values(output.rig.chains).filter(chain=>chain.end&&[chain.upper,chain.lower,chain.end].every(id=>bones.has(id)&&!bones.get(id).locked&&!hidden.has(id)));
   const constraints=animation.contactConstraints.filter(item=>chains.some(chain=>chain.end===item.bone)&&point(item.target)&&Number.isFinite(item.start)&&Number.isFinite(item.end));
   if(!constraints.length)return output;
   const {times,heldTimes}=contactSampleTimes(animation,clamp(fps,24,120),constraints.flatMap(item=>[item.start,item.end]),controlledIds);

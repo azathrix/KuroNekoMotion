@@ -179,6 +179,13 @@ test('IK and world rotation honor setup on every joint, including lower-link ani
   close(Math.atan2(matrix[1],matrix[0])*180/Math.PI,11);
 });
 
+test('contact baking leaves keys on a hidden leg intact',()=>{
+  const p=legFixture();p.bones.find(n=>n.id==='upper').hidden=true;
+  const before=copy(p.animations[0].tracks);
+  assert.deepEqual(rebakeContacts(p,'idle').animations[0].tracks,before);
+  assert.deepEqual(contactError(p,'idle',.5),[]);
+});
+
 test('whole-rig initial layout carries fixed contact targets and rebaking never pulls feet back to their old location',()=>{
   const p=legFixture(),before=copy(p),keys=copy(p.animations[0].tracks),target=copy(p.animations[0].contactConstraints[0].target);
   const result=transformSceneNodes(p,['root'],{dx:57,dy:-23,rotation:31,sx:1.4,sy:.7});

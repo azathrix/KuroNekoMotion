@@ -1,8 +1,8 @@
 import {gradientSkin,makeSkin} from './skin-weights.js';
-import {samplePose,getLayerTriangles,getLayerVertices,getLayerMatrix,computeBoneMatrices} from './engine.js';
+import {samplePose,getLayerTriangles,getLayerVertices,getLayerMatrix,computeBoneMatrices,isHiddenTransform} from './engine.js';
 import {resolveImageLayer} from './image-tracks.js';
 import {layerMask,surfaceFrame} from './mesh-motion.js';
-import {isSpatialNode,isInstanceChild} from './scene-guards.js';
+import {isSpatialNode,isInstanceChild,hiddenNodeIds} from './scene-guards.js';
 
 /**
  * Check whether a node is an explicitly compatible bone / deformation controller.
@@ -67,8 +67,9 @@ export function initialSkin(project,l){
 }
 // Convert screen-picked character-space points through the active mesh, including folded triangles.
 export function layerUV(project,pose,l,p,matrices=null){
+  matrices??=computeBoneMatrices(project,pose);
+  if(isHiddenTransform(matrices,l.bone))return null;
   if(l.surface?.mask||pose?.[surfaceFrame]?.masks?.has(l.id)){
-    matrices??=computeBoneMatrices(project,pose);
     const mask=layerMask(l,pose,matrices);
     if(mask){
       let inside=false;
@@ -110,7 +111,8 @@ export function foldedCount(skin,vertices){
 }
 export async function scanFolds(p,{rate=60,signal,report=()=>{},yieldFrame=()=>new Promise(r=>setTimeout(r,0))}={}){
   if(!Number.isInteger(rate)||rate<1||rate>120)throw Error('采样率应在 1 到 120 之间。');
-  const layers=p.layers.filter(l=>l.skin&&l.visible!==false&&!l.locked&&l.opacity!==0);
+  const hidden=hiddenNodeIds(p);
+  const layers=p.layers.filter(l=>l.skin&&l.visible!==false&&!hidden.has(l.bone)&&!l.locked&&l.opacity!==0);
   const total=p.animations.reduce((n,a)=>n+1+Math.ceil(a.duration*rate),0);
   if(!Number.isSafeInteger(total)||total>250000)throw Error('动作总时长超出检查范围，请缩短动作后再试。');
   if(!layers.length)throw Error('还没有可检查的柔性图层。');

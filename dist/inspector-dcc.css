@@ -135,4 +135,44 @@
   .dcc-inspector .setup-transform-grid input{padding-inline:4px;appearance:textfield}
   .dcc-inspector .setup-transform-grid input::-webkit-inner-spin-button{appearance:none}
 }
+.tree-name.branch-hidden{opacity:.5}
+.tree-row:has([data-visible][aria-pressed=true]) .tree-actions{opacity:1}
+.dcc-inspector .scene-node-properties>.panel-section:first-child{padding:4px 9px}
+#rightContent .selected-heading #logicalNodeName{min-width:0;flex:1;font-weight:600}
+#rightContent .selected-heading #logicalNodeName:not(:focus,:hover){background:transparent;border-color:transparent}
+.dcc-inspector .scene-node-properties .node-type-caption{margin:0;max-width:44%}
+.dcc-inspector .scene-node-properties>.dcc-group{padding-block:5px}
+.dcc-inspector .scene-node-properties>.dcc-group>.dcc-section-heading{
+  margin:-5px -10px 4px;padding:0 9px 0 3px;min-height:25px;background:color-mix(in srgb,var(--panel) 94%,var(--text));
+  border-bottom:1px solid var(--line);gap:2px;letter-spacing:.1px
+}
+.dcc-inspector .scene-node-properties>.dcc-group[data-dcc-collapsed=true]{padding-bottom:0}
+.dcc-inspector .scene-node-properties>.dcc-group[data-dcc-collapsed=true]>.dcc-section-heading{margin-bottom:0;border:0}
+.dcc-inspector .scene-node-properties .badge{border:0;font-weight:400;color:var(--muted)}
+.dcc-inspector .scene-node-properties .field{margin-block:0;grid-template-columns:minmax(58px,30%) minmax(0,1fr);gap:5px}
+.dcc-inspector .scene-node-properties .field+.field{margin-top:4px}
+.dcc-inspector .scene-node-properties :is(.property-grid,.image-desk,.image-key-pair) .field{margin:0}
+.dcc-inspector .scene-node-properties input[type=number]{appearance:textfield;padding-inline:5px}
+.dcc-inspector .scene-node-properties input[type=number]::-webkit-inner-spin-button{appearance:none}
+.dcc-inspector .scene-node-properties .field>input[type=checkbox]{height:15px;min-height:15px;width:15px;justify-self:start;cursor:pointer}
+.dcc-inspector .scene-node-properties .image-key-pair{gap:4px 9px}
+.dcc-inspector .scene-node-properties .image-key-pair .field{grid-template-columns:48px minmax(0,1fr);gap:4px}
+.dcc-inspector .scene-node-properties .image-key-pair .field>span{font-size:12px}
+.dcc-inspector .scene-node-properties .image-desk .field+.field{margin-top:0}
+.dcc-inspector .scene-node-properties .image-desk fieldset{gap:3px}
+.dcc-inspector .scene-node-properties .image-desk details>summary{line-height:19px}
+.dcc-inspector .scene-node-properties .image-desk fieldset:has(.image-key-geometry:not([open])+.image-import:not([open])){grid-template-columns:1fr 1fr}
+.dcc-inspector .scene-node-properties .image-desk fieldset>:not(details){grid-column:1/-1}
+.dcc-inspector .scene-node-properties .fx-panel .field{grid-template-columns:clamp(80px,37cqi,138px) minmax(0,1fr)}
+.dcc-inspector .scene-node-properties .fx-property-key{align-self:flex-start}
+.dcc-inspector .scene-node-properties .fx-window .field{grid-template-columns:minmax(68px,40%) minmax(0,1fr)}
+.dcc-inspector .scene-node-properties [data-recording=true] .badge,.dcc-inspector .scene-node-properties:has([data-recording=true]) #imageKeyStatus{color:var(--accent)}
+@container dcc-inspector (min-width:244px){
+  .dcc-inspector .scene-node-properties .setup-transform-grid{grid-template-columns:minmax(58px,30%) minmax(0,1fr) 16px minmax(0,1fr);gap:4px 5px}
+  .dcc-inspector .scene-node-properties .setup-transform-grid .field{grid-template-columns:subgrid}
+}
+@container dcc-inspector (max-width:243px){
+  .dcc-inspector .scene-node-properties .image-key-pair{grid-template-columns:minmax(0,1fr)}
+  .dcc-inspector .scene-node-properties .field>:is(input,select,textarea,button){grid-column:2}
+}
 @media(prefers-reduced-motion:reduce){.dcc-inspector .dcc-section-toggle::before{transition:none}}

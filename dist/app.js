@@ -49,13 +49,13 @@ import {checkpointProject,checkpointStoredCurrent,downloadStoredProject,importWo
 import {openContextMenu,closeContextMenu,isContextMenuOpen} from './context-menu.js';
 import {selectionGeometry,drawSelectionOverlay,createSelectionGlow} from './selection-overlay.js';
 import {getGizmo,hitGizmo,drawGizmo,gizmoGesture} from './transform-gizmo.js';
-import {createNumericScrubber,resolveNumericLabel} from './numeric-scrub.js';
+import {createNumericScrubber,resolveNumericField} from './numeric-scrub.js';
 import {getNodeLocalTransform,setNodeLocalTransform,sampleEditorPose,canvasDropPlacement} from './node-transform.js';
 import {assertCanTransformNodes,getNodeSetupTransform,setNodeSetupTransform,transformSceneNodes} from './scene-authoring.js';
 import {playbackStart,createPreviewPlayback} from './playback.js';
 import {createPlaybackMonitor} from './playback-monitor.js';
 import {openPoseLibrary} from './pose-library.js';
-import {assertEditableNode,assertEditableLayer,hasLockedTiming,instancePlacementParents} from './scene-guards.js';
+import {assertEditableNode,assertEditableLayer,hasLockedTiming,instancePlacementParents,hiddenNodeIds,setNodeHidden} from './scene-guards.js';
 import {initResourceBrowser} from './resource-browser.js';
 import {addTextureResource,placeTextureResource,findResource,RESOURCE_MIME,replaceTextureResource,MAX_RESOURCE_PLACEMENT} from './resource-model.js';
 import {addSceneResource,instantiateScene} from './scene-model.js';
@@ -481,7 +481,7 @@ function renderSceneNodeProperties(){
   const area=$('rightContent'),b=bone(),kind=b.kind||'bone',preview=isAnimationPreview(),readonly=!!b.locked||!!b.instanceOwner;
   const linked=!!b.sceneInstance&&!b.instanceOwner;
   const caption=nodeClassName(b)+(b.instanceOwner?' · 引用只读':linked?' · 引用实例':'');
-  const heading=`<div class="selected-heading" title="${esc(b.name)} · ID ${esc(b.id)}"><span class="selection-icon" data-kind="${linked?'instance':esc(kind)}">${icon(linked?'link':nodeIcons[kind],21)}</span><div><h2>${esc(b.name)}</h2><div class="node-type-caption">${caption}</div></div>${b.locked&&!b.instanceOwner?'<span class="badge">已锁定</span>':''}</div>`;
+  const heading=`<div class="selected-heading" title="${esc(b.name)} · ID ${esc(b.id)}"><span class="selection-icon" data-kind="${linked?'instance':esc(kind)}">${icon(linked?'link':nodeIcons[kind],21)}</span><input aria-label="节点名称" id="logicalNodeName" class="input" value="${esc(b.name)}" ${readonly?'disabled':''}><span class="node-type-caption">${caption}</span>${b.locked&&!b.instanceOwner?'<span class="badge">已锁定</span>':''}</div>`;
   function showSource(){
     if(!isLayered()||!scenes.owner(b))return;
     const section=document.createElement('div');section.innerHTML=scenes.panelHTML(b);
@@ -489,12 +489,17 @@ function renderSceneNodeProperties(){
     else area.append(section);
     scenes.bindPanel(section,b);
   }
-  if(!isSpatialNode(b)){
-    area.innerHTML='<div class="scene-node-properties"><section class="panel-section">'+heading+'<label class="field"><span>名称</span><input id="logicalNodeName" class="input" value="'+esc(b.name)+'"'+(readonly?' disabled':'')+'></label></section></div>';
-    $('logicalNodeName').onchange=e=>commit('重命名节点',doc=>{const value=e.target.value.trim();if(value)doc.bones.find(n=>n.id===b.id).name=value;});
-    showSource();
-    return;
-  }
+  const inherited=hiddenNodeIds(project).has(b.parent);
+  area.innerHTML=`<div class="scene-node-properties"><section class="panel-section">${heading}</section>
+    <section class="panel-section node-base" data-dcc-key="Node"><h3 class="section-title">Node${inherited?'<span class="badge">父节点已隐藏</span>':''}</h3>
+    <label class="field"><span>隐藏</span><input id="nodeHidden" type="checkbox" ${b.hidden?'checked':''} ${b.instanceOwner?'disabled':''}></label></section></div>`;
+  const body=area.firstElementChild,base=body.querySelector('.node-base');
+  $('logicalNodeName').onchange=e=>{
+    const value=e.target.value.trim();if(!value||value===b.name){e.target.value=b.name;return;}
+    commit('重命名节点',doc=>{assertEditableNode(doc,b.id).name=value;});
+  };
+  $('nodeHidden').onchange=e=>commit('切换节点显隐',doc=>setNodeHidden(doc,b.id,e.target.checked));
+  if(!isSpatialNode(b)){showSource();return;}
   const own=(project.layers||[]).filter(l=>l.bone===b.id&&!l.carrier);
   function attachmentRow(layer){
     const inherited=!!(b.instanceOwner||layer.instanceOwner),empty=project.textures?.[layer.texture]?.placeholder;
@@ -505,16 +510,22 @@ function renderSceneNodeProperties(){
     return `<button class="node-image-card" data-open-attachment="${esc(layer.id)}">${preview}${text}${icon('arrow-right',14)}</button>`;
   }
   const recording=state.autoKey&&state.stage!=='rig',options={recording,animationId:animation().id,time:state.time};
-  const moveError=sceneMoveError(b.id),positionReadonly=readonly||!!moveError,setup=getNodeLocalTransform(project,b.id,options);
-  const positionHelp=b.instanceOwner?'':moveError||(preview&&!recording?'显示当前帧。修改会退出预览并编辑基础值。':'');
+  const moveError=sceneMoveError(b.id),positionReadonly=readonly||!!moveError||!!(recording&&(b.hidden||inherited)),setup=getNodeLocalTransform(project,b.id,options);
+  const positionHelp=b.instanceOwner?'':moveError;
   const axisField=(label,axis,id,value,unit='')=>field(`<span>${label} </span><b>${axis}</b>${unit?`<span> ${unit}</span>`:''}`,id,value,.1);
-  area.innerHTML='<div class="scene-node-properties"><section class="panel-section">'+heading+(kind==='bone'&&!readonly?'<button class="btn ghost small" id="editNodeBinding">编辑绑定</button>':'')+'</section>'+
-    '<section class="panel-section node-transform-section" data-recording="'+recording+'" data-preview="'+(preview&&!recording)+'"><h3 class="section-title">'+(recording?'录制变换':preview?'预览变换':'基础变换')+((preview||recording)?'<span id="transformTime" class="badge">'+state.time.toFixed(2)+' s</span>':'')+'</h3><div class="property-grid setup-transform-grid">'+
+  const specialized=own.filter(l=>l.skin||l.surface||l.instanceOwner||b.instanceOwner||linked);
+  const extra=specialized.length?'<div class="node-image-list">'+specialized.map(attachmentRow).join('')+'</div>':'';
+  const binding=kind==='bone'&&!readonly?'<button class="btn secondary small full" id="editNodeBinding">编辑绑定</button>':'';
+  if(kind==='bone'||kind==='anchor'||extra)base.insertAdjacentHTML('beforebegin',`<section class="panel-section node-specific"><h3 class="section-title">${nodeClassName(b)}</h3>${extra}${binding}${kind==='anchor'?'<p class="help-text">游戏端可通过节点 ID 读取挂点位置。</p>':''}</section>`);
+  if(isLayered()&&fx.isFx(b)){
+    base.insertAdjacentHTML('beforebegin',fx.panelHTML(b,animation(),b.hidden||inherited));fx.bindPanel(body,b,animation());
+  }
+  base.insertAdjacentHTML('beforebegin',
+    '<section class="panel-section node-transform-section" data-dcc-key="Node2D" data-recording="'+recording+'" data-preview="'+(preview&&!recording)+'"><h3 class="section-title">Node2D<span class="badge">'+(recording?'录制':preview?'预览':'基础值')+((preview||recording)?' <span id="transformTime">'+state.time.toFixed(2)+' s</span>':'')+'</span></h3><div class="property-grid setup-transform-grid">'+
       axisField('位置','X','nodeSceneX',setup.x)+axisField('位置','Y','nodeSceneY',setup.y)+field('旋转 °','nodeSceneRotation',setup.rotation,.1)+
-      axisField('缩放','X','nodeSceneSx',setup.sx*100,'%')+axisField('缩放','Y','nodeSceneSy',setup.sy*100,'%')+'</div>'+(positionHelp?'<p class="help-text">'+esc(positionHelp)+'</p>':'')+'</section>'+
-    (own.length?'<section class="panel-section"><h3 class="section-title">图片附件 <span class="badge">'+own.length+'</span></h3><div class="node-image-list">'+own.map(attachmentRow).join('')+'</div></section>':'')+
-    (kind==='anchor'?'<section class="panel-section"><h3 class="section-title">连接位置</h3><p class="help-text">游戏端可用此节点 ID 读取挂点位置。</p></section>':'')+'</div>';
+      axisField('缩放','X','nodeSceneSx',setup.sx*100,'%')+axisField('缩放','Y','nodeSceneSy',setup.sy*100,'%')+'</div>'+(positionHelp?'<p class="help-text">'+esc(positionHelp)+'</p>':'')+'</section>');
   $('editNodeBinding')?.addEventListener('click',()=>setStage('rig'));
+  if(isLayered())imageDesk.mount(body,b,own,{hidden:b.hidden||inherited});
   for(const [id,key]of [['nodeSceneX','x'],['nodeSceneY','y'],['nodeSceneRotation','rotation'],['nodeSceneSx','sx'],['nodeSceneSy','sy']]){
     const input=$(id),scale=key==='sx'||key==='sy';input.disabled=positionReadonly;
     if(scale){const base=getNodeSetupTransform(project,b.id)[key];input.min=String(recording?Math.max(.1,base*.1):.1);input.max=String(recording?Math.min(10000,base*10000):10000);}
@@ -523,13 +534,11 @@ function renderSceneNodeProperties(){
       apply:(doc,value)=>setNodeLocalTransform(doc,b.id,{[key]:scale?value/100:value},{...options,animationId:state.animation,time:state.time})});
   }
   area.querySelectorAll('[data-open-attachment]').forEach(el=>el.onclick=()=>openImageAttachment(el.dataset.openAttachment));drawLayerThumbnails(area);
-  if(isLayered())imageDesk.mount(area.querySelector('.scene-node-properties'),b,own);
   if(b.parent&&b.preset?.appearances&&!scenes.owner(b)){
     const section=document.createElement('section');section.className='panel-section';
     section.innerHTML='<h3 class="section-title">子预设换皮 <span class="badge">'+esc(assetNames[b.preset.type])+'</span></h3><label class="field"><span>当前外观</span><select class="input" id="nodePresetAppearance"'+(readonly?' disabled':'')+'>'+Object.entries(b.preset.appearances).map(([id,value])=>'<option value="'+esc(id)+'"'+(b.preset.appearance===id?' selected':'')+'>'+esc(value.name||id)+'</option>').join('')+'</select></label><p class="help-text">只切换这个子预设的贴图，保留动作、蒙皮及其他实例的外观。</p>';
     area.append(section);$('nodePresetAppearance').onchange=e=>{const value=e.target.value,pending=posePreview.entries(poseContext());if(commit('切换子预设外观',doc=>{doc.bones.find(node=>node.id===b.id).preset.appearance=value;}))for(const [id,pose]of Object.entries(pending))posePreview.update(poseContext(),id,pose);if(Object.keys(pending).length){renderRight();renderPoseControls();}draw();};
   }
-  if(isLayered()&&fx.isFx(b)){const section=document.createElement('div');section.innerHTML=fx.panelHTML(b,animation());area.append(section);fx.bindPanel(section,b,animation());}
   showSource();
   updateTransformInputs();
 }
@@ -587,25 +596,39 @@ function bindNumeric(input,spec){
     if(!Number.isFinite(value)||input.min!==''&&value<Number(input.min)||input.max!==''&&value>Number(input.max)){toast('数值超出允许范围。',true);renderRight();return;}
     if(!canEdit())return;
     spec.prepare?.();
-    commit(spec.label||'修改属性',doc=>{spec.apply(doc,value);},spec.keysOnly);
+    if(!commit(spec.label||'修改属性',doc=>{spec.apply(doc,value);},spec.keysOnly))refresh();
   };
 }
-function installNumericScrubbing(){
-  numericScrubber=createNumericScrubber({root:$('app'),
-    resolve:target=>{const found=resolveNumericLabel(target,$('app'));if(!found)return false;const spec=numericBindings.get(found.input);return spec?{...found,pixelsPerStep:spec.pixelsPerStep??4}:false;},
+function installNumericScrubbing(root){
+  numericScrubber=createNumericScrubber({root,
+    resolve:target=>{
+      const found=resolveNumericField(target,root);if(!found)return false;
+      const input=found.input,spec=numericBindings.get(input);
+      const fine=input.step==='any'&&(/(time|duration|speed|scale|offset|start|end|rate|length|delay)/i.test(input.id)||input.max!==''&&Number(input.max)<=10);
+      return {...found,pixelsPerStep:spec?.pixelsPerStep??(fine?1:4),...(fine?{step:.01}:{})};
+    },
     begin:({input})=>{
-      if(!canEdit()||drag)return false;
-      const spec=numericBindings.get(input);if(!spec)return false;
+      if(drag)return false;
+      const spec=numericBindings.get(input);
+      if(spec&&!canEdit())return false;
       if(state.playing){state.playing=false;updateTransport();}
-      return {spec,overrideStartValue:spec.scrubStart?.(),...gestureSnapshot(),projectRef:project,revision:state.revision,selected:state.selected,layer:state.selectedLayer,clip:state.animation,time:state.time,stage:state.stage,beforeStage:state.stage,started:false};
+      return {spec,overrideStartValue:spec?.scrubStart?.(),...(spec?gestureSnapshot():{}),projectRef:project,revision:state.revision,selected:state.selected,layer:state.selectedLayer,clip:state.animation,time:state.time,stage:state.stage,beforeStage:state.stage,started:false};
     },
     isCurrent:({context:c})=>c.projectRef===project&&c.revision===state.revision&&c.selected===state.selected&&c.layer===state.selectedLayer&&c.clip===state.animation&&c.time===state.time&&c.stage===state.stage,
     preview:({context:c,value})=>{
+      if(!c.spec)return true;
       if(!canEdit())return false;
       if(!c.started){c.spec.prepare?.();state.playing=false;c.stage=state.stage;c.started=true;numericTransaction=c;}
-      c.spec.apply(project,value);draw();updateTransport();return true;
+      c.spec.apply(project,value);c.spec.preview?.();draw();updateTransport();return true;
     },
-    commit:({context:c})=>{
+    commit:({context:c,input})=>{
+      // Modal forms and tool panels keep ownership of validation and history.
+      // The scrubber has changed only the field until this single release.
+      if(!c.spec){
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+        if(input.isConnected)input.dispatchEvent(new Event('change',{bubbles:true}));
+        return true;
+      }
       try{
         if(state.autoKey&&state.stage==='animate'&&animation().contactConstraints?.length)project=rebakeContacts(project,animation().id);
         const errors=validateProject(project);if(errors.length)throw Error(errors[0]);
@@ -820,7 +843,7 @@ function discardPosePreview(notify=true){
 }
 function renderPoseControls(){
   const preview=posePreview.entries(poseContext()),count=Object.keys(preview).length,button=$('autoKeyBtn'),bar=$('posePreviewBar');
-  if(button){button.disabled=state.stage==='rig';button.hidden=false;button.setAttribute('aria-pressed',String(state.autoKey));button.title=state.autoKey?'录制开启：变换写入当前帧':'录制关闭：修改基础变换，不添加关键帧';button.querySelector('.auto-key-label').textContent=state.autoKey?'录制中':'录制';}
+  if(button){button.disabled=state.stage==='rig';button.hidden=false;button.setAttribute('aria-pressed',String(state.autoKey));button.title=state.autoKey?'录制开启：变换、图片和可动画特效属性写入当前帧':'录制关闭：字段修改基础值';button.querySelector('.auto-key-label').textContent=state.autoKey?'录制中':'录制';}
   if(bar){bar.hidden=!count;$('posePreviewMessage').textContent='未记录变换 · '+count+' 个节点 · '+state.time.toFixed(2)+' s';}
   if($('addKeyBtn')){$('addKeyBtn').disabled=state.stage==='rig'||!selectedNodeIds().length||selectedNodeIds().some(id=>!isSpatialNode(project.bones.find(n=>n.id===id)));$('addKeyBtn').hidden=false;}
 }
@@ -886,8 +909,8 @@ function updateTransport(){
   $('timeDisplay').textContent=state.time.toFixed(2)+' / '+animation().duration.toFixed(2)+' s';
   $('loopBtn').classList.toggle('active',state.loop);$('loopBtn').setAttribute('aria-pressed',String(state.loop));
   const phases=animation().phases||[];
-  const active=[...phases].reverse().find(p=>p.time<=state.time+.001);
-  $('phaseRail').querySelectorAll('[data-phase-time]').forEach(el=>el.classList.toggle('active',active&&Number(el.dataset.phaseTime)===active.time));
+  const active=phases.findLastIndex(p=>p.time<=state.time+1e-9);
+  $('phaseRail').querySelectorAll('[data-pi]').forEach(el=>el.classList.toggle('active',Number(el.dataset.pi)===active));
 }
 function renderPhases(){timeline.phases();}
 function poseLibrary(){
@@ -913,7 +936,8 @@ function motionReviewDialog(){
   $('dialogRoot').querySelectorAll('[data-review-time]').forEach(el=>el.onclick=()=>{closeDialog();seek(Number(el.dataset.reviewTime));refresh();});
 }
 function updateStatus(nodeCount){
-  $('statusLeft').textContent=(project.layers.filter(l=>l.visible!==false).length+' 图片 · '+project.layers.filter(l=>(l.skin||l.surface&&!l.surface.region)&&l.visible!==false).length+' 蒙皮')+'  ·  '+nodeCount+' 节点  ·  '+project.animations.length+' 动作';
+  const hidden=hiddenNodeIds(project),shown=project.layers.filter(l=>l.visible!==false&&!hidden.has(l.bone));
+  $('statusLeft').textContent=(shown.length+' 图片 · '+shown.filter(l=>l.skin||l.surface&&!l.surface.region).length+' 蒙皮')+'  ·  '+nodeCount+' 节点  ·  '+project.animations.length+' 动作';
   $('statusMiddle').textContent=state.stage==='rig'?'绑定姿势':animation().name+' · '+(project.appearances[project.appearance]?.name||'原始外观');
   $('statusRight').textContent={select:'Q 选择 · W 移动 · E 旋转 · R 缩放',move:'W 移动 · Shift 锁轴 · Ctrl 吸附',rotate:'E 旋转 · Ctrl 吸附 15°',scale:'R 缩放 · 中心等比 · Ctrl 吸附',pan:'H 平移 · 滚轮缩放',cut:'单击加点 · 双击完成 · Esc 取消',weights:'涂抹增加所选骨骼权重'}[state.tool]||'';
   $('canvasInfo').textContent=state.tool==='cut'?'圈出部件 · Enter 完成':state.stage==='rig'?'拖动关节调整绑定 · 完成后返回场景':state.inspectLayer?'图片附件布局 · 返回节点可操作整个分支':state.autoKey?'● 录制已开启 · 修改写入当前帧':isAnimationPreview()?'预览中 · 拖时间尺可预览 · 修改对象会返回基础变换':'W 移动 · E 旋转 · R 缩放 · F 聚焦 · Alt 点选内部节点';
@@ -995,7 +1019,7 @@ function draw(){
   ctx.fillStyle='#29292c';ctx.fillRect(0,0,v.w,v.h);
   if(state.checker){for(let y=0;y<v.h;y+=20)for(let x=0;x<v.w;x+=20){ctx.fillStyle=((x+y)/20)%2?'#39383e':'#323137';ctx.fillRect(x,y,20,20);}}
   ctx.save();ctx.translate(v.ox,v.oy);ctx.scale(state.zoom,state.zoom);
-  if(!state.checker&&!project.rig?.ownShadow&&typeOf(project)==='character'){const radius=project.canvas.width*.25;ctx.save();ctx.translate(project.canvas.width*.5,(project.rig?.groundY??project.canvas.height*.94)+5);ctx.scale(1,.12);const shadow=ctx.createRadialGradient(0,0,3,0,0,radius);shadow.addColorStop(0,'#00000066');shadow.addColorStop(1,'#00000000');ctx.fillStyle=shadow;ctx.fillRect(-radius,-radius,radius*2,radius*2);ctx.restore();}
+  if(!state.checker&&!project.rig?.ownShadow&&typeOf(project)==='character'&&!presetRoot(project)?.hidden){const radius=project.canvas.width*.25;ctx.save();ctx.translate(project.canvas.width*.5,(project.rig?.groundY??project.canvas.height*.94)+5);ctx.scale(1,.12);const shadow=ctx.createRadialGradient(0,0,3,0,0,radius);shadow.addColorStop(0,'#00000066');shadow.addColorStop(1,'#00000000');ctx.fillStyle=shadow;ctx.fillRect(-radius,-radius,radius*2,radius*2);ctx.restore();}
   let current=pose();
   const onionAllowed=['animate','preview'].includes(state.stage),onionVisible=state.onionEnabled&&onionAllowed&&!state.playing;
   if(onionVisible)onionSkin.draw(ctx,{project,animationId:animation().id,time:state.time,textureImages,revision:state.revision,fps:1/timeline.step(),...state.onion});
@@ -1008,7 +1032,7 @@ function draw(){
     ctx.strokeStyle='#7a9e7e45';ctx.beginPath();ctx.moveTo(0,-span);ctx.lineTo(0,span);ctx.stroke();
     ctx.restore();
   }
-  if(state.trajectory&&state.stage==='animate'&&project.bones.some(b=>b.id==='sword')){
+  if(state.trajectory&&state.stage==='animate'&&project.bones.some(b=>b.id==='sword')&&!hiddenNodeIds(project).has('sword')){
     ctx.strokeStyle='#e8b88e70';ctx.lineWidth=1.4/state.zoom;ctx.setLineDash([4/state.zoom,4/state.zoom]);ctx.beginPath();
     for(let i=0;i<=80;i++){const w=getBoneWorld(project,samplePose(project,animation().id,animation().duration*i/80),'sword');if(i)ctx.lineTo(w.tipX,w.tipY);else ctx.moveTo(w.tipX,w.tipY);}ctx.stroke();ctx.setLineDash([]);
   }
@@ -1058,6 +1082,7 @@ function draw(){
     transition:plan&&trSession?.previewActive?trSession.scrubProgress:null,
     overlay:live&&!plan&&trSession?.overlayEnabled&&trSession.overlayClipId}:null;
   updateTransformInputs();
+  if(bone()?.instanceOwner)imageDesk.tick();
   fx.updateStats(result.effects);
   playbackMonitor.update(project,activeAnim,state.time,live?preview.renderOptions.clipRuntime:null,result);
   if(state.bones||state.stage==='rig'){
@@ -1276,7 +1301,9 @@ function startNodeDrag(start,hit){
     prepareTransformEdit();
     const effective=transformSelection(project,selectedNodeIds(),state.selected),ids=assertCanTransformNodes(project,effective.roots);
     const recording=state.autoKey&&state.stage==='animate';if(recording&&!requirePoseEdit(ids))return;
-    const initial=pose(),world=getBoneWorld(project,initial,effective.primary),pivot={x:world.x,y:world.y},operation=state.tool;
+    const initial=pose(),world=getBoneWorld(project,initial,effective.primary);
+    if(!world)return;
+    const pivot={x:world.x,y:world.y},operation=state.tool;
     const vector=(recording?localPoseDelta:localSetupVector)(project,initial,effective.primary,start.x-pivot.x,start.y-pivot.y);
     const gizmo=getGizmo({tool:operation,world,zoom:state.zoom}),handle=hit.handle||(operation==='rotate'?'rotate':'xy');
     if(!gizmo)return;
@@ -1505,7 +1532,9 @@ const timeline=createTimeline({state,project:()=>project,clip:animation,seek,ref
   isImageDrag:()=>projectUI?.getDrag()?.kind==='texture',getTextureImages:()=>textureImages,
   edit:(next,label,previousTime,keysOnly)=>{if(!canEdit())return;ensureAnimationContext();const before=project;project=next;record(label,before,previousTime,undefined,keysOnly);},
   editSource:(id,location)=>scenes.openSource(id,location),commit:(label,fn)=>{ensureAnimationContext();return commit(label,fn);},commands:(edits,label,time)=>{ensureAnimationContext();return editCommands(edits,label,time);},toast,modal,closeDialog,rig:openContacts,onDrag:d=>trackDrag=d,insert:setKey});
-const imageDesk=createImageDesk({project:()=>project,animation,state,step:timeline.step,canEdit,commit,stop:stopForDialog,seek,ensureAnimationContext,refresh,
+const imageDesk=createImageDesk({project:()=>project,animation,state,step:timeline.step,canEdit,commit,stop:stopForDialog,seek,ensureAnimationContext,refresh,bindNumeric,
+  prepareEdit:()=>{stopForDialog();if(!state.autoKey&&isAnimationPreview()){posePreview.clear();state.stage='assets';}},
+  displayedPose:()=>displayedFrame?.project===project&&displayedFrame.animation===animation()&&displayedFrame.time===state.time?displayedFrame.pose:null,
   captureContext,contextIsCurrent,imageFile,fileData,loadImage,install:installResourceChange,selectNodes,showInspector:()=>workspace.showPanel('inspector'),
   getProjectTexture,droppedAssetId,toast,getTextureImage:id=>textureImages[id]});
 const desk=assetDesk({project:()=>project,state,modal,closeDialog,beginProjectLoad,replaceProject,prepareImages,
@@ -1786,7 +1815,7 @@ const inspectorPresentation=createInspectorPresentation({root:$('rightContent')}
 inspectorFocus=createInspectorFocus({root:$('rightContent'),
   getContext:()=>JSON.stringify([documentKey(project),state.selectedIds,state.selected,state.selectedLayer,state.stage,state.right,state.animation,state.inspectLayer]),
   isBlocked:()=>!!$('dialogRoot').firstElementChild||state.playing||!!workspaceBusy||!writer.writable});
-installNumericScrubbing();
+installNumericScrubbing(document.body);
 const folderHost=globalThis.atelierHost?.folders;
 if(folderHost&&globalThis.kuroMotion){
   motion=createMotionSession(globalThis.kuroMotion,{
@@ -2316,7 +2345,7 @@ $('treeList').onclick=e=>{
   if(layerRow){const selected=project.layers.find(l=>l.id===layerRow.dataset.layer);selectFromTree(selected.bone,e,selected.id);return;}
   const lock=e.target.closest('[data-lock]'),visible=e.target.closest('[data-visible]'),row=e.target.closest('[data-bone]'),part=e.target.closest('[data-part]');
   if(lock){commit('切换骨骼锁定',p=>{const b=p.bones.find(x=>x.id===lock.dataset.lock);b.locked=!b.locked;});return;}
-  if(visible){commit('切换控制点可见性',p=>{const b=p.bones.find(x=>x.id===visible.dataset.visible);b.visible=b.visible===false;});return;}
+  if(visible){commit('切换节点显隐',p=>setNodeHidden(p,visible.dataset.visible,visible.getAttribute('aria-pressed')!=='true'));return;}
   if(row){
     // A selection change can move a row before the second click arrives.
     if(e.detail===2&&row.dataset.bone===state.selected&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&isLayered())return desk.details();
@@ -2625,13 +2654,14 @@ $('fileName').onclick=()=>projectController.renameDocument();
 $('newAnimationBtn').onclick=newAnimationDialog;$('addKeyBtn').onclick=()=>setKey();
 $('enterAnimateBtn').onclick=()=>setStage(isAnimationPreview()?'assets':'preview');
 $('recordPreviewBtn').onclick=()=>setKey();$('discardPreviewBtn').onclick=()=>{discardPosePreview(false);refresh();};
-$('autoKeyBtn').onclick=()=>{if(state.stage==='rig')return;numericScrubber?.cancel('record-change');state.autoKey=!state.autoKey;state.stage=state.autoKey?'animate':'preview';state.playing=false;state.inspectLayer=false;refresh();toast(state.autoKey?'录制已开启：变换会写入当前帧。':'录制已关闭：普通变换修改基础值。');};
+$('autoKeyBtn').onclick=()=>{if(state.stage==='rig')return;numericScrubber?.cancel('record-change');state.autoKey=!state.autoKey;state.stage=state.autoKey?'animate':'preview';state.playing=false;state.inspectLayer=false;refresh();toast(state.autoKey?'录制已开启，可动画字段将写入当前帧。':'录制已关闭，字段修改基础值。');};
 $('actionSelect').onchange=e=>{
   discardPosePreview();if(state.transitionSession)state.transitionSession.previewActive=false;
   state.animation=e.target.value;state.time=0;state.previewLoop=null;state.loop=animation().loop;
   if(state.playing)state.playback?.switchTo(animation());else state.playback?.seek(project,animation(),0);
   state.inspectLayer=false;state.isolate=false;state.tool='move';state.cut=[];state.stage=state.autoKey?'animate':'preview';refresh();
   if(animation().meshMotion&&!state.manualView)fit({automatic:true});
+  $('timelineTracks').focus({preventScroll:true});
 };
 $('speedSelect').onchange=e=>{state.speed=Number(e.target.value);};
 function togglePlay(){
@@ -2657,7 +2687,7 @@ document.addEventListener('keydown',e=>{
   if(motion?.active){e.preventDefault();if(e.key==='Escape')$('motionCancel').click();return;}
   if(e.isComposing||$('projectStartupScreen')?.dataset?.active==='true')return;
   if(workspaceBusy||projectController?.busy||!writer.writable){if((e.ctrlKey||e.metaKey)&&['s','z','y','n','w','o'].includes(e.key.toLowerCase()))e.preventDefault();return;}
-  const editing=/INPUT|TEXTAREA|SELECT/.test(e.target.tagName),dialog=$('dialogRoot').firstElementChild;
+  const editing=e.target.isContentEditable||/INPUT|TEXTAREA|SELECT/.test(e.target.tagName),dialog=$('dialogRoot').firstElementChild;
   if(dialog){
     if(e.key==='Escape'){closeDialog();e.preventDefault();}
     if(e.key==='Tab'){const all=[...dialog.querySelectorAll('button,input,select,textarea,a[href]')].filter(n=>!n.disabled&&n.tabIndex>=0&&n.getClientRects().length);const first=all[0],last=all.at(-1);if(e.shiftKey&&document.activeElement===first){last?.focus();e.preventDefault();}else if(!e.shiftKey&&document.activeElement===last){first?.focus();e.preventDefault();}}

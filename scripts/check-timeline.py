@@ -171,7 +171,7 @@ def check(page, sample, width, output):
         shift('-2')
         selection(2)
         assert page.text_content('#imageKeyStatus') == '保持'
-        assert page.is_disabled('#imageKeyRemove')
+        assert loc('.image-preview canvas').is_visible()
         k.scroll_into_view_if_needed()
         r = k.bounding_box()
         mouse.move(r['x']+7, r['y']+8)
@@ -192,11 +192,11 @@ def check(page, sample, width, output):
         key('Control+z')
         assert '30°' in k.get_attribute('title') and '1.93333 s' in k.get_attribute('title')
         assert page.text_content('#imageKeyStatus') == '已打键'
-        assert page.is_enabled('#imageKeyRemove')
+        assert loc('.image-preview canvas').is_visible()
         key('Control+z')
         assert '2 s' in k.get_attribute('title')
         assert page.text_content('#imageKeyStatus') == '基础图'
-        assert page.is_disabled('#imageKeyRemove')
+        assert not loc('#imageFrameTime').text_content()
         key('Control+s')
         saved()
         click('[data-timeline=keys]')

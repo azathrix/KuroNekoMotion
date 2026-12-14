@@ -1,4 +1,10 @@
 /* One affordance for ordinary inspector, effect and property-animation fields. */
+[data-numeric-scrub-root] input[type=number]:not(:disabled,:read-only,:focus),
+[data-numeric-scrub-root] label:has(>input[type=number]:not(:disabled,:read-only))>span:first-child {
+  cursor: ew-resize;
+  touch-action: none;
+}
+[data-numeric-scrub-root] input[type=number]:focus { cursor:text; }
 [data-numeric-scrub-root] label.field:has(> input[type="number"]:not(:disabled):not([readonly])) > span.numeric-label,
 [data-numeric-scrub-root] [data-number-label],
 [data-numeric-scrub-root] [data-number-for] {

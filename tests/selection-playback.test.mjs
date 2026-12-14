@@ -2,6 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {selectionGeometry,drawSelectionOverlay} from '../dist/selection-overlay.js';
+import {samplePose,getLayerVertices,computeBoneMatrices} from '../dist/engine.js';
+import {imageFrame} from '../dist/image-tracks.js';
+import {surfaceFrame} from '../dist/mesh-motion.js';
+import {transformSelection} from '../dist/editor-interaction.js';
+import {setNodeHidden} from '../dist/scene-guards.js';
 import {createLegacyProject} from './fixtures/legacy-project.mjs';
 import {playbackStart,advancePlayback,createPreviewPlayback} from '../dist/playback.js';
 import {contextMenuPosition} from '../dist/context-menu.js';
@@ -26,6 +31,28 @@ test('selected bones remain visible when their ordinary control visibility is of
   drawSelectionOverlay(context,geometry,{zoom:.5,showBones:true});
   assert.ok(calls.some(([type,x,y])=>type==='arc'&&x===20&&y===20),'selected pivot must be drawn');
   assert.ok(calls.some(([type,text])=>type==='fillText'&&text==='衣摆'));
+});
+
+test('branch hiding crosses nonspatial parents without losing local flags or sampling hidden keys',()=>{
+  const p=skeleton(),anim={duration:1,tracks:{skirt:[{time:0,x:9}]},imageTracks:{skirt_pic:[{time:0,texture:'a'}]}};
+  p.bones[1].parent='folder';p.bones.push({id:'folder',kind:'node',parent:'root'});p.bones.reverse();
+  setNodeHidden(p,'root',true);
+  const pose=samplePose(p,anim),alpha={};computeBoneMatrices(p,pose,alpha);
+  assert.equal(alpha.skirt,0);assert.equal(pose.skirt,undefined);assert.equal(pose[imageFrame],undefined);
+  assert.equal(selectionGeometry(p,pose,'skirt'),null);assert.deepEqual(getLayerVertices(p,pose,'skirt_pic'),[]);
+  setNodeHidden(p,'skirt',true);setNodeHidden(p,'root',false);
+  assert.equal(selectionGeometry(p,{},'skirt'),null);setNodeHidden(p,'skirt',false);
+  assert.equal(samplePose(p,anim).skirt.x,9);assert.equal(selectionGeometry(p,{},'skirt').outlines.length,1);
+});
+
+test('hidden slots skip bone tint and basis, layer deformation, clipping and canvas transform handles',()=>{
+  const p=skeleton(),keys=[{time:0,values:[1,0,0,1,1,1]}];
+  const motion={basis:{skirt:keys},tint:{skirt:keys},deform:{skirt_pic:keys},masks:[{bone:'skirt',keys}],
+    order:[{time:0,ids:['skirt_pic'],ranges:[{from:0,to:1,mask:0}]}]};
+  const frame=()=>samplePose(p,{duration:1,tracks:{},meshMotion:motion})[surfaceFrame];
+  const shown=frame();setNodeHidden(p,'skirt',true);const hidden=frame();
+  for(const key of ['basis','tint','deform','masks']){assert.equal(shown[key].size,1);assert.equal(hidden[key].size,0);}
+  assert.deepEqual(transformSelection(p,['skirt'],'skirt'),{roots:[],primary:null});
 });
 
 test('layer outlines follow the selected node and its pose, rather than a stale previously selected layer',()=>{

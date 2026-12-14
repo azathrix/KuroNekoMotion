@@ -64,7 +64,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 #app.ws-docked .an-row .tree-actions .an-node-menu{border-color:transparent;background:transparent;color:#a09b94}#app.ws-docked .an-row.selected .tree-actions .an-node-menu{background:#4a3b2f;border-color:#8a674a;color:#ede8e1}
 #app.ws-docked .tree-row:hover:not(.selected){background:#343436}.tree-row.selected .tree-icon{color:#efbd91}
 #app.ws-docked .tree-actions .icon-btn{width:21px;height:21px}.tree-actions .icon-btn:hover{color:#e4dfd8}
-#app.ws-docked .an-row:not(.selected,:hover,:focus-within) .tree-actions{display:none}
+#app.ws-docked .an-row:not(.selected,:hover,:focus-within) .tree-actions:not(:has([data-visible][aria-pressed=true])){display:none}
 #app.ws-docked .right-tabs{min-height:27px;padding-inline:10px;gap:19px;background:#29292b}
 #app.ws-docked .right-tabs button{min-height:27px;height:27px;font-size:12px;color:#9f9a93}.panel-tabs button.active,.panel-tabs button[aria-selected=true]{color:#ece7e0}
 #app.ws-docked .viewport-header{min-height:32px;height:32px;padding:0 7px;background:#29292c;border-bottom:1px solid #414143;gap:6px}

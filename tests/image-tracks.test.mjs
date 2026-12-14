@@ -9,7 +9,7 @@ import {samplePose,validateProject,applyEdit,renderCharacter,collectBounds,getLa
 import {layerUV} from '../dist/skin-tools.js';
 import {sampleSparsePose,buildTransitionRenderPlan,blendSparsePoses,applyAdditivePose} from '../dist/animation-blend.js';
 import {getImageTrack,sampleImageKey,upsertImageKey,removeImageKey,resolveImageLayer} from '../dist/image-tracks.js';
-import {insertImageSequence,detachImage} from '../dist/image-desk.js';
+import {insertImageSequence,detachImage,editImageField} from '../dist/image-desk.js';
 import {findResource,listResources,removeUnusedResource} from '../dist/resource-model.js';
 import {editTiming} from '../dist/timing.js';
 import {assertGodotExportSupported,godotExportDiagnostics} from '../dist/build-diagnostics.js';
@@ -87,6 +87,29 @@ function fixture(){
   upsertImageKey(clip(p),'picture',{time:.2,texture:'atlas',rect:{x:4,y:0,width:4,height:4},x:8,y:-2,width:10,height:6,textureOverrides:{alt:'other'}});
   valid(p);return p;
 }
+
+test('image fields preserve held crops and appearances, updating the current key only while recording',()=>{
+  const p=fixture(),a=clip(p),options={nodeId:'face',layerId:'picture',time:.4,animationId:a.id};
+  const keys=structuredClone(a.imageTracks.picture);
+  editImageField(p,options,key=>{key.x=-3;key.width=9;});
+  assert.deepEqual(a.imageTracks.picture,keys);assert.equal(view(p,0).x,3);assert.equal(view(p,0).width,9);
+  const base=structuredClone(p.layers[0]);options.recording=true;
+  editImageField(p,options,key=>{key.width=11;});
+  editImageField(p,options,key=>{key.y=4;});
+  assert.deepEqual(a.imageTracks.picture,[keys[0],{...keys[0],time:.4,width:11,y:4},keys[1]]);
+  assert.deepEqual(p.layers[0],base);assert.equal(view(p,.4).x,11);assert.equal(view(p,.4).y,10);
+  p.appearance='alt';assert.equal(view(p,.4).texture,'other');valid(p);
+});
+
+test('hidden image layers are excluded from picking and transition samples',()=>{
+  const p=fixture(),a=clip(p);a.tracks.face=[{time:0,x:4}];
+  const start=sampleSparsePose(p,a,.3);assert.ok(start.pose.face);
+  assert.ok(layerUV(p,{},p.layers[0],{x:7,y:7}));p.bones[0].hidden=true;
+  const sample=sampleSparsePose(p,a,.3);
+  assert.equal(sample.authored.face,undefined);assert.equal(layerUV(p,{},p.layers[0],{x:7,y:7}),null);
+  assert.equal(blendSparsePoses(p,start,sample,.5).pose.face,undefined);
+  assert.equal(applyAdditivePose(p,sample,start).pose.face,undefined);
+});
 
 test('picture keys replace whole records, keep the base before the first key and never interpolate',()=>{
   const p=fixture(),a=clip(p),original=structuredClone(p);

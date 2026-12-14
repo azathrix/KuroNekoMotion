@@ -5,6 +5,7 @@ import {newAsset,addNode,addImageNode} from '../dist/asset-model.js';
 import {addSceneResource,instantiateScene} from '../dist/scene-model.js';
 import {exportRuntime,samplePose,sampleEffects,getBoneWorld,getLayerCorners} from '../dist/engine.js';
 import {createClipPlaybackRuntime} from '../dist/clip-track.js';
+import {setNodeHidden} from '../dist/scene-guards.js';
 import {sampleSparsePose,blendSparsePoses} from '../dist/animation-blend.js';
 import {resolveImageLayer} from '../dist/image-tracks.js';
 import {nativeCheck,compare} from './helpers/godot-run.mjs';
@@ -33,6 +34,42 @@ function linked(nested=false){
   instantiateScene(p,key,{x:65,y:37,scale:1.1,clipTrack:{start:.1,offset:.05,speed:1.5,loop:true,duration:2.8,mode:'independent'}});
   return p;
 }
+test('hiding a linked branch mutes only its child clocks, layers, particles and events in the editor and Godot',async t=>{
+  const p=linked(true),a=p.animations[0],before=structuredClone(p);
+  const [off,on]=p.bones.filter(n=>n.sceneInstance&&!n.instanceOwner).map(n=>n.id);
+  const layer=p.layers.find(l=>l.instanceOwner===off),live=p.layers.find(l=>l.instanceOwner===on);
+  setNodeHidden(p,off,true);
+  const clock=createClipPlaybackRuntime(),events=clock.step(p,a,0,.46,.46);
+  assert.ok(events.length&&events.every(e=>e.path[0].instanceId===on));
+  const pose=samplePose(p,a,.46,{clipRuntime:clock}),fx=sampleEffects(p,a,.46,{clipRuntime:clock});
+  assert.equal(getBoneWorld(p,pose,layer.bone),null);
+  assert.deepEqual(getLayerCorners(p,pose,layer),[]);
+  assert.equal(getLayerCorners(p,pose,live).length,4);
+  assert.ok(fx.particles.length&&fx.particles.every(v=>p.bones.find(n=>n.id===v.node).instanceOwner===on));
+  const out=exportRuntime(p);
+  assert.deepEqual(out.animations[0].childTracks.map(c=>c.id),[on]);
+  assert.equal(out.layers.find(l=>l.id===layer.id).visible,false);
+  assert.ok(out.bones.find(n=>n.id===layer.bone).hidden);
+  setNodeHidden(p,off,false);assert.deepEqual(p,before);
+  assert.equal(exportRuntime(p).animations[0].childTracks.length,2);
+  await nativeCheck(t,{'movie.json':out},`
+func _initialize():
+ var p = Player.new()
+ root.add_child(p)
+ var events = []
+ p.child_event.connect(func(n,_a,_t,path): events.append([n,path[0].instanceId]))
+ assert(p.load_asset("res://movie.json") == OK)
+ assert(p.play_animation("idle") == OK)
+ p._advance(.46,.46)
+ var shown = []
+ for id in p._layer_nodes:
+  if p._layer_nodes[id].visible: shown.append(id)
+ print("RESULT ",JSON.stringify([shown,events,p.get_effect_frame().particles.map(func(v): return v.node)]))
+ p.free()
+ quit()
+`,results=>assert.deepEqual(results,[[live.id],events.map(e=>[e.name,on]),fx.particles.map(v=>v.node)]));
+});
+
 for(const nested of [false,true])test(`Godot matches two linked instances, wall time, atlas and event ownership at depth ${nested?2:1}`,async t=>{
   const p=linked(nested),a=p.animations[0],clock=createClipPlaybackRuntime(),before=structuredClone(p),out=exportRuntime(p);
   assert.deepEqual(p,before);assert.equal(out.animations[0].clipTracks,undefined);

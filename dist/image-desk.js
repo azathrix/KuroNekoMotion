@@ -2,7 +2,8 @@ import {fresh,isSpatialNode} from './asset-model.js';
 import {applyEdit,getLayerTextureId} from './engine.js';
 import {assertEditableLayer,assertEditableNode,isSceneInstance} from './scene-guards.js';
 import {copyScene} from './scene-copy.js';
-import {getImageTrack,getLayerAppearance,sampleImageKey,upsertImageKey,removeImageKey} from './image-tracks.js';
+import {getImageTrack,getLayerAppearance,sampleImageKey,upsertImageKey,paintImageCrop,imageFrame} from './image-tracks.js';
+import {icon} from './icons.js';
 import {addTextureResource,decodeResourceDragMany,RESOURCE_MIME} from './resource-model.js';
 
 const collator=new Intl.Collator('zh-CN',{numeric:true,sensitivity:'base'});
@@ -43,13 +44,41 @@ export function detachImage(doc,nodeId,layerId){
 }
 
 function baseKey(doc,layer){
-  const key={texture:layer.texture},rect=layer.rect,t=doc.textures[layer.texture];
-  if(rect.x||rect.y||rect.width!==t.width||rect.height!==t.height)key.rect={...rect};
+  const key={texture:layer.texture},rect=layer.rect;
   for(const id of Object.keys(getLayerAppearance(doc,layer).catalog)){
     const texture=getLayerTextureId(doc,layer,id);
     if(texture!==layer.texture)(key.textureOverrides??={})[id]=texture;
   }
+  if(rect.x||rect.y||[layer.texture,...Object.values(key.textureOverrides||{})].some(id=>{
+    const t=doc.textures[id];return rect.width!==t.width||rect.height!==t.height;
+  }))key.rect={...rect};
   return key;
+}
+
+// Keep key offsets relative to the base attachment in storage. The inspector
+// always displays the same coordinates relative to the node, in both modes.
+export function editImageField(doc,{nodeId,layerId,animationId,time,recording},change){
+  const {node,layer}=target(doc,nodeId,layerId),clip=doc.animations.find(a=>a.id===animationId);
+  const frame=recording&&sampleImageKey(clip,layerId,time);
+  const key=frame?structuredClone(frame):recording?baseKey(doc,layer):{
+    texture:layer.texture,rect:{...layer.rect},textureOverrides:{...layer.textureOverrides}
+  };
+  const original=key.texture;
+  change(key,layer,node);
+  const texture=doc.textures[key.texture];
+  if(!texture||texture.placeholder)throw Error('请先为节点指定图片。');
+  if(doc.textures[original]?.placeholder){
+    const scale=Math.min(1,doc.canvas.width/texture.width,doc.canvas.height/texture.height);
+    key.width=texture.width*scale;key.height=texture.height*scale;
+    key.x=node.x-layer.x-key.width/2;key.y=node.y-layer.y-key.height/2;
+  }
+  if(recording)return upsertImageKey(clip,layerId,{...key,time});
+  if(key.texture!==layer.texture)layer.appearanceLinked=false;
+  layer.texture=key.texture;layer.rect=key.rect||full(texture);
+  if(key.textureOverrides&&Object.keys(key.textureOverrides).length)layer.textureOverrides=key.textureOverrides;
+  else delete layer.textureOverrides;
+  layer.x+=key.x??0;layer.y+=key.y??0;
+  layer.width=key.width??layer.width;layer.height=key.height??layer.height;
 }
 
 // A sequence is a single undo step, including its new textures and any
@@ -102,7 +131,7 @@ export function insertImageSequence(project,{nodeId,layerId,animationId,time,int
   return {next,layerId:layer.id,ids};
 }
 
-export function createImageDesk({project,animation,state,step,canEdit,commit,stop,seek,ensureAnimationContext,refresh,
+export function createImageDesk({project,animation,state,step,canEdit,commit,stop,seek,ensureAnimationContext,refresh,bindNumeric,prepareEdit,displayedPose,
   captureContext,contextIsCurrent,imageFile,fileData,loadImage,install,selectNodes,showInspector,getProjectTexture,droppedAssetId,toast,getTextureImage}){
   let hold=1,actualSize=false,panel=null;
   function tick(){
@@ -147,23 +176,26 @@ export function createImageDesk({project,animation,state,step,canEdit,commit,sto
       toast(attachment?'已将图片挂到当前节点':`已写入 ${images.length} 张图片 · ${animation().name}`);
     };
   }
+  function droppedImages(transfer,event){
+    const doc=project(),files=[...(transfer.files||[])];
+    if(files.length)return readFiles(files);
+    const data=transfer.getData(RESOURCE_MIME);
+    if(data)return decodeResourceDragMany(doc,data).map(r=>{
+      if(r.kind!=='texture')throw Error('图片轨仅接受图片纹理。');
+      return {id:r.id,name:doc.textures[r.id].name};
+    });
+    const asset=getProjectTexture(droppedAssetId(event));
+    if(!asset?.src)throw Error('图片资源已不存在，请重新选择。');
+    return [asset];
+  }
   async function drop(layerId,time,event,nodeId){
-    const doc=project(),transfer=event.dataTransfer;
+    const doc=project();
     nodeId??=doc.layers.find(l=>l.id===layerId)?.bone;
     if(!layerId){
       const layers=doc.layers.filter(l=>l.bone===nodeId&&ordinary(l)&&!l.instanceOwner);
       layerId=(layers.find(l=>l.id===state.selectedLayer)||layers[0])?.id;
     }
-    const add=request(nodeId,layerId,time),files=[...(transfer.files||[])];
-    if(files.length)return add(readFiles(files));
-    const data=transfer.getData(RESOURCE_MIME);
-    if(data)return add(decodeResourceDragMany(doc,data).map(r=>{
-      if(r.kind!=='texture')throw Error('图片轨仅接受图片纹理。');
-      return {id:r.id,name:doc.textures[r.id].name};
-    }));
-    const asset=getProjectTexture(droppedAssetId(event));
-    if(!asset?.src)throw Error('图片资源已不存在，请重新选择。');
-    return add([asset]);
+    return request(nodeId,layerId,time)(droppedImages(event.dataTransfer,event));
   }
   function pick(nodeId,layerId,attachment){
     try{
@@ -174,48 +206,97 @@ export function createImageDesk({project,animation,state,step,canEdit,commit,sto
     }catch(error){toast(error.message,true);}
   }
 
-  function mount(host,node,layers,{attachment=false}={}){
-    if(node.instanceOwner||isSceneInstance(node)||state.stage==='rig')return;
-    const doc=project(),usable=layers.filter(l=>ordinary(l)&&!l.instanceOwner);
+  function mount(host,node,layers,{attachment=false,hidden=false}={}){
+    if(state.stage==='rig')return;
+    const doc=project(),usable=layers.filter(ordinary);
     const layer=usable.find(l=>l.id===state.selectedLayer)||usable[0];
-    if(!layer&&(attachment||node.kind!=='group'&&node.kind!=='sprite'))return;
+    const existing=layers.find(l=>l.id===state.selectedLayer)||layers[0];
+    const previewOnly=existing&&(node.instanceOwner||isSceneInstance(node)||!layer||!ordinary(existing)&&state.selectedLayer===existing.id);
+    if(!previewOnly&&(node.instanceOwner||isSceneInstance(node)||!layer&&(attachment||node.kind!=='group'&&node.kind!=='sprite')))return;
+    const preview=document.createElement('section');
+    preview.className='panel-section image-preview';preview.dataset.dccKey='image-preview';
+    preview.innerHTML='<h3 class="section-title">当前图片<small id="imageFrameTime"></small></h3><canvas width="640" height="420" aria-label="当前图片帧"></canvas><div><span id="imageFrameName"></span><small id="imageFrameSize"></small></div>';
+    const paint=(key,context)=>{
+      const id=key.textureOverrides?.[context.id]||key.texture,t=doc.textures[id],r=key.rect||full(t);
+      const image=getTextureImage(id);
+      const name=t.placeholder?'未指定图片':t.name||id;
+      preview.querySelector('#imageFrameName').textContent=name;
+      preview.querySelector('#imageFrameSize').textContent=t.placeholder?'':`${round(r.width)} × ${round(r.height)} px`;
+      paintImageCrop(preview.querySelector('canvas'),image,t,r);
+      return {name,image,t,r};
+    };
+    if(previewOnly){
+      host.append(preview);
+      let last;
+      const update=()=>{
+        const key=hidden||state.stage==='assets'?null:displayedPose()?.[imageFrame]?.get(existing.id)||sampleImageKey(animation(),existing.id,state.time)||null;
+        if(last===key)return;last=key;
+        paint(key||baseKey(doc,existing),getLayerAppearance(doc,existing,state.stage!=='assets'&&animation().appearance||doc.appearance));
+      };
+      panel={root:preview,update};update();return;
+    }
     const root=document.createElement('section');
     root.className='panel-section image-desk';root.dataset.dccKey='image-desk';
     const textures=Object.entries(doc.textures).filter(([,t])=>!t.instanceOwner&&!t.placeholder);
     const options=textures.map(([id,t])=>option(id,t.name||id)).join('');
     const placeholder=layer&&doc.textures[layer.texture]?.placeholder;
-    const title=layer?'图片关键帧':'图片附件';
-    const disabled=!!(node.locked||layer?.locked||!canEdit());
+    const title=node.kind==='sprite'?'Sprite2D':'图片附件';
+    const disabled=!!(node.locked||layer?.locked||!canEdit()||hidden&&state.autoKey);
     root.innerHTML=`<h3 class="section-title">${title}<span class="badge" id="imageKeyStatus"></span></h3>
       <fieldset ${disabled?'disabled':''}>
-      ${!layer?'<p class="help-text">直接挂到此节点，或从时间轴拖入图片序列。</p>':''}
       ${usable.length>1?`<label class="field"><span>当前附件</span><select class="input" id="imageKeyLayer">${usable.map(l=>option(l.id,l.name)).join('')}</select></label>`: ''}
-      ${layer?`<div class="image-key-preview"><canvas width="96" height="96" aria-label="当前图片帧"></canvas><div><strong id="imageFrameName"></strong><small id="imageFrameTime"></small></div></div>
-      <div class="image-key-pair"><button type="button" class="btn primary small" id="imageKeySet">打图片键</button><button type="button" class="btn secondary small" id="imageKeyRemove">删除此键</button></div>
-      <label class="field"><span>帧贴图</span><select class="input" id="imageKeyTexture">${placeholder?option('','请选择贴图'):''}${options}</select></label>
-      <label class="field" id="imageOverrideField"><span></span><select class="input" id="imageKeyOverride">${option('','跟随帧贴图')}${options}</select></label>
-      <details class="image-key-geometry"><summary>裁区、偏移与锚点</summary>
+      <div class="field image-object-row"><span>图片</span><div class="image-object" title="可拖入一张图片或项目纹理">
+      ${layer&&!attachment?`<button type="button" data-open-attachment="${esc(layer.id)}" aria-label="编辑图片附件" title="编辑图片附件"><canvas width="48" height="48"></canvas></button>`:'<canvas width="48" height="48"></canvas>'}
+      <select class="input" aria-label="图片资源" id="${layer?'imageKeyTexture':'imageAttachTexture'}">${!layer||placeholder?option('','未指定 (Texture2D)'):''}${options}</select>
+      <button id="imageBrowse" type="button" aria-label="从文件选择图片" title="从文件选择图片">${icon('folder',14)}</button></div></div>
+      ${layer?`<label class="field" id="imageOverrideField"><span></span><select class="input" id="imageKeyOverride">${option('','跟随图片')}${options}</select></label>
+      <div class="image-key-pair image-metrics">${numberField('imageKeyX','偏移 X')}${numberField('imageKeyY','偏移 Y')}${numberField('imageKeyWidth','宽度',.001)}${numberField('imageKeyHeight','高度',.001)}</div>
+      <label class="field"><span>锚点</span><select class="input" id="imageKeyAnchor">${option('','自定义')}${anchors.map((name,i)=>option(i,name)).join('')}</select></label>
+      <details class="image-key-geometry"><summary>裁区与尺寸</summary>
       <div class="image-key-pair">${numberField('imageCropX','裁区 X',0)}${numberField('imageCropY','裁区 Y',0)}${numberField('imageCropWidth','裁区宽',1)}${numberField('imageCropHeight','裁区高',1)}</div>
       <div class="image-key-pair"><button class="btn secondary small" id="imageKeyFull">使用整图</button><button class="btn secondary small" id="imageKeyOriginal">原像素大小</button></div>
-      <div class="image-key-pair">${numberField('imageKeyX','偏移 X')}${numberField('imageKeyY','偏移 Y')}${numberField('imageKeyWidth','显示宽',.001)}${numberField('imageKeyHeight','显示高',.001)}</div>
-      <label class="field"><span>锚点</span><select class="input" id="imageKeyAnchor">${option('','自定义偏移')}${anchors.map((name,i)=>option(i,name+' 对齐节点')).join('')}</select></label>
-      <p class="help-text">修改会在播放头位置打键，偏移相对基础图片左上角。</p></details>`:''}
-      ${!layer&&textures.length?`<label class="field"><span>已有纹理</span><select class="input" id="imageAttachTexture">${option('','选择并添加附件')}${options}</select></label>`:''}
+      </details>`:''}
+      <details class="image-import"><summary>图片序列与附件</summary>
       <div class="image-import-options"><label class="field"><span>每张停留</span><input type="number" min="1" step="1" id="imageHoldFrames" class="input" value="${hold}"><span>帧</span></label><label><input type="checkbox" id="imageImportOriginal" ${actualSize?'checked':''}>原尺寸</label></div>
       <button class="btn secondary small" id="imageSequence">${layer?'导入图片序列':'导入序列'}</button>
       <small class="image-key-hint" id="imageImportHint"></small>
-      <div class="image-key-pair">${!attachment?'<button class="btn secondary small" id="imageAttach">添加图片附件</button>':''}${layer?'<button class="btn ghost small" id="imageDetach" title="仅解除该图片，保留节点和纹理资源，可撤销">解除图片附件</button>':''}</div></fieldset>`;
-    if(attachment)host.firstElementChild.after(root);else host.append(root);
+      <div class="image-key-pair">${!attachment?'<button class="btn secondary small" id="imageAttach">添加附件</button>':''}${layer?'<button class="btn ghost small" id="imageDetach" title="仅解除该图片，保留节点和纹理资源，可撤销">解除附件</button>':''}</div></details></fieldset>`;
+    if(attachment)host.firstElementChild.after(root);
+    else host.querySelector('.node-transform-section').before(root);
+    if(layer)host.append(preview);
     const el=id=>root.querySelector('#'+id);
     const report=error=>{toast(error.message,true);refresh();};
+    const object=root.querySelector('.image-object');
+    async function assign(input){
+      stop();
+      const context=captureContext(),options=writeOptions(),images=await input;
+      if(images.length!==1)throw Error('图片字段一次接收一张图片。多张图片请拖入时间轴。');
+      if(!contextIsCurrent(context)||options.animationId!==animation().id)throw Error('工程或动作已改变，请重新选择图片。');
+      if(!layer)return request(node.id,null,options.time,!options.recording)(images);
+      const next=copyScene(project()),item=images[0],texture=item.src?addTextureResource(next,item):item.id;
+      editImageField(next,options,replace(texture));
+      await install(next,'指定图片',context,null,[texture],{animationId:options.animationId,onInstall:prepareEdit});
+    }
+    if(!disabled){
+      object.ondragover=e=>{e.preventDefault();e.stopPropagation();e.dataTransfer.dropEffect='copy';object.classList.add('drag-over');};
+      object.ondragleave=()=>object.classList.remove('drag-over');
+      object.ondrop=e=>{
+        e.preventDefault();e.stopPropagation();object.classList.remove('drag-over');
+        try{assign(droppedImages(e.dataTransfer,e)).catch(report);}catch(error){report(error);}
+      };
+    }
+    el('imageBrowse').onclick=()=>{
+      stop();const input=document.createElement('input');input.type='file';input.accept='image/png,image/jpeg,image/webp';
+      input.onchange=()=>{if(input.files.length)assign(readFiles([...input.files])).catch(report);};input.click();
+    };
     if(el('imageAttach'))el('imageAttach').onclick=()=>pick(node.id,null,true);
     if(el('imageAttachTexture'))el('imageAttachTexture').onchange=e=>{
       const id=e.target.value;if(!id)return;
-      try{request(node.id,null,state.time,true)([{id}]).catch(report);}catch(error){report(error);}
+      assign([{id}]).catch(report);
     };
     el('imageSequence').onclick=()=>pick(node.id,layer?.id,false);
     function hint(){
-      el('imageImportHint').textContent=disabled?'节点或图层已锁定，或工作区只读。':`按文件名自然排序 · ${Math.round(1/step())} FPS · 每张 ${+(hold*step()).toFixed(3)} 秒`;
+      el('imageImportHint').textContent=hidden&&state.autoKey?'显示节点后可录制。':disabled?'节点或图层已锁定，或工作区只读。':`按文件名自然排序 · ${Math.round(1/step())} FPS · 每张 ${+(hold*step()).toFixed(3)} 秒`;
     }
     el('imageHoldFrames').onchange=e=>{
       const value=e.target.valueAsNumber;
@@ -239,28 +320,22 @@ export function createImageDesk({project,animation,state,step,canEdit,commit,sto
       el('imageKeyLayer').onchange=e=>{state.selectedLayer=e.target.value;refresh();};
     }
     root.addEventListener('focusin',()=>{if(state.playing)stop();});
-    const variant=()=>getLayerAppearance(project(),layer,animation().appearance||project().appearance);
-    const current=()=>sampleImageKey(animation(),layer.id,state.time);
-    const keyAtCursor=()=>structuredClone(current()||baseKey(project(),layer));
-    function write(label,change,remove=false){
-      stop();
-      const time=state.time,id=animation().id;
-      const key=keyAtCursor();key.time=time;
-      try{
-        change?.(key);
-        if(!remove&&doc.textures[key.texture]?.placeholder)throw Error('请先指定帧贴图，或导入图片序列。');
-        ensureAnimationContext();
-        if(!commit(label,next=>{
-          target(next,node.id,layer.id);
-          const clip=next.animations.find(a=>a.id===id);
-          if(remove)removeImageKey(clip,layer.id,time);
-          else upsertImageKey(clip,layer.id,key);
-        }))refresh();
-      }catch(error){report(error);}
+    const inPreview=()=>!hidden&&state.stage!=='assets'&&state.stage!=='rig';
+    const variant=()=>getLayerAppearance(project(),layer,inPreview()&&animation().appearance||project().appearance);
+    const current=()=>inPreview()?sampleImageKey(animation(),layer.id,state.time):null;
+    function writeOptions(){return {nodeId:node.id,layerId:layer?.id,animationId:animation().id,time:state.time,recording:state.autoKey};}
+    function write(label,change){
+      prepareEdit();
+      if(!commit(label,next=>editImageField(next,writeOptions(),change)))refresh();
     }
-    el('imageKeySet').onclick=()=>write('写入图片关键帧');
-    el('imageKeyRemove').onclick=()=>write('删除图片关键帧',null,true);
-    el('imageKeyTexture').onchange=e=>write('更改帧贴图',key=>{key.texture=e.target.value;delete key.rect;});
+    function replace(texture){return key=>{
+      key.texture=texture;delete key.rect;
+      if(key.textureOverrides){
+        delete key.textureOverrides[variant().id];
+        if(!Object.keys(key.textureOverrides).length)delete key.textureOverrides;
+      }
+    };}
+    el('imageKeyTexture').onchange=e=>{if(e.target.value)write('指定图片',replace(e.target.value));};
     el('imageKeyOverride').onchange=e=>write('更改帧外观',key=>{
       const id=variant().id;
       if(e.target.value)(key.textureOverrides??={})[id]=e.target.value;
@@ -269,14 +344,26 @@ export function createImageDesk({project,animation,state,step,canEdit,commit,sto
     const textureFor=key=>doc.textures[key.textureOverrides?.[variant().id]||key.texture];
     const rectFor=key=>key.rect||full(textureFor(key));
     const fields={X:'x',Y:'y',Width:'width',Height:'height'};
+    const local=(item,field)=>item[field]-node[field];
     for(const [suffix,field] of Object.entries(fields)){
-      el('imageKey'+suffix).onchange=e=>write('调整帧位置与尺寸',key=>{key[field]=e.target.valueAsNumber;});
-      el('imageCrop'+suffix).onchange=e=>write('调整帧裁区',key=>{
-        const t=textureFor(key),rect=rectFor(key);rect[field]=e.target.valueAsNumber;
-        if(field==='x')rect.width=Math.min(rect.width,t.width-rect.x);
-        if(field==='y')rect.height=Math.min(rect.height,t.height-rect.y);
-        key.rect=rect;
-      });
+      const offset=field==='x'||field==='y';
+      bindNumeric(el('imageKey'+suffix),{label:'调整图片位置与尺寸',prepare:prepareEdit,step:.1,pixelsPerStep:.2,
+        scrubStart:()=>state.autoKey?undefined:offset?local(layer,field):layer[field],
+        apply:(next,value)=>editImageField(next,writeOptions(),(key,item)=>{key[field]=offset?value-local(item,field):value;})});
+      let originalRect;
+      bindNumeric(el('imageCrop'+suffix),{label:'调整图片裁区',step:1,pixelsPerStep:1,
+        scrubStart:()=>state.autoKey?undefined:layer.rect[field],
+        prepare:()=>{prepareEdit();originalRect={...rectFor(current()||baseKey(project(),layer))};},
+        preview:()=>{
+          const key=current()||baseKey(project(),layer),{image,t,r}=paint(key,variant());
+          paintImageCrop(object.querySelector('canvas'),image,t,r);
+        },
+        apply:(next,value)=>editImageField(next,writeOptions(),key=>{
+          const t=textureFor(key),rect={...originalRect,[field]:value};
+          if(field==='x')rect.width=Math.min(rect.width,t.width-rect.x);
+          if(field==='y')rect.height=Math.min(rect.height,t.height-rect.y);
+          key.rect=rect;
+        })});
     }
     el('imageKeyFull').onclick=()=>write('使用整图',key=>{delete key.rect;});
     el('imageKeyOriginal').onclick=()=>write('恢复帧原尺寸',key=>{
@@ -290,41 +377,39 @@ export function createImageDesk({project,animation,state,step,canEdit,commit,sto
         key.y=node.y-layer.y-(key.height??layer.height)*Math.floor(index/3)/2;
       });
     };
-    let lastTime,lastFrame,lastAnimation;
+    let lastTime,lastFrame,lastAnimation,lastImage;
     const update=()=>{
-      // A key can move away from a stationary playhead on an edit or undo.
       const action=animation();
-      if(lastTime===state.time&&lastAnimation===action)return;
+      if(lastTime===state.time&&lastAnimation===action&&lastImage)return;
       lastTime=state.time;lastAnimation=action;
       const frame=current(),exact=frame&&Math.abs(frame.time-state.time)<=1e-7;
-      el('imageKeyStatus').textContent=exact?'已打键':frame?'保持':'基础图';
-      el('imageFrameTime').textContent=state.time.toFixed(3)+' s · '+getImageTrack(animation(),layer.id).length+' 个键';
-      el('imageKeySet').textContent=exact?'更新图片键':'打图片键';
-      el('imageKeyRemove').disabled=!exact;
-      if(frame===lastFrame)return;
+      el('imageKeyStatus').textContent=hidden?'已隐藏':state.autoKey?(exact?'◆ 已录制':'录制'):exact?'已打键':frame?'保持':'基础图';
+      preview.querySelector('#imageFrameTime').textContent=frame?`${frame.time.toFixed(3)} s · ${getImageTrack(action,layer.id).length} 键`:'';
+      if(frame===lastFrame&&lastImage)return;
       lastFrame=frame;
-      const key=frame||baseKey(doc,layer),context=variant(),t=textureFor(key),rect=rectFor(key);
-      el('imageFrameName').textContent=t.name||key.texture;
+      const swap=inPreview()&&action.layerSwaps?.[layer.id]?.texture;
+      const key=frame||baseKey(doc,swap?{...layer,texture:swap,appearanceLinked:false}:layer),context=variant();
+      const {image,t,r:rect,name}=paint(key,context);lastImage=image;
+      object.title=name+' · 可拖入图片或纹理';
+      paintImageCrop(object.querySelector('canvas'),image,t,rect);
       el('imageKeyTexture').value=t.placeholder?'':key.texture;
       el('imageOverrideField').hidden=Object.keys(context.catalog).length<2&&!key.textureOverrides;
       el('imageOverrideField').querySelector('span').textContent=context.catalog[context.id]?.name||context.id;
       el('imageKeyOverride').value=key.textureOverrides?.[context.id]||'';
       for(const [suffix,field] of Object.entries(fields)){
-        el('imageKey'+suffix).value=round(key[field]??(['x','y'].includes(field)?0:layer[field]));
-        el('imageCrop'+suffix).value=round(rect[field]);
+        const offset=field==='x'||field==='y',crop=el('imageCrop'+suffix),metric=el('imageKey'+suffix);
+        metric.value=round(offset?local(layer,field)+(key[field]??0):key[field]??layer[field]);
+        crop.value=round(rect[field]);
+        crop.max=String(({x:t.width-1,y:t.height-1,width:t.width-rect.x,height:t.height-rect.y})[field]);
+        crop.disabled=metric.disabled=!!t.placeholder;
       }
       const anchor=anchors.findIndex((_,i)=>Math.abs(node.x-layer.x-(key.x??0)-(key.width??layer.width)*(i%3)/2)<1e-6&&
         Math.abs(node.y-layer.y-(key.y??0)-(key.height??layer.height)*Math.floor(i/3)/2)<1e-6);
       el('imageKeyAnchor').value=anchor<0?'':String(anchor);
-      const canvas=root.querySelector('canvas'),ctx=canvas.getContext('2d'),image=getTextureImage(key.textureOverrides?.[context.id]||key.texture);
-      ctx.clearRect(0,0,canvas.width,canvas.height);
-      if(image){
-        const scale=Math.min(canvas.width/rect.width,canvas.height/rect.height);
-        ctx.drawImage(image,rect.x,rect.y,rect.width,rect.height,(canvas.width-rect.width*scale)/2,(canvas.height-rect.height*scale)/2,rect.width*scale,rect.height*scale);
-      }
+      for(const id of ['imageKeyFull','imageKeyOriginal','imageKeyAnchor'])el(id).disabled=!!t.placeholder;
     };
     panel={root,layerId:layer.id,update,hint};update();
   }
-  document.getElementById('gridFps')?.addEventListener('change',()=>panel?.hint());
+  document.getElementById('gridFps')?.addEventListener('change',()=>panel?.hint?.());
   return {mount,drop,select,tick};
 }

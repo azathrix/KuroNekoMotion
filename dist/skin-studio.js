@@ -230,7 +230,7 @@ export function openSkinStudio({project,textureImages,layerId,animationId,time,m
     renderCharacter(g,display,pose,null,{textureImages,appearance});
     let inverted=0;
     if(l.skin){
-      const ps=getLayerVertices(display,pose,l),tri=getLayerTriangles(l.skin);
+      const ps=getLayerVertices(display,pose,l),tri=ps.length?getLayerTriangles(l.skin):[];
       for(const ids of tri){
         const [A,B,C]=ids.map(i=>ps[i]);
         const folded=(B.x-A.x)*(C.y-A.y)-(B.y-A.y)*(C.x-A.x)<=0;

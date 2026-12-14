@@ -29,20 +29,24 @@ function sample(keys,time,basis=false){
   return a.values.map((v,j)=>basis&&j===1?v:v+(b.values[j]-v)*u);
 }
 
-export function sampleMeshMotion(motion,time){
+export function sampleMeshMotion(motion,time,hidden,hiddenLayers){
   const key=motion.order[previous(motion.order,time)];
   const order=key&&new Map(key.ids.map((id,index)=>[id,index]));
   const basis=new Map(),deform=new Map();
-  for(const [id,keys] of Object.entries(motion.basis))basis.set(id,sample(keys,time,true));
+  for(const [id,keys] of Object.entries(motion.basis))if(!hidden?.has(id))basis.set(id,sample(keys,time,true));
   for(const [id,keys] of Object.entries(motion.deform)){
-    if(!order||order.has(id))deform.set(id,sample(keys,time));
+    if(!hiddenLayers?.has(id)&&(!order||order.has(id)))deform.set(id,sample(keys,time));
   }
   const tint=new Map();
-  for(const [id,keys] of Object.entries(motion.tint||{}))tint.set(id,sample(keys,time));
+  for(const [id,keys] of Object.entries(motion.tint||{}))if(!hidden?.has(id))tint.set(id,sample(keys,time));
   const masks=new Map();
   for(const {from,to,mask} of key?.ranges||[]){
-    const {bone,keys}=motion.masks[mask],polygon={bone,points:sample(keys,time)};
-    for(let i=from;i<to;i++)masks.set(key.ids[i],polygon);
+    const {bone,keys}=motion.masks[mask];if(hidden?.has(bone))continue;
+    let polygon;
+    for(let i=from;i<to;i++)if(!hiddenLayers?.has(key.ids[i])){
+      polygon??={bone,points:sample(keys,time)};
+      masks.set(key.ids[i],polygon);
+    }
   }
   return {order,basis,deform,tint,masks};
 }

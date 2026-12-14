@@ -2,6 +2,7 @@
  * Pure sampling receives the same pose evaluator used by the image renderer.
  */
 import {createPropertySampler} from './property-animation.js';
+import {hiddenNodeIds} from './scene-guards.js';
 export const emitterDefaults=Object.freeze({seed:51,rate:30,burst:0,life:1.2,speed:80,speedRandom:.35,direction:-90,spread:40,gravityX:0,gravityY:-10,radius:10,size:10,endSize:0,opacity:.9,color:'#ffc778',endColor:'#ee6e42',blend:'add',shape:'glow',space:'asset',z:20});
 export const trailDefaults=Object.freeze({life:.22,width:42,endWidth:0,samples:24,opacity:.8,color:'#ffdf9b',endColor:'#b96dff',blend:'add',point:'pivot',offsetX:0,offsetY:0,z:19});
 export const effectLimits=Object.freeze({nodes:64,windows:512,particlesPerNode:512,particles:4096,pointsPerNode:256,points:4096});
@@ -108,8 +109,9 @@ export function evaluateEffects(project,animation,time,evaluate,playback=null,so
   };
   let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
   const bound=(x,y)=>{minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);};
+  const hidden=budget.hidden??hiddenNodeIds(project);
   for(const node of project.bones){
-    if(!['emitter','trail'].includes(node.kind))continue;
+    if(!['emitter','trail'].includes(node.kind)||hidden.has(node.id))continue;
     const windows=animation.effects?.[node.id];
     if(!windows?.length)continue;
     const capture=playback?.track(node.id,source);
@@ -227,8 +229,8 @@ export function createEffectPlayback(){
     next.set(node,group);
     return group.items;
   }
-  function finish(frame){
-    for(const [node,group] of active)if(next.get(node)?.owner!==group.owner)retire(group);
+  function finish(frame,hidden){
+    for(const [node,group] of active)if(!hidden?.has(node)&&next.get(node)?.owner!==group.owner)retire(group);
     active=next;next=new Map();
     if(!tails.length)return frame;
     const bounds=frame.bounds,counts=new Map();
@@ -242,7 +244,7 @@ export function createEffectPlayback(){
     const kept=[];
     for(let i=tails.length-1;i>=0;i--){
       const item=tails[i],{data,history,prefix}=item,dt=elapsed(item);
-      if(dt>=item.remaining-EPS)continue;
+      if(dt>=item.remaining-EPS||hidden?.has(data.node))continue;
       const {node,cfg,from,to,inherited}=data,n=counts.get(node)||0;
       if(history){
         if(n+history.length>effectLimits.pointsPerNode||points+history.length>effectLimits.points){frame.truncated=true;continue;}

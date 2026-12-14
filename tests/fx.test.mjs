@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {sampleEffects,samplePose,renderCharacter,validateProject,applyEdit,exportRuntime} from '../dist/engine.js';
-import {emitterDefaults,trailDefaults} from '../dist/fx.js';
+import {emitterDefaults,trailDefaults,createEffectPlayback} from '../dist/fx.js';
+import {setNodeHidden} from '../dist/scene-guards.js';
 import {presetFixture} from './helpers/preset-fixture.mjs';
 
 const require=createRequire(import.meta.url);
@@ -24,6 +25,20 @@ function trailFixture(){
   p.animations[0].effects.fx=[{start:0,end:.5},{start:1,end:1.5}];
   return p;
 }
+
+test('hiding a parent skips effect evaluation, discards tails and mutes runtime schedules',()=>{
+  for(const p of [fixture(),trailFixture()]){
+    const effectPlayback=createEffectPlayback(),sample=()=>sampleEffects(p,'idle',.25,{effectPlayback});
+    assert.ok(sample().bounds);effectPlayback.interrupt();
+    const before=structuredClone(p);
+    setNodeHidden(p,'root',true);
+    const frame=sampleEffects(p,'idle',.25,{effectPlayback,effectPoseAt:()=>assert.fail('hidden emitter sampled')});
+    assert.equal(frame.bounds,null);assert.equal(effectPlayback.draining,false);
+    const runtime=exportRuntime(p);
+    assert.equal(runtime.bones[1].hidden,true);assert.equal(runtime.animations[0].effects.fx,undefined);
+    setNodeHidden(p,'root',false);assert.deepEqual(p,before);assert.ok(sample().bounds);
+  }
+});
 
 test('stateless particles reproduce after arbitrary seek order and loop replay',()=>{
   const p=fixture();p.bones[1].emitter={...emitterDefaults,rate:60,burst:17,life:1.7};

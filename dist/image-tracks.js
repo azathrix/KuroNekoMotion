@@ -12,6 +12,17 @@ export function getImageTrack(animation,layerId){
   return Array.isArray(track)?track:[];
 }
 
+// A decoded preview may be downscaled relative to the original atlas.
+export function paintImageCrop(canvas,image,meta,rect){
+  const ctx=canvas.getContext('2d');
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  if(!meta||!image||image.complete===false||meta.placeholder)return;
+  const r=rect||{x:0,y:0,width:meta.width,height:meta.height};
+  const sx=(image.naturalWidth||image.width)/meta.width,sy=(image.naturalHeight||image.height)/meta.height;
+  const scale=Math.min(canvas.width/r.width,canvas.height/r.height),w=r.width*scale,h=r.height*scale;
+  ctx.drawImage(image,r.x*sx,r.y*sy,r.width*sx,r.height*sy,(canvas.width-w)/2,(canvas.height-h)/2,w,h);
+}
+
 function keyError(key,duration){
   if(!record(key)||Object.keys(key).some(name=>!allowed.has(name)))return '图片关键帧格式无效';
   if(!Number.isFinite(key.time)||key.time<0||key.time>duration+EPS)return '图片关键帧超出动作范围';
@@ -57,8 +68,9 @@ export function sampleImageKey(animation,layerId,time=0){
   return keys[lo-1]??null;
 }
 
-export function sampleImageTracks(animation,time,pose){
+export function sampleImageTracks(animation,time,pose,hiddenLayers){
   for(const layerId of Object.keys(animation.imageTracks)){
+    if(hiddenLayers?.has(layerId))continue;
     const key=sampleImageKey(animation,layerId,time);
     if(key)(pose[imageFrame]??=new Map()).set(layerId,key);
   }

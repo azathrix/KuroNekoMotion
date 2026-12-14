@@ -114,7 +114,10 @@
 .t-key.frozen:before{width:3px;height:6px;background:var(--t-muted);border:none;transform:none}
 /* A picture cell spans its actual hold. The divider belongs to the next key. */
 .t-image-row{height:36px}
-.t-image-row.t-empty-slot{height:var(--t-row-height)}
+.t-image-row.t-empty-slot{height:max(30px,var(--t-row-height))}
+.t-image-base{position:absolute;inset:2px auto 2px 0;display:flex;align-items:center;overflow:hidden;gap:6px;pointer-events:none;white-space:nowrap;color:var(--t-muted);font-size:11px;border-block:1px solid var(--line)}
+.t-image-base canvas{width:min(32px,100%);height:100%;object-fit:contain;flex:none}
+.t-image-base canvas,.t-image-cell canvas{background:repeating-conic-gradient(#393a3d 0 25%,#292a2c 0 50%) 0 0/8px 8px}
 .t-image-row .t-name{padding-left:calc(30px + var(--depth)*10px);font-size:12px;color:var(--t-muted)}
 .t-image-row .t-name:before{content:"";position:absolute;left:calc(19px + var(--depth)*10px);top:0;width:6px;height:50%;border:solid var(--line);border-width:0 0 1px 1px}
 .t-image-empty{position:absolute;inset:2px 0;display:flex;align-items:center;border:1px dashed var(--line);color:var(--t-muted);font:12px var(--font);padding-left:9px;pointer-events:none}

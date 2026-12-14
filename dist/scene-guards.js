@@ -5,6 +5,27 @@ const own=(value,key)=>Object.prototype.hasOwnProperty.call(value,key);
 export const isInstanceChild=value=>typeof value?.instanceOwner==='string'&&value.instanceOwner.length>0;
 export const isSceneInstance=value=>record(value?.sceneInstance)&&!isInstanceChild(value);
 
+// `visible` historically controls editing handles, including imported Spine
+// slots and compiled instance children. Missing `hidden` means active.
+export function setNodeHidden(project,id,hidden){
+  const node=assertEditableNode(project,id);
+  if(!node)throw Error('节点已不存在。');
+  if(hidden)node.hidden=true;else delete node.hidden;
+}
+export function hiddenNodeIds(project){
+  const nodes=project?.bones||[],hidden=new Set();
+  for(const node of nodes)if(node.hidden)hidden.add(node.id);
+  if(!hidden.size)return hidden;
+  const children=new Map();
+  for(const node of nodes)if(node.parent){
+    if(!children.has(node.parent))children.set(node.parent,[]);
+    children.get(node.parent).push(node.id);
+  }
+  // Set iteration visits newly added descendants, even for unordered trees.
+  for(const id of hidden)for(const child of children.get(id)||[])hidden.add(child);
+  return hidden;
+}
+
 // Compiled placement transforms drive playback. Present their children under
 // the actual instance, without hiding local copies or similarly named nodes.
 export function instancePlacementParents(project){

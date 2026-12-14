@@ -14,7 +14,9 @@
   <a href="CONTRIBUTING.md">参与开发</a>
 </p>
 
-**0.38.0** · [Godot Bank 试用](docs/GODOT_BANK.md)支持导出 Godot 4.7 工程、增量更新和损坏回退。查看[各版本改动](CHANGELOG.md)、[验收范围](docs/PREVIEW.md)、[版本规则](docs/VERSIONING.md)和[开发路线](docs/ROADMAP.md)。
+**0.39.0** · 检查器按节点继承顺序分组，可横拖数值、直接换图、自动录制和隐藏整条分支。查看[各版本改动](CHANGELOG.md)、[验收范围](docs/PREVIEW.md)、[版本规则](docs/VERSIONING.md)和[开发路线](docs/ROADMAP.md)。
+
+[Godot Bank 试用](docs/GODOT_BANK.md)支持导出 Godot 4.7 工程、增量更新和损坏回退。
 
 [时间轴](docs/TIMING.md)支持层级折叠、固定常用轨、跨屏框选和整批移帧。选中一拍的关键帧，切到曲线继续编辑。也可在[姿势库和播放诊断](docs/EDITOR_031_038.md)里镜像选中的分支、查看父子动作的事件来源。
 

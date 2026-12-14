@@ -1,9 +1,10 @@
 import {icon} from './icons.js';
 import {nodeOf,nodeCreationSupport,sceneOrigin} from './asset-model.js';
+import {nodeClassName} from './scene-guards.js';
 import {emitterDefaults,trailDefaults} from './fx.js';
 import {fxPresets,attachFx} from './fx-presets.js';
 import {getPropertyDescriptor} from './property-registry.js';
-import {getPropertyTrack,sampleProperty} from './property-animation.js';
+import {getPropertyTrack,sampleProperty,upsertPropertyKey} from './property-animation.js';
 
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -23,26 +24,27 @@ export function createFxDesk(api){
     const ok=commit(label,fn);if(!ok)refresh();
     if(panel)panel.scrollTop=scroll;return ok;
   }
-  function panelHTML(b,a){
+  function panelHTML(b,a,hidden=false){
     if(!isFx(b))return '';
     const kind=b.kind,c={...(kind==='emitter'?emitterDefaults:trailDefaults),...b[kind]},windows=a.effects?.[b.id]||[];
     const editable=!b.instanceOwner&&!b.locked;
     const param=(key,label)=>{
       let field=number('fx-param-'+key,label,c[key],...(kind==='trail'&&key==='life'?[.01,5,.01]:ranges[key]));
       const id=kind+'.'+key;
-      if(['animate','preview','states'].includes(state?.stage)&&getPropertyDescriptor(id,b)&&(b.instanceOwner||getPropertyTrack(a,b.id,id).length)){
+      if(state?.autoKey&&getPropertyDescriptor(id,b))field=field.replace('<input ',hidden?'<input disabled ':`<input data-fx-record="${id}" `);
+      else if(!hidden&&['animate','preview','states'].includes(state?.stage)&&getPropertyDescriptor(id,b)&&(b.instanceOwner||getPropertyTrack(a,b.id,id).length)){
         field=field.replace('</label>',`<output class="fx-preview-value" data-fx-preview="${id}"></output></label>`);
       }
       if(!editable||!onAnimateProperty||!getPropertyDescriptor(id,b))return field;
       const keys=getPropertyTrack(a,b.id,id);
-      return '<div class="fx-property-with-key">'+field+'<button type="button" class="fx-property-key'+(keys.length?' has-track':'')+'" data-fx-animate="'+id+'" aria-label="编辑'+label+'属性动画" title="'+(keys.length?'已有 '+keys.length+' 个关键帧 · 左侧为基础值':'为'+label+'制作关键帧')+'">'+(keys.length?'◆':'◇')+'</button></div>';
+      return '<div class="fx-property-with-key">'+field+'<button type="button" class="fx-property-key'+(keys.length?' has-track':'')+'" data-fx-animate="'+id+'" aria-label="编辑'+label+'属性动画" title="'+(keys.length?'已有 '+keys.length+' 个关键帧':'为'+label+'制作关键帧')+'">'+(keys.length?'◆':'◇')+'</button></div>';
     };
     const color=(key,label)=>`<label class="field fx-color"><span>${label}</span><input id="fx-param-${key}" class="input" aria-label="${label}" type="color" value="${esc(c[key])}"></label>`;
     const select=(key,label,items)=>choose('fx-param-'+key,label,items,c[key]);
     const details=(key,title,body,note='')=>`<details class="fx-details" data-fx-section="${key}" ${sections.has(key)?'open':''}><summary>${title}${icon('chevron-down',14)}</summary><div class="property-grid">${body}</div>${note?`<p class="fx-module-note">${note}</p>`:''}</details>`;
     const windowBody=`<div class="fx-window-heading"><span>当前动作</span><strong>${esc(a.name)}</strong></div><div class="fx-windows">${windows.map((w,i)=>`<div class="fx-window"><span class="fx-window-index">${String(i+1).padStart(2,'0')}</span><div>${number('fx-start-'+i,'开始 '+(i+1)+' s',w.start,0,a.duration,.01)+number('fx-end-'+i,'停止 '+(i+1)+' s',w.end,0,a.duration,.01)+(w.cutoff!==undefined?number('fx-cutoff-'+i,'截断 '+(i+1)+' s',w.cutoff,w.end,a.duration,.01):'')}</div><button class="icon-btn" data-fx-remove="${i}" aria-label="删除时段 ${i+1}" title="删除这个时段">${icon('x',14)}</button></div>`).join('')||'<p class="fx-empty">当前动作尚未启用这个特效。</p>'}</div><button class="btn secondary small full" id="fxAddWindow">${icon('plus',14)}${windows.length?'从播放头添加时段':'在当前动作启用'}</button><p class="help-text">停止发射后，已有${kind==='emitter'?'粒子按寿命消散':'光带按保留时间消散'}。循环播放时从片段开头重新计算。</p>`;
-    return `<section class="panel-section fx-panel" aria-label="特效参数"><div class="fx-heading"><h3>${kind==='emitter'?'粒子发射器':'拖尾'}</h3><span class="fx-live" id="fxLive">可随时回放</span></div>
-      ${editable?`<p class="fx-note">输入框编辑基础值。${onAnimateProperty?'点击菱形编辑属性动画。':'动作时段独立保存。'}</p>`:''}<fieldset ${editable?'':'disabled'}>
+    return `<section class="panel-section fx-panel" aria-label="特效参数"><h3 class="section-title">${nodeClassName(b)}<span class="fx-live badge" ${hidden?'':'id="fxLive"'}>${hidden?'已隐藏':'可随时回放'}</span></h3>
+      ${editable&&state?.autoKey?'<p class="fx-note">带菱形的字段自动录制，其他字段修改基础值。</p>':''}<fieldset ${editable?'':'disabled'}>
       ${kind==='emitter'?details('basic','基础',param('life','粒子寿命 s')+param('seed','随机种子')+select('space','模拟空间',[['asset','预设空间 · 脱离发射点'],['local','节点空间 · 跟随挂点']]),'预设空间中的粒子脱离发射点，但仍随整个预设移动；当前不提供游戏世界空间模拟。随机种子固定时，同一时刻的结果一致。')+
         details('emission','发射',param('rate','每秒发射数')+param('burst','瞬时发射数')+param('radius','发射半径 px'),'开始与停止时间相同可制作一次爆发；将每秒发射数设为 0，只保留瞬时发射。')+
         details('motion','运动',param('speed','初速度 px/s')+param('speedRandom','速度随机 0–1')+param('direction','方向 °')+param('spread','散射角 °')+param('gravityX','水平加速度 px/s²')+param('gravityY','竖直加速度 px/s²'))+
@@ -63,11 +65,17 @@ export function createFxDesk(api){
       const key=input.id.slice(9),kind=b.kind,id=b.id,label='调整'+(kind==='emitter'?'粒子':'拖尾')+'参数';
       const apply=(doc,value)=>{
         const n=nodeOf(doc,id);if(!n||n.kind!==kind)throw Error('特效节点已改变，请重新选择。');
-        locked(n);n[kind]={...n[kind],[key]:value};
+        locked(n);
+        const property=kind+'.'+key;
+        if(state?.autoKey&&getPropertyDescriptor(property,n)){
+          const clip=doc.animations.find(item=>item.id===a.id);
+          upsertPropertyKey(clip,id,property,{time:state.time,value});
+        }else n[kind]={...n[kind],[key]:value};
       };
       if(input.type==='number'&&api.bindNumeric){
         const [min,max,step]=kind==='trail'&&key==='life'?[.01,5,.01]:ranges[key];
-        api.bindNumeric(input,{label,min,max,step,apply});
+        const property=getPropertyDescriptor(kind+'.'+key,b);
+        api.bindNumeric(input,{label:state?.autoKey&&property?'记录'+property.label:label,min,max,step:property?.step??step,apply});
       }else input.onchange=()=>edit(label,doc=>apply(doc,input.type==='number'?input.valueAsNumber:input.value));
     }
     const find=id=>host?.querySelector?.('#'+id)||$(id);
@@ -93,6 +101,9 @@ export function createFxDesk(api){
     const el=$('fxLive');if(!el)return;
     const b=nodeOf(project(),state.selected);if(!isFx(b))return;
     const clip=animation(),sample=clip.loop&&state.time===clip.duration?{...clip,loop:false}:clip;
+    for(const input of el.closest('.fx-panel').querySelectorAll('[data-fx-record]')){
+      if(input!==document.activeElement&&!input.classList.contains('numeric-scrubbing'))input.value=fmt(sampleProperty(project(),sample,b,input.dataset.fxRecord,state.time));
+    }
     for(const output of el.closest('.fx-panel').querySelectorAll('[data-fx-preview]')){
       const value='预览 '+fmt(sampleProperty(project(),sample,b,output.dataset.fxPreview,state.time));
       if(output.textContent!==value)output.textContent=value;

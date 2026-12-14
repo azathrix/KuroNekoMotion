@@ -1,6 +1,6 @@
 import {automaticBones,editTiming,mapTime,TIMING_EPS} from './timing.js';
 import {timelineRows,trackPreferences,rangeKeys,boxKeys} from './timeline-tracks.js';
-import {samplePose,createTrackSampler} from './engine.js';
+import {samplePose,createTrackSampler,getLayerTextureId} from './engine.js';
 import {inAppearance} from './mesh-motion.js';
 import {icon} from './icons.js';
 import {nodeIcons} from './asset-model.js';
@@ -9,7 +9,7 @@ import {openContextMenu,closeContextMenu} from './context-menu.js';
 import {openEasingEditor,easingNames} from './easing-ui.js';
 import {getClipTrackSegments,resolveSourceClip,addClipTrackSegment,updateClipTrackSegment,removeClipTrackSegment,upgradeBindingToClipTrack,clipDragPatch,evaluateClipSegmentElapsed,defaultSourceClip} from './clip-track.js';
 import {refreshSceneInstances} from './scene-model.js';
-import {getImageTrack,getLayerAppearance} from './image-tracks.js';
+import {getImageTrack,getLayerAppearance,paintImageCrop} from './image-tracks.js';
 import {RESOURCE_MIME} from './resource-model.js';
 
 const $=id=>document.getElementById(id);
@@ -118,12 +118,8 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     for(const canvas of scope.querySelectorAll('canvas[data-image-thumb]')){
       const {imageThumb,imageIndex,imageLayerId}=canvas.dataset;
       const image=images[imageThumb],meta=project().textures[imageThumb];
-      const key=getImageTrack(clip(),imageLayerId)[+imageIndex];
-      if(!key||!meta||!image||image.complete===false)continue;
-      const r=key.rect||{x:0,y:0,width:meta.width,height:meta.height};
-      const sx=(image.naturalWidth||image.width)/meta.width,sy=(image.naturalHeight||image.height)/meta.height;
-      const scale=Math.min(canvas.width/r.width,canvas.height/r.height),w=r.width*scale,h=r.height*scale;
-      canvas.getContext('2d').drawImage(image,r.x*sx,r.y*sy,r.width*sx,r.height*sy,(canvas.width-w)/2,(canvas.height-h)/2,w,h);
+      const frame=imageIndex===undefined?project().layers.find(l=>l.id===imageLayerId):getImageTrack(clip(),imageLayerId)[+imageIndex];
+      if(frame)paintImageCrop(canvas,image,meta,frame.rect);
     }
   }
   // Keep the track buttons and lanes in the DOM for keyboard selection,
@@ -188,7 +184,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
   <select id="gridFps" aria-label="时间轴帧率" title="步进和吸附的帧率">${[12,15,24,25,30,48,60].map(x=>`<option ${x===24?'selected':''} value="${x}">${x} fps</option>`).join('')}</select>
   ${btn('gridSnap','吸附到帧','magnet','吸附')}${btn('zoomLess','缩小时间轴','zoom-out')}<button id="zoomReset" title="重置时间轴缩放">1×</button>${btn('zoomMore','放大时间轴','zoom-in')}</div>`;
   const bars=$('phaseRail');
-  $('togglePhases').onclick=()=>{showPhases=!showPhases;phases();stats();onViewChange?.();};
+  $('togglePhases').onclick=()=>{showPhases=!showPhases;phases();updateTransport();stats();onViewChange?.();};
   function halt(){state.playing=false;updateTransport();}
   const editHint='请先完成骨骼绑定或当前操作，再选择动作进行编辑。';
   function requireEditing(){if(editable())return true;toast(editHint,true);return false;}
@@ -284,9 +280,12 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     $('zoomLess').disabled=zoom<=1;$('zoomMore').disabled=zoom>=12;
   }
   function imageButtons(layer,keys,locked,duration,appearance){
-    if(!keys.length)return locked?'':'<span class="t-image-empty">拖入图片或贴图</span>';
     const doc=project(),stateId=getLayerAppearance(doc,layer,appearance).id;
-    return keys.map((key,index)=>{
+    const until=keys[0]?.time??duration,texture=getLayerTextureId(doc,layer,appearance),meta=doc.textures[texture];
+    // Show the held base crop without creating an editable key at time zero.
+    const base=until<=0?'':!meta||meta.placeholder?'<span class="t-image-empty">拖入图片或贴图</span>':
+      `<span class="t-image-base" style="width:${until/duration*100}%" title="${esc(layer.name)} · 基础图"><canvas width="64" height="48" data-image-thumb="${esc(texture)}" data-image-layer-id="${esc(layer.id)}"></canvas><span>基础图</span></span>`;
+    return base+keys.map((key,index)=>{
       const texture=key.textureOverrides?.[stateId]||key.texture;
       const name=esc(doc.textures[texture]?.name||texture);
       const length=(keys[index+1]?.time??duration)-key.time,picked=selectionIndex.has(imageSlot(layer.id),key.time);
@@ -462,11 +461,11 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
         if(row)host.scrollTop=row.offsetTop+row.offsetHeight*before.offset-stickyHeight();
       }
       keyWindow=windowed?{content,fixedCount,holders:host.querySelectorAll('[data-track-keys]'),counts:host.querySelectorAll('[data-track] small,[data-image-track] small'),draw,painted:new Map()}:null;
-      if(!windowed&&pictureCount)paintThumbnails(host);
+      if(!windowed&&pictures.size)paintThumbnails(host);
     }
     if(keyWindow){
       keyWindow.draw=draw;
-      if(pictureCount&&(keyWindow.revision!==state.revision||keyWindow.images!==getTextureImages?.())){
+      if(pictures.size&&(keyWindow.revision!==state.revision||keyWindow.images!==getTextureImages?.())){
         // A crop or reimport can change the pixels without changing the HTML.
         for(const i of keyWindow.painted.keys())if(keyWindow.holders[i].parentElement.dataset.imageLayer)keyWindow.painted.set(i,null);
         keyWindow.revision=state.revision;keyWindow.images=getTextureImages?.();

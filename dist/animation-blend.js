@@ -5,7 +5,7 @@
 
 import {samplePose, computeBoneMatrices, renderCharacter, getLayerTextureId} from './engine.js';
 import {imageFrame} from './image-tracks.js';
-import {isSpatialNode} from './scene-guards.js';
+import {isSpatialNode,hiddenNodeIds} from './scene-guards.js';
 import {playbackTracks} from './clip-track.js';
 
 const EPS = 1e-8;
@@ -91,8 +91,9 @@ export function getAuthoredChannelsMap(project, animation, mask = null) {
   if (!project || !animation) return map;
   const resolvedMask = mask ? resolveBoneMask(project, mask) : null;
 
+  const hidden = hiddenNodeIds(project);
   for (const [boneId, keys] of Object.entries(animation.tracks || {})) {
-    if (!Array.isArray(keys) || !keys.length) continue;
+    if (hidden.has(boneId) || !Array.isArray(keys) || !keys.length) continue;
     if (resolvedMask && !resolvedMask.bones.has(boneId)) continue;
     const bone = project.bones?.find(b => b.id === boneId);
     if (!isSpatialNode(bone)) continue;
@@ -118,7 +119,7 @@ export function getAuthoredChannelsMap(project, animation, mask = null) {
   if (tracks) {
     for (const instanceId of Object.keys(tracks)) {
       for (const node of project.bones || []) {
-        if (node.instanceOwner === instanceId && isSpatialNode(node)) {
+        if (node.instanceOwner === instanceId && isSpatialNode(node) && !hidden.has(node.id)) {
           if (!resolvedMask || resolvedMask.bones.has(node.id)) {
             map[node.id] = new Set(POSE_CHANNELS);
           }
@@ -316,8 +317,9 @@ export function blendSparsePoses(project, sampleA, sampleB, weight, {
   const outPose = Object.create(null);
   const outAuthored = Object.create(null);
 
+  const hidden = hiddenNodeIds(project);
   for (const bone of project?.bones || []) {
-    if (!isSpatialNode(bone)) continue;
+    if (!isSpatialNode(bone) || hidden.has(bone.id)) continue;
     const id = bone.id;
     const pA = sampleA?.pose?.[id] || {rotation: 0, x: 0, y: 0};
     const pB = sampleB?.pose?.[id] || {rotation: 0, x: 0, y: 0};
@@ -402,8 +404,9 @@ export function applyAdditivePose(project, baseSample, additiveSample, {
   const outPose = Object.create(null);
   const outAuthored = Object.create(null);
 
+  const hidden = hiddenNodeIds(project);
   for (const bone of project?.bones || []) {
-    if (!isSpatialNode(bone)) continue;
+    if (!isSpatialNode(bone) || hidden.has(bone.id)) continue;
     const id = bone.id;
     const base = baseSample?.pose?.[id] || {rotation: 0, x: 0, y: 0};
     const next = {...base};
@@ -454,8 +457,9 @@ export function evaluateInertialPose(project, snapshotPose, targetSample, progre
   if (decay <= EPS) return {pose: structuredClone(targetSample.pose), authored: targetSample.authored};
   const outPose = Object.create(null);
 
+  const hidden = hiddenNodeIds(project);
   for (const bone of project?.bones || []) {
-    if (!isSpatialNode(bone)) continue;
+    if (!isSpatialNode(bone) || hidden.has(bone.id)) continue;
     const id = bone.id;
     const snap = snapshotPose?.[id] || NEUTRAL_POSE;
     const dst = targetSample?.pose?.[id] || {rotation: 0, x: 0, y: 0};

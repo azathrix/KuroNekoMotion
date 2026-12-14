@@ -7,7 +7,7 @@ import { remapSkin } from './skin-weights.js';
 import {copyScene} from './scene-copy.js';
 import {compileRuntimeClips} from './runtime-clips.js';
 import {evaluateEffects,drawEffect,validateEffects,emitterDefaults,trailDefaults} from './fx.js';
-import {assertEditableNode,assertEditableLayer,assertCanRetime,assertCanChangeLoop,hasLockedTiming,isSceneInstance,validateSceneStructure,isSpatialNode,VALID_NODE_KINDS} from './scene-guards.js';
+import {assertEditableNode,assertEditableLayer,assertCanRetime,assertCanChangeLoop,hasLockedTiming,isSceneInstance,validateSceneStructure,isSpatialNode,VALID_NODE_KINDS,hiddenNodeIds} from './scene-guards.js';
 import {validateSceneCache} from './scene-cache.js';
 import {EASING_TYPES,validCurve,evaluateEasing} from './easing.js';
 import {validatePropertyAnimations} from './property-animation.js';
@@ -124,10 +124,12 @@ export function samplePose(project, animationId, time = 0, options = null) {
   const duration = Math.max(EPS, finite(animation?.duration, 1));
   const t = animation?.loop ? mod(finite(time), duration) : clamp(finite(time), 0, duration);
   // Imported mesh clips have dense, time-ordered tracks, checked at load.
-  const basePose = Object.fromEntries((project.bones || []).filter(isSpatialNode).map(b => [b.id,
+  const hidden=hiddenNodeIds(project);
+  const hiddenLayers=hidden.size&&(animation?.meshMotion||animation?.imageTracks)?new Set((project.layers||[]).filter(l=>hidden.has(l.bone)).map(l=>l.id)):null;
+  const basePose = Object.fromEntries((project.bones || []).filter(b=>isSpatialNode(b)&&!hidden.has(b.id)).map(b => [b.id,
     sampleTrack(animation?.tracks?.[b.id], t, duration, Boolean(animation?.loop),Boolean(animation?.meshMotion))]));
-  if(animation?.meshMotion)basePose[surfaceFrame]=sampleMeshMotion(animation.meshMotion,t);
-  if(animation?.imageTracks)sampleImageTracks(animation,t,basePose);
+  if(animation?.meshMotion)basePose[surfaceFrame]=sampleMeshMotion(animation.meshMotion,t,hidden,hiddenLayers);
+  if(animation?.imageTracks)sampleImageTracks(animation,t,basePose,hiddenLayers);
   if (animation?.clipTracks || project.sceneLibrary) {
     applyClipTracksToPose(project, animation, t, basePose, {
       samplePoseFn: samplePose,
@@ -144,6 +146,9 @@ export function computeBoneMatrices(project, pose = {}, opacity = null) {
   return computeMatrices(project,pose,opacity);
 }
 
+// External skin influences still need a neutral matrix when their branch is off.
+const hiddenMatrix=Object.freeze([1,0,0,1,0,0]);
+export const isHiddenTransform=(matrices,id)=>matrices[id]===hiddenMatrix;
 function computeMatrices(project,pose,opacity=null,skipSetup=null) {
   const matrices = Object.create(null);
   const bones = new Map((project.bones || []).map(b => [b.id, b]));
@@ -158,6 +163,10 @@ function computeMatrices(project,pose,opacity=null,skipSetup=null) {
     visiting.add(id);
     // Still visit the logical parent to detect malformed hierarchy cycles.
     const parent=bone.parent?solve(bone.parent):identity();
+    if(bone.hidden||parent===hiddenMatrix){
+      matrices[id]=hiddenMatrix;if(opacity)opacity[id]=0;
+      visiting.delete(id);return hiddenMatrix;
+    }
     if(!isSpatialNode(bone)){
       matrices[id]=identity();if(opacity)opacity[id]=1;
       visiting.delete(id);return matrices[id];
@@ -209,8 +218,8 @@ export function sampleEffects(project,animationId,time=0,options=null){
   const animation=typeof animationId==='object'?animationId:project.animations?.find(a=>a.id===animationId);
   const duration=Math.max(EPS,finite(animation?.duration,1));
   const t=animation?.loop?mod(finite(time),duration):clamp(finite(time),0,duration);
-  const playback=options?.effectPlayback,poses=new Map(),budget={points:0,particles:0};
-  if(playback?.stopped)return playback.finish({time:t,particles:[],ribbons:[],bounds:null,truncated:false});
+  const playback=options?.effectPlayback,poses=new Map(),budget={points:0,particles:0,hidden:hiddenNodeIds(project)};
+  if(playback?.stopped)return playback.finish({time:t,particles:[],ribbons:[],bounds:null,truncated:false},budget.hidden);
   const evaluateAt=at=>{
     if(!poses.has(at)){
       const pose=options?.effectPoseAt?.(at)??samplePose(project,animation,at,options);
@@ -233,13 +242,14 @@ export function sampleEffects(project,animationId,time=0,options=null){
       frame.bounds={minX,minY,maxX,maxY,x:minX,y:minY,width:maxX-minX,height:maxY-minY};
     }
   }
-  return playback?playback.finish(frame):frame;
+  return playback?playback.finish(frame,budget.hidden):frame;
 }
 
 export function getBoneWorld(project, pose, id, matrices = null) {
   const bone = project.bones?.find(b => b.id === id);
   if (!isSpatialNode(bone)) return null;
   const matrix = (matrices ?? computeBoneMatrices(project, pose))[id];
+  if(matrix===hiddenMatrix)return null;
   const start = transformPoint(matrix, bone);
   const tip = transformPoint(matrix, { x: bone.tipX, y: bone.tipY });
   return { id, ...start, tipX: tip.x, tipY: tip.y,
@@ -320,7 +330,9 @@ function layerVertices(layer, matrices, project) {
 function selectVertices(project,pose,layerOrId,subset,matrices) {
   const layer = typeof layerOrId === 'string' ? project.layers?.find(item => item.id === layerOrId) : layerOrId;
   if (!layer) return [];
-  const vertices = layerVertices(resolveImageLayer(project,layer,pose),matrices??computeBoneMatrices(project,pose || {}),project);
+  matrices??=computeBoneMatrices(project,pose||{});
+  if(matrices[layer.bone]===hiddenMatrix)return [];
+  const vertices = layerVertices(resolveImageLayer(project,layer,pose),matrices,project);
   if(layer.surface&&subset)return vertices.slice(0,layer.surface.hull);
   return layer.skin && subset ? gridFor(layer.skin)[subset].map(i=>vertices[i]) : vertices;
 }
@@ -388,7 +400,7 @@ function drawBoneOverlay(ctx, project, matrices, opts) {
   const hidden = new Set(opts.hiddenBones || []), selected = opts.selectedBone || project.selectedBone;
   ctx.save(); ctx.lineWidth = opts.boneWidth || project.canvas.width * .002; ctx.lineCap = 'round';
   for (const bone of project.bones) {
-    if (!isSpatialNode(bone) || !inAppearance(bone,opts.appearance||project.appearance) || hidden.has(bone.id) || (bone.visible === false && !opts.showHiddenBones)) continue;
+    if (!isSpatialNode(bone) || matrices[bone.id]===hiddenMatrix || !inAppearance(bone,opts.appearance||project.appearance) || hidden.has(bone.id) || (bone.visible === false && !opts.showHiddenBones)) continue;
     const a = transformPoint(matrices[bone.id], bone), b = transformPoint(matrices[bone.id], { x: bone.tipX, y: bone.tipY });
     ctx.strokeStyle = bone.id === selected ? '#dbcbff' : 'rgba(170,149,223,.65)'; ctx.fillStyle = ctx.strokeStyle;
     ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
@@ -519,9 +531,9 @@ function drawRegion(ctx,image,grid,points,sx,sy,sw,sh){
 function renderLayers(ctx, project, pose, opts) {
   const opacity = Object.create(null), matrices = computeBoneMatrices(project, pose, opacity), layerMatrices = Object.create(null);
   const appearance = opts.appearance || project.appearance || 'normal';
-  const layers = (project.layers || []).map((layer,index) => ({layer:resolveImageLayer(project,layer,pose,appearance),index,z:layerDepth(layer,pose,appearance),
+  const layers = (project.layers || []).filter(l=>l.visible!==false&&matrices[l.bone]!==hiddenMatrix).map((layer,index) => ({layer:resolveImageLayer(project,layer,pose,appearance),index,z:layerDepth(layer,pose,appearance),
       alpha:clamp(finite(layer.opacity,1) * (opacity[layer.bone] ?? 1),0,1)}))
-    .filter(({layer,alpha,z}) => z!==null && layer.visible !== false && alpha > 0)
+    .filter(({alpha,z}) => z!==null && alpha > 0)
     .sort((a,b) => finite(a.z) - finite(b.z) || a.index - b.index);
   const vertices = [], missingTextures = new Set();
   const effects=opts.effects===false?null:opts.fxFrame||(opts.animationId!==undefined?sampleEffects(project,opts.animationId,opts.time??0,opts):null);
@@ -626,7 +638,7 @@ export function applyEdit(project, edit) {
           throw new Error('Node 不包含变换，请选择 Node2D 或其派生节点。');
         if(patch.parent)assertEditableNode(out,patch.parent);
         if(isSceneInstance(bone)&&patch.kind!==undefined&&patch.kind!=='group')throw new Error('引用场景的根节点必须保留为分组。');
-        for (const key of ['name', 'kind', 'parent', 'x', 'y', 'tipX', 'tipY', 'locked', 'visible']) if (key in patch) bone[key] = patch[key];
+        for (const key of ['name', 'kind', 'parent', 'x', 'y', 'tipX', 'tipY', 'locked', 'visible','hidden']) if (key in patch) bone[key] = patch[key];
         break;
       }
       case 'set_key': case 'set_bone_key': {
@@ -821,6 +833,7 @@ export function validateProject(project) {
   for (const bone of project.bones) {
     if (!bone || typeof bone !== 'object') { errors.push('Invalid bone record.'); continue; }
     if (!VALID_NODE_KINDS.includes(bone.kind)) errors.push(`Invalid node kind: ${bone.id}`);
+    if(bone.hidden!==undefined&&typeof bone.hidden!=='boolean')errors.push(`节点隐藏状态无效：${bone.id}`);
     if(bone.preset!==undefined&&(!VALID_NODE_KINDS.includes(bone.kind)||!['character','effect','scene','generic'].includes(bone.preset?.type))) errors.push(`Invalid preset declaration: ${bone.id}`);
     if(bone.preset?.placementOrigin!==undefined&&(bone.parent||bone.preset.placementOrigin!=='zero'))errors.push(`无法识别「${bone.name||bone.id}」的场景放置原点。请使用支持该原点的编辑器打开。`);
     if(bone.kind==='node'&&['x','y','tipX','tipY','rotation','sx','sy','opacity','setupTransform','editorPlacement','emitter','trail','skin','mesh'].some(key=>Object.hasOwn(bone,key)))
@@ -951,6 +964,17 @@ export function exportRuntime(project) {
   const out = clone(project);
   out.format = 'atelier-motion-runtime';
   if(project.sceneLibrary)compileRuntimeClips(project,out);
+  // Bake visibility into the runtime's existing layer flags and schedules, too.
+  const hidden=hiddenNodeIds(project);
+  if(hidden.size){
+    const muted=new Set();
+    for(const node of out.bones)if(hidden.has(node.id))node.hidden=true;
+    for(const layer of out.layers)if(hidden.has(layer.bone)){layer.visible=false;muted.add(layer.id);}
+    for(const clip of [...out.animations,...Object.values(out.subClips||{})]){
+      for(const field of ['tracks','propertyTracks','effects'])for(const id of Object.keys(clip[field]||{}))if(hidden.has(id))delete clip[field][id];
+      for(const id of Object.keys(clip.imageTracks||{}))if(muted.has(id))delete clip.imageTracks[id];
+    }
+  }
   delete out.editorSceneResource;
   delete out.assetType;
   delete out.selectedBone;

@@ -647,10 +647,12 @@ export function insertEffect(p,fx,{parent,clipId,sourceClip,at=0,x,y,scale=1,rep
   // The source document stays a true Node. Nested logical Nodes still break
   // CanvasItem inheritance exactly as they do in the original source.
   const logicalRoot=sourceRoot.kind==='node';
+  if(logicalRoot&&sourceRoot.hidden)place.hidden=true;
   for(const n of fx.bones)ids.set(n.id,n===sourceRoot&&logicalRoot?place.id:addNode(p,n.kind,place.id,n.name,'',n.x,n.y).id);
   for(const b of fx.bones){
     if(b===sourceRoot&&logicalRoot)continue;
     const n=nodeOf(p,ids.get(b.id));n.parent=ids.get(b.parent)||place.id;
+    if(b.hidden)n.hidden=true;
     if(isSpatialNode(b)){n.tipX=b.tipX;n.tipY=b.tipY;}
     if(b.editorPlacement)n.editorPlacement=copy(b.editorPlacement);
     if(b.setupTransform)n.setupTransform=copy(b.setupTransform);

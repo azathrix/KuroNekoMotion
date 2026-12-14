@@ -1,6 +1,6 @@
 import {getBoneWorld,getSetupMatrix,multiplyMatrices} from './engine.js';
 import {EASING_TYPES,validCurve} from './easing.js';
-import {isSpatialNode} from './scene-guards.js';
+import {isSpatialNode,hiddenNodeIds} from './scene-guards.js';
 
 const unique = ids => [...new Set((ids || []).filter(Boolean))];
 const docKey = project => [project.id,project.sceneLibraryId,project.editorSceneResource].join('\u0000');
@@ -14,7 +14,8 @@ export const canEditPose = stage => stage === 'animate';
 // A selected child inherits the selected parent's transform. The handle and
 // gesture must use that same effective root rather than the child's pivot.
 export function transformSelection(project,ids,primary) {
-  const nodes=new Map(project.bones.map(node=>[node.id,node])),selected=new Set(ids.filter(id=>isSpatialNode(nodes.get(id))));
+  const nodes=new Map(project.bones.map(node=>[node.id,node])),hidden=hiddenNodeIds(project);
+  const selected=new Set(ids.filter(id=>!hidden.has(id)&&isSpatialNode(nodes.get(id))));
   const roots=[...selected].filter(id=>{let parent=nodes.get(nodes.get(id).parent);const visited=new Set([id]);
     while(isSpatialNode(parent)&&!visited.has(parent.id)){if(selected.has(parent.id))return false;visited.add(parent.id);parent=nodes.get(parent.parent);}return true;});
   const set=new Set(roots);
