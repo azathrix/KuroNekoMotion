@@ -64,10 +64,23 @@ def mesh(p):
     box=p.locator('#meshView').bounding_box()
     p.mouse.click(box['x']+.63*box['width'],box['y']+.43*box['height'])
     assert '5 个点' in p.inner_text('#meshStats')
+    p.select_option('#meshBone','silk2')
+    p.click('#meshAssign')
+    assert '65.0%' in p.inner_text('#meshStats')
     p.click('#meshApply')
     scene=helpers['saved_scene'](p)
     assert len(next(l for l in scene['layers'] if l['id']=='temple')['surface']['triangles'])==4
     print('PASS indexed mesh edit and save')
+    for item in ['工具','顶点变形…']:
+        p.get_by_role('menuitem',name=item,exact=True).click()
+    p.wait_for_selector('#deformSave')
+    box=p.locator('#meshView').bounding_box()
+    x,y=box['x']+box['width']*(480-400*8/9)/960,box['y']+box['height']*70/540
+    p.mouse.move(x,y);p.mouse.down();p.mouse.move(x+15,y+7,steps=3);p.mouse.up()
+    p.click('#deformSave')
+    scene=helpers['saved_scene'](p)
+    assert any(next(a for a in scene['animations'] if a['id']=='idle')['meshMotion']['deform']['temple'][0]['values'])
+    print('PASS weight assignment and vertex deformation')
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)

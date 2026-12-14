@@ -1,9 +1,80 @@
 import {assertEditableLayer,hiddenNodeIds,isSpatialNode} from './scene-guards.js';
-import {getLayerTextureId} from './engine.js';
+import {getLayerTextureId,getLayerVertices,renderCharacter,inverseMatrix,transformPoint} from './engine.js';
+import {surfaceFrame,sampleMeshMotion,layerDepth} from './mesh-motion.js';
+import {sampleEditorPose} from './node-transform.js';
 
 const area=(a,b,c)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
 const clamp=v=>Math.max(0,Math.min(1,v));
 const point=(u,v)=>({x:u,y:v});
+
+export function meshMotion(clip){return clip.meshMotion??={version:1,order:[],deform:{},basis:{}};}
+
+export function deformDraft(p,layer,clip,t){
+  if(!layer?.surface)throw Error('请先为图片创建自由网格。');
+  const s=editableSurface(p,layer.id),pose=sampleEditorPose(p,clip,t);
+  if(layerDepth(layer,pose,p.appearance)==null)throw Error('当前动作和外观未显示此附件。');
+  const frame=pose[surfaceFrame]??=sampleMeshMotion(meshMotion({}),t),ranges=[];
+  let count=0;
+  for(const row of s.weights){ranges.push([count,count+=row.length*2]);}
+  const values=[...(frame.deform.get(layer.id)||Array(count).fill(0))];frame.deform.set(layer.id,values);
+  const points=()=>getLayerVertices(p,pose,layer);
+  // Derive the local-to-screen basis through the exact renderer, including
+  // pivot, inherited shear, slot delta and each bone's own bind coordinates.
+  function begin(i){
+    const [a,b]=ranges[i],origin=points()[i],before=values.slice(a,b);
+    const set=(x,y)=>{for(let k=a;k<b;k+=2){values[k]=before[k-a]+x;values[k+1]=before[k-a+1]+y;}};
+    set(1,0);const u=points()[i];set(0,1);const v=points()[i];set(0,0);
+    const m=[u.x-origin.x,u.y-origin.y,v.x-origin.x,v.y-origin.y,0,0];
+    if(Math.abs(m[0]*m[3]-m[1]*m[2])<1e-8)throw Error('此帧顶点的变换不可逆。');
+    const inv=inverseMatrix(m);
+    return (dx,dy)=>{const d=transformPoint(inv,{x:dx,y:dy});set(d.x,d.y);};
+  }
+  return {pose,values,points,begin};
+}
+export function writeDeform(clip,id,time,values,step=false){
+  const map=meshMotion(clip).deform,keys=map[id]??=[],i=keys.findIndex(k=>Math.abs(k.time-time)<1e-8);
+  if(i>=0)keys.splice(i,1);
+  if(values){keys.push({time,values:[...values],step});keys.sort((a,b)=>a.time-b.time);}
+  if(!keys.length)delete map[id];
+}
+export function openDeform({project,layer,clip,time,textureImages,modal,closeDialog,commit,toast,seek}){
+  let draft;
+  try{draft=deformDraft(project,layer,clip,time);}catch(e){toast(e.message,true);return;}
+  const keys=clip.meshMotion?.deform[layer.id]||[],key=keys.find(k=>Math.abs(k.time-time)<1e-8);
+  modal(`顶点变形 · ${layer.name} · ${time.toFixed(3)} s`,
+    `<div class="mesh-bar"><button id="deformReset" class="btn secondary small">全部归零</button><label><input type="checkbox" id="deformStep" ${key?.step?'checked':''}>保持到下一键</label><span id="deformInfo">拖动顶点记录局部偏移</span></div>
+    <canvas id="meshView" width="960" height="540" aria-label="当前帧网格变形"></canvas><div class="mesh-bar">${keys.map((k,i)=>`<button class="btn secondary small" data-deform-key="${i}">${k.time.toFixed(3)} s</button>`).join('')}</div>`,
+    `<button id="deformDrop" class="btn secondary" ${key?'':'disabled'}>删除当前键</button><button id="deformSave" class="btn primary">记录变形</button>`);
+  const $=id=>document.getElementById(id),view=$('meshView'),ctx=view.getContext('2d'),doc={...project,layers:[layer]};
+  const initial=draft.points(),xs=initial.map(q=>q.x),ys=initial.map(q=>q.y),left=Math.min(...xs),top=Math.min(...ys);
+  const w=Math.max(1,Math.max(...xs)-left),h=Math.max(1,Math.max(...ys)-top),scale=Math.min(800/w,400/h),x=480-(left+w/2)*scale,y=270-(top+h/2)*scale;
+  let drag=null;
+  function draw(){
+    ctx.clearRect(0,0,960,540);ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);
+    renderCharacter(ctx,doc,draft.pose,null,{textureImages,effects:false});
+    const points=draft.points();let folded=0;ctx.lineWidth=1/scale;
+    for(const tri of layer.surface.triangles){
+      const current=tri.map(i=>points[i]),flip=area(...current)*area(...tri.map(i=>initial[i]))<=0;
+      ctx.strokeStyle=flip?'#ff472d':'#a1e4fa';if(flip)folded++;
+      ctx.beginPath();for(const q of current)ctx.lineTo(q.x,q.y);ctx.closePath();ctx.stroke();
+    }
+    for(const [i,q] of points.entries()){ctx.fillStyle=i===drag?.i?'#ff9f59':'#ffe4c7';ctx.beginPath();ctx.arc(q.x,q.y,5/scale,0,Math.PI*2);ctx.fill();}
+    ctx.restore();$('deformInfo').textContent=folded?`${folded} 个三角形退化或翻面`:'拖动顶点记录局部偏移';
+  }
+  const pos=e=>{const b=view.getBoundingClientRect();return point(((e.clientX-b.left)*960/b.width-x)/scale,((e.clientY-b.top)*540/b.height-y)/scale);};
+  view.onpointerdown=e=>{
+    if(e.button||drag)return;const start=pos(e);let i=-1,d=15/scale;
+    draft.points().forEach((p,j)=>{const dist=Math.hypot(p.x-start.x,p.y-start.y);if(dist<d){d=dist;i=j;}});
+    if(i<0)return;
+    try{drag={i,start,move:draft.begin(i)};view.setPointerCapture(e.pointerId);draw();}catch(e){$('deformInfo').textContent=e.message;}
+  };
+  view.onpointermove=e=>{if(drag){const q=pos(e);drag.move(q.x-drag.start.x,q.y-drag.start.y);draw();}};
+  view.onpointercancel=()=>{drag?.move(0,0);drag=null;draw();};view.onpointerup=()=>{drag=null;draw();};
+  $('deformReset').onclick=()=>{draft.values.fill(0);draw();};
+  for(const b of view.parentElement.querySelectorAll('[data-deform-key]'))b.onclick=()=>{closeDialog();seek(keys[b.dataset.deformKey].time);};
+  const save=values=>{if(commit('修改顶点变形',p=>writeDeform(p.animations.find(a=>a.id===clip.id),layer.id,time,values,$('deformStep').checked),true)){closeDialog();seek(time);}};
+  $('deformSave').onclick=()=>save(draft.values);$('deformDrop').onclick=()=>save(null);draw();
+}
 
 export function editableSurface(p,id){
   const layer=assertEditableLayer(p,id),slot=p.bones.find(n=>n.id===layer?.bone),parent=p.bones.find(n=>n.id===slot?.parent);

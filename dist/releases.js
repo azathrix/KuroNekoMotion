@@ -1,5 +1,9 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.48.0',kind:'feature',title:'逐顶点变形关键帧',changes:[
+    '选中自由网格，在当前帧拖动顶点。编辑器按骨骼、权重和插槽变换反算绑定空间的偏移，显示翻面提示。',
+    '支持记录、归零、保持、删除以及跳转到已有变形键，局部变速保留变形轨道。'
+  ],compatibility:'沿用 meshMotion v1 的逐影响偏移，变换不可逆时拒绝拖动。'},
   {version:'0.47.0',kind:'feature',title:'自由网格权重与平滑',changes:[
     '在自由网格选择影响骨，涂抹目标权重、按邻接关系平滑或为选中点输入精确百分比。',
     '显示权重热度和单点数值。其他影响按比例归一化，已有变形键时保留每个影响的位置和编号。'

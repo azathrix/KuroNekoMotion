@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {addImageNode,newAsset} from '../dist/asset-model.js';
 import {editableSurface,splitFace,dissolvePoint,movePoint,brushSurface,paintInfluence} from '../dist/mesh-editor.js';
 import {getLayerVertices,validateProject} from '../dist/engine.js';
+import {deformDraft,writeDeform} from '../dist/mesh-editor.js';
+import {addNode} from '../dist/asset-model.js';
 
 function fixture(){
   const p=newAsset('generic','网格',300,300,'',{rootKind:'group'});
@@ -11,6 +13,17 @@ function fixture(){
   return {p,n,l};
 }
 const near=(x,y)=>assert.ok(Math.abs(x-y)<1e-6,`${x} != ${y}`);
+test('dragged vertex follows the pointer exactly across mixed rotated axes and at half frames',()=>{
+  const {p,n,l}=fixture(),a=p.animations[0],s=l.surface=editableSurface(p,l.id);
+  const elbow=addNode(p,'bone','root','肘','elbow',40,70);
+  elbow.setupTransform={rotation:65,sx:1.2,sy:.5};paintInfluence(s.weights[1],elbow.id,.7);
+  const d=deformDraft(p,l,a,0),before=d.points();writeDeform(a,l.id,0,d.values);
+  d.begin(1)(34,-11);writeDeform(a,l.id,1,d.values);
+  for(const t of [0,.5,1]){
+    const pts=deformDraft(p,l,a,t).points();near(pts[1].x,before[1].x+34*t);near(pts[1].y,before[1].y-11*t);near(pts[2].x,before[2].x);
+  }
+  assert.deepEqual(validateProject(p),[]);writeDeform(a,l.id,1,null);assert.equal(a.meshMotion.deform[l.id].length,1);
+});
 test('the brush preserves bind coordinates and deform layout while redistributing weight',()=>{
   const {p,l}=fixture(),s=editableSurface(p,l.id),i=splitFace(s,{x:.8,y:.1});
   assert.equal(brushSurface(s,'elbow',s.uv[i],12,.75,false),1);

@@ -14,7 +14,7 @@ import {versionLabel,releaseHistoryHTML} from './releases.js';
 import {slashDemo,withAtmosphere,withSwordFx} from './fx-presets.js';
 import {computeBoneMatrices,sampleEffects,keyedFields} from './engine.js';
 import {drawBone} from './rig-authoring.js';
-import {openMeshEditor} from './mesh-editor.js';
+import {openMeshEditor,openDeform} from './mesh-editor.js';
 import {layerDepth,inAppearance} from './mesh-motion.js';
 import {projectFileTypes,hasSpineFiles,readProjectDrop,openSpineImport,isSpineDrop} from './spine-import.js';
 import {openSkinStudio} from './skin-studio.js';
@@ -2019,6 +2019,7 @@ const desktopShell=createDesktopShell({workspace,canEdit,toast,extraCommands:[
   {id:'editor.draw-bone',label:'连续画骨',section:1,group:'工具',mutates:true,run:toggleBoneDrawing},
   {id:'editor.ik',label:'双骨骼 IK…',section:1,group:'工具',mutates:true,run:openArmIK},
   {id:'editor.mesh',label:'自由网格…',section:1,group:'工具',mutates:true,run:()=>{stopForDialog();openMeshEditor({project,layer:layer(),textureImages,modal,closeDialog,commit,toast});}},
+  {id:'editor.deform',label:'顶点变形…',section:1,group:'工具',mutates:true,run:()=>{stopForDialog();openDeform({project,layer:layer(),clip:animation(),time:state.time,textureImages,modal,closeDialog,commit,toast,seek});}},
 ]});
 const viewKeys=['stage','tool','right','animation','selected','selectedIds','selectedLayer','selectedLayerIds','time','speed','loop','previewLoop','autoKey','zoom','panX','panY','manualView','bones','mesh','checker','timeline','inspectLayer','isolate','onionEnabled','onion','trajectory','importedTextureIds'];
 function captureEditorView(){return{interactionVersion:19,...Object.fromEntries(viewKeys.map(key=>[key,clone(state[key])])),layerSearch:$('layerSearch').value};}
