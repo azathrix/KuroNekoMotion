@@ -7,6 +7,7 @@ import {getBoneWorld,sampleEffects,samplePose,validateProject} from '../dist/eng
 import {createEffectPlayback} from '../dist/fx.js';
 import {addClipTrackSegment,createClipPlaybackRuntime} from '../dist/clip-track.js';
 import {createPreviewPlayback} from '../dist/playback.js';
+import {inspectClips} from '../dist/playback-monitor.js';
 import {paintScene} from '../dist/scene-check.js';
 import {createToolSessionStore} from '../dist/tool-session-store.js';
 
@@ -38,6 +39,16 @@ function link(parent,source,mode,options={}){
   return {id,...parent.bones.find(n=>n.id===id).sceneInstance.cache};
 }
 
+test('monitor reads two independent paths and clocks without advancing or emitting',()=>{
+  const p=scene(),child=effect(),a=link(p,child,'sync',{offset:.1}),b=link(p,child,'independent');
+  const emitted=[],player=createPreviewPlayback({onEvent:e=>emitted.push(e)});
+  player.sync(p,p.animations[0],0);player.advance(.2,{speed:2});
+  const before=structuredClone(emitted),read=()=>inspectClips(p,p.animations[0],.4,player.renderOptions.clipRuntime);
+  const rows=read();near(rows.find(r=>r.id===a.id).time,.5);near(rows.find(r=>r.id===b.id).time,.2);
+  assert.deepEqual(rows,read());assert.deepEqual(emitted,before);
+  assert.equal(new Set(emitted.filter(e=>e.name==='hit').map(e=>e.path[0].instanceId)).size,2);
+  player.seek(p,p.animations[0],.6);assert.deepEqual(emitted,before);
+});
 test('interrupt from inside the first hit cancels queued markers, replay starts a new run, and seeking is silent',()=>{
   const p=effect(),a=p.animations[0],b=clip('recover',[marker(.1,'ready')]);p.animations.push(b);
   const original=structuredClone(p),events=[];

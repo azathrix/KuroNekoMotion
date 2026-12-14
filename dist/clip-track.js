@@ -505,7 +505,7 @@ function getCompiledSourceForSampling(sourceScene, sharedLibrary, buildSubScene)
 }
 
 let subSceneCompiler = null, rebuildScene = null;
-function instanceSource(project, id) {
+export function instanceSource(project, id) {
   const root = project.bones?.find(n => n.id === id && n.sceneInstance && !n.instanceOwner);
   const raw = project.sceneLibrary?.[root?.sceneInstance.resourceId]?.scene;
   return raw && getCompiledSourceForSampling(raw, project.sceneLibrary, subSceneCompiler);

@@ -52,6 +52,7 @@ import {createNumericScrubber,resolveNumericLabel} from './numeric-scrub.js';
 import {getNodeLocalTransform,setNodeLocalTransform,sampleEditorPose,canvasDropPlacement} from './node-transform.js';
 import {assertCanTransformNodes,getNodeSetupTransform,setNodeSetupTransform,transformSceneNodes} from './scene-authoring.js';
 import {playbackStart,createPreviewPlayback} from './playback.js';
+import {createPlaybackMonitor} from './playback-monitor.js';
 import {assertEditableNode,assertEditableLayer,hasLockedTiming,instancePlacementParents} from './scene-guards.js';
 import {initResourceBrowser} from './resource-browser.js';
 import {addTextureResource,placeTextureResource,findResource,RESOURCE_MIME,replaceTextureResource,MAX_RESOURCE_PLACEMENT} from './resource-model.js';
@@ -99,10 +100,15 @@ function contextIsCurrent(context){
 }
 function beginProjectLoad(){return{...captureContext(),token:++projectLoadToken};}
 const canvas = $('stageCanvas'), ctx = canvas.getContext('2d');
+const playbackMonitor=createPlaybackMonitor($('playbackMonitor'),location=>{
+  if(location.nodeId)revealLocation(location);
+  else {state.playing=false;state.animation=location.clipId;timeline.reset();seek(location.time);refresh();}
+});
 const preview=createPreviewPlayback({ownerId:'timeline',onEvent:detail=>{
   // A listener may pause and redraw synchronously. Keep the editor cursor at
   // the frame being delivered so refresh() cannot seek back over this marker.
   state.time=preview.time;
+  playbackMonitor.event(project,animation(),detail);
   canvas.dispatchEvent(new CustomEvent('atelier:animation-event',{detail}));
 }});
 state.playback=preview;
@@ -1044,6 +1050,7 @@ function draw(){
     overlay:live&&!plan&&trSession?.overlayEnabled&&trSession.overlayClipId}:null;
   updateTransformInputs();
   fx.updateStats(result.effects);
+  playbackMonitor.update(project,activeAnim,state.time,live?preview.renderOptions.clipRuntime:null,result);
   if(state.bones||state.stage==='rig'){
     const matrices=plan?computeBoneMatrices(project,current):result.matrices;
     for(const b of project.bones){
@@ -1527,6 +1534,7 @@ registerWorkspacePanel('skin',{element:'skinPanel',title:'蒙皮',icon:'mesh',ho
 registerWorkspacePanel('cut',{element:'cutPanel',title:'拆层',icon:'scissors',home:'right',defaultVisible:false,floatingSize:{width:560,height:560}});
 registerWorkspacePanel('particles',{element:'particlesPanel',title:'粒子',icon:'sparkles',home:'right',defaultVisible:false,floatingSize:{width:390,height:560}});
 registerWorkspacePanel('transition',{element:'transitionPanel',title:'过渡',icon:'loop',home:'right',defaultVisible:false,floatingSize:{width:400,height:580}});
+registerWorkspacePanel('monitor',{element:'playbackMonitor',title:'播放诊断',icon:'play',home:'right',defaultVisible:false,floatingSize:{width:370,height:500}});
 registerWorkspacePanel('ai',{element:'aiPanel',title:'AI 对话',icon:'sparkles',home:'right',defaultVisible:false,floatingSize:{width:360,height:540}});
 registerWorkspacePanel('ai-settings',{element:'aiSettingsPanel',title:'AI 设置',icon:'settings',home:'right',defaultVisible:false,floatingSize:{width:360,height:460}});
 function promptPendingToolDraft({title,summary,onDiscard,onApply}){
@@ -1550,6 +1558,7 @@ function renderVisibleTools(only){
   render('cut','cutPanel',cutDesk);
   render('particles','particlesPanel',particlesDesk);
   render('transition','transitionPanel',transitionDesk);
+  render('monitor','playbackMonitor',playbackMonitor);
 }
 const workspace=setupWorkspace({
   onPanelShown:renderVisibleTools,
@@ -1643,6 +1652,7 @@ editorCore.registerTool({id:'mesh.skin',title:'网格与蒙皮',icon:'mesh',grou
 editorCore.registerTool({id:'skeleton.bind',title:'骨骼绑定',icon:'bone',group:'骨骼与动画',description:'查看与编辑关节起点、末端和绑定姿势',readOnly:true,run:session=>{openSkeletonWorkspace();session.dispose('completed');}});
 editorCore.registerTool({id:'skeleton.quick',title:'骨架与关节',icon:'link',group:'骨骼与动画',description:'调整骨骼父级、轴心与旋转范围',canRun:()=>canEdit(),run:session=>ownToolDialog(session,()=>openQuickRigTool(session))});
 editorCore.registerTool({id:'animation.timeline',title:'动画时间轴',icon:'curve',group:'骨骼与动画',description:'关键帧、曲线、事件与播放区间',readOnly:true,run:session=>{ensureAnimationContext();workspace.focusPanel('animation');refresh();session.dispose('completed');}});
+editorCore.registerTool({id:'animation.monitor',title:'播放诊断',icon:'play',group:'骨骼与动画',description:'父子时钟、事件来源与粒子存活数',readOnly:true,run:session=>{ensureAnimationContext();workspace.focusPanel('monitor');draw();session.dispose('completed');}});
 editorCore.registerTool({id:'animation.transitions',title:'可选过渡与叠加',icon:'loop',group:'骨骼与动画',description:'稀疏骨骼混合、局部遮罩、叠加动作与换图兼容检查',readOnly:true,run:session=>{openTransitionWorkspace();session.dispose('completed');}});
 editorCore.registerTool({id:'animation.seeds',title:'动作起稿',icon:'play',group:'骨骼与动画',description:'基于骨骼映射创建可编辑动作',canRun:()=>canEdit(),run:session=>ownToolDialog(session,()=>openMotionSeedsTool(session))});
 editorCore.registerTool({id:'animation.properties',title:'属性动画',icon:'key',group:'粒子与参数',description:'发射速率、透明度和尺寸的关键帧',readOnly:true,run:session=>{openPropertyAnimation();session.dispose('completed');}});

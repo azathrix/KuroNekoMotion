@@ -24,4 +24,9 @@ with sync_playwright() as pw:
     p.keyboard.press('Escape');p.wait_for_selector('#puPreview',state='detached')
     assert not errors,errors
     print('PASS scene cover, shortcut, reopen and close',args.width)
+    p.click('#dockTab-tools');p.click('[data-editor-tool="animation.monitor"]')
+    p.wait_for_selector('#playbackMonitor p');p.click('#playBtn')
+    p.wait_for_function("()=> /粒子/.test(playbackMonitor.innerText)&&!playbackMonitor.innerText.includes('0.000 s')")
+    p.click('#playBtn');assert not errors,errors
+    print('PASS live clock and effect counts')
     browser.close()

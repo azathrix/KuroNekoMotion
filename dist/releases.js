@@ -1,5 +1,9 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.32.0',kind:'feature',title:'播放诊断与事件定位',changes:[
+    '在工具中打开「播放诊断」，同时查看父动作、各级 Clip 采样时间、同步模式、循环和当前画面粒子、拖尾数量。',
+    '最近 50 个播放事件按实例路径显示。点击子事件定位所属的顶层片段，点击父事件跳到发生时间。'
+  ],compatibility:'诊断记录只在当前编辑会话中保留。拖动标尺不会派发事件。'},
   {version:'0.31.0',kind:'feature',title:'场景封面与实例逐项还原',changes:[
     '资源库选中场景按空格或右键「预览与封面」。选择已保存的动作，播放或拖动到指定时间，设为封面。',
     '实例检查器按轴列出初始变换和外观覆盖。单独还原时保留放置位置、其他通道、动画键和 Clip。'
