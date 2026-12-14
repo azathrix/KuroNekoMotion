@@ -12,7 +12,7 @@ export function godotExportDiagnostics(project){
       diagnostics.push({code:'unsupported-mesh-motion',path,message:`${path} (三角网格、插槽与变形轨道)`});
     }
     for(const animation of value.animations||[]){
-      if(animation.mask||animation.appearance){
+      if(value!==project&&(animation.mask||animation.appearance||animation.wardrobe||animation.materials)){
         diagnostics.push({code:'unsupported-clip-override',path,animationId:animation.id,message:`${path} / ${animation.name||animation.id} (${animation.mask?'动作混合遮罩':'动作指定外观'})`});
       }
       for(const [layerId,keys] of Object.entries(animation.imageTracks||{}))if(Array.isArray(keys)&&keys.length){
@@ -23,7 +23,7 @@ export function godotExportDiagnostics(project){
       for(const [nodeId,properties] of Object.entries(animation.propertyTracks||{})){
         for(const [propertyId,keys] of Object.entries(properties||{}))if(Array.isArray(keys)&&keys.length){
           const node=value.bones?.find(item=>item.id===nodeId);
-          if(node&&getPropertyDescriptor(propertyId,node)&&propertyId!=='emitter.rate')continue;
+          if(node&&getPropertyDescriptor(propertyId,node))continue;
           diagnostics.push({code:'unsupported-property-animation',path,animationId:animation.id,nodeId,propertyId,message:`${path} / ${animation.name||animation.id} / ${node?.name||nodeId} / ${propertyId}`});
         }
       }
@@ -31,7 +31,7 @@ export function godotExportDiagnostics(project){
         const node=value.bones?.find(item=>item.id===nodeId);
         if(!node?.sceneInstance)diagnostics.push({code:'unsupported-clip-track',path,animationId:animation.id,nodeId,message:`${path} / ${animation.name||animation.id} / ${node?.name||nodeId} (子场景 Clip 缺少引用根)`});
       }
-      if(animation.layerSwaps&&Object.keys(animation.layerSwaps).length){
+      if(value!==project&&animation.layerSwaps&&Object.keys(animation.layerSwaps).length){
         diagnostics.push({code:'unsupported-layer-swap',path,animationId:animation.id,message:`${path} / ${animation.name||animation.id} (动作部件切换)`});
       }
     }

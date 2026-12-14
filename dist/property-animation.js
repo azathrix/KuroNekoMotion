@@ -205,6 +205,24 @@ function buildScalarTrack(keys,duration,loop){
 }
 
 const compiledTracks=new WeakMap();
+// Export the inverse integral at integer particle ordinals. The target can
+// binary-search one window even when the editor used a nonlinear rate curve.
+export function compileRateSchedule(clip){
+  for(const [id,properties] of Object.entries(clip.propertyTracks||{})){
+    const keys=properties['emitter.rate'],windows=clip.effects?.[id];
+    if(!keys?.length||!windows?.length)continue;
+    const track=compiled(keys,clip.duration,clip.loop);
+    (clip.rateSchedule??={})[id]=windows.map(({start,end})=>{
+      const base=track.integralAt(start),last=Math.floor(track.integralAt(end)-base+1e-10),first=track.sample(start)>0?0:1,times=[];
+      if(!Number.isSafeInteger(last)||last>2000000)throw Error('单个发射时段的出生数超过 200 万，请缩短时段。');
+      for(let i=first;i<=last;i++){
+        const t=i?track.inverseIntegral(base+i):start;
+        if(t<end-EPS)times.push(t);
+      }
+      return {first,times};
+    });
+  }
+}
 function compiled(keys,duration,loop){
   // Authoring tools can mutate a key in place. Fingerprint only this active
   // scalar track, once per sampler, rather than walking the entire project.

@@ -17,7 +17,9 @@ test('Godot 4.7 matches discrete artwork, atlas UV, corners, opacity and all sup
   Object.assign(a,{duration:1,loop:true,tracks:{root:[{time:0,x:0,opacity:1},{time:1,x:40,opacity:.5}]},
     imageTracks:{face:[{time:.2,texture:'t8',x:8,y:-2,width:10,height:6,rect:{x:4,y:0,width:4,height:4}},{time:.6,texture:'t8',textureOverrides:{alt:'t12'}}]},
     effects:{emitter:[{start:0,end:.7}],trail:[{start:0,end:.8}]},propertyTracks:{emitter:{},trail:{}}});
-  for(const d of propertyRegistry)if(d.id!=='emitter.rate')a.propertyTracks[d.path[0]][d.id]=[
+  Object.assign(p.bones.find(n=>n.kind==='emitter').emitter,{texture:'t8',columns:2,spin:32,alphaCurve:[1,.8,0],sizeCurve:[0,.25,1]});
+  Object.assign(p.bones.find(n=>n.kind==='trail').trail,{texture:'t4',tileLength:7,scroll:-.7});
+  for(const d of propertyRegistry)a.propertyTracks[d.path[0]][d.id]=[
     {time:.1,value:d.default,easing:'bezier',curve:[.3,.2,.6,.9]},{time:.75,value:Math.min(d.max,d.default+.4),easing:'smooth'}];
   assert.deepEqual(godotExportDiagnostics(p),[]);
   const times=[0,.199,.2,.49,.6,.75,.97,1,1.21];
@@ -48,4 +50,31 @@ func _initialize():
  p.free()
  quit()
 `,results=>compare(results,expected));
+});
+
+test('Godot resolves clip appearances, layer swaps, keyed exposure and channel masks during a transition',async t=>{
+  const p=newAsset('generic','Costume',80,80,'',{rootKind:'group'});
+  for(const id of ['normal','alt','swap'])p.textures[id]={src:createCanvas(8,8).toDataURL('image/png'),width:8,height:8};
+  p.appearances.alt={texture:'alt'};p.appearances.normal={texture:'normal'};
+  p.layers=[{id:'body',bone:'root',x:0,y:0,width:8,height:8,texture:'normal',rect:{x:0,y:0,width:8,height:8},z:0}];
+  p.animations=[{id:'start',duration:1,tracks:{root:[{time:0,x:10,y:12}]}},
+    {id:'alt',duration:1,appearance:'alt',mask:{channels:['x']},tracks:{root:[{time:0,x:40,y:60}]},wardrobe:[{time:.7,layers:{body:{show:false}}}]},
+    {id:'swap',duration:1,tracks:{},layerSwaps:{body:{texture:'swap'}}}];
+  assert.deepEqual(godotExportDiagnostics(p),[]);
+  await nativeCheck(t,{'asset.json':exportRuntime(p)},`
+func _initialize():
+ var p = Player.new()
+ root.add_child(p)
+ assert(p.load_asset('res://asset.json') == OK)
+ p.play_animation('start')
+ p.play_animation('alt', 1)
+ p._advance(.5)
+ var q = p.get_layer_vertices().body[0]
+ var report = [q.x,q.y,p.get_layer_texture_ids().body]
+ p._advance(.25)
+ report.append(p._layer_nodes.body.visible)
+ p.play_animation('swap')
+ report.append(p.get_layer_texture_ids().body)
+ print('RESULT ',JSON.stringify(report))
+ quit()`,actual=>compare(actual,[25,12,'alt',false,'swap']));
 });

@@ -12,11 +12,11 @@ import {evaluateEffects,drawEffect,validateEffects,emitterDefaults,trailDefaults
 import {assertEditableNode,assertEditableLayer,assertCanRetime,assertCanChangeLoop,hasLockedTiming,isSceneInstance,validateSceneStructure,isSpatialNode,VALID_NODE_KINDS,hiddenNodeIds} from './scene-guards.js';
 import {validateSceneCache} from './scene-cache.js';
 import {EASING_TYPES,validCurve,evaluateEasing} from './easing.js';
-import {validatePropertyAnimations} from './property-animation.js';
+import {validatePropertyAnimations,compileRateSchedule} from './property-animation.js';
 import {getLayerAppearance,resolveImageLayer,sampleImageTracks,validateImageTracks,upsertImageKey,removeImageKey} from './image-tracks.js';
 export {getLayerAppearance} from './image-tracks.js';
 import {validateClipTracks,applyClipTracksToPose,evaluateClipTrackEffects,retimeClipTracks,rebuildTimedInstances} from './clip-track.js';
-import {validateAnimationTransitionMetadata} from './animation-blend.js';
+import {validateAnimationTransitionMetadata,resolveBoneMask} from './animation-blend.js';
 import {surfaceFrame,sampleMeshMotion,surfaceVertices,layerDepth,validateMeshMotion,retimeMeshMotion,inAppearance,rigidParent,layerMask,wardrobeFrame,costumeAt} from './mesh-motion.js';
 
 const DEG = Math.PI / 180;
@@ -1020,6 +1020,10 @@ export function exportRuntime(project) {
       for(const field of ['tracks','propertyTracks','effects'])for(const id of Object.keys(clip[field]||{}))if(hidden.has(id))delete clip[field][id];
       for(const id of Object.keys(clip.imageTracks||{}))if(muted.has(id))delete clip.imageTracks[id];
     }
+  }
+  for(const clip of [...out.animations,...Object.values(out.subClips||{})]){
+    compileRateSchedule(clip);
+    if(clip.mask){const mask=resolveBoneMask(project,clip.mask);clip.blendMask={bones:[...mask.bones],channels:[...(mask.channels||poseFields)]};}
   }
   delete out.editorSceneResource;
   delete out.assetType;

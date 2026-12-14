@@ -44,6 +44,7 @@ var _effect_particle_work: int = 0
 var _clocks: Dictionary = {}
 var _linked: Dictionary = {}
 var _blend: Dictionary = {}
+var _wardrobe: Dictionary = {}
 var _live_births: Array = []
 var _tails: Array = []
 var _fx_scope: Dictionary = {}
@@ -227,6 +228,7 @@ func _install_document(candidate: Dictionary, path: String) -> Error:
 	if _appearances.has(str(_document.get("appearance", "normal"))):
 		_appearance_name = str(_document.get("appearance", "normal"))
 	_active_animation = {}
+	_wardrobe = {}
 	_tracks = {}
 	_playhead = 0.0
 	_playing = false
@@ -597,7 +599,8 @@ func _numeric_pose(id: String, time: float, frame: Dictionary) -> Array:
 	var channels: Array = ["x", "y", "rotation", "sx", "sy", "opacity"]
 	for i: int in range(6):
 		var value: float = pose[i]
-		if not frame.poses.has(id) and not _blend.authored.get(id, {}).has(channels[i]):
+		var mask: Dictionary = _active_animation.get("blendMask", {})
+		if (not mask.is_empty() and (id not in mask.bones or channels[i] not in mask.channels)) or (not frame.poses.has(id) and not _blend.authored.get(id, {}).has(channels[i])):
 			value = old[i]
 		if i == 2:
 			value = old[i] + fposmod(value - old[i] + 180.0, 360.0) - 180.0
@@ -634,6 +637,9 @@ func _apply_pose() -> void:
 		return
 	_skin_world_transforms.clear()
 	_linked = _frame_at(get_current_time())
+	var costumes: Array = _active_animation.get("wardrobe", [])
+	var index := _upper_key(costumes, get_current_time() + 1e-9) - 1
+	_wardrobe = costumes[index] if index >= 0 else {}
 	var duration: float = float(_active_animation.get("duration", 1.0))
 	var looping: bool = bool(_active_animation.get("loop", false))
 	for bone_id: String in _bone_order:
@@ -924,12 +930,17 @@ func _layer_texture_id(layer: Dictionary, proposed_appearance: String, proposed_
 	var owner: String = str(layer.get("appearanceRoot", _root_id))
 	var target: String = _root_id if proposed_root_id.is_empty() else proposed_root_id
 	var appearance_name: String = proposed_appearance if owner == target else get_current_appearance(owner)
+	if owner == _root_id:
+		appearance_name = _effective_appearance(appearance_name)
 	if layer.has("_image"):
 		var key: Dictionary = layer["_image"]
 		return key.get("textureOverrides", {}).get(appearance_name, key["texture"])
 	var overrides: Dictionary = layer.get("textureOverrides", {})
 	if overrides.has(appearance_name) and not str(overrides[appearance_name]).is_empty():
 		return str(overrides[appearance_name])
+	var swap: Dictionary = _active_animation.get("layerSwaps", {}).get(layer.id, {})
+	if swap.has("texture"):
+		return swap.texture
 	var appearance: Dictionary = _appearance_palette(owner).get(appearance_name, {})
 	var global_texture: Variant = appearance.get("texture", null)
 	if bool(layer.get("appearanceLinked", true)) and global_texture is String and not global_texture.is_empty():
@@ -956,6 +967,7 @@ func _apply_layer_textures(appearance_name: String, preset_root_id: String = "",
 		var size := Vector2(float(rect["width"]), float(rect["height"])) * ratio
 		var node: Polygon2D = _layer_nodes[str(layer["id"])]
 		node.texture = texture
+		layer._texture_id = texture_id
 		if layer.has("skin"):
 			var uv := PackedVector2Array()
 			for point: Vector2 in layer["_grid"]:
@@ -1001,6 +1013,10 @@ func _refresh_image(layer: Dictionary, node: Polygon2D, keys: Array, time: float
 	_apply_layer_textures(_appearance_name, "", [layer])
 
 
+func _effective_appearance(base: String) -> String:
+	return _wardrobe.appearance if not _wardrobe.get("appearance", "").is_empty() else _active_animation.get("appearance", base)
+
+
 func _apply_layer_pose() -> void:
 	_positions.clear()
 	var images: Dictionary = _active_animation.get("imageTracks", {})
@@ -1020,7 +1036,12 @@ func _apply_layer_pose() -> void:
 			_refresh_image(layer, node, images.get(layer_id, []), time)
 		var alpha: float = float(layer.get("opacity", 1.0)) * float(_world_opacities[layer["bone"]])
 		node.self_modulate.a = alpha
-		node.visible = bool(layer.get("visible", true)) and alpha > 0.0
+		if layer.get("_texture_id") != _layer_texture_id(layer, _appearance_name):
+			_apply_layer_textures(_appearance_name, "", [layer])
+		var swap: Dictionary = _active_animation.get("layerSwaps", {}).get(layer_id, {})
+		var exposure: Dictionary = _wardrobe.get("layers", {}).get(layer_id, {})
+		node.visible = swap.get("visible", layer.get("visible", true)) and alpha > 0 and exposure.get("show", true) and (not layer.has("appearanceIds") or _effective_appearance(_appearance_name) in layer.appearanceIds)
+		layer._depth = exposure.get("z", layer.z)
 		var corners := PackedVector2Array()
 		if layer.has("skin"):
 			# Skin points are already in character space. Leave the node transform at identity.
@@ -1039,6 +1060,25 @@ func _apply_layer_pose() -> void:
 			_layer_vertices[layer_id] = corners
 		_layer_corners[layer_id] = corners
 		_positions.append_array(corners)
+	if not _wardrobe.is_empty() or _last_order != "":
+		_sort_exposures()
+
+
+var _last_order := ""
+func _sort_exposures() -> void:
+	var signature := str(_active_animation.get("id", "")) + "/" + str(_wardrobe.get("time", -1))
+	if signature == _last_order:
+		return
+	_last_order = signature if not _wardrobe.is_empty() else ""
+	var order := []
+	for layer: Dictionary in _layers:
+		order.append({"node":_layer_nodes[layer.id], "depth":layer.get("_depth", layer.z), "index":layer._source_order})
+	for id: String in _effect_nodes:
+		var bone: Dictionary = _bones[id]
+		order.append({"node":_effect_nodes[id],"depth":_fx_config(bone,bone.kind).z,"index":order.size()})
+	order.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.index < b.index if a.depth == b.depth else a.depth < b.depth)
+	for i in order.size():
+		move_child(order[i].node, i+1)
 
 
 func _deform_layer(bind: PackedVector2Array, weights: Array, owner: String) -> PackedVector2Array:
@@ -1293,6 +1333,7 @@ func _valid_clip_path(clip: Dictionary, library: Dictionary, depth: int) -> bool
 
 
 const PROPERTY_LIMITS := {
+	"emitter.rate":[0,240],
 	"emitter.opacity":[0,1], "emitter.size":[0,2000], "emitter.endSize":[0,2000], "emitter.speed":[0,5000],
 	"emitter.speedRandom":[0,1], "emitter.direction":[-360,360], "emitter.spread":[0,360], "emitter.radius":[0,2000],
 	"emitter.gravityX":[-10000,10000], "emitter.gravityY":[-10000,10000], "trail.width":[0,2000], "trail.endWidth":[0,2000],
@@ -1302,6 +1343,34 @@ const PROPERTY_LIMITS := {
 
 func _validate_channels(clip: Dictionary, data: Dictionary, ids: Dictionary) -> String:
 	var span: float = clip["duration"]
+	if clip.has("appearance") and not data.get("appearances", {}).has(clip.appearance):
+		return "Unknown animation appearance."
+	if not clip.get("layerSwaps", {}) is Dictionary or not clip.get("wardrobe", []) is Array or not clip.get("rateSchedule", {}) is Dictionary:
+		return "Invalid animation overrides."
+	if clip.has("blendMask") and (not clip.blendMask is Dictionary or not clip.blendMask.get("bones") is Array or not clip.blendMask.get("channels") is Array):
+		return "Invalid animation mask."
+	for swap: Variant in clip.get("layerSwaps", {}).values():
+		if not swap is Dictionary or (swap.has("texture") and not data.textures.has(swap.texture)) or not swap.get("visible", true) is bool:
+			return "Invalid animation attachment."
+	var prior := -1.0
+	for entry: Variant in clip.get("wardrobe", []):
+		if not entry is Dictionary or not _valid_key_time(entry, span) or entry.time <= prior or not entry.get("layers") is Dictionary or not entry.get("appearance", "") is String:
+			return "Invalid wardrobe key."
+		prior = entry.time
+		for item: Variant in entry.layers.values():
+			if not item is Dictionary or not _finite_number(item.get("z", 0)) or not item.get("show", true) is bool:
+				return "Invalid wardrobe exposure."
+	for id: String in clip.get("rateSchedule", {}):
+		if not clip.rateSchedule[id] is Array or not ids.has(id) or not clip.get("effects", {}) is Dictionary or not clip.effects.get(id) is Array or clip.effects[id].size() != clip.rateSchedule[id].size():
+			return "Invalid rate schedule."
+		for window: Variant in clip.rateSchedule[id]:
+			if not window is Dictionary or (window.get("first") != 0 and window.get("first") != 1) or not window.get("times") is Array:
+				return "Invalid birth table."
+			var last := -1.0
+			for t: Variant in window.times:
+				if not _finite_number(t) or t < 0 or t <= last or t > span:
+					return "Invalid particle birth."
+				last = t
 	if not clip.get("imageTracks", {}) is Dictionary or not clip.get("propertyTracks", {}) is Dictionary:
 		return "Invalid image or property tracks."
 	for id: String in clip.get("imageTracks", {}):
@@ -1507,6 +1576,7 @@ class EffectCanvas:
 	var particles: Array = []
 	var ribbons: Array = []
 	var glow_texture: Texture2D
+	var artwork: Texture2D
 
 	func _rgba(values: Array) -> Color:
 		return Color(float(values[0]), float(values[1]), float(values[2]), float(values[3]))
@@ -1518,7 +1588,11 @@ class EffectCanvas:
 			if color.a <= 0.0 or radius <= 0.0:
 				continue
 			draw_set_transform_matrix(Transform2D(Vector2(particle["a"], particle["b"]), Vector2(particle["c"], particle["d"]), Vector2(particle["x"], particle["y"])))
-			if particle["shape"] == "spark":
+			if artwork != null:
+				var cell := artwork.get_size() / Vector2(particle.columns, particle.rows)
+				var start := Vector2(int(particle.frame) % int(particle.columns), floorf(float(particle.frame) / particle.columns)) * cell
+				draw_texture_rect_region(artwork, Rect2(-radius, -radius, radius*2, radius*2), Rect2(start, cell), Color(1,1,1,color.a))
+			elif particle["shape"] == "spark":
 				var diamond := PackedVector2Array([Vector2(-radius, 0.0), Vector2(0.0, -radius * 0.24), Vector2(radius, 0.0), Vector2(0.0, radius * 0.24)])
 				draw_colored_polygon(diamond, color)
 			elif particle["shape"] == "glow":
@@ -1545,7 +1619,14 @@ class EffectCanvas:
 					var ac := c - a
 					if absf(ab.cross(ac)) > 0.00001:
 						draw_set_transform(a)
-						draw_polygon(PackedVector2Array([Vector2.ZERO, ab, ac]), PackedColorArray([colors[indices[0]], colors[indices[1]], colors[indices[2]]]))
+						var positions := PackedVector2Array([Vector2.ZERO, ab, ac])
+						if artwork != null:
+							var uvs := PackedVector2Array()
+							for idx: int in indices:
+								uvs.append(Vector2(quad.u0 if idx < 2 else quad.u1, 1 if idx in [1,2] else 0))
+							draw_polygon(positions, PackedColorArray([Color(1,1,1,(colors[0].a+colors[2].a)*0.5)]), uvs, artwork)
+						else:
+							draw_polygon(positions, PackedColorArray([colors[indices[0]], colors[indices[1]], colors[indices[2]]]))
 
 
 func _clear_effect_nodes() -> void:
@@ -1571,6 +1652,9 @@ func _create_effect_nodes() -> void:
 		var config: Dictionary = bone.get(kind, {})
 		var node := EffectCanvas.new()
 		node.glow_texture = _effect_glow
+		node.artwork = _atlas_textures.get(config.get("texture", ""))
+		if kind == "trail":
+			node.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 		node.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 		node.name = "Effect_%03d" % index
 		var material := CanvasItemMaterial.new()
@@ -1601,12 +1685,12 @@ const EMITTER_DEFAULTS: Dictionary = {
 	"seed":51, "rate":30.0, "burst":0, "life":1.2, "speed":80.0, "speedRandom":0.35,
 	"direction":-90.0, "spread":40.0, "gravityX":0.0, "gravityY":-10.0, "radius":10.0,
 	"size":10.0, "endSize":0.0, "opacity":0.9, "color":"#ffc778", "endColor":"#ee6e42",
-	"blend":"add", "shape":"glow", "space":"asset", "z":20.0
+	"blend":"add", "shape":"glow", "space":"asset", "z":20.0, "texture":"", "columns":1, "rows":1, "fps":0, "spin":0
 }
 const TRAIL_DEFAULTS: Dictionary = {
 	"life":0.22, "width":42.0, "endWidth":0.0, "samples":24, "opacity":0.8,
 	"color":"#ffdf9b", "endColor":"#b96dff", "blend":"add", "point":"pivot",
-	"offsetX":0.0, "offsetY":0.0, "z":19.0
+	"offsetX":0.0, "offsetY":0.0, "z":19.0, "texture":"", "scroll":0, "tileLength":0
 }
 
 
@@ -1778,6 +1862,8 @@ func _validate_effects(data: Dictionary, ids: Dictionary) -> String:
 		if not bone.get(kind, null) is Dictionary:
 			return "Effect %s needs a %s configuration." % [bone["id"], kind]
 		var config_error: String = _validate_effect_config(kind, bone[kind])
+		if bone[kind].get("texture", "") != "" and not data.textures.has(bone[kind].texture):
+			return "Unknown effect texture."
 		if not config_error.is_empty():
 			return "Effect %s: %s" % [bone["id"], config_error]
 		if kind == "trail" and bone[kind].get("point", "pivot") == "tip" and (not _finite_number(bone.get("tipX")) or not _finite_number(bone.get("tipY"))):
@@ -1816,6 +1902,7 @@ func _validate_effects(data: Dictionary, ids: Dictionary) -> String:
 func _validate_effect_config(kind: String, values: Dictionary) -> String:
 	var defaults: Dictionary = EMITTER_DEFAULTS if kind == "emitter" else TRAIL_DEFAULTS
 	var ranges: Dictionary = {
+		"columns":[1,64], "rows":[1,64], "fps":[0,240], "spin":[-3600,3600], "scroll":[-100,100], "tileLength":[0,8192],
 		"opacity":[0.0,1.0], "z":[-100000.0,100000.0],
 		"life":[0.01,10.0 if kind == "emitter" else 5.0],
 		"seed":[0.0,2147483647.0], "rate":[0.0,240.0], "burst":[0.0,512.0],
@@ -1829,6 +1916,13 @@ func _validate_effect_config(kind: String, values: Dictionary) -> String:
 	var hex := RegEx.new()
 	hex.compile("^#[0-9a-fA-F]{6}$")
 	for key: Variant in values:
+		if kind == "emitter" and key in ["alphaCurve","sizeCurve"]:
+			if not values[key] is Array or values[key].size() < 2 or values[key].size() > 32:
+				return "Invalid lifetime curve."
+			for value in values[key]:
+				if not _finite_number(value) or value < 0 or value > 1:
+					return "Invalid lifetime curve point."
+			continue
 		if not defaults.has(key):
 			return "Unknown configuration field: %s" % str(key)
 		var value: Variant = values[key]
@@ -1836,7 +1930,7 @@ func _validate_effect_config(kind: String, values: Dictionary) -> String:
 			var limits: Array = ranges[key]
 			if not _finite_number(value) or value < limits[0] or value > limits[1]:
 				return "Out-of-range effect value: %s" % str(key)
-			if key in ["seed", "burst", "samples"] and floorf(float(value)) != float(value):
+			if key in ["seed", "burst", "samples", "columns", "rows"] and floorf(float(value)) != float(value):
 				return "Effect %s must be an integer." % str(key)
 		elif choices.has(key):
 			if not value is String or not value in choices[key]:
@@ -1861,6 +1955,14 @@ func _age_tails(wall: float) -> void:
 	for birth: Dictionary in _tails:
 		birth.age += wall * birth.rate
 	_tails = _tails.filter(func(birth: Dictionary) -> bool: return birth.age < birth.limit - EPS)
+
+
+func _life_value(values: Array, u: float, fallback: float) -> float:
+	if values.is_empty():
+		return fallback
+	var t := u * (values.size()-1)
+	var i := floori(t)
+	return lerpf(values[i], values[mini(i+1,values.size()-1)], t-i)
 
 
 func _fx_emit(frame: Dictionary, box: Array, node: Dictionary, config: Dictionary, kind: String, n: int,
@@ -1892,8 +1994,8 @@ func _fx_emit(frame: Dictionary, box: Array, node: Dictionary, config: Dictionar
 	var x: float = matrix[0] * bind_x + matrix[2] * bind_y + matrix[4]
 	var y: float = matrix[1] * bind_x + matrix[3] * bind_y + matrix[5]
 	var u: float = age / life
-	var alpha: float = float(config["opacity"]) * (1.0 - u) * (1.0 - u) * inherited
-	var size: float = lerpf(float(config["size"]), float(config["endSize"]), u)
+	var alpha: float = float(config["opacity"]) * _life_value(config.get("alphaCurve",[]),u,(1.0-u)*(1.0-u)) * inherited
+	var size: float = lerpf(float(config["size"]), float(config["endSize"]), _life_value(config.get("sizeCurve",[]),u,u))
 	if alpha <= 0.0 or size <= 0.0:
 		return false
 	if not tail:
@@ -1902,6 +2004,7 @@ func _fx_emit(frame: Dictionary, box: Array, node: Dictionary, config: Dictionar
 			record.owner = _fx_scope.chain
 		_live_births.append(record)
 	var rotation: float = atan2(vy + gravity_y * age, vx + gravity_x * age) if config["shape"] == "spark" else 0.0
+	rotation += deg_to_rad(config.spin * age)
 	var cosine: float = cos(rotation)
 	var sine: float = sin(rotation)
 	var a: float = matrix[0] * cosine + matrix[2] * sine
@@ -1911,7 +2014,14 @@ func _fx_emit(frame: Dictionary, box: Array, node: Dictionary, config: Dictionar
 	frame["particles"].append({"node":node["id"], "id":"%s:%d:%s:%d" % [node["id"], window_index, kind, n], "age":age,
 		"x":x, "y":y, "a":a, "b":b, "c":c, "d":d, "size":size,
 		"color":_fx_color(config["color"], config["endColor"], u, alpha), "shape":config["shape"], "blend":config["blend"], "z":config["z"]})
-	if config["shape"] == "spark":
+	if config.texture != "":
+		var count := int(config.columns * config.rows)
+		var cell := floori(age * config.fps + 1e-9) % count if config.fps > 0 else mini(count-1, floori(u * count))
+		frame.particles.back().merge({"texture":config.texture,"frame":cell,"columns":config.columns,"rows":config.rows})
+		for sign_x in [-1,1]:
+			for sign_y in [-1,1]:
+				_fx_bound(box,x+(a*sign_x+c*sign_y)*size/2,y+(b*sign_x+d*sign_y)*size/2)
+	elif config["shape"] == "spark":
 		for point: Array in [[-size / 2.0, 0.0], [0.0, -size * 0.12], [size / 2.0, 0.0], [0.0, size * 0.12]]:
 			_fx_bound(box, x + a * point[0] + c * point[1], y + b * point[0] + d * point[1])
 	else:
@@ -1979,7 +2089,20 @@ func _fx_ribbon(node: Dictionary, config: Dictionary, start: float, end: float, 
 		for point: Dictionary in quad["points"]:
 			_fx_bound(box, point["x"], point["y"])
 		quads.append(quad)
-	return {"node":node["id"], "id":"%s:%d" % [node["id"], wi], "blend":config["blend"], "z":config["z"], "points":points, "quads":quads}
+	var result := {"node":node["id"], "id":"%s:%d" % [node["id"], wi], "blend":config["blend"], "z":config["z"], "points":points, "quads":quads}
+	if config.texture != "":
+		result.texture = config.texture
+		var distance := 0.0
+		for i in points.size():
+			if i > 0:
+				distance += sqrt(pow(points[i].x-points[i-1].x,2)+pow(points[i].y-points[i-1].y,2))
+			points[i].u = distance
+		for point: Dictionary in points:
+			point.u = point.u / (config.tileLength if config.tileLength > 0 else distance) + fmod(time*config.scroll,1.0)
+		for i in quads.size():
+			quads[i].u0 = points[i].u
+			quads[i].u1 = points[i+1].u
+	return result
 
 
 func _sample_effects() -> Dictionary:
@@ -2029,7 +2152,19 @@ func _sample_effects() -> Dictionary:
 						node_particles += 1
 						_effect_particle_work += 1
 						_fx_emit(frame, box, node, config, "burst", n, start, time, wi, current, inherited)
-				if config["rate"] > 0.0 and end > start:
+				if clip.get("rateSchedule", {}).has(node.id):
+					var table: Dictionary = clip.rateSchedule[node.id][wi]
+					var births: Array = table.times
+					var first: int = births.bsearch(time - config.life + 1e-9, false)
+					var stop: int = births.bsearch(time + 1e-9, false)
+					var take := mini(stop-first,_fx_capacity(frame,node_particles))
+					if take < stop-first:
+						frame.truncated = true
+					for n in range(stop-take,stop):
+						node_particles += 1
+						_effect_particle_work += 1
+						_fx_emit(frame,box,node,config,"rate",n+int(table.first),births[n],time,wi,current,inherited)
+				elif config["rate"] > 0.0 and end > start:
 					var rate: float = float(config["rate"])
 					var first: int = maxi(0, int(floor((time - float(config["life"]) - start + 0.000000001) * rate)) + 1)
 					var last: int = mini(int(floor((time - start + 0.000000001) * rate)), int(ceil((end - start - 0.000000001) * rate)) - 1)

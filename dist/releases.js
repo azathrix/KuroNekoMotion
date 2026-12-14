@@ -1,5 +1,9 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.55.0',kind:'feature',title:'Godot 动作与特效播放',changes:[
+    '动态发射率在导出时按曲线积分生成出生时间，原生播放器可随机定位。支持粒子图集、旋转、寿命曲线和拖尾纹理。',
+    '主动作可使用外观、部件切换、外观与遮挡键和过渡遮罩。保留普通换图和子动作独立时钟。'
+  ],compatibility:'请同步更新 Godot 4.7 播放器。嵌套动作的外观与材质覆盖仍有导出限制。'},
   {version:'0.54.0',kind:'feature',title:'分支动作合成与混合',changes:[
     '以当前动作为基础，选择第二条动作，按分支和通道混合或相对首帧叠加。可调起始时间、速度、权重和淡入淡出。',
     '生成独立新动作，保留基础动作的事件、换图、材质和特效。预览叠加保留底层网格与外观。'
