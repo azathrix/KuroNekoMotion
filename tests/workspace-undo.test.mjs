@@ -20,7 +20,7 @@ const historyCode=[
   excerpt('function record(','\nfunction renderSaveStatus('),
   excerpt('function setWorkspaceBusy(','\nfunction commit('),
   excerpt('async function undo(','\nfunction editCommands('),
-  excerpt('async function replaceProject(','\nfunction loadImage(')
+  excerpt('async function replaceProject(','\nconst loadImage=')
 ].join('\n');
 function deferred(){let resolve;const promise=new Promise(done=>{resolve=done;});return {promise,resolve};}
 function sourceWorkspace(parent,rid){

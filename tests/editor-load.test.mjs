@@ -15,6 +15,7 @@ import {createProjectController} from '../dist/project-controller.js';
 import {createProject,updateDocument} from '../dist/project-model.js';
 import {saveProjectWorkspace,loadProjectWorkspace} from '../dist/project-store.js';
 import {prepareWorkspace} from '../dist/io.js';
+import {imagePool} from '../dist/project-performance.js';
 
 const require = createRequire(import.meta.url);
 let graphics;
@@ -131,11 +132,11 @@ function decoder() {
 // implementations; layout/transport widgets are outside this test's scope.
 function harness(initial, options = {}) {
   const decode = decoder();
-  const build = new Function('initial', 'Image', 'validateProject', 'createSourceLayerProject', 'applyEdit', 'rebakeContacts', 'isActiveSource', 'createPosePreview', 'clearLayerSelection', 'createProjectController', 'prepareWorkspace', 'newPreset', 'isSpatialNode', 'options', `
+  const build = new Function('initial', 'Image', 'validateProject', 'createSourceLayerProject', 'applyEdit', 'rebakeContacts', 'isActiveSource', 'createPosePreview', 'clearLayerSelection', 'createProjectController', 'prepareWorkspace', 'newPreset', 'isSpatialNode', 'imagePool', 'options', `
     let project=initial, image=null, appearances={}, textureImages={}, drag=null, trackDrag=null, numericTransaction=null, numericScrubber=null;
     let projectLoadToken=0,imageLoadToken=0,workspaceBusy=null,recoveryIssue=null,workspaceReady=false,pendingSaves=0,saveTimer=null;
     let projectController=null,selectionViewKey=null,motion=null;
-    const state={revision:0,dirty:false,savePending:false,stage:'assets',animation:initial.animations[0].id,time:0,selected:initial.bones[0].id}, imageCache=new Map(), records=[], messages=[], elements=new Map(),history=[],future=[];
+    const state={revision:0,dirty:false,savePending:false,stage:'assets',animation:initial.animations[0].id,time:0,selected:initial.bones[0].id}, records=[], messages=[], elements=new Map(),history=[],future=[];
     const posePreview=createPosePreview();
     const saves=[],checkpoints=[],rawCheckpoints=[],events=[],access=[],timers=new Map(),listeners=new Map();
     let animationFrames=0,hubCalls=0,nextTimer=0,navigation=structuredClone(options.navigation||[]);
@@ -176,7 +177,7 @@ function harness(initial, options = {}) {
       changeDrag:(kind,changed=true)=>{if(kind==='timeline')trackDrag={kind:'key',changed};else drag={kind:'layer',changed};}
     };
   `);
-  return { ...build(initial, decode.Image, validateProject, createSourceLayerProject, applyEdit, rebakeContacts, isActiveSource, createPosePreview, clearLayerSelection,createProjectController,prepareWorkspace,newPreset,isSpatialNode,options), decode };
+  return { ...build(initial, decode.Image, validateProject, createSourceLayerProject, applyEdit, rebakeContacts, isActiveSource, createPosePreview, clearLayerSelection,createProjectController,prepareWorkspace,newPreset,isSpatialNode,imagePool,options), decode };
 }
 function assertResources(editor, expected, {sameObject=true}={}) {
   const current = editor.get();

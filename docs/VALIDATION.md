@@ -7,6 +7,7 @@
 - `scripts/check-editor-series.py` 检查场景封面、播放诊断、恢复对照、镜像姿势和撤销。传入 `--bank` 后，Edge 断网重载原工程，导出分层角色，核对 9 个动作、插件和所有依赖散列。
 - `scripts/check-timeline-desktop.cjs` 使用独立目录检查 100 轨、6,000 个姿势键的工程，包含拖动、撤销重做、磁盘读回、跨文档视图、工坊序列和 Bank 增量更新。
 - `tests/godot-channels.test.mjs`、`tests/godot-links.test.mjs` 和 `tests/motion-bank.test.mjs` 对照换图、特效属性、嵌套时钟、事件和热更新。遇到局部变速导致的漏发后，新增双播放器回归用例，修复后收到完整的 6 个事件。
+- 集成时更新了 `asset-app`、`editor-load`、`project-controller-v17` 和 `workspace-undo` 对应用代码的取样位置与依赖。图片解码经过实际的 `imagePool`。实例内部节点只绑定来源导航，实例根绑定覆盖还原。无效根类型继续走工程校验。复查涉及导入、复制、恢复、撤销重做和导出诊断的 7 个测试文件，85 项通过。
 - 当前验收针对本机编辑、导出和预览。未检查不同显卡的逐像素差异、移动端、发行游戏的 PCK、实体手写笔及中文输入法候选窗。
 
 ## 0.27.0 · 图片关键帧、序列帧导入与桌面 MCP · 2026-12-13

@@ -1,12 +1,13 @@
 import {getPropertyDescriptor} from './property-registry.js';
+import {isSpatialNode} from './scene-guards.js';
 
 // Check target capabilities independently of document validation.
 export function godotExportDiagnostics(project){
   const diagnostics=[],seen=new Set();
   function visit(value,path){
     if(!value||seen.has(value))return;seen.add(value);
-    const root=value.bones?.find(n=>!n.parent);
-    if(root?.kind&&!['node','group'].includes(root.kind))diagnostics.push({code:'unsupported-root',path,nodeId:root.id,message:`${path} / ${root.name||root.id} (${root.kind}) 请使用 Node 或 Node2D 作为根`});
+    const root=value.bones?.find(n=>n&&!n.parent);
+    if(root?.kind&&isSpatialNode(root)&&root.kind!=='group')diagnostics.push({code:'unsupported-root',path,nodeId:root.id,message:`${path} / ${root.name||root.id} (${root.kind}) 请使用 Node 或 Node2D 作为根`});
     if(value.layers?.some(l=>l.surface)||value.animations?.some(a=>a.meshMotion)){
       diagnostics.push({code:'unsupported-mesh-motion',path,message:`${path} (三角网格、插槽与变形轨道)`});
     }

@@ -31,7 +31,7 @@ function loader(initial,options={}){
   const ready=deferred(),started=deferred();
   const source=[
     excerpt(app,'const documentKey=','\nconst canvas ='),
-    excerpt(app,'async function replaceProject(','\nfunction loadImage('),
+    excerpt(app,'async function replaceProject(','\nconst loadImage='),
     excerpt(desk,'async function swap(','\n  function hub(')
   ].join('\n');
   const build=new Function('initial','ready','started','validateProject','typeOf','assetNames','presetRoot','createPosePreview','clearLayerSelection','options',`

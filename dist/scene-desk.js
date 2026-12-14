@@ -158,6 +158,9 @@ export function createSceneDesk(api){
   function bindPanel(host,b){
     const root=owner(b);if(!root)return;
     const id=root.id,rid=root.sceneInstance.resourceId;
+    host.querySelector('#sc-select-owner')?.addEventListener('click',()=>focus(id));
+    host.querySelector('#sc-open-source')?.addEventListener('click',()=>openSource(rid));
+    if(b.instanceOwner)return;
     for(const button of host.querySelectorAll('[data-sc-reset]'))button.onclick=async()=>{
       try{
         stop();const key=button.dataset.scReset;
@@ -167,9 +170,6 @@ export function createSceneDesk(api){
         }else commit('还原实例变换',p=>resetInstanceOverride(p,id,key));
       }catch(error){toast(error.message,true);}
     };
-    host.querySelector('#sc-select-owner')?.addEventListener('click',()=>focus(id));
-    host.querySelector('#sc-open-source')?.addEventListener('click',()=>openSource(rid));
-    if(b.instanceOwner)return;
     host.querySelector('#sc-add-clip')?.addEventListener('click',()=>api.openClipDialog?.(id,null));
     host.querySelector('#sc-upgrade-clip')?.addEventListener('click',()=>{
       if(commit('升级为子场景 Clip 轨道',p=>upgradeBindingToClipTrack(p,animation().id,id,{rebuildFn:refreshSceneInstances})))refresh();

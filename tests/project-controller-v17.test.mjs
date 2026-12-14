@@ -148,7 +148,7 @@ function appImport(app){
     const installImages=()=>effects.installed++,cancelCanvasDrag=()=>{drag=null;},timeline={reset(){},restoreGrid(grid){effects.grid=grid;}},scenes={restoreNavigation(){}},refresh=()=>effects.refreshes.push({sceneId:project.id,nodeIds:project.bones.map(node=>node.id),selected:state.selected,animation:state.animation});
     ${excerpt(appSource,'const documentKey=','\nconst canvas =')}
     ${excerpt(appSource,'const viewKeys=','\nasync function installProjectSceneChange(')}
-    ${excerpt(appSource,'async function replaceProject(','\nfunction loadImage(')}
+    ${excerpt(appSource,'async function replaceProject(','\nconst loadImage=')}
     ${excerpt(deskSource,'async function swap(','\n  function hub(')}
     return {swap,activateProjectDocument,scene:()=>project,pauseDecode(){
       const deferred=()=>{let resolve;const promise=new Promise(done=>resolve=done);return{resolve,promise};};
@@ -179,6 +179,7 @@ function appSceneEditing(app,selected){
     ${excerpt(appSource,'function record(','async function downloadCurrentWorkspace(')}
     ${excerpt(appSource,'function commit(','async function autoSave(')}
     ${excerpt(appSource,'const viewKeys=','async function activateProjectDocument(')}
+    ${excerpt(appSource,'async function installResourceChange(','\nfunction importProjectAssets(')}
     const replaceProject=()=>{throw Error('Duplicating an instance must not enter the new-document replacement route.');};
     ${excerpt(appSource,'const legacyScenes=createSceneDesk(','\nconst resourceBrowser=')}
     ${excerpt(appSource,'async function insertLayers(','function startStudio(')}
@@ -414,7 +415,12 @@ test('duplicating a project instance runs one real app edit transaction in its c
   const controls=appSceneEditing(app,instance),root=controls.scene().bones.find(node=>node.id===instance),html=controls.desk.panelHTML(root);
   assert.doesNotMatch(html,/id="sc-replace-source"/,'project instances must be updated by saving their source document');
   for(const match of html.matchAll(/<button\b[^>]*id="([^"]+)"[^>]*>/g))controls.field(match[1]);
-  const host={isConnected:true,querySelector:selector=>elements.get(selector.slice(1))||null};controls.desk.bindPanel(host,root);
+  const host={isConnected:true,querySelector:selector=>elements.get(selector.slice(1))||null,
+    querySelectorAll(selector){
+      const key=selector.slice(1,-1);
+      return [...html.matchAll(new RegExp(`<button\\b[^>]*${key}="([^"]+)"`,'g'))].map(([,value])=>({dataset:{[key.slice(5).replace(/-(.)/g,(_,c)=>c.toUpperCase())]:value}}));
+    }};
+  controls.desk.bindPanel(host,root);
   const before=copy(app.controller.getProject()),historyCount=controls.history.length,oldInstances=controls.scene().bones.filter(node=>node.sceneInstance&&!node.instanceOwner).map(node=>node.id);
   await controls.field('sc-duplicate').onclick();
   const project=app.controller.getProject(),instances=controls.scene().bones.filter(node=>node.sceneInstance&&!node.instanceOwner);
