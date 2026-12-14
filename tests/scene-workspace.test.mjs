@@ -74,7 +74,7 @@ function harness({stage='assets',selected=['branch'],autoKey=false}={}){
     setNodeSelection(project,state,options.selected,{primary:options.selected.at(-1)});
     const posePreview=createPosePreview(),clone=structuredClone,num=n=>Math.round(n*100)/100,clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
     const handlers={},history=[],messages=[],trees=[],propertyTicks=[],elements=new Map();let redraws=0,refreshes=0;
-    const $=id=>{if(!elements.has(id))elements.set(id,{value:'',get valueAsNumber(){return this.value===''?NaN:Number(this.value);},classList:{remove(){}},querySelector(){return null;},querySelectorAll(){return[];}});return elements.get(id);};
+    const $=id=>{if(!elements.has(id))elements.set(id,{value:'',focus(){document.activeElement=this;},get valueAsNumber(){return this.value===''?NaN:Number(this.value);},classList:{remove(){}},querySelector(){return null;},querySelectorAll(){return[];}});return elements.get(id);};
     const stopForDialog=()=>{state.playing=false;},closeDialog=()=>{},esc=String;
     const modal=(title,body)=>{for(const tag of body.matchAll(/<input\\b[^>]*>/g)){
       const id=/\\bid="([^"]*)"/.exec(tag[0])?.[1];if(!id)continue;
@@ -96,7 +96,7 @@ function harness({stage='assets',selected=['branch'],autoKey=false}={}){
     const event=(type,x=30,y=40,extra={})=>handlers[type]({button:0,pointerId:1,clientX:x,clientY:y,preventDefault(){},...extra});
     return {state,history,messages,trees,propertyTicks,event,get:()=>project,frame:pose,preview:()=>posePreview.entries(poseContext()),drag:()=>drag,
       setStage,seek,togglePlay,selectNodes,selectLayers,selectNode,openImageAttachment,exitImageAttachment,changeAppearance,editPose,setKey,renderTree,
-      control:$,range:value=>range=value,hit:(id,layerId)=>{hitId=id;hitLayer=layerId;},writable:value=>writable=value,
+      control:$,focused:()=>document.activeElement,range:value=>range=value,hit:(id,layerId)=>{hitId=id;hitLayer=layerId;},writable:value=>writable=value,
       refreshes:()=>refreshes,redraws:()=>redraws};
   `);
   return build(fixture(),{stage,selected,autoKey},{hasLockedTiming,setNodeSelection,syncNodeSelection,setLayerSelection,syncLayerSelection,clearLayerSelection,clickedSelection,localPoseDelta,localSetupVector,localAttachmentDelta,transformGesture,transformSelection,createPosePreview,canEditPose,
@@ -257,10 +257,12 @@ test('the preview button toggles preview and base editing without recording or m
   assert.deepEqual(ui.frame(),getSceneBindPose(ui.get()));assert.deepEqual(ui.get(),before);assert.equal(ui.history.length,0);
 });
 
-test('choosing a clip enters preview and preserves the explicit recording state without adding keys',()=>{
+test('choosing a clip focuses the timeline and preserves the explicit recording state without adding keys',()=>{
   for(const recording of [false,true]){
     const ui=harness({autoKey:recording}),before=structuredClone(ui.get());
+    ui.control('actionSelect').focus();
     ui.control('actionSelect').onchange({target:{value:'attack'}});
+    assert.equal(ui.focused(),ui.control('timelineTracks'));
     assert.equal(ui.state.stage,recording?'animate':'preview');assert.equal(ui.state.animation,'attack');assert.equal(ui.state.time,0);
     assert.equal(ui.state.autoKey,recording);assert.deepEqual(ui.frame(),samplePose(ui.get(),'attack',0));
     ui.seek(.7);ui.control('actionSelect').onchange({target:{value:'idle'}});

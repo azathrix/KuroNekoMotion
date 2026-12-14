@@ -13,11 +13,11 @@
 ## 更新与打包
 
 1. 在 `dist/releases.js` 顶部添加本版的 `version`、`kind`、`title`、`changes` 和 `compatibility`。`kind` 取上表中的英文值，用于校验递增规则，并在更新记录和随包说明中标明更新类型。列出用户可验证的变化、工程读取方式和已知限制。规划中的功能写入开发路线。
-2. 运行 `npm run version:sync`。检查 `CHANGELOG.md`、包清单与锁文件、网页标题、离线缓存和验收文档。同步更新本版说明与操作指南。
+2. 运行 `npm run version:sync`。检查 `CHANGELOG.md`、包清单与锁文件、网页标题、离线缓存和验收文档。此命令也会将 `runtime/godot/motion_player.gd` 同步到月铃和风铃独立示例。更新本版说明与操作指南。
 3. 开发期间运行相关模块的专项测试，验证受影响的真实工作流。整批集成和最终交付时运行 `npm run check`、`npm test`。`npm run version:check` 单独核对版本递增、更新说明、界面版本、播放器分发副本和打包配置。
 4. 在核对过的源码上运行 `npm run desktop:build` 和 `npm run package:source`。在 `release/` 保留同一版本的 `KuroNekoMotion-<版本>-Portable.exe`、`-Changes.md` 与 `-Source.zip`。源码包包含完整更新记录。自定义目录时保留版本文件名。
 5. 对便携版运行 `--smoke-launcher` 与 `--smoke-test`，核对 Windows 文件属性、工程管理、帮助菜单、工程读回、离线可用性和 SHA-256。记录实测范围、尚未覆盖的情况和对应提交，保留之前的交付。打包只在本地执行。
 
 ## 后续计划
 
-本阶段的操作与验收见[0.31.0 至 0.38.0](EDITOR_031_038.md)，Godot 接入见[Bank 试用](GODOT_BANK.md)。后续版本提案、每阶段的验收场景和可选优化见[开发路线](ROADMAP.md)。
+检查器与时间轴的操作见[0.39.0 验收步骤](PREVIEW.md)，此前版本见[0.31.0 至 0.38.0](EDITOR_031_038.md)，Godot 接入见[Bank 试用](GODOT_BANK.md)。后续版本提案、每阶段的验收场景和可选优化见[开发路线](ROADMAP.md)。

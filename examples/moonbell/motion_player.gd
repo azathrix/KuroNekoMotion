@@ -591,6 +591,8 @@ func _numeric_pose(id: String, time: float, frame: Dictionary) -> Array:
 func _freeze_pose(seconds: float) -> Dictionary:
 	var frozen := {"duration":seconds, "poses":{}, "images":{}, "authored":{}}
 	for id: String in _bone_order:
+		if _bones[id].get("hidden", false):
+			continue
 		frozen.poses[id] = _numeric_pose(id, get_current_time(), _linked)
 	for layer: Dictionary in _layers:
 		if layer.has("_image"):
@@ -619,6 +621,10 @@ func _apply_pose() -> void:
 	var looping: bool = bool(_active_animation.get("loop", false))
 	for bone_id: String in _bone_order:
 		var bone: Dictionary = _bones[bone_id]
+		if bone.get("hidden", false):
+			_world_transforms[bone_id] = Transform2D.IDENTITY
+			_world_opacities[bone_id] = 0.0
+			continue
 		# Node has no CanvasItem transform or modulation. A logical parent starts
 		# a new spatial chain, exactly like Node between two Godot CanvasItems.
 		if bone.get("kind", "bone") == "node":
@@ -676,7 +682,7 @@ func _skin_transforms(owner: String) -> Dictionary:
 	var looping: bool = bool(_active_animation.get("loop", false))
 	for id: String in _bone_order:
 		var bone: Dictionary = _bones[id]
-		if bone.get("kind", "bone") == "node":
+		if bone.get("hidden", false) or bone.get("kind", "bone") == "node":
 			neutral[id] = Transform2D.IDENTITY
 			continue
 		var pose: NodeSample = _current_pose(id, duration, looping)
@@ -982,6 +988,9 @@ func _apply_layer_pose() -> void:
 	for layer: Dictionary in _layers:
 		var layer_id: String = layer["id"]
 		var node: Polygon2D = _layer_nodes[layer_id]
+		if _bones[layer["bone"]].get("hidden", false):
+			node.visible = false
+			continue
 		if not _blend.is_empty() and _playhead < _blend.duration * 0.5:
 			_refresh_image(layer, node, _blend.images.get(layer_id, []), INF)
 		elif _linked.images.has(layer_id):
@@ -1676,9 +1685,9 @@ func _fx_snapshot(time: float) -> Dictionary:
 	var frame: Dictionary = _linked if time == get_current_time() else _frame_at(time)
 	for id: String in _bone_order:
 		var bone: Dictionary = _bones[id]
-		if bone.get("kind", "bone") == "node":
+		if bone.get("hidden", false) or bone.get("kind", "bone") == "node":
 			transforms[id] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
-			opacities[id] = 1.0
+			opacities[id] = 0.0 if bone.get("hidden", false) else 1.0
 			continue
 		var pose: Array = _numeric_pose(id, time, frame)
 		var x: float = float(bone["x"])
@@ -1942,7 +1951,7 @@ func _sample_effects() -> Dictionary:
 	var total_points: int = 0
 	for node: Dictionary in _document["bones"]:
 		var kind: String = str(node.get("kind", "bone"))
-		if kind != "emitter" and kind != "trail":
+		if node.get("hidden", false) or (kind != "emitter" and kind != "trail"):
 			continue
 		_fx_scope = _linked.effects.get(node.id, {}).duplicate()
 		var clip: Dictionary = _fx_scope.get("clip", _active_animation)
