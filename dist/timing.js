@@ -44,8 +44,17 @@ export function automaticBones(project,clip) {
   return automated;
 }
 
+export function evenTimes(keys){
+  const times=[...new Set(keys.map(k=>k.time))].sort((a,b)=>a-b);
+  check(times.length>=3,'请选中至少三个不同时间的关键帧。');
+  const step=(times.at(-1)-times[0])/(times.length-1);
+  check(Number.isFinite(step)&&step>=TIMING_EPS,'时间间隔过小。');
+  return new Map(times.map((t,i)=>[t,i&&i<times.length-1?clean(times[0]+i*step):t]));
+}
+
 function changeKeys(project,clip,cmd,bones,automated) {
   check(Array.isArray(cmd.keys) && cmd.keys.length,'请先选择关键帧。');
+  const spacing=cmd.type==='space'?evenTimes(cmd.keys):null;
   if(cmd.type==='move') check(Number.isFinite(cmd.delta),'移动时间无效。');
   if(cmd.type==='ease') {
     check(easingOK(cmd.easing),'请选择有效的关键帧插值。');
@@ -79,7 +88,7 @@ function changeKeys(project,clip,cmd,bones,automated) {
     const image=typeof target==='object',id=image?target.id:target;
     const tracks=image?(clip.imageTracks??={}):clip.tracks;
     const track=Object.hasOwn(tracks,id)?tracks[id]:[];
-    const selected=new Set(), additions=[];
+    const selected=new Set(), additions=[],destinations=new Map();
     const byTimeExact=refs.length>1?new Map(track.map(k=>[k.time,k])):null;
     for(const ref of refs) {
       const existing=(byTimeExact?byTimeExact.get(ref.time):track.find(k=>k.time===ref.time)) || track.find(k=>sameTime(k.time,ref.time));
@@ -107,6 +116,7 @@ function changeKeys(project,clip,cmd,bones,automated) {
         additions.push(next);
       } else {
         check(existing,'所选的关键帧已改变，请重新选择。');
+        if(spacing)destinations.set(existing,spacing.get(ref.time));
         selected.add(existing);
       }
     }
@@ -118,12 +128,12 @@ function changeKeys(project,clip,cmd,bones,automated) {
       continue;
     }
     const others=track.filter(key=>!selected.has(key));
-    if(cmd.type==='move') {
+    if(cmd.type==='move'||spacing) {
       // Both lists are in time order. Advance once even for a large marquee.
       let cursor=0;
       for(const key of track) {
         if(!selected.has(key))continue;
-        const time=boundedTime(clean(key.time+cmd.delta),clip.duration);
+        const time=boundedTime(spacing?destinations.get(key):clean(key.time+cmd.delta),clip.duration);
         while(cursor<others.length&&others[cursor].time<time&&!sameTime(others[cursor].time,time))cursor++;
         check(cursor===others.length||!sameTime(others[cursor].time,time),`「${id}」在 ${+time.toFixed(5)} s 已有未选中的关键帧，请换一个时间。`);
         additions.push({...key,time});
@@ -236,7 +246,7 @@ export function editTiming(project,animationId,cmd) {
   const clip=result?.animations?.find(a=>a.id===animationId);
   check(clip,'找不到要编辑的动作。');
   check(!validateProject(result).length,'原工程数据不完整，请先检查动作和骨骼。');
-  check(['stretch','move','delete','paste','ease'].includes(cmd?.type),'不支持该时间轴操作。');
+  check(['stretch','move','space','delete','paste','ease'].includes(cmd?.type),'不支持该时间轴操作。');
   const bones=new Map(result.bones.map(b=>[b.id,b])), automated=automaticBones(result,clip);
   if(cmd.type==='stretch'&&Math.abs(cmd.duration-(cmd.end-cmd.start))>1e-12)assertCanRetime(result);
   const needsBake=cmd.type==='stretch'?stretch(result,clip,cmd,bones):changeKeys(result,clip,cmd,bones,automated);

@@ -5,7 +5,7 @@ body:
     id: environment
     attributes:
       label: 版本与运行环境
-      placeholder: 0.41.0，Windows 11 便携版，显示缩放 125%
+      placeholder: 0.42.0，Windows 11 便携版，显示缩放 125%
     validations:
       required: true
   - type: textarea

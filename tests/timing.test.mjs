@@ -22,6 +22,15 @@ const small=()=>{
   return p;
 };
 
+test('even spacing preserves cross-track beats and aborts the batch on a collision',()=>{
+  const p=small(),a=p.animations[0];a.tracks.root[1].time=.15;
+  const keys=[key('root',0),key('root',.15),key('root',.5),key('head',.5),key('root',1)];
+  const edit=()=>editTiming(p,a.id,{type:'space',keys}).animations[0];
+  const result=edit();near(result.tracks.root[1].time,1/3);near(result.tracks.head[1].time,2/3);
+  assert.equal(result.tracks.root[2].time,result.tracks.head[1].time);
+  a.tracks.root[3].time=2/3;assert.throws(edit,/未选中/);assert.equal(a.tracks.root[1].time,.15);
+});
+
 test('stretch only the second combo interval, preserving events, motion, support and later spacing',()=>{
   const before=structuredClone(demo);
   const next=editTiming(demo,'attack_combo',stretch), a=clip(next);

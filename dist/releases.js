@@ -1,5 +1,9 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.42.0',kind:'feature',title:'帧定位与跨轨等距排键',changes:[
+    '在时间轴按 G 输入帧号，用 [ 和 ] 跳到相邻关键帧，F 缩放到时间选区或已选关键帧。',
+    '右键等距排列所选键，保留同一时间的跨轨对齐、首尾位置和插值。遇到未选键冲突可取消整批。'
+  ],compatibility:'格式沿用上一版。等距排列针对变换键和图片键，事件和 Clip 保持原位。'},
   {version:'0.41.0',kind:'feature',title:'丢失贴图找回与批量替换',changes:[
     '桌面打开工程时可重新选择丢失的贴图，校验 SHA-256 一致后补回缺失文件。',
     '工具菜单增加纹理查重与替换。可查看内容重复的图片和引用位置，移除未用纹理，按名称批量替换同尺寸图片并整体撤销。'

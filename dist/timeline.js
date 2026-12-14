@@ -1,4 +1,4 @@
-import {automaticBones,editTiming,mapTime,TIMING_EPS} from './timing.js';
+import {automaticBones,editTiming,evenTimes,mapTime,TIMING_EPS} from './timing.js';
 import {timelineRows,trackPreferences,rangeKeys,boxKeys} from './timeline-tracks.js';
 import {samplePose,createTrackSampler,getLayerTextureId} from './engine.js';
 import {inAppearance} from './mesh-motion.js';
@@ -961,10 +961,51 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     if(!requireEditing()||!project().bones.some(b=>b.id===id)||guarded(id))return;
     halt();selectBone(id);seek(time);if(requireEditing())insert();
   }
+  function jump(time){
+    halt();seek(time);host.focus?.({preventScroll:true});
+    if(zoom>1){
+      const lane=host.querySelector('[data-ruler]');
+      host.scrollLeft=lane.clientWidth*time/clip().duration-(host.clientWidth-host.querySelector('.t-name').offsetWidth)/2;
+    }
+  }
+  function jumpFrame(){
+    halt();const end=Math.floor(clip().duration*fps+1e-8);
+    modal('跳到帧',`<label class="field">帧号 · 0 – ${end}（${fps} fps）<input class="input" id="goFrame" type="number" required min="0" max="${end}" step="1" value="${Math.min(end,Math.round(state.time*fps))}"></label>`,
+      '<button class="btn primary" id="goFrameApply">定位</button>');
+    const field=$('goFrame');field.focus();field.select();
+    $('goFrameApply').onclick=()=>{if(!field.reportValidity())return;const t=field.valueAsNumber/fps;closeDialog();jump(t);};
+    field.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();$('goFrameApply').click();}};
+  }
+  function adjacent(direction){
+    const scope=new Set(selection().boneIds);let nearest=Infinity;
+    for(const lane of lanes)if(!scope.size||scope.has(lane.boneId))for(const key of lane.keys){
+      const distance=(key.time-state.time)*direction;
+      if(distance>1e-9&&distance<nearest)nearest=distance;
+    }
+    if(Number.isFinite(nearest))jump(state.time+direction*nearest);else toast('当前范围已无相邻关键帧');
+  }
+  function fitKeys(){
+    const span=range||keyBounds(selected),start=span.start??span.min,end=span.end??span.max;
+    if(!(end>start))return toast('请先设定区间或选择不同时间的键');
+    zoom=cap(Math.floor(clip().duration/(end-start)*.88),1,12);render();
+    const lane=host.querySelector('[data-ruler]');
+    host.scrollLeft=lane.clientWidth*(start+end)/2/clip().duration-(host.clientWidth-host.querySelector('.t-name').offsetWidth)/2;
+  }
+  function spaceKeys(){
+    apply({type:'space',keys:selected},'等距排列关键帧',()=>{
+      const times=evenTimes(selected);selected=selected.map(k=>({...k,time:times.get(k.time)}));
+    });
+  }
   function rangeMenu(time){
     const start=range?.start??0,end=range?.end??clip().duration,times=selected.map(k=>k.time);
     const first=Math.min(...times),last=Math.max(...times);
     return [
+      {label:'跳到帧…',shortcut:'G',action:jumpFrame},
+      {label:'上一关键帧',shortcut:'[',action:()=>adjacent(-1)},
+      {label:'下一关键帧',shortcut:']',action:()=>adjacent(1)},
+      {label:'缩放到选区',shortcut:'F',disabled:!range&&!(last>first),action:fitKeys},
+      {label:'等距排列所选键',disabled:!editable()||new Set(times).size<3,action:spaceKeys},
+      {separator:true},
       {label:'将此处设为选区起点',disabled:time>=end-1e-5,action:()=>chooseRange(time,end)},
       {label:'将此处设为选区终点',disabled:time<=start+1e-5,action:()=>chooseRange(start,time)},
       {label:'用所选关键帧设置选区',disabled:times.length<2||last-first<1e-5,action:()=>chooseRange(first,last)},
@@ -1362,6 +1403,11 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
   function shortcut(e){
     const mod=e.metaKey||e.ctrlKey,k=e.key.toLowerCase();
     if(drag){if(k==='escape')finish(true);return true;}
+    if(!mod&&!e.altKey&&state.stage!=='rig'){
+      if(k==='g'){jumpFrame();return true;}
+      if(k==='['||k===']'){adjacent(k==='['?-1:1);return true;}
+      if(k==='f'&&(range||selected.length)){fitKeys();return true;}
+    }
     if(k==='escape'&&(selected.length||range||pinned.length)){reset();render();host.focus?.({preventScroll:true});return true;}
     if(mod&&k==='c'&&selected.length){copy();return true;}
     if(mod&&k==='v'&&clipboard.length){paste();return true;}
