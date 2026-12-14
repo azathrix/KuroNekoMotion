@@ -16,6 +16,7 @@ import {computeBoneMatrices,sampleEffects,keyedFields} from './engine.js';
 import {drawBone} from './rig-authoring.js';
 import {openMeshEditor,openDeform} from './mesh-editor.js';
 import {layerDepth,inAppearance,costumeAt,recordCostume,wardrobeFrame} from './mesh-motion.js';
+import {materialAt} from './mesh-motion.js';
 import {projectFileTypes,hasSpineFiles,readProjectDrop,openSpineImport,isSpineDrop} from './spine-import.js';
 import {openSkinStudio} from './skin-studio.js';
 import {layerUV,softParts,listSkinInfluenceNodes,listRigParentNodes} from './skin-tools.js';
@@ -583,6 +584,35 @@ function renderSceneNodeProperties(){
 function sceneSettingsDialog(){
   stopForDialog();modal('场景设置','<div class="readonly-pose"><div><small>画布宽</small><strong>'+project.canvas.width+' px</strong></div><div><small>画布高</small><strong>'+project.canvas.height+' px</strong></div><div><small>根节点类型</small><strong>'+esc(nodeClassName(presetRoot(project)))+'</strong></div></div><p class="help-text">场景能力由根节点及其子节点类型决定，不再需要单独选择用途分类。如需更改根节点类型，请在节点树右键选择「更改类型…」。</p>','<button class="btn primary" id="closeSceneSettings">完成</button>');
   $('closeSceneSettings').onclick=closeDialog;
+}
+function materialDialog(){
+  const l=layer(),a=animation(),t=state.time;
+  if(!l||l.locked||l.instanceOwner||bone().locked||l.carrier)return toast('请先选择可编辑的图片。',true);
+  stopForDialog();const v=materialAt(l,a,t),key=a.materials?.[l.id]?.find(k=>Math.abs(k.time-t)<1e-8);
+  modal(`图片材质 · ${l.name} · ${t.toFixed(3)} s`,
+    `<canvas id="materialView" width="360" height="210" style="display:block;max-width:100%;margin:auto"></canvas>
+     <div class="property-grid">${['红 %','绿 %','蓝 %','灰度 %','闪白 %','溶解 %'].map((label,i)=>field(label,'mat'+i,v[i]*100,.1)).join('')}</div>
+     <label><input id="matStep" type="checkbox" ${key?.step?'checked':''}>保持到下一键</label>`,
+    `<button id="matClear" class="btn secondary">清除基础材质</button><button id="matBase" class="btn secondary">设为基础</button><button id="matDelete" class="btn secondary" ${key?'':'disabled'}>删除当前键</button><button id="matKey" class="btn primary">记录材质</button>`);
+  const values=()=>v.map((_,i)=>$('mat'+i).valueAsNumber/100);
+  const view=$('materialView'),g=view.getContext('2d');
+  function previewMaterial(){
+    const scale=Math.min(350/l.width,200/l.height),w=l.width*scale,h=l.height*scale;
+    const item={...l,surface:undefined,skin:undefined,rotation:0,visible:true,x:(360-w)/2,y:(210-h)/2,width:w,height:h,material:values(),appearanceIds:undefined};
+    g.clearRect(0,0,360,210);renderCharacter(g,{...project,layers:[item],bones:[{id:l.bone,kind:'group',x:0,y:0}]},{},null,{textureImages});
+  }
+  for(let i=0;i<6;i++)$('mat'+i).oninput=previewMaterial;previewMaterial();
+  function write(base,clear){
+    const ok=commit('编辑图片材质',p=>{
+      if(base){const target=assertEditableLayer(p,l.id);if(clear)delete target.material;else target.material=values();return;}
+      const clip=p.animations.find(c=>c.id===a.id),group=clip.materials??={},keys=(group[l.id]||[]).filter(k=>k!==null&&Math.abs(k.time-t)>=1e-8);
+      if(!clear)keys.push({time:t,values:values(),step:$('matStep').checked});
+      if(keys.length)group[l.id]=keys.sort((a,b)=>a.time-b.time);else delete group[l.id];
+      if(!Object.keys(group).length)delete clip.materials;
+    },!base);
+    if(ok){closeDialog();if(!base)seek(t);}
+  }
+  $('matBase').onclick=()=>write(true,false);$('matClear').onclick=()=>write(true,true);$('matDelete').onclick=()=>write(false,true);$('matKey').onclick=()=>write(false,false);
 }
 function wardrobeDialog(){
   stopForDialog();const clip=animation(),t=state.time,current=costumeAt(clip,t),entries=structuredClone(current?.layers||{});
@@ -2047,6 +2077,7 @@ const desktopShell=createDesktopShell({workspace,canEdit,toast,extraCommands:[
   {id:'editor.mesh',label:'自由网格…',section:1,group:'工具',mutates:true,run:()=>{stopForDialog();openMeshEditor({project,layer:layer(),textureImages,modal,closeDialog,commit,toast});}},
   {id:'editor.deform',label:'顶点变形…',section:1,group:'工具',mutates:true,run:()=>{stopForDialog();openDeform({project,layer:layer(),clip:animation(),time:state.time,textureImages,modal,closeDialog,commit,toast,seek});}},
   {id:'editor.wardrobe',label:'外观与遮挡键…',section:1,group:'工具',mutates:true,run:wardrobeDialog},
+  {id:'editor.material',label:'图片材质…',section:1,group:'工具',mutates:true,run:materialDialog},
 ]});
 const viewKeys=['stage','tool','right','animation','selected','selectedIds','selectedLayer','selectedLayerIds','time','speed','loop','previewLoop','autoKey','zoom','panX','panY','manualView','bones','mesh','checker','timeline','inspectLayer','isolate','onionEnabled','onion','trajectory','importedTextureIds'];
 function captureEditorView(){return{interactionVersion:19,...Object.fromEntries(viewKeys.map(key=>[key,clone(state[key])])),layerSearch:$('layerSearch').value};}

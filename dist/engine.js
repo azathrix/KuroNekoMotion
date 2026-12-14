@@ -6,6 +6,7 @@
 import { remapSkin } from './skin-weights.js';
 import {copyScene} from './scene-copy.js';
 import {applyTargets,bakeTargets,checkTargets} from './kinematics.js';
+import {sampleMaterials,materialFrame} from './mesh-motion.js';
 import {compileRuntimeClips} from './runtime-clips.js';
 import {evaluateEffects,drawEffect,validateEffects,emitterDefaults,trailDefaults} from './fx.js';
 import {assertEditableNode,assertEditableLayer,assertCanRetime,assertCanChangeLoop,hasLockedTiming,isSceneInstance,validateSceneStructure,isSpatialNode,VALID_NODE_KINDS,hiddenNodeIds} from './scene-guards.js';
@@ -155,6 +156,7 @@ export function samplePose(project, animationId, time = 0, options = null) {
   if(costume)basePose[wardrobeFrame]=costume;
   if(animation?.meshMotion)basePose[surfaceFrame]=sampleMeshMotion(animation.meshMotion,t,hidden,hiddenLayers,costume);
   if(animation?.imageTracks)sampleImageTracks(animation,t,basePose,hiddenLayers);
+  sampleMaterials(project,animation,t,basePose);
   if (animation?.clipTracks || project.sceneLibrary) {
     applyClipTracksToPose(project, animation, t, basePose, {
       samplePoseFn: samplePose,
@@ -484,7 +486,8 @@ function samplePixel(data,width,height,u,v,smooth,out,i) {
   for (let ch=0;ch<3;ch++) out[i+ch]=(wa*data[a+ch]+wb*data[b+ch]+wc*data[c+ch]+wd*data[d+ch])*inv;
 }
 
-function drawSkin(ctx,grid,vertices,pixels,tint=null) {
+const quad={triangles:[[0,1,2],[0,2,3]],uv:[{x:0,y:0},{x:1,y:0},{x:1,y:1},{x:0,y:1}]};
+function drawSkin(ctx,grid,vertices,pixels,tint=null,material=null) {
   const {uv,triangles}=grid;
   const {width,height,data}=pixels;
   const m=ctx.getTransform();
@@ -529,6 +532,15 @@ function drawSkin(ctx,grid,vertices,pixels,tint=null) {
         if(tint)for(let ch=0;ch<3;ch++){
           const value=out[offset+ch];
           out[offset+ch]=value*tint[ch]+(255-value)*tint[ch+3];
+        }
+        if(material){
+          const [red,green,blue,gray,flash,dissolve]=material;
+          const lum=out[offset]*.2126+out[offset+1]*.7152+out[offset+2]*.0722;
+          for(let ch=0;ch<3;ch++)out[offset+ch]=((1-gray)*out[offset+ch]+gray*lum)*(ch===0?red:ch===1?green:blue)*(1-flash)+255*flash;
+          if(dissolve>0){
+            const u=Math.floor((a.x+(b.x-a.x)*beta+(c.x-a.x)*gamma)*128),v=Math.floor((a.y+(b.y-a.y)*beta+(c.y-a.y)*gamma)*128);
+            if(((u*37+v*73+u*v*17)%251+251)%251<dissolve*251)out[offset+3]=0;
+          }
         }
       }
     }
@@ -588,9 +600,10 @@ function renderLayers(ctx, project, pose, opts) {
       if(layer.surface?.additive)ctx.globalCompositeOperation='lighter';
       else if(layer.surface?.blend)ctx.globalCompositeOperation=layer.surface.blend;
     }
-    const grid = layer.surface || (layer.skin && gridFor(layer.skin));
+    const material=pose[materialFrame]?.get(layer.id)??layer.material;
+    const grid = layer.surface || (layer.skin && gridFor(layer.skin)) || (material&&quad);
     // Preserve exact source pixels in bind pose, including during layer splits.
-    if (!grid || !layer.surface&&points.every((p,i)=>{
+    if (!grid || !material&&!layer.surface&&points.every((p,i)=>{
       const uv=grid.uv[i], bind=transformPoint(matrix,{x:uv.x*layer.width,y:uv.y*layer.height});
       return Math.abs(p.x-bind.x)<EPS && Math.abs(p.y-bind.y)<EPS;
     })) {
@@ -599,7 +612,7 @@ function renderLayers(ctx, project, pose, opts) {
     } else {
       let tint=pose[surfaceFrame]?.tint?.get(layer.bone);
       if(grid.tint)tint=(tint||[1,1,1,0,0,0]).map((v,i)=>v*grid.tint[i%3]);
-      if(tint||!drawRegion(ctx,image,grid,points,sx,sy,sw,sh))drawSkin(ctx,grid,points,skinPixels(ctx,image,sx,sy,sw,sh),tint);
+      if(material||tint||!drawRegion(ctx,image,grid,points,sx,sy,sw,sh))drawSkin(ctx,grid,points,skinPixels(ctx,image,sx,sy,sw,sh),tint,material);
       trianglesDrawn+=grid.triangles.length;
     }
     ctx.restore(); layersDrawn++;

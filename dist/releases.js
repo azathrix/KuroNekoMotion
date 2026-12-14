@@ -1,5 +1,9 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.52.0',kind:'feature',title:'图片材质与动画',changes:[
+    '普通图片、柔性蒙皮和自由网格可叠加 RGB 染色、灰度、闪白和 UV 空间溶解，在工具窗口实时预览裁片。',
+    '支持独立基础材质、线性或保持关键帧，变速时保留插值。'
+  ],compatibility:'新增可选 material 和 materials。采用固定效果组合，编辑器使用像素采样。'},
   {version:'0.51.0',kind:'feature',title:'拖尾纹理与 UV 滚动',changes:[
     '拖尾支持场景纹理、整段拉伸或按路径长度重复，滚动速度可为负数。',
     '弯曲轨迹按三角形映射，动作中断后保留消退路径与滚动相位。'

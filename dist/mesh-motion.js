@@ -2,6 +2,19 @@
 // Pose metadata travels through shallow preview copies, never into a bone key.
 export const surfaceFrame=Symbol('indexed attachment frame');
 export const wardrobeFrame=Symbol('wardrobe frame');
+export const materialFrame=Symbol('layer material');
+export const neutralMaterial=[1,1,1,0,0,0];
+export function materialAt(layer,clip,t){
+  const keys=clip?.materials?.[layer.id];
+  return keys&&sample(keys,t)||layer.material||neutralMaterial;
+}
+export function sampleMaterials(project,clip,t,pose){
+  if(!clip?.materials)return;
+  const map=pose[materialFrame]=new Map();
+  for(const [id,keys] of Object.entries(clip.materials)){
+    const values=sample(keys,t);if(values)map.set(id,values);
+  }
+}
 
 export function costumeAt(clip,time){
   const keys=clip?.wardrobe;
@@ -122,10 +135,9 @@ export function surfaceVertices(layer,matrices,frame,slotDelta){
 
 export function retimeMeshMotion(clip,map,cuts=[]){
   for(const k of clip.wardrobe||[])k.time=map(k.time);
-  const motion=clip.meshMotion;
-  if(!motion)return;
+  const motion=clip.meshMotion||{order:[],basis:{},deform:{}};
   for(const key of motion.order)key.time=map(key.time);
-  for(const group of [motion.basis,motion.deform,motion.tint||{},motion.masks?.map(m=>m.keys)||[]])for(const keys of Object.values(group)){
+  for(const group of [clip.materials||{},motion.basis,motion.deform,motion.tint||{},motion.masks?.map(m=>m.keys)||[]])for(const keys of Object.values(group)){
     // Preserve interpolation across both edges of a partial speed change.
     for(const time of cuts){
       const i=previous(keys,time);
@@ -161,6 +173,8 @@ function validSurface(s,bones){
 
 export function validateMeshMotion(project){
   const errors=[],sizes=new Map(),owners=new Map();
+  const material=v=>vector(v,6)&&v.every(x=>x>=0&&x<=1);
+  const layerIds=new Set((array(project.layers)?project.layers:[]).map(l=>l?.id));
   const bones=new Map(project.bones.filter(n=>n?.kind&&n.kind!=='node').map(n=>[n.id,n]));
   for(const item of [...bones.values(),...(array(project.layers)?project.layers:[])]){
     if(item?.rigidParent!==undefined&&typeof item.rigidParent!=='boolean')errors.push(`缩放继承设置无效：${item.id}`);
@@ -169,6 +183,7 @@ export function validateMeshMotion(project){
       errors.push(`外观引用无效：${item.id}`);
   }
   for(const l of array(project.layers)?project.layers:[]){
+    if(l?.material!==undefined&&!material(l.material))errors.push(`图片材质无效 · ${l.id}`);
     if(!l||l.surface===undefined)continue;
     const slot=bones.get(l.bone);
     if(l.skin||!slot?.parent||!bones.has(slot.parent)||!validSurface(l.surface,bones)){
@@ -178,6 +193,7 @@ export function validateMeshMotion(project){
     owners.set(l.id,l.bone);
   }
   for(const clip of array(project.animations)?project.animations:[]){
+    if(clip?.materials!==undefined&&(!table(clip.materials)||!Object.entries(clip.materials).every(([id,keys])=>layerIds.has(id)&&array(keys)&&keys.every((k,i)=>material(k?.values)&&finite(k.time)&&k.time>=0&&k.time<=clip.duration&&(!i||k.time>keys[i-1].time)&&(k.step===undefined||typeof k.step==='boolean')))))errors.push(`材质动画无效 · ${clip.id}`);
     if(clip?.wardrobe!==undefined){
       const layers=new Map((project.layers||[]).map(l=>[l.id,l]));
       if(!array(clip.wardrobe)||!clip.wardrobe.every((k,i)=>{

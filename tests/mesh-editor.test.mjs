@@ -7,6 +7,8 @@ import {deformDraft,writeDeform} from '../dist/mesh-editor.js';
 import {addNode} from '../dist/asset-model.js';
 import {recordCostume,layerDepth,wardrobeFrame} from '../dist/mesh-motion.js';
 import {samplePose} from '../dist/engine.js';
+import {renderCharacter} from '../dist/engine.js';
+import {createCanvas} from '@napi-rs/canvas';
 
 function fixture(){
   const p=newAsset('generic','网格',300,300,'',{rootKind:'group'});
@@ -15,6 +17,14 @@ function fixture(){
   return {p,n,l};
 }
 const near=(x,y)=>assert.ok(Math.abs(x-y)<1e-6,`${x} != ${y}`);
+test('animated material shades only the attachment, including UV dissolution on a free mesh',()=>{
+  const {p,n,l}=fixture(),a=p.animations[0];l.rotation=0;delete n.setupTransform;
+  const texture=createCanvas(120,80),g=texture.getContext('2d');g.fillStyle='#ff0000';g.fillRect(0,0,120,80);
+  a.materials={[l.id]:[{time:0,values:[1,1,1,0,0,0]},{time:1,values:[1,1,1,0,1,0]},{time:1.5,values:[1,1,1,0,1,1]}]};
+  const at=t=>{const ctx=createCanvas(300,300).getContext('2d');renderCharacter(ctx,p,samplePose(p,a,t),null,{textureImages:{[l.texture]:texture}});return [...ctx.getImageData(100,70,1,1).data];};
+  assert.deepEqual(at(.5),[255,128,128,255]);l.surface=editableSurface(p,l.id);assert.deepEqual(at(1),[255,255,255,255]);assert.equal(at(1.5)[3],0);
+  assert.deepEqual(validateProject(p),[]);
+});
 test('costume keys switch mutually exclusive slots without changing events or bind state',()=>{
   const {p,l}=fixture(),a=p.animations[0];l.surface=editableSurface(p,l.id);
   const alt=structuredClone(l);alt.id='alt';alt.surface.active=false;p.layers.push(alt);
