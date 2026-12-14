@@ -25,7 +25,20 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
-      - run: npm test
+      - name: Run tests and annotate failing cases
+        shell: bash
+        run: |
+          set -o pipefail
+          if ! npm test 2>&1 | tee "$RUNNER_TEMP/kuro-tests.log"; then
+            node --input-type=module - "$RUNNER_TEMP/kuro-tests.log" <<'NODE'
+          import fs from 'node:fs';
+          import {stripVTControlCharacters} from 'node:util';
+          const log = stripVTControlCharacters(fs.readFileSync(process.argv[2],'utf8'));
+          const diagnostic = log.match(/(?:^.*(?:failing tests:|test at (?:tests|file:)).*$[\s\S]+|^not ok [\s\S]+?\.\.\.)/m)?.[0] || log.slice(-2600);
+          console.log('::error title=Node tests::' + diagnostic.slice(0,3600).replaceAll('%','%25').replaceAll('\r','%0D').replaceAll('\n','%0A'));
+          NODE
+            exit 1
+          fi
       - run: node --check desktop/electron/main.cjs
       - run: node --check desktop/electron/preload.cjs
       - run: npm run package:source
