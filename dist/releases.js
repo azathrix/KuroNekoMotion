@@ -1,5 +1,9 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.41.0',kind:'feature',title:'丢失贴图找回与批量替换',changes:[
+    '桌面打开工程时可重新选择丢失的贴图，校验 SHA-256 一致后补回缺失文件。',
+    '工具菜单增加纹理查重与替换。可查看内容重复的图片和引用位置，移除未用纹理，按名称批量替换同尺寸图片并整体撤销。'
+  ],compatibility:'沿用原工程格式。找回需要原文件，换稿请在当前场景使用批量替换。'},
   {version:'0.40.0',kind:'feature',title:'百轨编辑和离屏验证',changes:[
     '切换场景时合并时间轴的布局读写，整棵节点树更换时一次构建。密集动作只更新可见区域附近的播放线。',
     '桌面测试支持离屏客户端，工程重启、键盘、拖放与截图可以在后台完成。'

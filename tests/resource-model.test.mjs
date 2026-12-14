@@ -7,7 +7,7 @@ import {validateProject, exportRuntime, samplePose} from '../dist/engine.js';
 import {importProjectFile} from '../dist/io.js';
 import {listResources, findResource, resourceUsage, addTextureResource, placeTextureResource,
   renameResource, removeUnusedResource, removeUnusedResources, replaceTextureResource,
-  encodeResourceDrag, decodeResourceDrag, encodeResourceDragMany, decodeResourceDragMany} from '../dist/resource-model.js';
+   encodeResourceDrag, decodeResourceDrag, encodeResourceDragMany, decodeResourceDragMany,textureAudit,textureReplacementPlan} from '../dist/resource-model.js';
 
 const transparent='data:image/png;base64,transparent', pixels='data:image/png;base64,art';
 const asset=()=>newAsset('scene','Test scene',400,300,transparent);
@@ -15,6 +15,17 @@ const descriptor=(kind,id)=>({kind,id});
 const valid=project=>assert.deepEqual(validateProject(project),[]);
 const unchanged=(project,fn,pattern)=>{const before=structuredClone(project);assert.throws(fn,pattern);assert.deepEqual(project,before);};
 const addImage=(project,name='Blade',src=pixels)=>addTextureResource(project,{src,width:80,height:40,name});
+test('texture audit counts references and rejects ambiguous and mismatched replacements as a batch',()=>{
+  const p=asset(),id=addImage(p,'左手');placeTextureResource(p,id,{parent:'root'});
+  p.textures.extra={...p.textures[id],name:'右手'};
+  const first=textureAudit(p).find(t=>t.id===id);
+  assert.deepEqual(first.duplicates,['右手']);assert.equal(first.usages.length,1);
+  const images=['右手.png','左手.PNG'].map(name=>({name,width:80,height:40,src:'data:image/png;base64,x'}));
+  assert.deepEqual(textureReplacementPlan(p,images).map(m=>m.item.id),['extra',id]);
+  unchanged(p,()=>textureReplacementPlan(p,[images[0],{...images[1],width:10}]),/需要 80/);
+  unchanged(p,()=>textureReplacementPlan(p,[images[1],images[1]]),/重复/);
+  p.textures.extra.name='左手';unchanged(p,()=>textureReplacementPlan(p,[images[1]]),/多个/);
+});
 function sceneFixture() {
   const source=asset(),texture=addImage(source);
   placeTextureResource(source,texture,{parent:'root',x:120,y:90});

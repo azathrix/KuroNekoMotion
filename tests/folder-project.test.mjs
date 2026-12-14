@@ -36,6 +36,23 @@ function rotate(p,angle){
 const angle=s=>s.animations[0].tracks.chest[0].rotation;
 const diskClip='Assets/Hero/Animations/Idle.anim';
 
+test('a missing texture can be relocated by content without changing scene files',async t=>{
+  const dir=await temp(t),store=await openFolderStore(dir,{create:true});
+  const p=createProject(actor(),{assetId:'hero'});
+  await store.save(folderDelta(p));
+  const scene=path.join(dir,'Assets/Hero/Hero.scene'),before=await readFile(scene);
+  const name=(await readdir(path.join(dir,'Textures')))[0],file=path.join(dir,'Textures',name);
+  const bytes=await readFile(file);await rm(file);
+  for(const bad of [null,Buffer.from('wrong')]){
+    const broken=await openFolderStore(dir,{findTexture:()=>bad});
+    await assert.rejects(broken.load(),/找不到工程资源|原贴图内容不同/);
+    await assert.rejects(access(file));
+  }
+  const fixed=await openFolderStore(dir,{findTexture:item=>{assert.equal(item.name,name);return bytes;}});
+  await fixed.load();await reopen(dir);
+  assert.deepEqual(await readFile(file),bytes);assert.deepEqual(await readFile(scene),before);
+});
+
 test('importing a backup of the current folder keeps both sets of links, dirty tabs and saved files independent',async t=>{
   const dir=await temp(t),store=await openFolderStore(dir,{create:true});
   let p=addPreset(createProject(actor(),{assetId:'hero'}),makeScene('Room'),{assetId:'room'});

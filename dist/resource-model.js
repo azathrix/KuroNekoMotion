@@ -155,6 +155,31 @@ export function removeUnusedResources(project, resources) {
   install(project,next);return items.length;
 }
 
+export function textureAudit(project){
+  const items=listResources(project,{kind:'texture'}),sources=new Map();
+  for(const item of items){
+    if(!sources.has(item.src))sources.set(item.src,[]);
+    sources.get(item.src).push(item);
+  }
+  return items.map(item=>({...item,duplicates:sources.get(item.src).filter(other=>other!==item).map(other=>other.name)}));
+}
+
+// Match the display name or stable ID. Ambiguity or a bad crop invalidates
+// the entire import, even if earlier files already decoded successfully.
+export function textureReplacementPlan(project,images){
+  const items=textureAudit(project),used=new Set();
+  const stem=name=>name.normalize('NFC').replace(/\.(png|jpe?g|webp)$/i,'').toLowerCase();
+  return images.map(image=>{
+    const matches=items.filter(i=>[stem(i.name),stem(i.id)].includes(stem(image.name)));
+    if(matches.length!==1)throw Error(`${image.name} · ${matches.length?'匹配多个纹理，请先重命名':'未找到同名纹理'}`);
+    const [item]=matches;
+    if(used.has(item.id))throw Error('重复选择 · '+item.name);
+    used.add(item.id);
+    if(item.width!==image.width||item.height!==image.height)throw Error(`${item.name} 需要 ${item.width} × ${item.height} 像素`);
+    return {item,image};
+  });
+}
+
 /** Reimport pixels without changing a shared texture's ID or any binding. */
 export function replaceTextureResource(project, textureId, image) {
   const item=requireResource(project,{kind:'texture',id:textureId}), {src,width,height}=image || {};

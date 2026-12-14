@@ -32,7 +32,13 @@ export function registerFolderHost({app,dialog,ipcMain,shell},getWindow) {
     await update([row,...rows.filter(r=>r.id!==key)]);entry.remembered=true;
   }
   async function attach(directory,create) {
-    const store=await openFolderStore(directory,{create});
+    const store=await openFolderStore(directory,{create,async findTexture({name,source}){
+      const result=await dialog.showOpenDialog(getWindow(),{
+        title:`${source} 缺少 ${name.slice(0,10)}… · 选择原图补回工程`,buttonLabel:'校验并补回',
+        properties:['openFile'],filters:[{name:'原贴图',extensions:['png','jpg','jpeg','webp']}]
+      });
+      if(!result.canceled)return fs.readFile(result.filePaths[0]);
+    }});
     const key='folder:'+hash(process.platform==='win32'?store.root.toLowerCase():store.root);
     const token=randomUUID(),entry={key,store};
     const data=create?{}:await store.load();

@@ -143,8 +143,16 @@ export async function openFolderStore(directory,options={}) {
     for (const [owner,key,{$kuroImage:name,type}] of references) {
       check(textureName.test(name) && /^(png|jpe?g|webp)$/i.test(type),'贴图引用无效 · '+file);
       if (!textures.has(name)) {
-        let data=await disk.read('Textures/'+name,draft);
-        if (!data) data=await disk.read('.kuro/recovery/Textures/'+name);
+        let fileName='Textures/'+name,data=await disk.read(fileName,true);
+        if (!data&&draft){fileName='.kuro/recovery/Textures/'+name;data=await disk.read(fileName,true);}
+        if (!data&&options.findTexture){
+          data=await options.findTexture({name,source:file});
+          if(data){
+            check(hash(data)===name.slice(0,64),'所选文件与原贴图内容不同 · '+name);
+            await disk.commit(new Map(),new Map([[fileName,fileData(data)]]),new Set());
+          }
+        }
+        check(data,'找不到工程资源 · '+fileName);
         check(hash(data)===name.slice(0,64),'贴图校验失败 · '+name);
         textures.set(name,data.toString('base64'));
       }

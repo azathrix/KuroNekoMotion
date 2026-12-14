@@ -57,7 +57,7 @@ import {createPlaybackMonitor} from './playback-monitor.js';
 import {openPoseLibrary} from './pose-library.js';
 import {assertEditableNode,assertEditableLayer,hasLockedTiming,instancePlacementParents,hiddenNodeIds,setNodeHidden} from './scene-guards.js';
 import {initResourceBrowser} from './resource-browser.js';
-import {addTextureResource,placeTextureResource,findResource,RESOURCE_MIME,replaceTextureResource,MAX_RESOURCE_PLACEMENT} from './resource-model.js';
+import {addTextureResource,placeTextureResource,findResource,RESOURCE_MIME,replaceTextureResource,MAX_RESOURCE_PLACEMENT,textureAudit,textureReplacementPlan,removeUnusedResources} from './resource-model.js';
 import {addSceneResource,instantiateScene} from './scene-model.js';
 import {canEditPose,createPosePreview,setNodeSelection,syncNodeSelection,setLayerSelection,syncLayerSelection,clearLayerSelection,clickedSelection,localPoseDelta,localSetupVector,localAttachmentDelta,transformGesture,transformSelection} from './editor-interaction.js';
 import {createEditorCore} from './editor-core.js';
@@ -1904,6 +1904,7 @@ const desktopShell=createDesktopShell({workspace,canEdit,toast,extraCommands:[
   {id:'project.demo',label:'示例工程…',group:'项目',section:2,run:()=>openProjectManager({examples:true})},
   {id:'help.versions',label:'版本与更新记录…',group:'帮助',keywords:'更新日志 版本号 changelog',run:()=>{stopForDialog();modal('KuroNeko Motion · '+versionLabel,releaseHistoryHTML(esc));}},
   {id:'editor.artwork',label:'原画与部件重绘…',group:'工具',run:creationDialog},
+  {id:'texture.audit',label:'纹理查重与替换…',group:'工具',section:2,run:textureAuditDialog},
   {id:'editor.properties',label:'编辑属性动画',section:3,group:'动画',keywords:'particle curve key rate 发射速率',run:()=>openPropertyAnimation()},
   {id:'editor.bind',label:'编辑骨骼绑定姿势',section:1,group:'工具',mutates:true,run:()=>runEditorTool('skeleton.bind')},
 ]});
@@ -2186,6 +2187,45 @@ async function placeResources(resources,placement={}){
     selectNodes(created,{primary:created.at(-1)});workspace.showPanel('hierarchy');workspace.showPanel('inspector');canvas.focus({preventScroll:true});toast('已放入场景 · '+resources.length+' 项，可整体撤销');
   }
 }
+function textureAuditDialog(){
+  stopForDialog();const context=captureContext(),rows=textureAudit(project);
+  const label=i=>`${esc(i.name)} · ${i.width} × ${i.height}`;
+  modal('纹理查重与替换',`<p class="help-text">当前场景 · ${rows.length} 张纹理，${rows.filter(i=>i.duplicates.length).length} 张内容重复。按同名或资源 ID 匹配，尺寸须相同。</p>
+    <input class="input" type="file" id="auditFiles" multiple accept="image/png,image/jpeg,image/webp"><p class="help-text" role="status" id="auditPlan"></p>
+    ${rows.map((i,n)=>`<details><summary>${label(i)} · 引用 ${i.usages.length}${i.duplicates.length?' · 同图 '+esc(i.duplicates.join('、')):''}</summary>
+      ${i.usages.map((u,j)=>`<button class="btn ghost full" data-use="${n},${j}">${esc(u.name)} · ${esc(u.detail)}</button>`).join('')}
+      ${i.canRemove?`<button class="btn secondary" data-prune="${n}">移除未用纹理</button>`:''}</details>`).join('')}`,
+    '<button id="auditApply" class="btn primary" disabled>替换匹配项</button>');
+  const files=$('auditFiles'),apply=$('auditApply'),summary=$('auditPlan');let plan=[];
+  for(const el of $('dialogRoot').querySelectorAll('[data-use]'))el.onclick=()=>{
+    const [n,j]=el.dataset.use.split(','),usage=rows[n].usages[j];closeDialog();revealResourceUsage(usage);
+  };
+  for(const el of $('dialogRoot').querySelectorAll('[data-prune]'))el.onclick=()=>{
+    if(canEdit()&&contextIsCurrent(context)&&commit('移除未用纹理',p=>removeUnusedResources(p,[rows[el.dataset.prune]]))){closeDialog();textureAuditDialog();}
+  };
+  files.onchange=async()=>{
+    apply.disabled=files.disabled=true;plan=[];summary.textContent='正在核对…';
+    try{
+      const images=[];
+      for(const file of files.files){const src=await fileData(file),im=await loadImage(src);images.push({name:file.name,src,width:im.naturalWidth,height:im.naturalHeight});}
+      plan=textureReplacementPlan(project,images).filter(({image,item})=>image.src!==item.src);
+      summary.textContent=plan.length?'将替换 '+plan.map(({item})=>`${item.name}（${item.usages.length} 处引用）`).join('、'):'没有内容变化';
+      apply.disabled=!canEdit()||!plan.length;
+    }catch(error){summary.textContent=error.message;}
+    finally{files.disabled=false;}
+  };
+  apply.onclick=async()=>{
+    apply.disabled=files.disabled=true;
+    try{
+      const next=clone(project);
+      for(const {item,image} of plan)replaceTextureResource(next,item.id,image);
+      $('dialogRoot').firstElementChild.dataset.exporting='true';
+      try{await installResourceChange(next,`替换 ${plan.length} 张纹理`,context);}
+      finally{delete $('dialogRoot').firstElementChild.dataset.exporting;}
+      closeDialog();
+    }catch(error){summary.textContent=error.message;files.disabled=false;}
+  };
+}
 function reimportTexture(resource){
   const entry=findResource(project,resource);if(!entry||entry.kind!=='texture'||entry.readOnly)return toast('此资源不支持重新导入。',true);
   const context=captureContext(),input=document.createElement('input');input.type='file';input.accept='image/*';
@@ -2200,6 +2240,7 @@ function reimportTexture(resource){
   };input.click();
 }
 function revealResourceUsage(usage){
+  if(usage.clipId){state.animation=usage.clipId;state.time=usage.time;state.stage='preview';state.autoKey=false;}
   if(usage.kind==='layer'||usage.kind==='instance'||usage.kind==='node'){
     state.tree='bones';selectNode(usage.nodeId,usage.kind==='layer'?usage.id:undefined);workspace.focusPanel('hierarchy');frameSelection();
   }else if(usage.kind==='appearance'){
