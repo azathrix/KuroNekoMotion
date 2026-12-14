@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {addImageNode,newAsset} from '../dist/asset-model.js';
-import {editableSurface,splitFace,dissolvePoint,movePoint} from '../dist/mesh-editor.js';
+import {editableSurface,splitFace,dissolvePoint,movePoint,brushSurface,paintInfluence} from '../dist/mesh-editor.js';
 import {getLayerVertices,validateProject} from '../dist/engine.js';
 
 function fixture(){
@@ -11,6 +11,15 @@ function fixture(){
   return {p,n,l};
 }
 const near=(x,y)=>assert.ok(Math.abs(x-y)<1e-6,`${x} != ${y}`);
+test('the brush preserves bind coordinates and deform layout while redistributing weight',()=>{
+  const {p,l}=fixture(),s=editableSurface(p,l.id),i=splitFace(s,{x:.8,y:.1});
+  assert.equal(brushSurface(s,'elbow',s.uv[i],12,.75,false),1);
+  const row=s.weights[i];near(row[0].weight,.25);near(row[1].x,row[0].x);
+  assert.equal(paintInfluence(row,'arm',.5,true),false);
+  paintInfluence(row,'root',1,true);assert.equal(row.length,2);near(row[1].weight,0);
+  paintInfluence(row,'root',.3,true);near(row[1].weight,.7);
+  brushSurface(s,'elbow',s.uv[i],20,1,true,true);near(row[1].weight,.175);
+});
 test('cutting a rigid attachment into indexed faces preserves its animated corners under slot transforms',()=>{
   const {p,n,l}=fixture(),pose={root:{sx:.8,rotation:19},[n.id]:{x:15,rotation:23}};
   const before=getLayerVertices(p,pose,l),s=l.surface=editableSurface(p,l.id);

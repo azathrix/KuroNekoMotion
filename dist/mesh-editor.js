@@ -60,17 +60,68 @@ export function dissolvePoint(s,i){
   s.uv.splice(i,1);s.weights.splice(i,1);
 }
 
+export const influence=(row,bone)=>row.reduce((v,w)=>v+(w.bone===bone?w.weight:0),0);
+
+export function paintInfluence(row,bone,value,fixed=false){
+  if(!Number.isFinite(value)||value<0||value>1)throw Error('权重应为 0–100%。');
+  const own=row.filter(w=>w.bone===bone),rest=row.filter(w=>w.bone!==bone);
+  if(!rest.length||!own.length&&fixed)return false;
+  const total=rest.reduce((v,w)=>v+w.weight,0),old=influence(row,bone);
+  if(Math.abs(old-value)<1e-9)return false;
+  if(!own.length){
+    const average=f=>rest.reduce((v,w)=>v+w.weight*w[f],0)/total;
+    const next={bone,x:average('x'),y:average('y'),weight:0};own.push(next);row.push(next);
+  }
+  for(const w of own)w.weight=value*(old?w.weight/old:1/own.length);
+  for(const w of rest)w.weight=(1-value)*(total?w.weight/total:1/rest.length);
+  return true;
+}
+
+export function brushSurface(s,bone,q,radius,value,fixed,smooth=false){
+  const prev=s.weights.map(row=>influence(row,bone));let changed=0;
+  const neighbors=prev.map(()=>new Set());
+  if(smooth)for(const tri of s.triangles)for(const i of tri)for(const j of tri)neighbors[i].add(j);
+  s.uv.forEach((p,i)=>{
+    const t=1-Math.hypot((q.x-p.x)*s.bind[2],(q.y-p.y)*s.bind[3])/radius;
+    if(t<=0)return;
+    const target=smooth?[...neighbors[i]].reduce((n,k)=>n+prev[k],0)/(neighbors[i].size||1):value;
+    if(paintInfluence(s.weights[i],bone,clamp(prev[i]+(target-prev[i])*t*t*(3-2*t)),fixed))changed++;
+  });
+  return changed;
+}
+
 export function openMeshEditor({project,layer,textureImages,modal,closeDialog,commit,toast}){
   let surface;
   try{surface=editableSurface(project,layer?.id);}catch(e){toast(e.message,true);return;}
   const fixed=project.animations.some(a=>a.meshMotion?.deform[layer.id]?.length);
   const image=textureImages[getLayerTextureId(project,layer)],r=layer.rect;
   modal('自由网格 · '+layer.name,`<div class="mesh-bar"><button class="btn secondary small" id="meshUndo">撤销</button><button class="btn secondary small" id="meshRemove">移除内点</button><span id="meshStats"></span></div>
+    <div class="mesh-bar"><select class="input" id="meshMode" aria-label="网格工具"><option value="topology">拓扑</option><option value="paint">权重画笔</option><option value="smooth">平滑权重</option></select>
+    <select class="input" id="meshBone" aria-label="影响骨"></select><label>权重 % <input class="input" id="meshWeight" type="number" min="0" max="100" value="65"></label>
+    <label>半径 px <input class="input" id="meshRadius" type="number" min="1" value="50"></label><button class="btn secondary small" id="meshAssign">设置单点</button></div>
     <canvas id="meshView" width="960" height="540" aria-label="网格 UV 编辑"></canvas>
     <p class="help-text" id="meshHint"></p>`, '<button class="btn secondary" id="meshCancel">取消</button><button class="btn primary" id="meshApply">应用网格</button>');
   const $=id=>document.getElementById(id),view=$('meshView'),ctx=view.getContext('2d'),history=[];
   const scale=Math.min(890/r.width,474/r.height),w=r.width*scale,h=r.height*scale,x=(960-w)/2,y=(540-h)/2;
   let selected=-1,drag=null;
+  const tool=()=>$('meshMode').value,bone=()=>$('meshBone').value;
+  const used=new Set(surface.weights.flat().map(w=>w.bone)),hidden=hiddenNodeIds(project);
+  for(const n of project.bones)if(used.has(n.id)||!fixed&&isSpatialNode(n)&&n.id!==layer.bone&&!hidden.has(n.id)&&!n.instanceOwner&&!n.locked)
+    $('meshBone').add(new Option(n.name+' · '+n.id,n.id));
+  $('meshBone').value=[...used][0];
+  $('meshMode').onchange=$('meshBone').onchange=()=>draw();
+  function brush(q){
+    const radius=$('meshRadius').valueAsNumber,value=$('meshWeight').valueAsNumber/100;
+    if(!(radius>0&&value>=0&&value<=1)){draw('请输入正半径和 0–100% 的权重。');return;}
+    brushSurface(surface,bone(),q,radius,value,fixed,tool()==='smooth');draw();
+  }
+  $('meshAssign').onclick=()=>{
+    const before=structuredClone(surface);
+    try{
+      if(!paintInfluence(surface.weights[selected],bone(),$('meshWeight').valueAsNumber/100,fixed))return draw('权重未变化。单骨点请先增加另一根影响骨，有变形时仅可调整原有影响。');
+      remember(before);draw();
+    }catch(e){draw(e.message);}
+  };
   function draw(message=''){
     ctx.clearRect(0,0,960,540);if(image?.naturalWidth)ctx.drawImage(image,r.x,r.y,r.width,r.height,x,y,w,h);
     ctx.strokeStyle='#8bd7ef';ctx.lineWidth=1.4;
@@ -79,11 +130,17 @@ export function openMeshEditor({project,layer,textureImages,modal,closeDialog,co
     }
     surface.uv.forEach((q,i)=>{
       ctx.fillStyle=i===selected?'#ffab65':i<surface.hull?'#ede8dc':'#94d8ea';ctx.strokeStyle='#192128';
+      if(tool()!=='topology'){
+        ctx.fillStyle=`hsl(${215-205*influence(surface.weights[i],bone())} 90% 58%)`;
+        ctx.strokeStyle=i===selected?'white':'#152434';
+      }
       ctx.beginPath();ctx.arc(x+w*q.x,y+h*q.y,i===selected?7:5,0,2*Math.PI);ctx.fill();ctx.stroke();
     });
     $('meshStats').textContent=`${surface.uv.length} 个点 · ${surface.triangles.length} 个三角形`+(selected>=0?` · #${selected}`:'');
     $('meshHint').textContent=message||(fixed?'已有变形键，保留原拓扑和影响顺序。':'点击三角形内部加点，拖动顶点调整轮廓和 UV。橙色为选中点。');
-    $('meshUndo').disabled=!history.length;$('meshRemove').disabled=fixed||selected<surface.hull;
+    if(selected>=0)$('meshStats').textContent+=` · ${(influence(surface.weights[selected],bone())*100).toFixed(1)}%`;
+    if(!message&&tool()!=='topology')$('meshHint').textContent='按住涂抹，蓝色为 0%，红色为 100%。Shift 点击只选点。'+(fixed?'已有变形，仅修改原有影响的权重。':'其他骨骼自动归一化。');
+    $('meshUndo').disabled=!history.length;$('meshRemove').disabled=fixed||selected<surface.hull||tool()!=='topology';$('meshAssign').disabled=selected<0;
   }
   const pos=e=>{const b=view.getBoundingClientRect();return point(((e.clientX-b.left)*960/b.width-x)/w,((e.clientY-b.top)*540/b.height-y)/h);};
   const remember=before=>{history.push(before);if(history.length>40)history.shift();};
@@ -91,6 +148,8 @@ export function openMeshEditor({project,layer,textureImages,modal,closeDialog,co
     if(e.button||drag)return;
     const q=pos(e);let distance=14;selected=-1;
     surface.uv.forEach((p,i)=>{const d=Math.hypot((q.x-p.x)*w,(q.y-p.y)*h);if(d<distance){distance=d;selected=i;}});
+    if(e.shiftKey){draw();return;}
+    if(tool()!=='topology'){drag=structuredClone(surface);view.setPointerCapture(e.pointerId);brush(q);return;}
     if(fixed){draw();return;}
     const before=structuredClone(surface);
     try{
@@ -101,6 +160,7 @@ export function openMeshEditor({project,layer,textureImages,modal,closeDialog,co
   };
   view.onpointermove=e=>{
     if(!drag)return;const q=pos(e);
+    if(tool()!=='topology'){brush(q);return;}
     try{movePoint(surface,selected,point(clamp(q.x),clamp(q.y)));draw();}catch(e){draw(e.message);}
   };
   view.onpointerup=()=>{if(drag){remember(drag);drag=null;draw();}};

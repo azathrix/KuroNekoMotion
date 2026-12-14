@@ -1,5 +1,9 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.47.0',kind:'feature',title:'自由网格权重与平滑',changes:[
+    '在自由网格选择影响骨，涂抹目标权重、按邻接关系平滑或为选中点输入精确百分比。',
+    '显示权重热度和单点数值。其他影响按比例归一化，已有变形键时保留每个影响的位置和编号。'
+  ],compatibility:'使用现有加权网格数据，带变形的顶点只能修改已有影响的权重。'},
   {version:'0.46.0',kind:'feature',title:'自由三角网格编辑',changes:[
     '工具 → 自由网格可从刚性图片创建带 UV 的三角网格。支持在面内加点、移动轮廓和内点、移除三面相接的内点及局部撤销。',
     '新增顶点按重心坐标继承影响骨与绑定位置，阻止翻面，存在变形动画时保护原始索引。'

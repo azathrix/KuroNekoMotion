@@ -101,4 +101,5 @@
 
 .modal:has(#meshView){width:min(900px,95vw)}
 .mesh-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;margin:4px 0 8px}
+.mesh-bar select.input{width:auto;max-width:180px}.mesh-bar input.input{width:68px}
 #meshView{background:repeating-conic-gradient(#24262a 0 25%,#1d1f22 0 50%) 0/24px 24px;display:block;width:min(100%,88vh);margin:auto;touch-action:none;cursor:crosshair}
