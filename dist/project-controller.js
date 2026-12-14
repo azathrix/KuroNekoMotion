@@ -748,6 +748,9 @@ export function createProjectController(api){
     get ready(){return ready;},get busy(){return busy;},getProject:()=>project,getActiveId:active,getActiveDocumentId:active,getActiveAssetId:()=>current()?.assetId||null,getDocument:current,
     getAssetList:options=>project?getAssetList(project,options):[],getAssetItems:assetItems,getBrowserTextures:browserTextures,
     previewAsset:id=>perform(()=>project.assets[id]?.scene,[id]),
+    savePoses:poses=>perform(async()=>{
+      project={...project,session:{...project.session,poses:copy(poses)}};await persist();return true;
+    }),
     setCover:(id,scene,choice)=>perform(async()=>{
       if(project.assets[id]?.scene!==scene)throw Error('源场景已改变，请重新预览。');
       project={...project,session:{...project.session,covers:{...project.session.covers,[id]:choice}}};

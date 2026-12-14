@@ -1,5 +1,9 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.34.0',kind:'feature',title:'姿势库与左右镜像',changes:[
+    '工具页新增姿势库。存入选中节点或整个分支，切换动作后按通道预览和写入当前帧。',
+    '支持常见左右命名和手动配对，镜像局部水平位移与旋转。重复目标、绑定不兼容、锁定和自动接地冲突会阻止整批写入。'
+  ],compatibility:'姿势存入工程工作区，包含在完整项目备份内。应用操作可一次撤销。保留换图和未选通道。'},
   {version:'0.33.0',kind:'feature',title:'工程资源调度与恢复对照',changes:[
     '优先读取当前场景的贴图与动作。已关闭的独立场景延迟读取动作，指定封面的场景保留采样数据。空闲时逐张生成封面。',
     '跨场景复用的图片缓存按估算内存淘汰旧项。项目菜单可对照已保存内容和当前恢复草稿，支持另存和导出备份。',

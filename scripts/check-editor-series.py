@@ -34,4 +34,12 @@ with sync_playwright() as pw:
     p.wait_for_selector('#draftCopy');assert '0 项差异' in p.inner_text('#dialogRoot')
     p.keyboard.press('Escape');assert not errors,errors
     print('PASS compare draft against saved scene')
+    p.fill('#trackSearch','hair_l');p.click('[data-track=hair_l]');p.fill('#trackSearch','')
+    p.click('#dockTab-tools');p.click('[data-editor-tool="animation.poses"]')
+    p.uncheck('#poseBranch');p.click('#poseSave');p.wait_for_selector('#poseList option',state='attached')
+    p.check('#poseMirror');p.wait_for_selector('#poseProof')
+    assert 'hair_r' in p.locator('#posePairs input').first.get_attribute('placeholder')
+    p.click('#poseApply');p.wait_for_selector('#poseProof',state='detached')
+    p.keyboard.press('Control+z');assert not errors,errors
+    print('PASS save, mirror, apply and undo pose')
     browser.close()

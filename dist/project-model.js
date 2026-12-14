@@ -435,6 +435,7 @@ export function importProjectBundle(project, value, directory) {
   const closedViews = object(source.session?.closedTrackViews) ? source.session.closedTrackViews : null;
   if (closedViews) next.session.closedTrackViews = {...next.session.closedTrackViews};
   if(source.session?.covers)next.session.covers={...next.session.covers};
+  if(Array.isArray(source.session?.poses))next.session.poses=[...(next.session.poses||[]),...clone(source.session.poses)];
   for (const asset of Object.values(source.assets)) {
     remap(asset.scene);
     const id = assets.get(asset.id);

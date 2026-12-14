@@ -54,6 +54,7 @@ import {getNodeLocalTransform,setNodeLocalTransform,sampleEditorPose,canvasDropP
 import {assertCanTransformNodes,getNodeSetupTransform,setNodeSetupTransform,transformSceneNodes} from './scene-authoring.js';
 import {playbackStart,createPreviewPlayback} from './playback.js';
 import {createPlaybackMonitor} from './playback-monitor.js';
+import {openPoseLibrary} from './pose-library.js';
 import {assertEditableNode,assertEditableLayer,hasLockedTiming,instancePlacementParents} from './scene-guards.js';
 import {initResourceBrowser} from './resource-browser.js';
 import {addTextureResource,placeTextureResource,findResource,RESOURCE_MIME,replaceTextureResource,MAX_RESOURCE_PLACEMENT} from './resource-model.js';
@@ -889,6 +890,15 @@ function updateTransport(){
   $('phaseRail').querySelectorAll('[data-phase-time]').forEach(el=>el.classList.toggle('active',active&&Number(el.dataset.phaseTime)===active.time));
 }
 function renderPhases(){timeline.phases();}
+function poseLibrary(){
+  stopForDialog();ensureAnimationContext();const start=captureContext(),clip=animation(),time=state.time;
+  openPoseLibrary({scene:project,clip,time,ids:selectedNodeIds(),pose:pose(),modal,close:closeDialog,toast,
+    records:projectController.getProject().session.poses||[],save:projectController.savePoses,
+    resources:{image,textureImages,appearanceImages:appearances},apply:edits=>{
+      if(!contextIsCurrent(start)||clip!==animation()||time!==state.time){toast('当前动作已改变，请重新打开姿势库。',true);return false;}
+      return editCommands(edits,'应用姿势');
+    }});
+}
 function motionReviewDialog(){
   state.playing=false;updateTransport();
   const a=animation(),phases=(a.phases?.length?a.phases:[{name:'起始',time:0},{name:'预备',time:a.duration*.25},{name:'动作中段',time:a.duration*.5},{name:'收势',time:a.duration*.85}]),bounds=motionBounds();
@@ -1652,6 +1662,7 @@ editorCore.registerTool({id:'skeleton.bind',title:'骨骼绑定',icon:'bone',gro
 editorCore.registerTool({id:'skeleton.quick',title:'骨架与关节',icon:'link',group:'骨骼与动画',description:'调整骨骼父级、轴心与旋转范围',canRun:()=>canEdit(),run:session=>ownToolDialog(session,()=>openQuickRigTool(session))});
 editorCore.registerTool({id:'animation.timeline',title:'动画时间轴',icon:'curve',group:'骨骼与动画',description:'关键帧、曲线、事件与播放区间',readOnly:true,run:session=>{ensureAnimationContext();workspace.focusPanel('animation');refresh();session.dispose('completed');}});
 editorCore.registerTool({id:'animation.monitor',title:'播放诊断',icon:'play',group:'骨骼与动画',description:'父子时钟、事件来源与粒子存活数',readOnly:true,run:session=>{ensureAnimationContext();workspace.focusPanel('monitor');draw();session.dispose('completed');}});
+editorCore.registerTool({id:'animation.poses',title:'姿势库',icon:'bone',group:'骨骼与动画',description:'保存分支、镜像配对、按通道写入当前帧',canRun:()=>canEdit(),run:session=>ownToolDialog(session,poseLibrary)});
 editorCore.registerTool({id:'animation.transitions',title:'可选过渡与叠加',icon:'loop',group:'骨骼与动画',description:'稀疏骨骼混合、局部遮罩、叠加动作与换图兼容检查',readOnly:true,run:session=>{openTransitionWorkspace();session.dispose('completed');}});
 editorCore.registerTool({id:'animation.seeds',title:'动作起稿',icon:'play',group:'骨骼与动画',description:'基于骨骼映射创建可编辑动作',canRun:()=>canEdit(),run:session=>ownToolDialog(session,()=>openMotionSeedsTool(session))});
 editorCore.registerTool({id:'animation.properties',title:'属性动画',icon:'key',group:'粒子与参数',description:'发射速率、透明度和尺寸的关键帧',readOnly:true,run:session=>{openPropertyAnimation();session.dispose('completed');}});
