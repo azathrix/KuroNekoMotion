@@ -77,6 +77,11 @@ export const panel=`<div id="celWorkshop">
       <label>排除原片帧<input id="cel-skip" placeholder="例如 3, 15-19" maxlength="300" spellcheck="false"></label>
       <button id="cel-scan">检查整段</button><select id="cel-flags" aria-label="定位异常源帧" disabled><option>扫查触边与空帧</option></select>
     </div>
+    <details><summary>修帧与节奏</summary>
+      <div class="cel-row"><input id="cel-replacement" type="file" accept="image/png" hidden>
+        <button id="cel-replace">替换当前帧</button><button id="cel-revert">还原当前帧</button>${check('nextGhost','后帧叠影')}<button id="cel-resetFoot">重置脚底</button></div>
+      <div class="cel-row"><label>原片帧号 = 停留帧数<input id="cel-holds" placeholder="3=2, 5-8=3" maxlength="600"></label><small id="cel-duration"></small></div>
+    </details>
     <div class="cel-row cel-out">
       <label>动作名<input id="cel-title" maxlength="60" value="待机"></label>${check('loop','循环',true)}
       <button id="cel-zip">导出序列</button><button id="cel-append">追加动作</button><button class="cel-main" id="cel-create">新建角色</button>

@@ -62,7 +62,7 @@ export function selectedFrames(first,last,omit=''){
   return keep;
 }
 
-export function clipInfo({action,name,first,last,contact,loop,fps,width,height,foot,frames,omit=''}){
+export function clipInfo({action,name,first,last,contact,loop,fps,width,height,foot,frames,omit='',holds='',replacements=[]}){
   if(!Number.isInteger(first)||!Number.isInteger(last)||first<0||last<first||last>=frames)throw Error('请核对起止帧，首帧从 0 开始。');
   if(contact!=null&&(!Number.isInteger(contact)||contact<first||contact>last))throw Error('接触帧应在选段内，也可以留空。');
   if(!foot.every(Number.isInteger)||foot[0]<0||foot[0]>width||foot[1]<0||foot[1]>height)throw Error('脚底坐标超出画布。');
@@ -70,7 +70,19 @@ export function clipInfo({action,name,first,last,contact,loop,fps,width,height,f
   const sourceFrames=selectedFrames(first,last,omit),frameCount=sourceFrames.length;
   const hit=contact==null?null:sourceFrames.indexOf(contact);
   if(hit===-1)throw Error('接触帧已排除，请先修改标记或排除区间。');
+  const counts=new Map();
+  if(holds.trim())for(const part of holds.split(/[,，]/)){
+    const m=/^\s*[fF]?(\d+)\s*(?:[-–]\s*[fF]?(\d+)\s*)?=\s*(\d+)\s*$/.exec(part);
+    if(!m)throw Error('停留帧请填 3=2, 5-8=3。');
+    const a=+m[1],b=+(m[2]??m[1]),count=+m[3];
+    if(a<first||b>last||a>b||count<1||count>240)throw Error('停留范围须在选段内，每张可停留 1 至 240 帧。');
+    for(let i=a;i<=b;i++)counts.set(i,count);
+  }
+  const exposures=sourceFrames.map(n=>counts.get(n)??1);
+  let totalFrames=0;const starts=exposures.map(count=>{const start=totalFrames;totalFrames+=count;return start;});
+  if(totalFrames/fps>120)throw Error('选段超过 120 秒，请缩短停留或选段。');
   return {action,name:name.trim()||motions[action][0],size:[width,height],anchor:foot,fps,frameCount,loop,
+    exposures,starts,totalFrames,contactFrame:hit==null?null:starts[hit],replacements:replacements.filter(n=>sourceFrames.includes(n)),
     sourceRange:[first,last],sourceFrames,contact:hit};
 }
 
@@ -94,14 +106,15 @@ export function toScene(info,images,character,existing=null){
   const foot=scene.bones.find(n=>n.id==='foot'),layer=scene.layers.find(l=>l.bone==='body');
   const id=fresh(scene.animations,info.action);
   const name=scene.animations.some(a=>a.name===info.name)?info.name+' · '+id:info.name;
-  scene.animations.push({id,name,duration:frameCount/fps,loop:info.loop,tracks:{},
-    events:contact==null?[]:[{name:'hit_frame',time:contact/fps}]});
+  scene.animations.push({id,name,duration:(info.totalFrames??frameCount)/fps,loop:info.loop,tracks:{},
+    events:contact==null?[]:[{name:'hit_frame',time:(info.contactFrame??contact)/fps}]});
   const result=insertImageSequence(scene,{nodeId:'body',layerId:layer?.id,animationId:id,time:0,
     interval:1/fps,images,actualSize:true});
   const dest=result.next.layers.find(l=>l.id===result.layerId);
   if(!existing)Object.assign(dest,{x:0,y:0,width,height,name:'整身'});
   const keys=result.next.animations.at(-1).imageTracks[dest.id];
-  for(const key of keys){
+  for(const [i,key] of keys.entries()){
+    if(info.starts)key.time=Number((info.starts[i]/fps).toFixed(9));
     key.x=foot.x-x-dest.x;key.y=foot.y-y-dest.y;
   }
   return {...result,id};

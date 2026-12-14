@@ -1,5 +1,9 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.35.0',kind:'feature',title:'整身工坊修帧与停留节奏',changes:[
+    '按原片帧号替换或还原同画幅 PNG，支持前后帧叠影、重置脚底和批量停留。',
+    '预览、图片键、接触事件和导出清单使用相同的累计帧号。清单保留原片帧号、替换标记、起始帧和停留时长。'
+  ],compatibility:'单张多帧停留只写一个图片键。现有工程和无停留设置的片段保持原速。'},
   {version:'0.34.0',kind:'feature',title:'姿势库与左右镜像',changes:[
     '工具页新增姿势库。存入选中节点或整个分支，切换动作后按通道预览和写入当前帧。',
     '支持常见左右命名和手动配对，镜像局部水平位移与旋转。重复目标、绑定不兼容、锁定和自动接地冲突会阻止整批写入。'

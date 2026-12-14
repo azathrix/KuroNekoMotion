@@ -111,7 +111,14 @@ async function workshop(p){
   const {textures}=read(sample);
   await p.setInputFiles('#cel-sequence',['amber','mint','amber','mint'].map((id,i)=>({name:`frame${i}.png`,mimeType:'image/png',buffer:Buffer.from(textures[id].src.split(',')[1],'base64')})));
   await p.waitForSelector('#cel-create:enabled');await p.fill('#cel-in','1');await p.fill('#cel-out','3');
-  await p.fill('#cel-skip','2');await p.fill('#cel-title','换图检查');await p.click('#cel-create');
+  await p.fill('#cel-skip','2');await p.fill('#cel-title','换图检查');
+  if(await p.locator('#cel-holds').count()){
+    await p.getByText('修帧与节奏',{exact:true}).click();await p.fill('#cel-holds','1=3');await p.fill('#cel-hit','3');
+    await p.click('#cel-next');await p.setInputFiles('#cel-replacement',{name:'fix.png',mimeType:'image/png',buffer:Buffer.from(textures.amber.src.split(',')[1],'base64')});
+    await p.waitForFunction(()=>document.getElementById('cel-frame').textContent.includes('替换'));
+    assert.match(await p.innerText('#cel-duration'),/4 帧/);await p.check('#cel-nextGhost');await p.click('#cel-resetFoot');
+  }
+  await p.click('#cel-create');
   await p.waitForSelector('[data-image-key="1"]');assert.equal(await p.locator('[data-image-key]').count(),2);
   console.log('PASS workshop PNG sequence, trim, exclusion and two image keys');
 }

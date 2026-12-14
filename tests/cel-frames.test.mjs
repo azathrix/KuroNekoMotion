@@ -78,3 +78,10 @@ test('选段排除原片区间，保留源帧顺序和重排后的接触点',()=
   assert.throws(()=>info({omit:'2-6'}),/选段内/);
   assert.throws(()=>info({omit:'6 -'}),/排除帧/);
 });
+test('修帧和批量停留以原片帧号定位，图片键和接触标记使用同一个累积帧数',()=>{
+  const data=info({last:8,omit:'7',holds:'5-6=3,8=2',replacements:[6,7],contact:8});
+  assert.deepEqual(data.replacements,[6]);assert.deepEqual(data.starts,[0,3,6]);assert.equal(data.contactFrame,6);
+  const {next,layerId}=toScene(data,images(),'试验'),a=next.animations[0];
+  assert.deepEqual(a.imageTracks[layerId].map(k=>k.time),[0,.1,.2]);assert.equal(a.duration,8/30);assert.equal(a.events[0].time,.2);
+  assert.throws(()=>info({holds:'3=2'}),/范围/);assert.throws(()=>info({holds:'5=0'}),/停留/);
+});

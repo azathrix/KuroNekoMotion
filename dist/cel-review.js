@@ -19,9 +19,9 @@ export async function picture(file){
 export function review({root,get,num,note,bind,api,onPick}){
   let source,index=0,serial=0,timer,playId=0,playing=false,busy=false;
   const screen=get('screen'),ctx=screen.getContext('2d');
-  const cache=new Map();
+  const cache=new Map(),replacements=new Map();let baseline;
   const opts=()=>({key:get('key').checked,color:get('color').value,threshold:num('threshold')});
-  const buttons=['play','prev','next','pick','seek','mark','zip','append','create','scan'];
+  const buttons=['play','prev','next','pick','seek','mark','zip','append','create','scan','replace','revert','resetFoot'];
   function controls(){
     for(const id of buttons)get(id).disabled=!source||busy;
     get('append').disabled||=!canAppend(api.captureContext().project);
@@ -35,7 +35,7 @@ export function review({root,get,num,note,bind,api,onPick}){
     stop();serial++;cache.clear();
   }
   async function decode(src,i,options){
-    const bitmap=await picture(await src.read(i));
+    const bitmap=await picture(replacements.get(i)??await src.read(i));
     try{
       if(bitmap.width!==src.width||bitmap.height!==src.height)throw Error('F'+i+' 画幅与首帧不符，已中止。');
       const plane=surface(src.width,src.height),c=plane.getContext('2d',{willReadFrequently:true});
@@ -63,11 +63,15 @@ export function review({root,get,num,note,bind,api,onPick}){
     if(flags.value&&Number(flags.value)!==i)flags.selectedIndex=0;
     index=i;get('seek').value=i;get('frame').textContent='F'+i+' / '+(source.frames-1);
     const {plane,meta}=await frame(i);
+    if(replacements.has(i))get('frame').textContent+=' · 替换';
+    get('revert').disabled=!replacements.has(i);
     const prev=get('onion').checked&&i>0?await frame(i-1):null;
+    const next=get('nextGhost').checked&&i+1<source.frames?await frame(i+1):null;
     if(token!==serial||!root.isConnected)return;
     const {width:w,height:h}=source;
     ctx.clearRect(0,0,w,h);ctx.drawImage(plane,0,0);
     if(prev){ctx.globalAlpha=.38;ctx.drawImage(prev.plane,0,0);ctx.globalAlpha=1;}
+    if(next){ctx.globalAlpha=.28;ctx.drawImage(next.plane,0,0);ctx.globalAlpha=1;}
     if(get('cross').checked){
       const x=num('x'),y=num('y'),s=Math.max(1,Math.round(w/680));
       ctx.save();ctx.strokeStyle='#ffac62';ctx.lineWidth=s;ctx.setLineDash([4*s,4*s]);ctx.beginPath();
@@ -81,6 +85,7 @@ export function review({root,get,num,note,bind,api,onPick}){
   async function load(src){
     if(busy)return;
     clear();resetFlags();get('skip').value='';source=src;screen.width=src.width;screen.height=src.height;
+    replacements.clear();get('holds').value='';
     screen.hidden=false;get('empty').hidden=true;
     get('badge').hidden=false;get('badge').textContent=src.width+' × '+src.height+'   /   '+src.frames+' F';
     get('fps').value=src.fps;get('fps').readOnly=!!src.locked;
@@ -90,14 +95,31 @@ export function review({root,get,num,note,bind,api,onPick}){
     if(num('x')>src.width||num('y')>src.height){
       get('x').value=Math.floor(src.width/2);get('y').value=Math.floor(src.height*.9);
     }
-    controls();await show(0);note('已载入 '+src.frames+' 帧。请核对脚底和色键，起止帧均包含。');
+    baseline=[num('x'),num('y')];duration();controls();await show(0);note('已载入 '+src.frames+' 帧。请核对脚底和色键，起止帧均包含。');
   }
   function resetFlags(){
     get('flags').disabled=true;get('flags').replaceChildren(new Option('定位触边与空帧',''));
   }
-  for(const id of ['in','out','skip'])get(id).oninput=()=>{stop();resetFlags();};
+  function duration(){
+    if(!source)return;
+    try{const info=settings();get('duration').textContent=`${info.frameCount} 张 · ${info.totalFrames} 帧 · ${(info.totalFrames/info.fps).toFixed(3)} s`;}
+    catch(error){get('duration').textContent=error.message;}
+  }
+  for(const id of ['in','out','skip','holds','fps','hit'])get(id).oninput=()=>{stop();resetFlags();duration();};
+  bind('resetFoot',()=>{get('x').value=baseline[0];get('y').value=baseline[1];duration();redraw();});
+  bind('replace',()=>{stop();get('replacement').click();});
+  get('replacement').onchange=async e=>{
+    const file=e.target.files[0],i=index,src=source;e.target.value='';if(!file||!src)return;
+    try{
+      const bitmap=await picture(file),valid=bitmap.width===src.width&&bitmap.height===src.height;bitmap.close();
+      if(src!==source||busy)return;
+      if(!valid)throw Error('替换帧须与原片画幅一致。');
+      replacements.set(i,file);cache.delete(i);resetFlags();await show(i);note('已替换原片 F'+i+'，可还原。');
+    }catch(error){note(error.message,true);}
+  };
+  bind('revert',async()=>{stop();replacements.delete(index);cache.delete(index);resetFlags();await show(index);note('已还原原片 F'+index);});
   const redraw=()=>show(index).catch(e=>note(e.message,true));
-  for(const id of ['key','color','threshold','cross','onion','x','y'])get(id).oninput=()=>{
+  for(const id of ['key','color','threshold','cross','onion','nextGhost','x','y'])get(id).oninput=()=>{
     if(['key','color','threshold'].includes(id)){cache.clear();resetFlags();}
     redraw();
   };
@@ -133,10 +155,10 @@ export function review({root,get,num,note,bind,api,onPick}){
       note('检查了 '+sourceFrames.length+' 帧。'+label+'。'+(flags.length?'点击列表定位，注意区分角色与特效。':''),!!flags.length);
     }finally{busy=false;controls();root.inert=false;}
   });
-  bind('mark',()=>{stop();get('hit').value=index;note('选段内的接触帧会写入 hit_frame 事件。');});
+  bind('mark',()=>{stop();get('hit').value=index;duration();note('选段内的接触帧会写入 hit_frame 事件。');});
   bind('play',async()=>{
     if(playing)return stop();
-    const {sourceFrames:sequence,fps}=settings();
+    const {sourceFrames:sequence,fps,exposures}=settings();
     const id=++playId;
     playing=true;get('play').textContent='暂停';
     let step=sequence.findIndex(f=>f>=index),deadline=performance.now();
@@ -145,8 +167,8 @@ export function review({root,get,num,note,bind,api,onPick}){
       if(!playing||id!==playId||!root.isConnected)return;
       try{await show(sequence[step]);}catch(error){stop();throw error;}
       if(!playing||id!==playId)return;
-      if(++step===sequence.length){if(!get('loop').checked)return stop();step=0;}
-      deadline+=1000/fps/num('speed');
+      deadline+=exposures[step]*1000/fps/num('speed');
+      if(++step===sequence.length){if(!get('loop').checked){timer=setTimeout(stop,Math.max(0,deadline-performance.now()));return;}step=0;}
       timer=setTimeout(()=>tick().catch(e=>{stop();note(e.message,true);}),Math.max(0,deadline-performance.now()));
     }
     await tick();
@@ -170,7 +192,7 @@ export function review({root,get,num,note,bind,api,onPick}){
   };
   function settings(){
     return clipInfo({...source,action:get('motion').value,name:get('title').value,loop:get('loop').checked,
-      first:num('in'),last:num('out'),omit:get('skip').value,contact:get('hit').value===''?null:num('hit'),fps:num('fps'),foot:[num('x'),num('y')]});
+      holds:get('holds').value,replacements:[...replacements.keys()],first:num('in'),last:num('out'),omit:get('skip').value,contact:get('hit').value===''?null:num('hit'),fps:num('fps'),foot:[num('x'),num('y')]});
   }
   async function apply(mode){
     if(!source||busy)return;
@@ -187,7 +209,7 @@ export function review({root,get,num,note,bind,api,onPick}){
         const {plane,meta}=await decode(src,n,options);
         if(!meta.box)throw Error('F'+n+' 为空，请检查色键和选段。');
         const name=String(i).padStart(4,'0')+'.png';
-        frames.push({i,source:n,...meta});
+        frames.push({i,source:n,start:info.starts[i],hold:info.exposures[i],replaced:replacements.has(n),...meta});
         if(mode==='zip'){
           const data=await png(plane);
           entries.push({name,data});bytes+=data.size;
