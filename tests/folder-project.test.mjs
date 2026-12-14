@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,readFile,writeFile,rm,readdir,access,mkdir,stat,symlink} from 'node:fs/promises';
+import {mkdtemp,realpath,readFile,writeFile,rm,readdir,access,mkdir,stat,symlink} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
@@ -23,7 +23,8 @@ function actor(name='Hero'){
   return p;
 }
 async function temp(t){
-  const root=await mkdtemp(path.join(tmpdir(),'kuro-test-'));
+  // The store resolves paths. Windows CI may give tmpdir() an 8.3 alias.
+  const root=await realpath(await mkdtemp(path.join(tmpdir(),'kuro-test-')));
   t.after(()=>rm(root,{recursive:true,force:true}));return root;
 }
 const read=async file=>JSON.parse(await readFile(file,'utf8'));
