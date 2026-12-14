@@ -14,7 +14,7 @@
   <a href="CONTRIBUTING.md">参与开发</a>
 </p>
 
-**0.30.0** · [时间轴](docs/TIMING.md)支持层级折叠、固定常用轨、跨屏框选和整批移帧。选中一拍的关键帧，切到曲线继续编辑。查看[各版本改动](CHANGELOG.md)、[验收范围](docs/PREVIEW.md)、[版本规则](docs/VERSIONING.md)和[开发路线](docs/ROADMAP.md)。
+**0.31.0** · [时间轴](docs/TIMING.md)支持层级折叠、固定常用轨、跨屏框选和整批移帧。选中一拍的关键帧，切到曲线继续编辑。查看[各版本改动](CHANGELOG.md)、[验收范围](docs/PREVIEW.md)、[版本规则](docs/VERSIONING.md)和[开发路线](docs/ROADMAP.md)。
 
 桌面版[整身动画工坊](docs/CEL_WORKSHOP.md)支持自动取回本机 H3 任务、整段检查、排除坏帧和动作入轨。可给 Node2D 添加图片附件，在时间轴上记录[图片关键帧与序列帧](docs/IMAGE_KEYS.md)。桌面版可从工具菜单开启[本机 MCP](docs/MCP_TOOLS.md)，实时编辑当前动作。
 

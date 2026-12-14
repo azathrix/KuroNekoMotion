@@ -1,5 +1,9 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.31.0',kind:'feature',title:'场景封面与实例逐项还原',changes:[
+    '资源库选中场景按空格或右键「预览与封面」。选择已保存的动作，播放或拖动到指定时间，设为封面。',
+    '实例检查器按轴列出初始变换和外观覆盖。单独还原时保留放置位置、其他通道、动画键和 Clip。'
+  ],compatibility:'工程格式不变。封面动作和时间存入工作区。源场景更新后重新采样，动作已删除时使用首个动作。'},
   {version:'0.30.0',kind:'feature',title:'时间轴分组、跨屏选键与曲线编辑',changes:[
     '时间轴按场景层级排列。可折叠分组、筛选「仅有键」、固定常用轨道。每个场景独立记住这些设置。',
     '拖动空白处可跨屏框选。Shift 拖标尺后按 Ctrl A，选中范围内可编辑的变换键和图片键。工具栏显示实际轨数和键数。',

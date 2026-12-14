@@ -190,6 +190,7 @@ export async function openFolderStore(directory,options={}) {
     const editor=await json(workspace,{optional:true,draft:true});
     check(!editor || (editor.version===1 && editor.project===meta.id),'本地恢复记录与工程不匹配，请检查 .kuro 目录。');
     const headers=new Map(),required=new Set(),drafts=new Map();
+    for(const id of Object.keys(editor?.session?.covers||{}))required.add(id);
     function references(descriptor) {
       for (const entry of Object.values(descriptor?.data?.sceneLibrary||{})) if (entry.projectAssetId) required.add(entry.projectAssetId);
     }

@@ -248,3 +248,5 @@ body:has(.pm-startup:not([hidden])) .toast-region{z-index:1000}
   .pu-file-list[data-view=grid] .pu-file-row{padding-inline:2px}
   .pu-file-list[data-view=grid] .pu-file-name strong{font-size:12px}
 }
+.pu-preview-controls{display:grid;grid-template-columns:minmax(0,1fr) auto 72px;gap:8px;align-items:center;margin:8px 0;font-variant-numeric:tabular-nums}
+.sc-reset{display:grid;grid-template-columns:1fr auto;align-items:center;gap:4px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}

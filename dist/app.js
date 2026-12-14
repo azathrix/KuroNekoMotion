@@ -5,6 +5,7 @@ import {createSceneDesk} from './scene-desk.js';
 import {refreshSceneInstances,getSceneBindPose} from './scene-model.js';
 import {typeOf,presetRoot,presetRootNames,setPresetType,newPreset,addNode,assetNames,nodeNames,nodeIcons,nodeTypeCatalog,fresh,selectedBranchRoots,reorderLayers,subtree,isSpatialNode,nodeClassName,sceneOrigin,nodeCreationSupport} from './asset-model.js';
 import {createProjectController} from './project-controller.js';
+import {previewScene,sceneCover} from './scene-preview.js';
 import {copyScene} from './scene-copy.js';
 import {createProjectUI,PROJECT_ASSET_MIME,PROJECT_FOLDER_MIME} from './project-ui.js';
 import {showProjectManager} from './project-manager.js';
@@ -1501,6 +1502,7 @@ const desk=assetDesk({project:()=>project,state,modal,closeDialog,beginProjectLo
 const fx=createFxDesk({project:()=>project,state,animation,commit,refresh,modal,closeDialog,toast,onAnimateProperty:openPropertyAnimation,bindNumeric,
   stop:stopForDialog,focus:(id)=>desk.focus(id),openLegacy:()=>desk.effectDialog()});
 const legacyScenes=createSceneDesk({project:()=>project,state,animation,modal,closeDialog,commit,refresh,toast,
+  installChange:installResourceChange,
   focus:id=>desk.focus(id),fit,stop:stopForDialog,captureContext,beginProjectLoad,replaceProject,
   openProjectSource:id=>projectController.openSource(id),
   getProjectAsset:id=>{
@@ -1953,6 +1955,13 @@ projectController=createProjectController({folders:folderHost,getScene:()=>motio
   newPreset:(name,rootKind,opts={})=>newPreset(opts.type||'generic',name,opts.width||1024,opts.height||1024,transparent(),{rootKind,rootName:opts.rootName,rootOrigin:opts.rootOrigin??{x:0,y:0}}),getAnimation:animation,getSelectedIds:selectedNodeIds,
   getSelectedNode:placementParent,hasPoseDraft:()=>posePreview.has(poseContext()),download});
 projectUI=createProjectUI({tabsHost:$('documentTabs'),resourcesHost:$('projectAssets'),getProject:projectController.getProject,getActiveScene:()=>project,getAssetItems:projectController.getBrowserTextures,
+  cover:item=>sceneCover(item.scene,item.cover,prepareImages),
+  async onPreview(id){
+    stopForDialog();const scene=await projectController.previewAsset(id);if(!scene)return;
+    const resources=await prepareImages(scene),p=projectController.getProject();
+    if(p.assets[id]?.scene!==scene||$('dialogRoot').firstElementChild)return;
+    disposeScenePreview=previewScene({scene,resources,choice:p.session.covers?.[id],modal,close:closeDialog,save:c=>projectController.setCover(id,scene,c)});
+  },
   onOpen:id=>id.startsWith('texture:')?showProjectTexture(id):projectController.openAsset(id),onActivateDocument:id=>projectController.openDocument(id),onNew:opts=>projectController.newPresetDialog(opts),onSave:projectController.save,onSaveAs:projectController.saveAs,onClose:projectController.close,onReorder:projectController.reorder,
   onInstantiate:(id,placement)=>id.startsWith('texture:')?placeProjectTexture(id,placement):projectController.instantiate(id,placement),onNewFolder:projectController.newFolder,onRename:projectController.rename,onSaveBranch:opts=>projectController.saveBranch(opts),
   onLocations:projectController.showLocations,onDuplicate:projectController.duplicateAsset,onDelete:projectController.deleteAsset,onMove:projectController.moveItem,

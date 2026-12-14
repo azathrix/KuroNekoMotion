@@ -1,4 +1,5 @@
 import {icon} from './icons.js';
+import {getNodeSetupTransform,setNodeSetupTransform} from './scene-authoring.js';
 import {nodeOf,newAsset,sceneOrigin} from './asset-model.js';
 import {transparent} from './sigil.js';
 import {importProjectFile,loadSceneNavigation,saveSourceDraft,loadSourceDraft,deleteSourceDraft,prepareWorkspace} from './io.js';
@@ -11,6 +12,25 @@ const num=(id,label,value)=>`<label class="field"><span>${label}</span><input id
 const pick=(id,label,items,current)=>`<label class="field"><span>${label}</span><select class="input" id="sc-${id}" aria-label="${label}">${items.map(([k,v])=>option(k,v,current)).join('')}</select></label>`;
 const btn=(id,label,ic='link')=>`<button id="sc-${id}" class="btn secondary small">${icon(ic,15)}${label}</button>`;
 const field=id=>$('sc-'+id);
+// The wrapper is positioned at insertion. The source's root transform lives
+// inside it, so applying that transform again would double the source offset.
+export function instanceOverrides(scene,id){
+  const root=nodeOf(scene,id),ref=root.sceneInstance,source=scene.sceneLibrary[ref.resourceId].scene;
+  const values=getNodeSetupTransform(scene,id),defaults={x:root.x,y:root.y,rotation:0,sx:1,sy:1};
+  const rows=[];
+  for(const [key,label] of Object.entries({x:'位移 X',y:'位移 Y',rotation:'旋转',sx:'缩放 X',sy:'缩放 Y'})){
+    const base=defaults[key],value=values[key];
+    if(Math.abs(value-base)>1e-9)rows.push({key,label,base,value});
+  }
+  if(ref.appearance)rows.push({key:'appearance',label:'外观',value:ref.appearance,base:source.appearance||'normal'});
+  return rows;
+}
+export function resetInstanceOverride(scene,id,key){
+  const field=instanceOverrides(scene,id).find(x=>x.key===key);
+  if(!field)throw Error('此项已还原。');
+  if(key==='appearance')setSceneAppearance(scene,id,null);
+  else setNodeSetupTransform(scene,id,{[key]:field.base});
+}
 export function createSceneDesk(api){
   const {project,state,animation,modal,closeDialog,commit,refresh,toast,focus,fit,stop,captureContext,captureHistory,recordNew,beginProjectLoad,replaceProject}=api;
   const stack=[],journals=new WeakMap();
@@ -101,8 +121,10 @@ export function createSceneDesk(api){
     const clipSegments=getClipTrackSegments(a,b.id);
     const appearance=b.preset?.appearance||b.sceneInstance.appearance||r.scene.appearance||'normal',appearanceName=b.preset?.appearances?.[appearance]?.name||r.scene.appearances?.[appearance]?.name||appearance;
     const overrides=[];
-    if(b.setupTransform&&Object.keys(b.setupTransform).length)overrides.push('初始变换覆盖');
-    if(b.sceneInstance.appearance)overrides.push('外观覆盖');
+    const resetRows=instanceOverrides(project(),b.id).map(({key,label,value,base})=>{
+      const show=v=>esc(typeof v==='number'?+v.toFixed(4):r.scene.appearances?.[v]?.name||v);
+      return `<div class="sc-reset"><span>${label} ${show(value)} → ${show(base)}</span><button class="btn ghost small" data-sc-reset="${key}" aria-label="还原${label}">还原</button></div>`;
+    }).join('');
     if(project().animations?.some(anim=>anim.tracks?.[b.id]?.length))overrides.push('根动画覆盖');
     const overrideChips=overrides.map(label=>`<span class="sc-override-chip">${esc(label)}</span>`).join('');
     const clipRows=clipSegments.map(seg=>{
@@ -127,6 +149,7 @@ export function createSceneDesk(api){
       ${sourceLink}
       ${path?`<p class="sc-source-path" title="${path}">${path}</p>`:''}
       ${overrideChips?`<div class="sc-override-list">${overrideChips}</div>`:''}
+      ${resetRows?`<details open><summary>实例覆盖 · 当前值 → 初始值</summary>${resetRows}</details>`:''}
       <div class="sc-appearance-row"><span title="${b.sceneInstance.appearance?'实例外观':'跟随'+sourceLabel} · ${esc(appearanceName)}">${appearanceName==='默认外观'?'':'外观 '}${esc(appearanceName)}</span>${btn('binding',binding?'设置外观与动作':'设置外观','image')}</div>
       ${clipBlock}
       <div class="sc-instance-buttons">${(api.openProjectSource?'':btn('replace-source','从文件更新源预设','upload'))+btn('duplicate','复制实例','copy')+btn('local','转为本地','layers')}<button type="button" id="sc-delete" class="icon-btn" title="删除实例" aria-label="删除实例">${icon('trash',14)}</button></div>
@@ -135,6 +158,15 @@ export function createSceneDesk(api){
   function bindPanel(host,b){
     const root=owner(b);if(!root)return;
     const id=root.id,rid=root.sceneInstance.resourceId;
+    for(const button of host.querySelectorAll('[data-sc-reset]'))button.onclick=async()=>{
+      try{
+        stop();const key=button.dataset.scReset;
+        if(key==='appearance'){
+          const next=structuredClone(project());resetInstanceOverride(next,id,key);
+          await api.installChange(next,'还原实例外观',captureContext(),id);
+        }else commit('还原实例变换',p=>resetInstanceOverride(p,id,key));
+      }catch(error){toast(error.message,true);}
+    };
     host.querySelector('#sc-select-owner')?.addEventListener('click',()=>focus(id));
     host.querySelector('#sc-open-source')?.addEventListener('click',()=>openSource(rid));
     if(b.instanceOwner)return;

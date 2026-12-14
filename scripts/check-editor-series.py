@@ -1,0 +1,27 @@
+"""Short UI checks for the scene library and animation tools."""
+import argparse
+from playwright.sync_api import sync_playwright
+
+parser=argparse.ArgumentParser()
+parser.add_argument('--url',default='http://127.0.0.1:3000/')
+parser.add_argument('--width',type=int,default=1440)
+args=parser.parse_args()
+with sync_playwright() as pw:
+    browser=pw.chromium.launch(channel='msedge')
+    p=browser.new_page(viewport={'width':args.width,'height':680 if args.width<1200 else 900})
+    errors=[]
+    p.on('pageerror',lambda error: errors.append(str(error)))
+    p.set_default_timeout(6000)
+    p.goto(args.url,wait_until='networkidle')
+    p.click('#pmExamples');p.click('#pmOpenLayered');p.click('#pmCreateConfirm')
+    p.wait_for_selector('#app:not([inert]) #canvasWrap.is-ready')
+    row=p.locator('[data-pu-item^="preset:"]').first
+    row.click();p.keyboard.press('Space');p.wait_for_selector('#puPreview')
+    slider=p.locator('[aria-label="封面时间"]')
+    slider.evaluate("s=>{s.value=0.4;s.dispatchEvent(new Event('input'))}")
+    p.click('#puCover');p.wait_for_selector('[data-cover] img')
+    row.click();p.keyboard.press('Space');assert abs(float(slider.input_value())-.4)<.001
+    p.keyboard.press('Escape');p.wait_for_selector('#puPreview',state='detached')
+    assert not errors,errors
+    print('PASS scene cover, shortcut, reopen and close',args.width)
+    browser.close()

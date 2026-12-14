@@ -747,6 +747,12 @@ export function createProjectController(api){
     reveal:item=>folder?.reveal(item),itemPath:item=>folder?.itemPath(item),
     get ready(){return ready;},get busy(){return busy;},getProject:()=>project,getActiveId:active,getActiveDocumentId:active,getActiveAssetId:()=>current()?.assetId||null,getDocument:current,
     getAssetList:options=>project?getAssetList(project,options):[],getAssetItems:assetItems,getBrowserTextures:browserTextures,
+    previewAsset:id=>perform(()=>project.assets[id]?.scene,[id]),
+    setCover:(id,scene,choice)=>perform(async()=>{
+      if(project.assets[id]?.scene!==scene)throw Error('源场景已改变，请重新预览。');
+      project={...project,session:{...project.session,covers:{...project.session.covers,[id]:choice}}};
+      await persist();return true;
+    }),
     attachUI(value){ui=value;render();},capture,historySnapshot,render,persistDraft:persist,
     async initialize(fallback,{draft=true,example}={}){
       if(busy)throw Error('项目正在载入，请稍候。');

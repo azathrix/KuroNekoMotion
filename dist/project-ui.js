@@ -73,6 +73,7 @@ export function projectAssetItems(project,extras=[]){
   for(const asset of Object.values(project?.assets||{})){
     const scene=asset.scene,rootKind=scene?.bones?.find(node=>!node.parent)?.kind||'group';
     const item={...asset,kind:asset.kind||'preset',type:sceneType(scene),rootKind,nodeCount:scene?.bones?.length||0,animationCount:scene?.animations?.length||0,width:scene?.canvas?.width,height:scene?.canvas?.height,projectAsset:true};
+    if(project.session?.covers?.[asset.id])item.cover=project.session.covers[asset.id];
     values.set(itemKey(item),item);
   }
   for(const extra of Array.isArray(extras)?extras:[]){
@@ -129,7 +130,7 @@ export function createProjectUI(api={}){
   function resourceFields(item){
     return [item.key,item.name,item.path,item.folderId,item.type,item.rootKind,item.nodeCount,item.animationCount,
       item.width,item.height,item.draft,item.projectAsset,item.sourceDocumentId,item.sourceAssetId,item.textureId,
-      item.kind==='folder'?0:imageStamp(item)];
+      item.kind==='folder'?0:imageStamp(item),item.cover,item.revision];
   }
   function selectElement(host,attribute,value){return [...(host?.querySelectorAll(`[${attribute}]`)||[])].find(element=>element.getAttribute(attribute)===value);}
   async function run(callback,...args){
@@ -170,6 +171,7 @@ export function createProjectUI(api={}){
       if(item&&api.onRename&&id!==rootFolder(project))items.push({separator:true},{label:'重命名文件夹…',shortcut:'F2',disabled:!writable(),action:()=>run(api.onRename,{kind:'folder',id})});
     }else if(item){
       if(['preset','texture'].includes(item.kind)&&api.onOpen)items.push({label:item.kind==='preset'?'打开场景':'打开贴图',shortcut:'Enter',action:()=>run(api.onOpen,item.id)});
+      if(item.kind==='preset'&&api.onPreview)items.push({label:'预览与封面',shortcut:'Space',action:()=>run(api.onPreview,item.id)});
       if(placeable(item)&&api.onInstantiate){
         const reason=!activeDocument||!getActiveScene()?'先新建或打开需要接收资源的场景。':item.kind==='preset'&&item.id===activeDocument.assetId?'当前场景不能引用自身。':!writable()?'当前场景暂不可编辑。':'';
         items.push({label:item.kind==='preset'?'实例化到当前场景':'放入当前场景',disabled:!!reason,reason,action:()=>run(api.onInstantiate,item.id)});
@@ -258,6 +260,7 @@ export function createProjectUI(api={}){
   }
   function thumb(item){
     const source=item.thumbnail||item.src;
+    if(item.kind==='preset'&&item.cover)return '<span class="pu-resource-icon pu-type-preset" data-cover>'+icon('scene',17)+'</span>';
     const glyph=typeIcon(item.kind),hasImage=typeof source==='string'&&source;
     return `<span class="pu-resource-icon pu-type-${esc(item.kind)}">${hasImage?`<img src="${esc(source)}" alt="" loading="lazy" draggable="false">`:icon(glyph,view==='grid'?28:17)}</span>`;
   }
@@ -323,6 +326,13 @@ export function createProjectUI(api={}){
     if(head)rows.unshift({key:'columns',revision:head});
     syncRows(fileList,rows,row=>row.item?fileRow(row.item):head,`<div class="pu-empty" ${view==='list'?'role="row"':''}><div ${view==='list'?'role="gridcell" aria-colspan="3"':''}>${icon(searching?'search':'folder',22)}<strong>${empty}</strong><span>${hint}</span></div></div>`);
     for(const button of resourcesHost.querySelectorAll('[data-pu-view]'))button.setAttribute('aria-pressed',String(button.dataset.puView===view));
+    for(const slot of fileList.querySelectorAll('[data-cover]')){
+      const item=findItem(slot.closest('[data-pu-item]').dataset.puItem);
+      if(item&&api.cover&&!slot.dataset.loading){
+        slot.dataset.loading='1';
+        api.cover(item).then(src=>{if(src&&slot.isConnected){const image=new Image();image.src=src;image.alt='';image.draggable=false;slot.replaceChildren(image);}}).catch(()=>{slot.title='空格预览已保存场景';});
+      }
+    }
     const count=visible.filter(item=>item.kind==='folder').length;
     resourcesHost.querySelector('.pu-summary').textContent=`${count} 个文件夹 · ${visible.length-count} 个资源${query?' · 搜索结果':''}`;
     updateSelection();
@@ -486,6 +496,9 @@ export function createProjectUI(api={}){
       showFolder(target);selectElement(tree,'data-pu-folder',target)?.focus();return;
     }
     if(!fileList?.contains(event.target))return;
+    if(event.code==='Space'&&api.onPreview&&findItem(selection)?.kind==='preset'){
+      event.preventDefault();if(!event.repeat)run(api.onPreview,findItem(selection).id);return;
+    }
     event.stopPropagation();
     if(event.key==='Backspace'){
       event.preventDefault();const project=readProject(),folder=project?.folders?.[folderId];

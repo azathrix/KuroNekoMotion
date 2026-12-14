@@ -434,12 +434,14 @@ export function importProjectBundle(project, value, directory) {
   }
   const closedViews = object(source.session?.closedTrackViews) ? source.session.closedTrackViews : null;
   if (closedViews) next.session.closedTrackViews = {...next.session.closedTrackViews};
+  if(source.session?.covers)next.session.covers={...next.session.covers};
   for (const asset of Object.values(source.assets)) {
     remap(asset.scene);
     const id = assets.get(asset.id);
     next.assets[id] = {id, name:asset.name, kind:'preset', path:prefix(asset.path), revision:asset.revision, scene:asset.scene};
     const grid = closedViews?.[asset.id];
     if (object(grid)) next.session.closedTrackViews[id] = grid;
+    if(object(source.session?.covers?.[asset.id]))next.session.covers[id]=clone(source.session.covers[asset.id]);
   }
   for (const original of source.openTabIds) {
     const doc = source.documents[original], id = uid('document');
@@ -742,6 +744,7 @@ export function removeProjectAsset(project,id){
   check(!users.length,`「${users[0]?.owner}」仍在使用该场景，请先移除引用或重新关联。`);
   const next=shallowProject(project);
   delete next.assets[id];
+  if(own(next.session.covers||{},id)){next.session.covers={...next.session.covers};delete next.session.covers[id];}
   if (own(next.session.closedTrackViews || {}, id)) {
     next.session.closedTrackViews = {...next.session.closedTrackViews};
     delete next.session.closedTrackViews[id];
