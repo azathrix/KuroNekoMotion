@@ -432,10 +432,14 @@ export function importProjectBundle(project, value, directory) {
       else delete entry.projectAssetId;
     }
   }
+  const closedViews = object(source.session?.closedTrackViews) ? source.session.closedTrackViews : null;
+  if (closedViews) next.session.closedTrackViews = {...next.session.closedTrackViews};
   for (const asset of Object.values(source.assets)) {
     remap(asset.scene);
     const id = assets.get(asset.id);
     next.assets[id] = {id, name:asset.name, kind:'preset', path:prefix(asset.path), revision:asset.revision, scene:asset.scene};
+    const grid = closedViews?.[asset.id];
+    if (object(grid)) next.session.closedTrackViews[id] = grid;
   }
   for (const original of source.openTabIds) {
     const doc = source.documents[original], id = uid('document');
@@ -482,7 +486,14 @@ export function addPreset(project, scene, {name, path, assetId = uid('asset'), o
 export function openDocument(project, assetId) {
   const asset = requireAsset(project, assetId), next = shallowProject(project);
   const existing = getDocumentForAsset(next, assetId), documentId = existing?.id || (!own(next.documents, assetId) ? assetId : uid('document'));
-  if (!existing) next.documents[documentId] = publishedDocument(asset, {id:documentId});
+  if (!existing) {
+    const grid = next.session.closedTrackViews?.[assetId];
+    next.documents[documentId] = publishedDocument(asset, {id:documentId, view:object(grid) ? {grid:clone(grid)} : {}});
+    if (object(grid)) {
+      next.session.closedTrackViews = {...next.session.closedTrackViews};
+      delete next.session.closedTrackViews[assetId];
+    }
+  }
   if (!next.openTabIds.includes(documentId)) next.openTabIds.push(documentId);
   next.activeDocumentId = documentId;
   return next;
@@ -544,6 +555,11 @@ export function closeDocument(project, documentId, {discard = false} = {}) {
   const document = requireDocument(project, documentId);
   check(!document.dirty || discard, '「' + document.scene.name + '」有未保存修改，请先保存，或明确选择放弃修改。');
   const next = shallowProject(project), index = next.openTabIds.indexOf(documentId);
+  // Open tabs own their view, including an untitled tab's first save. Keep
+  // just the timeline preferences when the tab itself goes away.
+  if (document.assetId && object(document.view?.grid)) {
+    next.session.closedTrackViews = {...next.session.closedTrackViews, [document.assetId]:clone(document.view.grid)};
+  }
   next.openTabIds = next.openTabIds.filter(id => id !== documentId); delete next.documents[documentId];
   if (next.activeDocumentId === documentId) next.activeDocumentId = next.openTabIds[Math.min(index, next.openTabIds.length - 1)] || null;
   return next;
@@ -726,6 +742,10 @@ export function removeProjectAsset(project,id){
   check(!users.length,`「${users[0]?.owner}」仍在使用该场景，请先移除引用或重新关联。`);
   const next=shallowProject(project);
   delete next.assets[id];
+  if (own(next.session.closedTrackViews || {}, id)) {
+    next.session.closedTrackViews = {...next.session.closedTrackViews};
+    delete next.session.closedTrackViews[id];
+  }
   // Removing an instance can leave unreferenced library aliases behind. Only
   // prune those copies when the user explicitly deletes the project asset.
   function prune(scene){

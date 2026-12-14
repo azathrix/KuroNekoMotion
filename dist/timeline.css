@@ -48,6 +48,41 @@
 .t-row.current .t-name,.t-row.marked .t-name{background:var(--t-selected);color:var(--text)}
 .t-row.current .t-name{box-shadow:inset 2px 0 var(--accent)}
 .t-row.current .t-name svg{color:var(--accent)}
+.t-heading{display:flex;align-items:stretch;flex:0 0 var(--t-label);box-sizing:border-box;min-width:0;width:var(--t-label);position:sticky;left:0;z-index:5;padding-left:calc(2px + var(--depth)*10px);border-right:1px solid var(--line);color:var(--text);background:var(--t-surface)}
+.t-heading .t-name{position:static;flex:1;width:auto;min-width:0;gap:5px;padding:0 2px;border:0;box-shadow:none;background:transparent}
+.t-heading .t-name small{padding-left:2px}
+.t-heading :is(.t-pin,.t-disclose),.t-leaf{flex:none;display:grid;place-items:center;min-height:0;width:16px;padding:0;align-self:stretch;border:0;border-radius:2px;background:none;color:var(--t-muted)}
+.t-heading .t-pin{width:19px;opacity:0}
+.t-heading .t-pin:is([aria-pressed=true],:focus-visible),.t-heading:hover .t-pin{opacity:1}
+.t-heading :is(.t-disclose,.t-pin):hover{color:var(--text);background:var(--t-hover)}
+.t-heading .t-pin[aria-pressed=true]{color:var(--accent)}
+.t-heading:focus-within,.t-row:is(.current,.marked) .t-heading{background:var(--t-selected)}
+.t-row.current .t-heading{box-shadow:inset 2px 0 var(--accent)}
+.t-row .t-heading .t-name{box-shadow:none}
+.t-context,.t-context .t-heading{background:color-mix(in srgb,var(--panel) 89%,#000)}
+.t-row.t-context{height:22px}
+.t-context-name{align-self:center;font-size:12px;color:var(--t-muted);padding-left:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.t-pins{position:sticky;left:0;top:var(--t-ruler-height);z-index:7;overflow:hidden auto;scrollbar-width:none;max-height:max(26px,(100cqh - var(--t-ruler-height) - var(--t-row-height)) * .5);background:var(--panel);box-shadow:0 1px color-mix(in srgb,var(--accent) 45%,var(--line)),0 3px 5px #0002}
+.t-pins .graph{height:clamp(40px,(100cqh - var(--t-ruler-height) - var(--t-row-height)) * .5,85px)}
+.t-pin-sheet{position:relative}
+@container tracks (min-height:104px){.t-pins{top:calc(var(--t-ruler-height) + var(--t-row-height))}}
+#timelineTracks{overflow-anchor:none}
+.time-tools #keyStats{display:inline-block;min-width:fit-content;font-size:11px}
+.time-tools #trackReturn{color:var(--accent)}
+.time-tools #trackKeyed{padding-inline:3px}
+@container (max-width:1160px){
+  .time-tools:has(#timelineKeyActions:not([hidden])) :is(#gridSnap,#tagsEdit,#footEdit,#editRange)>span{display:none}
+  .time-tools:has(#timelineKeyActions:not([hidden])){gap:2px 4px}
+  .time-tools:has(#timelineKeyActions:not([hidden])) .t-group{gap:2px}
+  .time-tools:has(#timelineKeyActions:not([hidden])) .t-group+.t-group{padding-left:4px}
+}
+@container (max-width:940px){
+  .time-tools #selMove .icon{display:none}
+  .time-tools:has(#timelineKeyActions:not([hidden])){padding-inline:4px;column-gap:2px}
+  .time-tools:has(#timelineKeyActions:not([hidden])) :is(button,select){padding-inline:3px;font-size:12px}
+  .time-tools:has(#timelineKeyActions:not([hidden])) #selEase{width:52px}
+  .time-tools:has(#timelineKeyActions:not([hidden])) #selectSpan{font-size:11px;word-spacing:-2px}
+}
 .t-lane{position:relative;flex:1;min-width:0;margin-left:10px;cursor:crosshair;background-image:linear-gradient(to right,color-mix(in srgb,var(--text) 7%,transparent) 1px,transparent 1px);background-size:var(--tick) 100%;touch-action:none}
 .t-ruler{position:sticky;top:0;z-index:9;height:var(--t-ruler-height,26px);border-bottom:1px solid var(--line);background:var(--t-surface)}
 .t-ruler .t-lane{cursor:ew-resize;background-image:linear-gradient(to right,color-mix(in srgb,var(--text) 14%,transparent) 1px,transparent 1px)}
@@ -75,9 +110,10 @@
 .t-key.frozen:before{width:3px;height:6px;background:var(--t-muted);border:none;transform:none}
 /* A picture cell spans its actual hold. The divider belongs to the next key. */
 .t-image-row{height:36px}
-.t-image-row .t-name{padding-left:26px;font-size:12px;color:var(--t-muted)}
-.t-image-row .t-name:before{content:"";position:absolute;left:15px;top:0;width:6px;height:50%;border:solid var(--line);border-width:0 0 1px 1px}
-.t-image-empty{position:absolute;inset:4px 0;border:1px dashed var(--line);color:var(--t-muted);font:12px/24px var(--font);padding-left:9px;pointer-events:none}
+.t-image-row.t-empty-slot{height:var(--t-row-height)}
+.t-image-row .t-name{padding-left:calc(30px + var(--depth)*10px);font-size:12px;color:var(--t-muted)}
+.t-image-row .t-name:before{content:"";position:absolute;left:calc(19px + var(--depth)*10px);top:0;width:6px;height:50%;border:solid var(--line);border-width:0 0 1px 1px}
+.t-image-empty{position:absolute;inset:2px 0;display:flex;align-items:center;border:1px dashed var(--line);color:var(--t-muted);font:12px var(--font);padding-left:9px;pointer-events:none}
 .t-image-cell{box-sizing:border-box;display:flex;align-items:center;gap:5px;position:absolute;inset-block:3px;min-width:3px;overflow:hidden;container-type:inline-size;cursor:grab;padding:0;border:none;border-radius:2px;box-shadow:inset 0 0 0 1px var(--line);background:var(--t-hover);color:var(--text);touch-action:none;text-align:left}
 .t-image-cell.end{width:5px!important;transform:translateX(-100%);background:var(--t-muted)}
 .t-image-cell:hover,.t-image-cell.picked,.t-image-cell:focus-visible{box-shadow:inset 0 0 0 1px var(--accent);background:var(--t-selected)}
@@ -142,7 +178,7 @@
   .time-tools:has(#timelineKeyActions:not([hidden]),#selectSpan:not([hidden]),#channel:not([hidden])) :is(#footEdit,#gridSnap,#tagsEdit)>span{display:none}
 }
 @container (max-width:850px){
-  .time-tools:has(#timelineKeyActions:not([hidden]),#selectSpan:not([hidden])) :is(#trackCount,#keyStats,#editRange>span){display:none}
+  .time-tools:has(#timelineKeyActions:not([hidden]),#selectSpan:not([hidden])) :is(#trackCount,#editRange>span,#trackKeyed>span){display:none}
 }
 @container (max-width:740px){
   .time-tools{gap:2px 4px;padding-inline:4px}

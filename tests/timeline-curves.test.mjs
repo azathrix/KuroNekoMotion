@@ -110,7 +110,9 @@ function harness(t){
 test('timeline exposes all curve channels, renders a neutral scale at 1× and edits opacity through pointer gestures',t=>{
   const ui=harness(t);
   for(const channel of ['sx','sy','opacity'])assert.ok(ui.toolbar().includes(`value="${channel}"`));
-  ui.choose('sx');assert.match(ui.html(),/1×/);assert.ok(+ui.lanes()[0].dataset.scale<1);
+  ui.choose('sx');assert.match(ui.html(),/1×/);
+  // The spatial preset parent is displayed before its animated child.
+  assert.ok(+ui.lanes().find(lane=>lane.dataset.bid==='root').dataset.scale<1);
   ui.choose('opacity');assert.match(ui.html(),/100%/);
   ui.start();ui.move(25);
   assert.equal(ui.control('keyStats').textContent,'75%');
@@ -118,6 +120,7 @@ test('timeline exposes all curve channels, renders a neutral scale at 1× and ed
   assert.equal(ui.writes[0][0].opacity,.75);
   assert.equal(ui.getProject().animations[0].tracks.root[0].opacity,.75);
   assert.equal(ui.getProject().animations[0].tracks.root[0].rotation,0);
+  assert.equal(ui.getProject().animations[0].tracks.root[0].easing,'linear');
 });
 test('drag bounds keep key previews aligned with the clamped value and permit fully transparent keys',t=>{
   const ui=harness(t);ui.choose('opacity');const key=ui.start();

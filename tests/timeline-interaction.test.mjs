@@ -25,7 +25,7 @@ function harness(t,options={}){
     const listeners=new Map();
     return {id,dataset:{},style:{},value:'',isConnected:true,hidden:false,disabled:false,clientWidth:800,offsetWidth:160,scrollTop:0,scrollLeft:0,
       get valueAsNumber(){return this.value===''?NaN:Number(this.value);},
-      classList:{toggle(name,on){on?classes.add(name):classes.delete(name);},contains:name=>classes.has(name),add:name=>classes.add(name)},
+      classList:{toggle(name,on){on?classes.add(name):classes.delete(name);},contains:name=>classes.has(name),add:name=>classes.add(name),remove:name=>classes.delete(name)},
       addEventListener(type,fn){if(type==='compositionend')listeners.set(type,fn);else this['on'+type]=fn;},
       dispatchEvent(event){listeners.get(event.type)?.({...event,target:this});},
       setAttribute(name,value){attributes.set(name,value);},getAttribute:name=>attributes.get(name),
@@ -108,7 +108,7 @@ function harness(t,options={}){
     }
   }
   timeline=createTimeline({state,project:()=>project,clip:()=>project.animations[0],
-    onImageSelect:options.onImageSelect,onImageDrop:options.onImageDrop,isImageDrag:options.isImageDrag,
+    onImageSelect:options.onImageSelect,onImageDrop:options.onImageDrop,isImageDrag:options.isImageDrag,onViewChange:options.onViewChange,
     seek(time){if(options.previewOnSeek&&state.stage!=='animate')state.stage='preview';state.time=time;state.playing=false;seeks.push(time);timeline?.position();},refresh,updateTransport(){},
     edit:install,commit(label,fn){const next=structuredClone(project);fn(next);return install(next,label);},
     commands(edits,label){return install(applyEdit(project,{type:'batch',edits}),label);},
@@ -141,6 +141,48 @@ function pictures(t,options={}){
   ui.project().animations[0].imageTracks={sprite:[{time:.25,texture:'t'},{time:.5,texture:'t',rect:{x:2,y:2,width:8,height:8}},{time:1.5,texture:'t'}]};
   ui.refresh();return ui;
 }
+
+test('pinned tracks are independent from selection, keyed filters and transient clip reveals',t=>{
+  let saves=0;const ui=harness(t,{onViewChange:()=>saves++});
+  const pin={dataset:{pinTrack:'target'},closest(s){return s==='[data-pin-track]'?this:null;}};
+  ui.click(pin);assert.deepEqual(ui.timeline.selection().boneIds,[]);
+  ui.control('trackKeyed').onclick();assert.equal(ui.track('target'),undefined);
+  ui.timeline.reveal('target');assert.ok(ui.track('target'));assert.equal(ui.control('trackReturn').hidden,false);
+  ui.control('trackReturn').onclick();assert.equal(ui.track('target'),undefined);
+  ui.timeline.shortcut({key:'a',ctrlKey:true});assert.equal(ui.control('keyStats').textContent,'1 轨 · 3 键');
+  ui.timeline.shortcut({key:'Escape'});assert.deepEqual(ui.timeline.captureGrid().fixed,['target']);
+  ui.control('trackKeyed').onclick();assert.ok(ui.track('target'));
+  assert.equal(saves,3);assert.deepEqual(ui.writes,[]);
+});
+
+test('shifted mixed curve selection snaps the grabbed key only, keeps subframes and can be edited vertically',t=>{
+  const ui=pictures(t);ui.state.timeline='curves';
+  const a=ui.project().animations[0];a.imageTracks.sprite[0].time=.25123;ui.refresh();
+  ui.down(ui.image(0),201);ui.up();ui.down(ui.key('root',1),300,{ctrlKey:true});ui.up();
+  ui.control('gridSnap').onclick();ui.down(ui.key('root',1),300);ui.move(334);ui.up();
+  const changed=ui.project().animations[0];
+  near(changed.tracks.root[1].time,.5+2/24);near(changed.imageTracks.sprite[0].time,.25123+2/24);
+  assert.equal(ui.control('keyStats').textContent,'2 轨 · 2 键');assert.equal(ui.control('selEase').disabled,true);
+  ui.down(ui.key('root',1),334);ui.move(334,17);ui.up();
+  assert.notEqual(ui.project().animations[0].tracks.root[1].rotation,30);
+  assert.deepEqual(ui.project().animations[0].imageTracks,changed.imageTracks);
+  assert.equal(ui.control('keyStats').textContent,'2 轨 · 2 键');assert.equal(ui.writes.length,2);
+});
+
+test('move offsets recheck revision and permission, and canceled or out-of-bounds drags leave no edit',t=>{
+  const ui=harness(t),before=structuredClone(ui.project());
+  ui.menu(ui.key('root',1),300);const old=ui.menus.at(-1).items.find(i=>i.label==='移动所选关键帧…');
+  old.action();assert.equal(ui.modal().title,'移动所选关键帧');
+  ui.control('moveFrames').value='+2';ui.state.revision++;ui.control('applyMove').onclick();
+  assert.match(ui.control('movePreview').textContent,/改变/);
+  ui.control('cancelMove').onclick();ui.state.stage='preview';ui.state.revision++;
+  ui.state.stage='animate';ui.control('selMove').onclick();ui.state.stage='preview';ui.control('applyMove').onclick();
+  assert.match(ui.control('movePreview').textContent,/改变/);ui.control('cancelMove').onclick();
+  ui.state.stage='animate';ui.down(ui.key('root',0),100);ui.move(200);ui.cancel();
+  near(ui.state.time,.5);assert.ok(ui.key('root',1).classList.contains('picked'));
+  ui.down(ui.key('root',1),300);ui.move(950);ui.up();
+  assert.match(ui.messages.at(-1),/超出/);assert.deepEqual(ui.writes,[]);assert.deepEqual(ui.project(),before);
+});
 test('image cells select the right layer, move their shared divider and roll back cancelled drags',t=>{
   const picks=[],ui=pictures(t,{onImageSelect:(id,time)=>picks.push([id,time])});
   assert.match(ui.html(),/data-image-thumb="t"/);assert.match(ui.html(),/data-image-edge/);
@@ -225,7 +267,7 @@ test('range edges resize, clamp to clip bounds, re-enable looping and roll back 
   ui.down(ui.edge('start'),300);ui.move(400);ui.up();assert.deepEqual(ui.timeline.playRange(),{start:.75,end:1.5});
   ui.down(ui.edge('end'),700);ui.move(600);ui.up();assert.deepEqual(ui.timeline.playRange(),{start:.75,end:1.25});
   ui.control('spanLoop').onclick();ui.down(ui.edge('start'),400);ui.move(200);ui.cancel();
-  assert.equal(ui.timeline.playRange(),null);assert.equal(ui.timeline.selection().start,.75);assert.equal(ui.timeline.selection().end,1.25);
+  assert.equal(ui.timeline.playRange(),null);assert.equal(ui.timeline.selection().start,.75);assert.equal(ui.timeline.selection().end,1.25);near(ui.state.time,1.25);
   ui.down(ui.edge('end'),600);ui.move(10000);ui.up();assert.deepEqual(ui.timeline.playRange(),{start:.75,end:2});
   ui.down(ui.edge('end'),900);ui.move(0);ui.up();const range=ui.timeline.playRange();
   assert.ok(range.end>range.start);near(range.start,.75);assert.ok(range.end-range.start<.0001);

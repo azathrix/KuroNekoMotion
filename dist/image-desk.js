@@ -290,10 +290,12 @@ export function createImageDesk({project,animation,state,step,canEdit,commit,sto
         key.y=node.y-layer.y-(key.height??layer.height)*Math.floor(index/3)/2;
       });
     };
-    let lastTime,lastFrame;
+    let lastTime,lastFrame,lastAnimation;
     const update=()=>{
-      if(lastTime===state.time)return;
-      lastTime=state.time;
+      // A key can move away from a stationary playhead on an edit or undo.
+      const action=animation();
+      if(lastTime===state.time&&lastAnimation===action)return;
+      lastTime=state.time;lastAnimation=action;
       const frame=current(),exact=frame&&Math.abs(frame.time-state.time)<=1e-7;
       el('imageKeyStatus').textContent=exact?'已打键':frame?'保持':'基础图';
       el('imageFrameTime').textContent=state.time.toFixed(3)+' s · '+getImageTrack(animation(),layer.id).length+' 个键';

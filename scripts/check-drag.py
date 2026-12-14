@@ -85,6 +85,34 @@ def verify_references(page, image):
                 row.locator('[data-fold]').click()
         expect(locate('.sc-inherited-row .tree-name').filter(has_text=child.stem)).to_have_count(2)
         expect(locate('.t-clip-block')).to_have_count(2)
+    locate('#trackView').select_option('all')
+    expect(locate('[data-track]').filter(has_text=child.stem).first).to_contain_text('只读')
+    original.locator('.tree-name').click()
+    locate('#trackView').select_option('branch')
+    branch = locate('[data-track]').evaluate_all('nodes=>nodes.map(n=>n.dataset.track)')
+    assert branch and not locate('.t-clip-block').count()
+    locate('#trackKeyed').click()
+    locate('#trackSearch').fill('没有匹配的轨道')
+    expect(locate('.t-clip-block')).to_have_count(0)
+    if not source.count():
+        locate('.pu-file-row').filter(has_text='角色').dblclick()
+    source.click(button='right')
+    page.get_by_role('menuitem', name='查看引用者', exact=True).click()
+    locations = locate('.pu-location-row').filter(has_text='主场景')
+    expect(locations).to_have_count(2)
+    locations.first.click()
+    expect(ready).to_be_visible()
+    expect(locate('.t-clip-block.is-located')).to_have_count(1)
+    locate('#trackReturn').click()
+    expect(locate('#trackSearch')).to_have_value('没有匹配的轨道')
+    expect(locate('.t-clip-block')).to_have_count(0)
+    locate('#trackSearch').fill('')
+    locate('#trackKeyed').click()
+    assert locate('[data-track]').evaluate_all('nodes=>nodes.map(n=>n.dataset.track)') == branch
+    locate('#trackView').select_option('all')
+    locate('.t-clip-block').first.dblclick()
+    expect(ready).to_be_visible()
+    expect(locate('#fileName')).to_have_text('流光')
 
 
 def verify(page, folder):
@@ -159,7 +187,7 @@ def main():
             verify(page, Path(folder))
             if errors:
                 raise RuntimeError("\n".join(errors))
-            print("PASS file drop, draft placement, history, folder move, branch export, linked edits and reload")
+            print("PASS file drop, draft placement, history, folder move, branch export, linked edits, reload and Clip navigation")
         finally:
             browser.close()
 

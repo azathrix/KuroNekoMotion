@@ -45,6 +45,8 @@ const paths = {
   'zoom-out': '<circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5M7 10.5h7"/>',
   fit: '<path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M8 8h8v8H8Z"/>',
   key: '<path d="m12 3 8 9-8 9-8-9 8-9Z"/>',
+  pin: '<path d="m15 3 6 6-3 1-4 5v4L5 10h4l5-4Z"/><path d="m9.5 14.5-6 6"/>',
+  'move-keys': '<path d="m5 8-4 4 4 4m14-8 4 4-4 4M1 12h5m12 0h5M12 6l5 6-5 6-5-6Z"/>',
   curve: '<path d="M3 19h18M3 3v16M4 17c9 0 5-12 15-12"/><circle cx="19" cy="5" r="2"/>',
   layers: '<path d="m12 3 10 6-10 6L2 9l10-6ZM2 13l10 6 10-6M2 17l10 6 10-6"/>',
   search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>',

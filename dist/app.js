@@ -144,8 +144,8 @@ function toast(message,error=false){
 }
 function record(label,before=clone(project),previousTime,navigation=scenes.captureNavigation(),keysOnly=false){
   posePreview.clear();
-  if(keysOnly)before=projectController?.historySnapshot?.()||before;
-  history.push({project:before,label,previousTime,clipId:state.animation,navigation:clone(navigation)});if(history.length>35)history.shift();future.length=0;
+  const keySnapshot=keysOnly&&projectController?.historySnapshot?.();
+  history.push({project:keySnapshot||before,label,previousTime,clipId:state.animation,keysOnly:!!keySnapshot,navigation:clone(navigation)});if(history.length>35)history.shift();future.length=0;
   markChanged(keysOnly);
 }
 function markChanged(keysOnly=false){
@@ -236,7 +236,8 @@ async function undo(redo=false){
   if(posePreview.has(poseContext())){discardPosePreview();refresh();return;}
   const source=redo?future:history,target=redo?history:future,item=source.at(-1);if(!item)return;
   const follow=Number.isFinite(item.previousTime)&&item.clipId===state.animation;
-  const counterpart={project:projectController?.historySnapshot?.()||project,label:item.label,clipId:item.clipId,previousTime:follow?state.time:undefined,navigation:clone(scenes.captureNavigation()),workspaceBoundary:item.workspaceBoundary};
+  const snapshot=projectController?.historySnapshot?.();
+  const counterpart={project:snapshot||project,label:item.label,clipId:item.clipId,keysOnly:!!snapshot&&item.keysOnly,previousTime:follow?state.time:undefined,navigation:clone(scenes.captureNavigation()),workspaceBoundary:item.workspaceBoundary};
   if(item.workspaceBoundary||(!projectController?.ready&&documentKey(project)!==documentKey(item.project))){
     const nextSource=source.slice(0,-1),nextTarget=[...target,counterpart];
     const operation={...beginProjectLoad(),nextNavigation:item.navigation||[],sceneHistory:{past:redo?nextTarget:nextSource,future:redo?nextSource:nextTarget}};
@@ -251,7 +252,8 @@ async function undo(redo=false){
   timeline.reset();state.playing=false;state.time=Math.min(state.time,animation().duration);state.dirty=true;
   const prior=counterpart.project,changedImages=key=>Object.entries(next[key]||{}).some(([id,item])=>item.src!==prior[key]?.[id]?.src);
   if(prior.asset?.src!==next.asset?.src||changedImages('textures')||changedImages('appearances'))loadImages().then(refresh);
-  clearTimeout(saveTimer);saveTimer=setTimeout(autoSave,400);toast((redo?'重做：':'撤销：')+item.label);refresh();renderSaveStatus();
+  clearTimeout(saveTimer);saveTimer=setTimeout(autoSave,400);toast((redo?'重做：':'撤销：')+item.label);
+  refresh({restoredKeys:counterpart.keysOnly&&item.clipId===state.animation});renderSaveStatus();
 }
 function editCommands(edits,label='AI 调整',previousTime){
   if(!canEdit()){toast('工作区正在保存或只读，候选修改尚未应用。',true);return false;}
@@ -336,12 +338,19 @@ async function loadImages(){
 function tabs(selector,key,value){
   document.querySelectorAll(selector).forEach(el=>{const on=el.dataset[key]===value;el.classList.toggle('active',on);el.setAttribute(el.hasAttribute('aria-pressed')?'aria-pressed':'aria-selected',String(on));});
 }
-function refresh({treeView,keysOnly=false}={}){
-  // Recording a transform doesn't change the hierarchy, images or inspector
-  // controls. Keep the active input (including native Tab focus) mounted.
-  if(keysOnly&&state.stage==='animate'&&state.autoKey&&selectionViewKey===documentKey(project)+'|'+state.selected){
+function refresh({treeView,keysOnly=false,restoredKeys=false}={}){
+  // A transform edit and its undo can reuse the current preview inspector.
+  // Rebuild it on changes to the selected node, attachment or editing mode.
+  const sameSelection=selectionViewKey===documentKey(project)+'|'+state.selected;
+  const reusePreview=(keysOnly||restoredKeys)&&sameSelection&&isAnimationPreview()&&$('transformTime')&&
+    state.right==='properties'&&state.selectedIds?.length===1&&!state.inspectLayer&&
+    (!$('imageKeyLayer')||$('imageKeyLayer').value===state.selectedLayer)&&
+    $('rightContent').querySelector('.node-transform-section')?.dataset.recording===String(state.autoKey);
+  if(reusePreview||keysOnly&&sameSelection&&state.stage==='animate'&&state.autoKey){
     editorCore?.syncContext();timeline.prepare();preview.sync(project,animation(),state.time);
     $('undoBtn').disabled=!history.length;$('redoBtn').disabled=!future.length;
+    if($('app').dataset.stage!==state.stage){$('app').dataset.stage=state.stage;tabs('#stageTabs [data-stage]','stage',state.stage);}
+    imageDesk.tick();
     renderTimeline();updateTransport();renderPoseControls();draw();
     projectController?.render();renderVisibleTools();return;
   }
@@ -372,6 +381,15 @@ function refresh({treeView,keysOnly=false}={}){
   const restoringTree=treeView!==undefined&&desk.restoreTreeView(treeView);
   if(selectionChanged&&!restoringTree)desk.reveal(state.selected);
   selectionViewKey=selectionKey;
+  // During launcher startup the controller snapshots the restored tree and
+  // grid before entering the workspace. Build the other panels just once,
+  // after the project has opened and editing permissions are known.
+  if(!workspaceReady){
+    renderTree();
+    if(restoringTree&&Number.isFinite(treeView.scrollTop))$('treeList').scrollTop=treeView.scrollTop;
+    else if(selectionChanged)$('treeList').querySelector('.selected')?.scrollIntoView({block:'nearest'});
+    return;
+  }
   $('leftPanel').querySelector('h1').textContent='节点树';
   $('fileName').textContent=project.name;$('presetTypeBadge').hidden=true;$('undoBtn').disabled=!history.length;$('redoBtn').disabled=!future.length;
   tabs('#stageTabs [data-stage]','stage',state.stage);tabs('[data-tree]','tree',state.tree);tabs('[data-right]','right',state.right);
@@ -850,7 +868,8 @@ function deleteKey(){
   if(!requirePoseEdit())return;
   if(hasAutomaticContact(bone().id)){toast('请先关闭“保持脚底接触”，再编辑腿脚关键帧。',true);return;}
   if(bone().locked){toast('该节点已锁定',true);return;}
-  const key=(animation().tracks[bone().id]||[]).find(k=>Math.abs(k.time-state.time)<1e-5);
+  const keys=animation().tracks[bone().id]||[];
+  const key=keys.find(k=>k.time===state.time)||keys.find(k=>Math.abs(k.time-state.time)<1e-5);
   if(!key){toast('当前时间没有选中节点的关键帧');return;}
   editCommands([{type:'delete_key',animationId:animation().id,boneId:bone().id,time:key.time}],'删除关键帧');
 }
@@ -1224,7 +1243,7 @@ function updateTimelinePosition(){
 }
 function writePoseKey(id,time,values){
   const a=animation();a.tracks[id]??=[];
-  let key=a.tracks[id].find(k=>Math.abs(k.time-time)<1e-5);
+  let key=a.tracks[id].find(k=>k.time===time)||a.tracks[id].find(k=>Math.abs(k.time-time)<1e-5);
   if(!key){key={time,rotation:0,x:0,y:0,easing:'smooth'};a.tracks[id].push(key);}
   Object.assign(key,values);a.tracks[id].sort((a,b)=>a.time-b.time);
 }
@@ -1449,11 +1468,22 @@ async function cutLayerSelection(){
 function inside(p,points){let yes=false;for(let i=0,j=points.length-1;i<points.length;j=i++){const a=points[i],b=points[j];if(((a.y>p.y)!==(b.y>p.y))&&p.x<(b.x-a.x)*(p.y-a.y)/(b.y-a.y)+a.x)yes=!yes;}return yes;}
 
 let trackDrag=null;
+let gridSaveQueued=false;
+function persistTimelineView(){
+  if(gridSaveQueued||!projectController?.ready||!canEdit())return;
+  gridSaveQueued=true;
+  queueMicrotask(()=>{
+    gridSaveQueued=false;
+    if(!canEdit()||trackDrag||drag||numericTransaction)return;
+    void projectController.persistDraft().catch(persistenceFailure);
+  });
+}
 function openContacts(){
   state.playing=false;updateTransport();
   openRigTools({project,animationId:animation().id,selectedBone:state.selected,time:state.time,modal,closeDialog,toast,commit});
 }
 const timeline=createTimeline({state,project:()=>project,clip:animation,seek,refresh,updateTransport,editable:()=>canEdit()&&state.stage!=='rig',
+  onViewChange:persistTimelineView,
   onImageDrop:(...args)=>imageDesk.drop(...args),onImageSelect:(...args)=>imageDesk.select(...args),
   isImageDrag:()=>projectUI?.getDrag()?.kind==='texture',getTextureImages:()=>textureImages,
   edit:(next,label,previousTime,keysOnly)=>{if(!canEdit())return;ensureAnimationContext();const before=project;project=next;record(label,before,previousTime,undefined,keysOnly);},
@@ -1844,7 +1874,7 @@ async function activateProjectDocument(next,document={},options={}){
   for(const [id,value]of Object.entries(pending))if(next.bones.some(n=>n.id===id&&isSpatialNode(n)))posePreview.update(poseContext(),id,value);
   // A desktop launcher can still cover the editor. Lay out the canvas before
   // fitting a new document so its first persisted viewport has real dimensions.
-  $('app').hidden=false;
+  if($('app').hidden){$('app').hidden=false;workspace.layoutSizes();}
   refresh({treeView:document.view?.treeView??null});
   const view=document.view;
   if(!view||![view.zoom,view.panX,view.panY].every(Number.isFinite)||view.zoom<.06||view.zoom>3)fit({automatic:true});
@@ -1863,6 +1893,7 @@ function revealLocation({nodeId,layerId,clipId,time,segmentId,sourceId,textureId
     toast('此位置已在当前草稿中更改。',true);return;
   }
   state.playing=false;
+  if(target&&nodeId)timeline.prepareReveal(nodeId);
   if(nodeId){$('layerSearch').value='';state.treeKindFilter='all';selectNodes([nodeId],{reveal:true,refresh:false,layerId});}
   if(target){
     state.animation=clipId;state.previewLoop=null;state.autoKey=false;timeline.reset();
@@ -2178,6 +2209,7 @@ function helpDialog(){
     <div><b>Spine</b><span><strong>导入 Spine 3.6 动作</strong><small>拖入角色文件夹，或按 Ctrl O 一起选中 .skel 或 Spine JSON、.atlas 和图集 PNG。每次导入新建一个场景，约束烘焙为关键帧。若只有 .spine 源工程，请先在 Spine 中导出骨架与图集。</small></span></div>
     <div><b>02</b><span><strong>选择与编辑</strong><small>点击“添加节点”选择 Node、Node2D、图片、骨骼、挂点、粒子或刀光。Node 只组织层级，Node2D 及空间节点才有变换。点击画布或场景树选中，Ctrl / Cmd 多选，Shift 连选。W 移动、E 旋转、R 缩放，F 聚焦；Alt 点击选择引用内部节点。</small></span></div>
     <div><b>03</b><span><strong>预览与录制</strong><small>拖动标尺或播放时，检查器显示当前帧的局部变换。退出预览可查看基础值。开启「录制」后，修改变换会在当前时间写入关键帧。</small></span></div>
+    <div><b>轨道</b><span><strong>选择一拍并移帧</strong><small>展开时间轴分组，右键轨道名固定常用轨。「仅有键」显示当前动作有变换键或图片键的节点。拖空白处可跨屏框选，也可 Shift 拖标尺后按 Ctrl A。右键所选键，点「移动所选关键帧…」输入 +2 或 -2。切到曲线后横拖整组改时，纵拖单键改值。</small></span></div>
     <div><b>04</b><span><strong>预览与绑定工具</strong><small>拖动时间尺或播放头只改变时间。Shift 拖标尺建立循环选区；清除选区回到整段。循环按钮只控制预览，动作默认循环在“管理动作”里设置。骨骼绑定、网格、权重各从选中节点的检查器进入，完成工具后继续当前文档。</small></span></div>
     <div><b>05</b><span><strong>整理自己的工作区</strong><small>在场景标签上按左右键切换，配合 Alt 调整顺序。拖窗口标签可停靠或浮动，双击最大化，Esc 恢复。把场景或目录拖到文件夹或路径栏可移动资源。将节点拖进资源库能另存为场景。</small></span></div>
     <div><b>06</b><span><strong>属性动画与保存</strong><small>选中粒子或拖尾，点击参数旁的菱形，或打开属性动画窗口。改值或点击菱形在当前时间打帧，可调整曲线、移动和删除关键帧。Ctrl S 保存预设，完整项目备份可迁移工程。本版属性动画先支持编辑器与图片导出，Godot 接入后续完成。</small></span></div></div>
@@ -2220,7 +2252,10 @@ document.querySelectorAll('#stageTabs [data-stage]').forEach(el=>el.onclick=()=>
 document.querySelectorAll('[data-tool]').forEach(el=>el.onclick=()=>setTool(el.dataset.tool));
 document.querySelectorAll('[data-tree]').forEach(el=>el.onclick=()=>{state.tree=el.dataset.tree;refresh();});
 document.querySelectorAll('[data-right]').forEach(el=>el.onclick=()=>{if(el.dataset.right==='ai'){workspace.focusPanel('ai');renderAiPanel();return;}state.right=el.dataset.right;refresh();});
-document.querySelectorAll('[data-timeline]').forEach(el=>el.onclick=()=>{state.timeline=el.dataset.timeline;refresh();});
+document.querySelectorAll('[data-timeline]').forEach(el=>el.onclick=()=>{
+  if(trackDrag||state.timeline===el.dataset.timeline)return;
+  state.timeline=el.dataset.timeline;tabs('[data-timeline]','timeline',state.timeline);renderTimeline();
+});
 $('layerSearch').oninput=renderTree;
 $('layerSearch').onkeydown=e=>{
   if(e.isComposing||e.ctrlKey||e.altKey||e.metaKey||!['Enter','ArrowDown','ArrowUp'].includes(e.key))return;

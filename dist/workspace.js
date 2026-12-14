@@ -23,7 +23,7 @@ export function setupWorkspace({fit=()=>{},onPanelActivated=()=>{},onPanelShown=
   const lower=el('div','ws-lower',grid);lower.id='dockLower';
   const parking=el('div','ws-parking',grid);parking.hidden=true;
   const floatLayer=el('div','ws-float-layer',grid);floatLayer.setAttribute('aria-label','浮动面板');
-  const area=()=>({width:Math.max(1,grid.clientWidth||app.clientWidth||window.innerWidth),height:Math.max(1,grid.clientHeight||app.clientHeight-88||window.innerHeight-88)});
+  const area=()=>({width:Math.max(1,grid.clientWidth||app.clientWidth||window.innerWidth),height:Math.max(1,grid.clientHeight||(app.clientHeight||window.innerHeight)-88)});
 
   function save(){try{localStorage.setItem(storageKey,JSON.stringify(layout));}catch{/* Layout still works when storage is unavailable. */}}
   function refit(){
@@ -247,7 +247,7 @@ export function setupWorkspace({fit=()=>{},onPanelActivated=()=>{},onPanelShown=
   }
 
   function layoutSizes(){
-    const w=grid.clientWidth||app.clientWidth,h=grid.clientHeight||app.clientHeight-104;
+    const {width:w,height:h}=area();
     const leftLimit=Math.min(520,Math.max(180,w-320-220));
     const left=clamp(layout.sizes.left??(w>=1600?250:w>=1200?230:208),180,leftLimit);
     const rightLimit=Math.min(580,Math.max(220,w-320-(layout.zones.left.length?left:0)));
@@ -407,7 +407,7 @@ export function setupWorkspace({fit=()=>{},onPanelActivated=()=>{},onPanelShown=
     if(group?.root.classList.contains('ws-mobile-open')&&group.root.dataset.activePanel===id)group.root.classList.remove('ws-mobile-open');
     else showPanel(id);
   }
-  const controller={showPanel:id=>showPanel(id),focusPanel:id=>showPanel(id,true),toggleMobilePanel,setPreset,getLayout:()=>JSON.parse(JSON.stringify(layout)),
+  const controller={showPanel:id=>showPanel(id),focusPanel:id=>showPanel(id,true),toggleMobilePanel,setPreset,layoutSizes,getLayout:()=>JSON.parse(JSON.stringify(layout)),
     dockPanel,floatPanel,closePanel:hidePanel};
   layout=recoverFloatingPanels(layout,area());app.workspaceController=controller;render();save();return controller;
 }

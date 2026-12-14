@@ -110,7 +110,7 @@ function sampleSortedTrack(sorted, time, duration, loop, meshMotion) {
 // A curve needs just one local transform. A linked clip can replace the
 // sampled transform, so keep the full pose evaluator in that case.
 export function createTrackSampler(project, animation, id) {
-  if (animation.clipTracks || project.sceneLibrary) return time => samplePose(project, animation, time)[id];
+  if (Object.keys(animation.clipTracks || {}).length || Object.keys(project.sceneLibrary || {}).length) return time => samplePose(project, animation, time)[id];
   const keys = [...(animation.tracks?.[id] || [])].sort((a,b) => a.time-b.time);
   if (!keys.length) return () => ({rotation:0, x:0, y:0});
   const duration = Math.max(EPS, finite(animation.duration, 1));
@@ -592,6 +592,13 @@ export function renderCharacter(ctx, project, pose = {}, image = null, opts = {}
   return renderLayers(ctx,project,pose,opts);
 }
 
+// Adjacent baked keys can be closer than the edit tolerance. Prefer the
+// exact authored time and modify only one key, including on deletion.
+function poseKeyIndex(keys,time){
+  const index=keys.findIndex(item=>item.time===time);
+  return index>=0?index:keys.findIndex(item=>Math.abs(item.time-time)<1e-5);
+}
+
 export function applyEdit(project, edit) {
   if (!edit || typeof edit !== 'object') throw new Error('An edit object is required.');
   const out = copyScene(project);
@@ -629,7 +636,7 @@ export function applyEdit(project, edit) {
         const k = e.key || e.values || e;
         const time = clamp(finite(k.time ?? e.time), 0, animation.duration);
         const keys = animation.tracks[boneId] || (animation.tracks[boneId] = []);
-        const index = keys.findIndex(item => Math.abs(item.time - time) < 1e-5);
+        const index = poseKeyIndex(keys,time);
         const old = index >= 0 ? keys[index] : sampleTrack(keys, time, animation.duration, animation.loop);
         const next = { time, rotation: finite(k.rotation, old.rotation), x: finite(k.x, old.x), y: finite(k.y, old.y), easing: k.easing!==undefined?k.easing:old.easing??'smooth' };
         if(next.easing==='bezier'){const curve=Object.hasOwn(k,'curve')?k.curve:old.curve;if(curve!==undefined)next.curve=clone(curve);}
@@ -670,7 +677,9 @@ export function applyEdit(project, edit) {
       case 'delete_key': {
         requireAnimation(); const time = finite(e.time);
         assertEditableNode(out,bone);
-        animation.tracks[boneId] = (animation.tracks[boneId] || []).filter(k => Math.abs(k.time - time) > 1e-5); break;
+        const keys=animation.tracks[boneId]||[],index=poseKeyIndex(keys,time);
+        if(index>=0)keys.splice(index,1);
+        break;
       }
       case 'retime': case 'set_duration': {
         requireAnimation(); const old = animation.duration, duration = clamp(finite(e.duration, old * finite(e.factor, 1)), .05, 120);

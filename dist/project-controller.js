@@ -506,7 +506,10 @@ export function createProjectController(api){
   }
   async function openLocation(location){
     const {documentId,assetId}=location;
-    const opened=documentId?await openExistingDocument(documentId):await openAsset(assetId);
+    // A saved reference may point back to the active document. Reinstalling
+    // its scene would discard the current track search and branch scope.
+    const tab=documentId||(assetId&&current()?.assetId===assetId?active():null);
+    const opened=tab?await openExistingDocument(tab):await openAsset(assetId);
     if(opened)api.revealLocation?.(location);
     return opened;
   }

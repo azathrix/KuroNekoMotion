@@ -29,7 +29,7 @@ function boundedTime(time,length) {
   return Math.max(0,Math.min(length,time));
 }
 
-function automaticBones(project,clip) {
+export function automaticBones(project,clip) {
   const automated = new Set();
   if (clip.contactConstraintsEnabled===false) return automated;
   for (const window of clip.contactConstraints||[]) {
@@ -56,6 +56,7 @@ function changeKeys(project,clip,cmd,bones,automated) {
     if(ref?.layerId!==undefined){
       const layer=typeof ref.layerId==='string'&&assertEditableLayer(project,ref.layerId);
       check(layer&&!layer.skin&&!layer.surface&&!layer.carrier,'请选择普通图片图层。');
+      check(ref.boneId===undefined||ref.boneId===layer.bone,'图片所属节点已改变，请重新选择。');
       check(!layer.locked&&!bones.get(layer.bone)?.locked,'所选图片或节点已锁定。');
       check(cmd.type!=='ease','图片关键帧会保持到下一帧，不支持连续插值。');
       // Layer IDs and bone IDs may be identical. Keep separate groups so a
@@ -79,8 +80,9 @@ function changeKeys(project,clip,cmd,bones,automated) {
     const tracks=image?(clip.imageTracks??={}):clip.tracks;
     const track=Object.hasOwn(tracks,id)?tracks[id]:[];
     const selected=new Set(), additions=[];
+    const byTimeExact=refs.length>1?new Map(track.map(k=>[k.time,k])):null;
     for(const ref of refs) {
-      const existing=track.find(k=>k.time===ref.time) || track.find(k=>sameTime(k.time,ref.time));
+      const existing=(byTimeExact?byTimeExact.get(ref.time):track.find(k=>k.time===ref.time)) || track.find(k=>sameTime(k.time,ref.time));
       if(cmd.type==='paste') {
         if(image){
           const {layerId,boneId,kind,...key}=ref;
@@ -117,9 +119,13 @@ function changeKeys(project,clip,cmd,bones,automated) {
     }
     const others=track.filter(key=>!selected.has(key));
     if(cmd.type==='move') {
-      for(const key of selected) {
+      // Both lists are in time order. Advance once even for a large marquee.
+      let cursor=0;
+      for(const key of track) {
+        if(!selected.has(key))continue;
         const time=boundedTime(clean(key.time+cmd.delta),clip.duration);
-        check(!others.some(other=>sameTime(other.time,time)),'目标位置已有未选中的关键帧，请换一个时间。');
+        while(cursor<others.length&&others[cursor].time<time&&!sameTime(others[cursor].time,time))cursor++;
+        check(cursor===others.length||!sameTime(others[cursor].time,time),`「${id}」在 ${+time.toFixed(5)} s 已有未选中的关键帧，请换一个时间。`);
         additions.push({...key,time});
       }
     }
