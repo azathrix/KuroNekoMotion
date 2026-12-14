@@ -63,7 +63,15 @@ export function createFxDesk(api){
   }
   function bindPanel(host,b,a){
     if(!isFx(b))return;
-    for(const el of host.querySelectorAll('[data-fx-section]'))el.ontoggle=()=>el.open?sections.add(el.dataset.fxSection):sections.delete(el.dataset.fxSection);
+    for(const el of host.querySelectorAll('[data-fx-section]')){
+      // A fast edit can rebuild the panel before the queued toggle event.
+      const remember=()=>{
+        if(el.isConnected===false)return;
+        if(el.open)sections.add(el.dataset.fxSection);else sections.delete(el.dataset.fxSection);
+      };
+      el.ontoggle=remember;
+      el.addEventListener?.('change',remember,true);
+    }
     if(b.instanceOwner||b.locked)return;
     for(const input of host.querySelectorAll('[data-life]'))input.onchange=()=>edit('调整生命周期曲线',doc=>{
       const n=nodeOf(doc,b.id),text=input.value.trim();locked(n);

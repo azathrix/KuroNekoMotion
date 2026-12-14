@@ -1,5 +1,7 @@
 """Headless checks for the authoring workflow on the local web editor."""
 import argparse
+import json
+import zipfile
 from pathlib import Path
 import runpy
 from playwright.sync_api import sync_playwright
@@ -100,10 +102,110 @@ def mesh(p):
     assert scene['animations'][-1]['name']=='动作合成回归' and scene['animations'][-1]['events']==a['events']
     print('PASS wardrobe, material key, composition and event ownership')
 
+def reopen(p):
+    p.reload(wait_until='networkidle')
+    p.wait_for_selector('.pm-open, #app:not([inert]) #canvasWrap.is-ready')
+    if p.locator('.pm-open').first.is_visible():
+        p.locator('.pm-open').first.click()
+    p.wait_for_selector('#app:not([inert]) #canvasWrap.is-ready')
+
+def effects(p,args):
+    def select(name,node):
+        p.fill('#layerSearch',name)
+        p.click(f'[data-bone="{node}"] .tree-name')
+        if not p.locator('[data-fx-section=atlas][open]').count():
+            p.click('[data-fx-section=atlas] > summary')
+        p.select_option('#fx-param-texture','magic')
+    def enter(selector,value):
+        p.fill(selector,value)
+        p.press(selector,'Tab')
+    select('山萤','fireflies')
+    for field,value in [('columns','2'),('rows','3'),('fps','12'),('spin','-45')]:
+        enter('#fx-param-'+field,value)
+    enter('[data-life=alphaCurve]','0 1 0.4 0')
+    helpers['capture'](p,args,'Particles')
+    select('流星轨迹','comet')
+    enter('#fx-param-tileLength','60')
+    enter('#fx-param-scroll','-1.5')
+    p.click('#undoBtn')
+    assert float(p.input_value('#fx-param-scroll'))==0
+    p.click('#redoBtn')
+    assert float(p.input_value('#fx-param-scroll'))==-1.5
+    scene=helpers['saved_scene'](p)
+    reopen(p)
+    current=helpers['saved_scene'](p)
+    assert current==scene
+    nodes={b['id']:b for b in current['bones']}
+    fx=nodes['fireflies']['emitter']
+    assert [fx[k] for k in ['texture','columns','rows','fps','spin','alphaCurve']]==['magic',2,3,12,-45,[0,1,.4,0]],fx
+    trail=nodes['comet']['trail']
+    assert [trail[k] for k in ['texture','tileLength','scroll']]==['magic',60,-1.5],trail
+    print('PASS particle atlas, rotation, lifetime curve, trail UV, undo, redo and reopen')
+
+def spring_and_sequence(p,args):
+    p.select_option('#actionSelect','idle')
+    p.fill('#layerSearch','后发')
+    p.click('[data-bone=hair_l] .tree-name')
+    for item in ['工具','弹性跟随…']:
+        p.get_by_role('menuitem',name=item,exact=True).click()
+    p.fill('#bakeName','后发 · 跟随')
+    p.click('#bakeConfirm')
+    p.wait_for_selector('#bakeConfirm',state='detached')
+    scene=helpers['saved_scene'](p)
+    action=scene['animations'][-1]
+    assert action['name']=='后发 · 跟随' and len(action['tracks']['hair_l'])>=192
+    reopen(p)
+    p.select_option('#actionSelect',action['id'])
+    assert helpers['saved_scene'](p)['animations']==scene['animations']
+    print('PASS spring bake and restored key data')
+    p.fill('#layerSearch','后发')
+    p.click('[data-bone=hair_l] .tree-name')
+    for item in ['视图','叠影','叠影设置…']:
+        p.get_by_role('menuitem',name=item,exact=True).click()
+    p.select_option('#onionMode','keys')
+    p.select_option('#onionDirection','before')
+    p.check('#onionBranch')
+    assert p.is_disabled('#onionFrames')
+    p.click('#onionApply')
+    p.wait_for_selector('#onionLegend')
+    assert '相邻关键帧' in p.inner_text('#onionState')
+    ruler=p.locator('[data-ruler]').bounding_box()
+    x,y=ruler['x']+ruler['width']*.1,ruler['y']+20
+    p.keyboard.down('Shift')
+    p.mouse.move(x,y);p.mouse.down();p.mouse.move(x+100,y,steps=4);p.mouse.up()
+    p.keyboard.up('Shift')
+    p.click('#selectSpan')
+    p.fill('#rangeStart','0.15')
+    p.fill('#rangeEnd','0.65')
+    p.click('#setSpan')
+    p.click('#exportBtn')
+    p.click('[data-export=sequence]')
+    assert p.input_value('#sequenceRange')=='selection'
+    p.select_option('#exportFps','12')
+    assert '6 帧' in p.inner_text('#exportSummary')
+    helpers['capture'](p,args,'Sequence')
+    p.select_option('#sequenceRange','all')
+    p.click('#exportConfirm')
+    p.click('#exportCancel')
+    p.wait_for_selector('#exportConfirm:enabled')
+    assert not p.is_visible('#exportError')
+    p.select_option('#sequenceRange','selection')
+    with p.expect_download(timeout=25000) as event:
+        p.click('#exportConfirm')
+    with zipfile.ZipFile(event.value.path()) as z:
+        assert z.testzip() is None
+        m=json.loads(z.read('sequence.json'))
+        assert m['count']==6 and m['start']==.15 and m['end']==.65 and m['animation']==action['id']
+        assert len({z.read(f['file']) for f in m['frames']})>1
+        if args.output:
+            (args.output/'Contact.png').write_bytes(z.read(m['sheets'][0]['file']))
+    print('PASS key-based branch onion skin, range, cancellation, six PNG frames and contact sheet')
+
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--url',default='http://127.0.0.1:3000/')
     parser.add_argument('--channel',default='msedge')
+    parser.add_argument('--output',type=Path)
     args=parser.parse_args()
     with sync_playwright() as pw:
         browser=pw.chromium.launch(channel=args.channel or None,headless=True)
@@ -113,6 +215,14 @@ if __name__=='__main__':
             field_keys(p)
             draw_chain(p)
             mesh(p)
+            assert not p.page_errors(),p.page_errors()
+            p.close()
+            p=helpers['open_example'](browser,'Demo',args)
+            effects(p,args)
+            assert not p.page_errors(),p.page_errors()
+            p.close()
+            p=helpers['open_example'](browser,'Layered',args)
+            spring_and_sequence(p,args)
             assert not p.page_errors(),p.page_errors()
         finally:
             browser.close()

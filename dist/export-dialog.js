@@ -1,5 +1,5 @@
 import {icon} from './icons.js';
-import {downloadProject,exportFrame,exportSpriteSheet,exportLayers,exportGodot,spriteSheetLayout} from './io.js';
+import {downloadProject,exportFrame,exportSpriteSheet,exportLayers,exportGodot,spriteSheetLayout,exportSequence,sequenceLayout} from './io.js';
 import {godotExportDiagnostics,godotFeatureLabel} from './build-diagnostics.js';
 import {moonbellPackage} from './moonbell.js';
 import {windbellPackage} from './windbell.js';
@@ -8,8 +8,10 @@ const esc=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>
 const $=id=>document.getElementById(id);
 const seconds=t=>`${+t.toFixed(3)} s`;
 
-export function showExportDialog({scene,workspace,clip,time,hasDraft,blending,modal,closeDialog,toast,initial='project'}){
+export function showExportDialog({scene,workspace,clip,time,range,hasDraft,blending,modal,closeDialog,toast,initial='project'}){
   const assets=Object.values(workspace?.assets||{});
+  let running;
+  const interval=()=>range?.active&&chosen.id===clip.id&&$('sequenceRange').value==='selection'?range:null;
   const diagnostics=godotExportDiagnostics(scene);
   const unsupported=[...new Set(diagnostics.map(godotFeatureLabel))].join('、');
   const desktop=!!globalThis.atelierHost?.saveOutput;
@@ -17,6 +19,7 @@ export function showExportDialog({scene,workspace,clip,time,hasDraft,blending,mo
   const formats=[
     {id:'project',glyph:'scene',name:'可编辑场景',ext:'JSON',description:'包含当前场景的全部动作、贴图和引用的子场景。',save:()=>downloadProject(scene)},
     {id:'frame',glyph:'image',name:'单帧图片',ext:'PNG',description:'按画布尺寸输出透明图片，自动适配画面中的可见内容。',save:()=>exportFrame(scene,chosen.id,frameTime())},
+    {id:'sequence',glyph:'image',name:'透明 PNG 序列',ext:'ZIP',description:'保留画布原尺寸和位置，画布外的部分会裁切。附带接触表、采样时刻和动作事件。',save:()=>exportSequence(scene,chosen.id,+fps.value,{range:interval(),signal:running.signal,progress:(i,n)=>{confirm.textContent=`正在导出 ${i} / ${n}`;}})},
     {id:'spritesheet',glyph:'grid',name:'动作精灵图',ext:'ZIP',description:'输出一张透明 PNG 图集和一份包含帧位置、时间与事件的 JSON。',save:()=>exportSpriteSheet(scene,chosen.id,+fps.value)},
     {id:'layers',glyph:'layers',name:'分层素材',ext:'ZIP',description:'按外观整理各部件的原始 PNG，附带场景和素材清单。',disabled:!layerCount,save:()=>exportLayers(scene)},
     {id:'godot',glyph:'bone',name:'Godot 运行包',ext:'ZIP',description:'包含当前场景的运行数据、播放器和可打开的 Godot 演示工程。',disabled:!!unsupported,save:()=>exportGodot(scene)},
@@ -34,6 +37,7 @@ export function showExportDialog({scene,workspace,clip,time,hasDraft,blending,mo
         <label class="ex-field" hidden>输出方式<select class="input" id="bankMode"><option value="project">新建工程 ZIP</option><option value="update">增量更新已有 Bank</option></select></label>
         <label class="ex-field">动作<select class="input" id="exportClip">${scene.animations.map((a,i)=>`<option value="${i}" ${a.id===clip.id?'selected':''}>${esc(a.name||a.id)}</option>`).join('')}</select></label>
         <label class="ex-field">时间（秒）<input class="input" id="exportTime" type="number" min="0" step="any" required></label>
+        <label class="ex-field" hidden>导出区间<select class="input" id="sequenceRange"><option value="all">整个动作</option><option value="selection" ${range?.active?'selected':''}>时间轴选区</option></select></label>
         <label class="ex-field">帧率<select class="input" id="exportFps">${[12,15,24,25,30,48,60].map(n=>`<option value="${n}" ${n===24?'selected':''}>${n} fps</option>`).join('')}</select></label>
         <dl id="exportSummary"></dl>
         ${hasDraft?'<p class="ex-warn">试摆尚未记录。要导出试摆姿势，请先在画布按 K 记录。</p>':''}
@@ -51,11 +55,12 @@ export function showExportDialog({scene,workspace,clip,time,hasDraft,blending,mo
     refresh();
   }
   function refresh(){
-    const frame=format.id==='frame',sheet=format.id==='spritesheet';
+    const frame=format.id==='frame',sheet=format.id==='spritesheet',sequence=format.id==='sequence';
     for(const button of box.querySelectorAll('[data-export]'))button.setAttribute('aria-pressed',String(button.dataset.export===format.id));
     $('exportTitle').textContent=format.name;
-    $('exportDesc').textContent=format.description+(blending&&(frame||sheet)?'仅导出所选动作，不含临时过渡或叠加。':'');
-    action.parentNode.hidden=!(frame||sheet);position.parentNode.hidden=!frame;fps.parentNode.hidden=!sheet;
+    $('exportDesc').textContent=format.description+(blending&&(frame||sheet||sequence)?'仅导出所选动作，不含临时过渡或叠加。':'');
+    action.parentNode.hidden=!(frame||sheet||sequence);position.parentNode.hidden=!frame;fps.parentNode.hidden=!(sheet||sequence);
+    $('sequenceRange').parentNode.hidden=!sequence||!range?.active||chosen.id!==clip.id;
     $('bankMode').parentNode.hidden=format.id!=='bank'||!globalThis.atelierHost?.updateBank;
     $('bankScope').parentNode.hidden=format.id!=='bank';
     const collection=format.id==='bank'&&$('bankScope').value==='all';
@@ -63,12 +68,16 @@ export function showExportDialog({scene,workspace,clip,time,hasDraft,blending,mo
     if(collection)$('exportDesc').textContent='按项目资源 ID 打包已保存的场景，草稿不参与。当前场景优先作为入口。'+($('bankMode').value==='update'?'请选择同一个项目的 v2 入口。':'播放器可切换场景，共用同一份贴图。');
     confirm.disabled=frame&&!position.validity.valid;
     error.hidden=!confirm.disabled;error.textContent=confirm.disabled?`请输入 0 到 ${chosen.duration} 之间的时间。`:'';
-    const source=frame||sheet?chosen:clip;
+    const source=frame||sheet||sequence?chosen:clip;
     const at=frame?frameTime():time;
-    $('exportContext').textContent=`${source.name||source.id} · ${sheet||confirm.disabled?'':seconds(at)+' / '}${seconds(source.duration)}`;
+    $('exportContext').textContent=`${source.name||source.id} · ${sheet||sequence||confirm.disabled?'':seconds(at)+' / '}${seconds(source.duration)}`;
     const {width,height}=scene.canvas;
     let summary=[['范围',`${scene.animations.length} 个动作 · ${layerCount} 个图层`],['画布',`${width} × ${height} px`]];
     if(frame)summary=[['范围',`0 – ${seconds(chosen.duration)}`],['图片',`${width} × ${height} px`]];
+    if(sequence){
+      try{const {start,end,count,pages}=sequenceLayout(chosen,+fps.value,interval());summary=[['区间',`${seconds(start)} – ${seconds(end)}`],['图片',`${count} 帧 · ${width} × ${height} px`],['接触表',`${pages} 页`]];}
+      catch(e){confirm.disabled=true;error.hidden=false;error.textContent=e.message;}
+    }
     if(sheet){
       const {frameCount,capped,step,frameWidth,frameHeight,columns,rows}=spriteSheetLayout(scene,chosen,+fps.value);
       summary=[['范围',`0 – ${seconds(chosen.duration)} · ${frameCount} 帧`],['单帧',`${frameWidth} × ${frameHeight} px`],['整图',`${frameWidth*columns} × ${frameHeight*rows} px`]];
@@ -79,19 +88,20 @@ export function showExportDialog({scene,workspace,clip,time,hasDraft,blending,mo
     $('exportSummary').innerHTML=summary.map(([key,value])=>`<dt>${key}</dt><dd>${esc(value)}</dd>`).join('');
   }
   for(const button of box.querySelectorAll('[data-export]'))button.onclick=()=>{format=formats.find(f=>f.id===button.dataset.export);refresh();};
-  action.onchange=selectAction;position.oninput=fps.onchange=$('bankMode').onchange=$('bankScope').onchange=refresh;
-  $('exportCancel').onclick=closeDialog;
+  action.onchange=selectAction;position.oninput=fps.onchange=$('sequenceRange').onchange=$('bankMode').onchange=$('bankScope').onchange=refresh;
+  $('exportCancel').onclick=()=>running?running.abort():closeDialog();
   confirm.onclick=async()=>{
     if(confirm.disabled)return;
     const label=confirm.innerHTML;
     box.dataset.exporting='true';options.inert=true;error.hidden=true;
     confirm.disabled=$('exportCancel').disabled=$('closeDialogBtn').disabled=true;
+    if(format.id==='sequence'){running=new AbortController();$('exportCancel').disabled=false;}
     confirm.textContent='正在导出…';
     let file;
     try{file=await format.save();}
-    catch(e){error.textContent='导出失败 · '+e.message.replace(/^Error invoking remote method 'kuro:(?:export|bank)': Error: /,'');error.hidden=false;}
+    catch(e){if(e.name!=='AbortError'){error.textContent='导出失败 · '+e.message.replace(/^Error invoking remote method 'kuro:(?:export|bank)': Error: /,'');error.hidden=false;}}
     finally{
-      delete box.dataset.exporting;options.inert=false;
+      running=null;delete box.dataset.exporting;options.inert=false;
       confirm.disabled=$('exportCancel').disabled=$('closeDialogBtn').disabled=false;confirm.innerHTML=label;
     }
     if(!file||file.canceled){confirm.focus();return;}

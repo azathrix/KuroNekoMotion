@@ -8,6 +8,10 @@ v1 整图网格和缺少根用途声明的旧文件直接拒绝，不会自动�
 
 **资产与播放器应使用同一个编辑器版本导出的文件。** 当前继续使用上述 v2 数据格式，并包含保持帧、Bézier 插值及非空间 Node 语义；`version: 2` 不代表更早的播放器已实现这些字段。更新资产时请同时替换运行包中的 `motion_player.gd`，不要仅复制 JSON。当前加载器会校验节点能力、插值类型和曲线，不会把 Node 当成身份变换的 Node2D，也不会将未知插值降级成线性。
 
+## 选择运行包或 Bank
+
+单个 JSON 可直接使用上述播放器。需要在检查器选场景、增量更新或同场景多角色复用时，导出「Godot Bank」并启用随包插件。单场景 v1 与已保存项目 v2 均提供 `KuroBankPlayer`。入树前指定 `asset_id` 和 `bank_path`，固定内容可设 `hot_reload = false` 让同源角色共享已校验的场景。每个玩家独立调用 `play_animation`、`seek_time` 和 `set_appearance`。两种 Bank 均支持 `reload_bank()`、`bank_status()` 和 `select_asset(id)`。Windows 工程导出时插件自动收集默认目录内当前与上一版入口的依赖。
+
 ## 运行随附演示
 
 1. 在网页编辑器中导出 **Godot 运行包 ZIP**，完整解压。

@@ -5,6 +5,12 @@ import {onionSampleTimes,createOnionSkin} from '../dist/onion-skin.js';
 import {createPosePreview} from '../dist/editor-interaction.js';
 
 globalThis.OffscreenCanvas=class{constructor(w,h){return createCanvas(w,h);}};
+test('adjacent-key onion sampling follows one side through the loop seam, without duplicate endpoints',()=>{
+  const opts={time:.1,duration:1,count:2,keys:[0,.1,.33,.82,1],direction:'before'};
+  assert.deepEqual(onionSampleTimes({...opts,loop:true}).map(s=>s.time),[.82,0]);
+  assert.deepEqual(onionSampleTimes(opts).map(s=>s.time),[0]);
+  assert.deepEqual(onionSampleTimes({...opts,direction:'after'}).map(s=>s.time),[.82,.33]);
+});
 test('onion samples skip non-loop bounds and duplicate loop poses at short durations',()=>{
   assert.deepEqual(onionSampleTimes({time:0,duration:1,fps:10,frames:2}),[{time:.2,side:1,distance:1}]);
   assert.deepEqual(onionSampleTimes({time:1,duration:1,fps:10,frames:2}),[{time:.8,side:-1,distance:1}]);
@@ -27,6 +33,23 @@ function fixture(){
     animations:[{id:'move',duration:1,loop:false,tracks:{root:[{time:0,x:10,y:0,rotation:0,easing:'linear'},{time:1,x:70,y:0,rotation:0,easing:'linear'}]}}]};
   return{project,textureImages:{normal:image}};
 }
+test('branch onion ignores sibling times and artwork and invalidates the image on a selection change',()=>{
+  const {project,textureImages}=fixture(),renderer=createOnionSkin(),ctx=createCanvas(100,60).getContext('2d');
+  for(const [id,x,time] of [['a',5,.2],['b',35,.4]]){
+    project.bones.push({id,parent:'root',kind:'group',x:0,y:0,tipX:0,tipY:10});
+    project.layers.push({...project.layers[0],id,bone:id,x});
+    project.animations[0].tracks[id]=[{time,x:0,y:0,rotation:0}];
+  }
+  const args={project,textureImages,animationId:'move',time:.5,direction:'before',mode:'keys',branch:true};
+  const a=renderer.draw(ctx,{...args,selected:'a'});
+  assert.equal(a.samples[0].time,.2);
+  assert.ok(ctx.getImageData(30,24,1,1).data[3]>0);
+  assert.equal(ctx.getImageData(60,24,1,1).data[3],0);
+  ctx.clearRect(0,0,100,60);
+  const b=renderer.draw(ctx,{...args,selected:'b'});
+  assert.equal(b.samples[0].time,.4);assert.equal(b.cacheHit,false);
+  assert.ok(ctx.getImageData(72,24,1,1).data[3]>0);
+});
 test('actual onion renderer tints recorded past and future poses without writing animation data',()=>{
   const canvas=createCanvas(100,60),ctx=canvas.getContext('2d'),renderer=createOnionSkin(),{project,textureImages}=fixture(),before=structuredClone(project);
   const options={project,textureImages,animationId:'move',time:.5,fps:10,frames:2,opacity:.4,revision:1};

@@ -29,10 +29,11 @@ The creation UI first selects a generic particle emitter or ribbon node. Optiona
 | Emission / 发射 | `rate`, `burst`, `radius` | Not applicable |
 | Motion / 运动, 跟随位置 | `speed`, `speedRandom`, `direction`, `spread`, `gravityX`, `gravityY` | `point`, `offsetX`, `offsetY` |
 | Lifetime appearance / 生命周期外观 | `size`, `endSize`, `color`, `endColor`, `opacity` | `width`, `endWidth`, `color`, `endColor`, `opacity` |
+| Texture / 贴图 | `texture`, `columns`, `rows`, `fps`, `spin`, `sizeCurve`, `alphaCurve` | `texture`, `tileLength`, `scroll` |
 | Rendering / 渲染 | `shape`, `blend`, `z` | `blend`, `z` |
 | Action schedule / 动作时段 | `animation.effects[nodeId]` | `animation.effects[nodeId]` |
 
-These are editor groupings, not individually enabled simulation modules. Configuration fields remain static per node and are shared across clips. The schedule section names the current clip; creating, removing or changing a window edits only that clip. Neither a new clip nor a template selection implicitly duplicates windows into every clip. Node position, rotation, scale and opacity are animated through ordinary transform keys. There are no arbitrary per-parameter emission or lifetime curves.
+The inspector groups settings by purpose. Clips share node defaults. Registered numeric parameters can also have property tracks. Windows belong to a single clip. Node position, rotation, scale and opacity use transform keys.
 
 ## Defaults
 
@@ -52,7 +53,7 @@ trailDefaults = {
 };
 ```
 
-Units are asset pixels, seconds, and clockwise degrees with +X to the right and +Y downward. Colors are six-digit CSS hex. `size` is the particle diameter. `width` is the full ribbon width. `blend` is `add` or `normal`. The only particle shapes are built-in `glow` (柔光), `circle` (圆点), and `spark` (菱形). Custom particle textures, image resources and sprite-sheet frames are not part of the emitter contract.
+Units are asset pixels, seconds, and clockwise degrees with +X to the right and +Y downward. Colors are six-digit CSS hex. `size` is the particle diameter. `width` is the full ribbon width. `blend` is `add` or `normal`. Untextured particles use `glow` (柔光), `circle` (圆点), or `spark` (菱形). A nonempty `texture` references a scene image. Atlas frames run in row-major order with 1–64 columns and rows. Zero fps spans one lifetime. Positive fps loops. `spin` adds degrees per second. Size progress and alpha curves use 2–32 evenly spaced samples in [0,1].
 
 Particles in `local` space (节点空间 · 跟随挂点) use their emitter's current matrix. Particles in `asset` space (预设空间 · 脱离发射点) use its matrix at birth. Local gravity and velocity are transformed by that same matrix. Both remain inside the asset instance's coordinate system. They do not keep a game-world history after the game moves that instance; `asset` must not be interpreted as world-space simulation.
 
@@ -68,7 +69,7 @@ Each particle has `{node,id,age,x,y,a,b,c,d,size,color,shape,blend,z}`. `color` 
 
 Each ribbon has `{node,id,blend,z,points,quads}`. A point has `{x,y,width,color}`. A quad has `{points:[{x,y} × 4],colors:[rgba × 4]}`. Points run from oldest to newest. Repeated samples at the same position are omitted. Quads never bridge between separate windows. The rendering order interleaves each node's z with image layers; effects come after an image at equal z.
 
-For continuous emission, birth `n >= 0` occurs at `start + n/rate`, strictly before `end`. Burst particle `n` occurs at `start`; its random index is `n + 1048576`. Continuous indices start at zero. Alive means `0 <= age < life`. The current inherited node opacity multiplies all its visible particles and ribbon points, so a parent fade hides its effects exactly once.
+At constant positive rate, continuous birth `n >= 0` occurs at `start + n/rate`, strictly before `end`. Animated rates use the inverse integral of the sampled rate curve. The Godot export stores per-window birth times in `rateSchedule`. Burst particle `n` occurs at `start` with random index `n + 1048576`. Continuous indices start at zero. Alive means `0 <= age < life`. The current inherited node opacity multiplies all its visible particles and ribbon points, so a parent fade hides its effects exactly once.
 
 Clock comparisons use a 1e-9-second tolerance at start, birth, lifetime, and cutoff boundaries. This removes floating-point differences introduced by inserting a copied schedule at an offset. An age slightly below zero within that tolerance becomes zero; a lifetime or cutoff within that tolerance has ended. Samples one microsecond before or after a boundary remain distinct. An explicitly null cutoff is invalid; omit the field to use the clip duration.
 
@@ -90,7 +91,7 @@ For each trail window, sample evenly between `max(start,time-life)` and `min(end
 
 Particle circle uses radius `size/2`. Spark is the diamond `(-size/2,0), (0,-size*.12), (size/2,0), (0,size*.12)` in the transformed velocity-aligned basis. Glow uses a radial gradient with normalized radius stops `(0, 1), (.2, .82), (.55, .26), (1, 0)` multiplying its RGBA alpha. Native uses a cached 128 × 128 radial texture generated from those stops. It is geometric parity rather than a claim of identical browser and Godot rasterization.
 
-Ribbon quads interpolate point colors along the segment. Canvas uses a longitudinal gradient; native uses per-vertex color. This version deliberately does not use texture-based particle sprites or shader-specific trails.
+Plain ribbon quads interpolate point colors along the segment. Textured quads use arc length divided by `tileLength`, or total path length for zero. Signed `scroll` advances the U coordinate in cycles per second, including while an interrupted ribbon is fading.
 
 `renderCharacter` accepts `opts.animationId` and `opts.time` to include effects. Without an animation ID it renders the bind artwork only. `opts.effects === false` disables effects. `opts.fxFrame` can supply an already sampled frame. Its return value includes `effects`, effective combined bounds and actual effect counts.
 

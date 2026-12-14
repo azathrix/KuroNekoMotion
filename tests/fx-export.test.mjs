@@ -2,7 +2,7 @@ import test,{before,after} from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {readFile} from 'node:fs/promises';
-import {exportFrame,exportSpriteSheet,exportGodot,downloadProject,importProjectFile,exportLayers} from '../dist/io.js';
+import {exportFrame,exportSpriteSheet,exportGodot,downloadProject,importProjectFile,exportLayers,exportSequence} from '../dist/io.js';
 import {newAsset,addNode,addImageNode} from '../dist/asset-model.js';
 import {validateProject,sampleEffects} from '../dist/engine.js';
 const require=createRequire(import.meta.url);
@@ -55,6 +55,22 @@ async function unzip(blob){
   assert.equal(v.getUint32(offset,true),0x02014b50);assert.equal(v.getUint32(bytes.length-22,true),0x06054b50);return files;
 }
 const json=(files,name)=>JSON.parse(new TextDecoder().decode(files.get(name)));
+
+test('PNG sequence preserves canvas position, timing and event ownership across range cuts, cancellation and loop seam',async()=>{
+  const p=fixture(),clip=p.animations[0];clip.loop=true;
+  clip.events.push({time:.55,name:'cut'},{time:1,name:'finish'});
+  const files=await unzip((await exportSequence(p,clip.id,20,{range:{start:.2,end:.55}})).blob),m=json(files,'sequence.json');
+  assert.equal(m.count,7);assert.equal(m.events.length,1);assert.equal(m.events[0].frame,1);assert.equal(m.frames.at(-1).time,.5);
+  const first=await pixels(files.get(m.frames[0].file)),last=await pixels(files.get(m.frames.at(-1).file));
+  assert.equal(first.width,64);assert.equal(first.height,64);assert.equal(first.data[3],0);
+  assert.ok(Math.abs(colored(last).redX-colored(first).redX-12)<1);
+  const full=await exportSequence(p,clip.id,60);
+  assert.equal(full.metadata.count,60);assert.equal(full.metadata.sheets.length,2);assert.ok(full.metadata.frames.at(-1).time<1);
+  assert.deepEqual(full.metadata.events.map(e=>e.frame),[15,33,59]);
+  const controller=new AbortController(),n=downloads.length;
+  await assert.rejects(exportSequence(p,clip.id,24,{signal:controller.signal,progress:()=>controller.abort()}),{name:'AbortError'});
+  assert.equal(downloads.length,n);
+});
 
 test('frame export renders real particle and ribbon pixels at requested time, with deterministic backwards seek and empty cutoffs',async()=>{
   const p=fixture(),original=structuredClone(p);

@@ -13,6 +13,12 @@ var bank_revision := ""
 var current_asset := ""
 var scene_revision := ""
 var _catalogue := {}
+class Source extends RefCounted:
+	var document: Dictionary
+	var atlases: Dictionary
+
+static var _sources := {}
+var _source: Source
 var using_fallback := false
 var _observed := ""
 var _elapsed := 0.0
@@ -151,6 +157,15 @@ func _read_version(path: String) -> Dictionary:
 			return {}
 	elif not asset_id.is_empty() and asset_id != selected:
 		return {}
+	# New actors in a fixed Bank share the already verified scene. Explicit
+	# reloads still read and verify the entire dependency set from disk.
+	var cache_key := bank_path + "|" + revision
+	if not hot_reload and bank_revision.is_empty() and _sources.has(cache_key):
+		var cached: Source = _sources[cache_key].get_ref()
+		if cached != null:
+			if pointer.version == 1:
+				catalogue[selected] = {"id":selected,"name":cached.document.get("name",selected),"revision":revision,"dependencies":[]}
+			return {"revision":pointer.revision,"cached":cached,"scene_revision":revision,"catalogue":catalogue,"selected":selected}
 	var document := _dictionary(_object(manifest.get("layout")))
 	if document.get("id") != source or not document.get("textures") is Dictionary:
 		return {}
@@ -219,8 +234,24 @@ func reload_bank() -> Error:
 			if changed:
 				bank_loaded.emit(bank_revision, using_fallback)
 			return OK
-		if _install_document(version.document, path) != OK:
-			continue
+		if version.has("cached"):
+			_source = version.cached
+			_mount_document(_source.document,_source.atlases,path,true)
+		else:
+			if _install_document(version.document, path) != OK:
+				continue
+			# Retain UV descriptors, not per-actor copies of the encoded images.
+			for texture: Dictionary in _document.textures.values():
+				texture.erase("src")
+			_source = null
+			if not hot_reload:
+				for key: String in _sources.keys():
+					if _sources[key].get_ref() == null:
+						_sources.erase(key)
+				_source = Source.new()
+				_source.document = _document
+				_source.atlases = _atlas_textures
+				_sources[bank_path + "|" + version.scene_revision] = weakref(_source)
 		bank_revision = version.revision
 		scene_revision = version.scene_revision
 		_catalogue = version.catalogue

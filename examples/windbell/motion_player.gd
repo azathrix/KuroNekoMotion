@@ -33,6 +33,9 @@ var _playing: bool = false
 var _state_revision: int = 0
 var _layers: Array = []
 var _atlas_textures: Dictionary = {}
+# Only immutable image content is shared. A cache entry never keeps a GPU
+# texture alive after the last player and its CanvasItems release it.
+static var _shared_atlases: Dictionary = {}
 var _layer_nodes: Dictionary = {}
 var _layer_corners: Dictionary = {}
 var _layer_vertices: Dictionary = {}
@@ -153,18 +156,28 @@ func _install_document(candidate: Dictionary, path: String) -> Error:
 		return _fail(validation_error, ERR_INVALID_DATA)
 	var atlas_textures: Dictionary = {}
 	var loaded_sources: Dictionary = {}
+	for key: String in _shared_atlases.keys():
+		if _shared_atlases[key].get_ref() == null:
+			_shared_atlases.erase(key)
 	for texture_id: String in candidate["textures"]:
 		var source: String = str(candidate["textures"][texture_id]["src"])
 		var atlas: Texture2D = loaded_sources.get(source)
-		if atlas == null and source.begins_with("data:image/") and _document.get("textures", {}).get(texture_id, {}).get("src") == source:
-			atlas = _atlas_textures.get(texture_id)
+		var digest := source.sha256_text() if atlas == null and source.begins_with("data:image/") else ""
+		if not digest.is_empty() and _shared_atlases.has(digest):
+			atlas = _shared_atlases[digest].get_ref()
 		if atlas == null:
 			atlas = _read_texture(source, path.get_base_dir())
 			if atlas == null:
 				return ERR_CANT_OPEN
+			if not digest.is_empty():
+				_shared_atlases[digest] = weakref(atlas)
 		loaded_sources[source] = atlas
 		atlas_textures[texture_id] = atlas
+	_mount_document(candidate,atlas_textures,path,false)
+	return OK
 
+
+func _mount_document(candidate: Dictionary, atlas_textures: Dictionary, path: String, prepared: bool) -> void:
 	# Commit only after the complete preset and every texture were successfully read.
 	_state_revision += 1
 	_document = candidate
@@ -189,7 +202,27 @@ func _install_document(candidate: Dictionary, path: String) -> Error:
 	var canvas: Dictionary = _document["canvas"]
 	_canvas_size = Vector2(float(canvas["width"]), float(canvas["height"]))
 	_positions.clear()
-	_animations = _document.get("animations", []).duplicate(true)
+	_animations = _document.animations
+	if not prepared:
+		_prepare_animation_tracks()
+	_appearances = _document.get("appearances", {})
+	_appearance_name = "normal"
+	if _appearances.has(str(_document.get("appearance", "normal"))):
+		_appearance_name = str(_document.get("appearance", "normal"))
+	_active_animation = {}
+	_wardrobe = {}
+	_last_order = ""
+	_tracks = {}
+	_playhead = 0.0
+	_playing = false
+	_create_layer_nodes()
+	_create_effect_nodes()
+	_apply_layer_textures(_appearance_name)
+	_apply_pose()
+	preset_loaded.emit(str(_document.get("name", path.get_file())))
+
+
+func _prepare_animation_tracks() -> void:
 	for animation: Dictionary in _animations + _document.get("subClips", {}).values():
 		# Consecutive speed pieces share particle ownership and nested clocks.
 		# Segment IDs and reported loop numbers still belong to each piece.
@@ -227,22 +260,6 @@ func _install_document(candidate: Dictionary, path: String) -> Error:
 				keys[0]._field_lanes = fields
 		var events: Array = animation.get("events", [])
 		events.sort_custom(_key_before)
-	_appearances = _document.get("appearances", {})
-	_appearance_name = "normal"
-	if _appearances.has(str(_document.get("appearance", "normal"))):
-		_appearance_name = str(_document.get("appearance", "normal"))
-	_active_animation = {}
-	_wardrobe = {}
-	_last_order = ""
-	_tracks = {}
-	_playhead = 0.0
-	_playing = false
-	_create_layer_nodes()
-	_create_effect_nodes()
-	_apply_layer_textures(_appearance_name)
-	_apply_pose()
-	preset_loaded.emit(str(_document.get("name", path.get_file())))
-	return OK
 
 
 func play_animation(animation_name: String, blend_seconds: float = 0.0, keep_particles: bool = false) -> Error:

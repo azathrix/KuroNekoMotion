@@ -1141,9 +1141,16 @@ function draw(){
   if(!state.checker&&!project.rig?.ownShadow&&typeOf(project)==='character'&&!presetRoot(project)?.hidden){const radius=project.canvas.width*.25;ctx.save();ctx.translate(project.canvas.width*.5,(project.rig?.groundY??project.canvas.height*.94)+5);ctx.scale(1,.12);const shadow=ctx.createRadialGradient(0,0,3,0,0,radius);shadow.addColorStop(0,'#00000066');shadow.addColorStop(1,'#00000000');ctx.fillStyle=shadow;ctx.fillRect(-radius,-radius,radius*2,radius*2);ctx.restore();}
   let current=pose();
   const onionAllowed=['animate','preview'].includes(state.stage),onionVisible=state.onionEnabled&&onionAllowed&&!state.playing;
-  if(onionVisible)onionSkin.draw(ctx,{project,animationId:animation().id,time:state.time,textureImages,revision:state.revision,fps:1/timeline.step(),...state.onion});
+  if(onionVisible)onionSkin.draw(ctx,{project,animationId:animation().id,time:state.time,textureImages,revision:state.revision,fps:1/timeline.step(),...state.onion,selected:state.selected});
   if($('onionToggle')){$('onionToggle').disabled=!onionAllowed;$('onionToggle').classList.toggle('active',!!state.onionEnabled);$('onionToggle').setAttribute('aria-pressed',String(!!state.onionEnabled));$('onionSettingsBtn').disabled=!onionAllowed;}
-  if($('onionLegend')){$('onionLegend').hidden=!state.onionEnabled||!onionAllowed;$('onionState').textContent=state.playing?'播放时暂隐藏':'间隔 '+(state.onion?.frames??3)+' 帧';}
+  if($('onionLegend')){
+    const legend=$('onionLegend');legend.hidden=!state.onionEnabled||!onionAllowed;
+    if(!legend.hidden){
+      legend.querySelector('.onion-before').hidden=state.onion?.direction==='after';
+      legend.querySelector('.onion-after').hidden=state.onion?.direction==='before';
+      $('onionState').textContent=state.playing?'播放时暂隐藏':state.onion?.mode==='keys'?'相邻关键帧':'间隔 '+(state.onion?.frames??3)+' 帧';
+    }
+  }
   if(isLayered()&&!project.layers.some(l=>l.visible!==false&&!l.carrier)){
     ctx.save();ctx.lineWidth=1/state.zoom;
     const span=40000;
@@ -2467,13 +2474,21 @@ function settingsDialog(){
   ai.bindSettings($('dialogRoot'));workflow.bindSettings($('dialogRoot'));
 }
 function onionSettingsDialog(){
-  const current=state.onion;
-  modal('前后帧叠影','<p class="onion-settings-note">蓝色为前帧，粉色为后帧。叠影只用于暂停时比较已记录的姿势，不包含粒子，也不进入导出文件。</p><div class="onion-settings-grid"><label class="field"><span>采样间隔（帧）</span><input id="onionFrames" class="input" aria-label="叠影采样间隔" type="number" min="1" max="24" step="1" value="'+current.frames+'"></label><label class="field"><span>每侧姿势数</span><select id="onionCount" class="input" aria-label="每侧叠影数量"><option value="1" '+(current.count===1?'selected':'')+'>1 个</option><option value="2" '+(current.count===2?'selected':'')+'>2 个</option></select></label><label class="field"><span>不透明度 %</span><input id="onionOpacity" class="input" aria-label="叠影不透明度" type="number" min="5" max="60" step="1" value="'+Math.round(current.opacity*100)+'"></label></div><p class="onion-settings-note">采样间隔使用时间轴帧率。非循环动作不会越过起止时间；循环动作会跨过首尾比较。</p>','<button class="btn ghost" id="onionCancel">取消</button><button class="btn primary" id="onionApply">应用预览设置</button>');
+  const current={...onionDefaults,...state.onion};
+  modal('前后帧叠影',`<p class="onion-settings-note">蓝色为前帧，粉色为后帧。叠影只在暂停时显示，导出时自动隐藏。</p><div class="onion-settings-grid">
+    <label class="field"><span>采样方式</span><select class="input" id="onionMode"><option value="frames">固定帧间隔</option><option value="keys">相邻关键帧</option></select></label>
+    <label class="field"><span>采样间隔（帧）</span><input id="onionFrames" class="input" aria-label="叠影采样间隔" type="number" min="1" max="24" step="1" value="${esc(current.frames)}"></label>
+    <label class="field"><span>方向</span><select class="input" id="onionDirection"><option value="both">前后帧</option><option value="before">仅前帧</option><option value="after">仅后帧</option></select></label>
+    <label class="field"><span>每侧姿势数</span><select id="onionCount" class="input" aria-label="每侧叠影数量"><option value="1">1 个</option><option value="2">2 个</option></select></label>
+    <label class="field"><span>不透明度 %</span><input id="onionOpacity" class="input" aria-label="叠影不透明度" type="number" min="5" max="60" step="1" value="${Math.round(current.opacity*100)}"></label>
+    <label><input type="checkbox" id="onionBranch" ${current.branch?'checked':''}> 仅所选分支</label></div><p class="onion-settings-note">间隔沿用时间轴帧率。循环动作可跨首尾比较。粒子和拖尾不参与叠影。</p>`, '<button class="btn ghost" id="onionCancel">取消</button><button class="btn primary" id="onionApply">应用预览设置</button>');
+  $('onionCount').value=String(current.count);$('onionMode').value=current.mode;$('onionDirection').value=current.direction;
+  $('onionMode').onchange=()=>{$('onionFrames').disabled=$('onionMode').value==='keys';};$('onionMode').onchange();
   $('onionCancel').onclick=closeDialog;
   $('onionApply').onclick=()=>{
-    const frames=Number($('onionFrames').value),count=Number($('onionCount').value),opacity=Number($('onionOpacity').value)/100;
+    const frames=$('onionFrames').disabled?current.frames:Number($('onionFrames').value),count=Number($('onionCount').value),opacity=Number($('onionOpacity').value)/100;
     if(!Number.isInteger(frames)||frames<1||frames>24||![1,2].includes(count)||!Number.isFinite(opacity)||opacity<.05||opacity>.6)return toast('间隔为 1–24 帧，不透明度为 5%–60%。',true);
-    state.onion={frames,count,opacity};state.onionEnabled=true;closeDialog();draw();
+    state.onion={frames,count,opacity,mode:$('onionMode').value,direction:$('onionDirection').value,branch:$('onionBranch').checked};state.onionEnabled=true;closeDialog();draw();
   };
 }
 async function openSourceImage(src,name,operation=beginProjectLoad(),{openCut=true}={}){
@@ -2497,7 +2512,7 @@ function chooseImage(mode){
 }
 function exportDialog(initial){
   stopForDialog();
-  showExportDialog({scene:project,workspace:projectController.getProject(),clip:animation(),time:state.time,hasDraft:posePreview.has(poseContext()),
+  showExportDialog({scene:project,workspace:projectController.getProject(),clip:animation(),time:state.time,range:timeline.selection(),hasDraft:posePreview.has(poseContext()),
     blending:displayedFrame?.transition!=null||!!displayedFrame?.overlay,modal,closeDialog,toast,initial});
 }
 function newAnimationDialog(){
@@ -2524,7 +2539,7 @@ function helpDialog(){
     <div><b>05</b><span><strong>整理自己的工作区</strong><small>在场景标签上按左右键切换，配合 Alt 调整顺序。拖窗口标签可停靠或浮动，双击最大化，Esc 恢复。把场景或目录拖到文件夹或路径栏可移动资源。将节点拖进资源库能另存为场景。</small></span></div>
     <div><b>06</b><span><strong>属性动画与保存</strong><small>选中粒子或拖尾，点击参数旁的菱形，或打开属性动画窗口。改值或点击菱形在当前时间打帧，可调整曲线、移动和删除关键帧。Ctrl S 保存预设，完整项目备份可迁移工程。Godot 支持粒子初值、透明度和拖尾属性。</small></span></div></div>
     <h3 class="section-title">常用快捷键</h3><div class="shortcut-grid">${[['空格','播放 / 暂停'],['K','记录当前姿势'],['Ctrl Z / Ctrl Shift Z','撤销 / 重做'],['Ctrl S / Ctrl Shift S','保存预设 / 另存为'],['Ctrl N / Ctrl Shift N','新建场景 / 新建 2D 场景'],['F / Home','聚焦选择 / 查看全部'],['W / E / R / H','移动 / 旋转 / 缩放 / 平移画布'],['拖动标尺','连续预览'],['Shift 拖标尺','建立循环选区'],['Ctrl C / V','时间轴内复制 / 粘贴关键帧'],['Ctrl D','层级内复制分支'],['Delete','删除所在面板选中的内容'],['F2','重命名节点或资源'],['Shift F','专注画布'],['Ctrl Shift P','搜索编辑器命令'],['F10','打开应用菜单']].map(([key,desc])=>'<span class="shortcut">'+key+'</span><span>'+desc+'</span>').join('')}</div>
-    <div class="connection-note">${folderHost?'Ctrl Shift O 打开 project.kuro。「项目 → 打开工程目录」查看当前工程。右键资源、文件夹或动作可在资源管理器中定位。<br>':''}「文件 → 导出场景」输出场景、图片、运行包或 Godot Bank 试用工程。可展开查看受限的节点和通道。「项目 → 导出完整项目备份」保留全部场景与草稿。</div>`);
+    <div class="connection-note">${folderHost?'Ctrl Shift O 打开 project.kuro。「项目 → 打开工程目录」查看当前工程。右键资源、文件夹或动作可在资源管理器中定位。<br>':''}「文件 → 导出场景」输出场景、图片、透明序列、运行包或 Godot Bank 工程。可展开查看受限的节点和通道。「项目 → 导出完整项目备份」保留全部场景与草稿。</div>`);
 }
 function fileData(file){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error('无法读取文件'));reader.readAsDataURL(file);});}
 async function importImages(files,mode){

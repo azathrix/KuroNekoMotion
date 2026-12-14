@@ -792,6 +792,51 @@ export async function exportFrame(value, animationId, time = 0) {
   return download(blob, `${safeName(project.name)}-${safeName(animation.id)}-${Math.max(0, seconds).toFixed(2).replace('.', '_')}.png`);
 }
 
+export function sequenceLayout(clip,fps,range=null){
+  const start=range?.start??0,end=range?.end??clip.duration;
+  if(!Number.isInteger(fps)||fps<1||fps>60)throw Error('帧率需为 1 到 60 的整数。');
+  if(!Number.isFinite(start)||!Number.isFinite(end)||start<0||start>=end||end>clip.duration+1e-8)throw Error('导出区间超出动作范围。');
+  const count=Math.max(1,Math.ceil((end-start)*fps-1e-9)),pages=Math.ceil(count/48);
+  if(count+pages+1>65535)throw Error('序列超出 ZIP 文件数量上限，请缩短时间选区。');
+  return {start,end,fps,count,pages};
+}
+
+/** One canvas and one proof page are reused. Never reframe a moving subject. */
+export async function exportSequence(value,animationId,fps=24,{range=null,signal,progress}={}){
+  const resources=await renderingResources(value),clip=findAnimation(resources.project,animationId);
+  const project=resources.project=applyLayerSwapsToProject(resources.project,clip.appearance,clip.layerSwaps);
+  const layout=sequenceLayout(clip,fps,range),{start,end,count}=layout;
+  const canvas=makeCanvas(project.canvas.width,project.canvas.height),ctx=canvas.getContext('2d');
+  const ratio=Math.min(160/canvas.width,140/canvas.height),w=Math.max(1,Math.round(canvas.width*ratio)),h=Math.max(1,Math.round(canvas.height*ratio));
+  const cell=Math.max(96,w+8),columns=Math.min(8,count),sheet=makeCanvas(cell*columns,(h+26)*Math.min(6,Math.ceil(count/columns))),proof=sheet.getContext('2d');
+  const entries=[],frames=[],sheets=[],number=i=>String(i).padStart(5,'0');
+  const check=()=>{if(signal?.aborted)throw new DOMException('已取消序列导出。','AbortError');};
+  for(let i=0;i<count;i++){
+    check();
+    const time=start+i/fps,name=`frames/${number(i)}.png`,pos=i%48;
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    drawFrame(ctx,resources,samplePose(project,clip,time),{x:0,y:0,scale:1},sampleEffects(project,clip,time));
+    entries.push({name,data:await canvasPNG(canvas)});
+    frames.push({file:name,time,duration:Math.min(1/fps,end-time)});
+    if(!pos){proof.fillStyle='#202124';proof.fillRect(0,0,sheet.width,sheet.height);proof.font='12px monospace';proof.fillStyle='#f1bd94';}
+    const x=pos%columns*cell,y=Math.floor(pos/columns)*(h+26);
+    proof.drawImage(canvas,x+(cell-w)/2,y+4,w,h);proof.fillText(`${number(i)}  ${time.toFixed(3)}`,x+4,y+h+19);
+    if(pos===47||i===count-1){
+      const file=`contact/${number(sheets.length)}.png`;
+      sheets.push({file,first:i-pos,last:i,columns});entries.push({name:file,data:await canvasPNG(sheet)});
+    }
+    progress?.(i+1,count);
+  }
+  // Interior cuts assign a boundary marker to the next export. The action's
+  // final marker belongs to its last frame, including on a looping action.
+  const events=(clip.events||[]).filter(e=>e.time>=start&&(e.time<end||end===clip.duration&&e.time===end))
+    .map(e=>({...e,frame:Math.min(count-1,Math.floor((e.time-start)*fps+1e-9))}));
+  const metadata={format:'kuro-png-sequence',version:1,animation:clip.id,canvas:{width:canvas.width,height:canvas.height},...layout,frames,sheets,events};
+  entries.push({name:'sequence.json',data:JSON.stringify(metadata,null,2)});
+  check();const zip=await makeZip(entries,signal);check();
+  return {...await download(zip,`${safeName(project.name)}-${safeName(clip.id)}-frames.zip`),metadata};
+}
+
 export function spriteSheetLayout(project, animation, requestedFps = 24) {
   if (!Number.isInteger(requestedFps) || requestedFps < 1 || requestedFps > 60) throw Error('帧率需为 1 到 60 的整数。');
   const desiredCount = Math.max(1, Math.ceil(animation.duration * requestedFps)) + (animation.loop ? 0 : 1);
@@ -894,7 +939,7 @@ async function bytesOf(value) {
 }
 
 /** Standard ZIP store records, UTF-8 filenames, CRC32, no CDN or compression library. */
-export async function makeZip(entries) {
+export async function makeZip(entries,signal) {
   if (entries.length > 65535) throw new Error('导出文件数量过多。');
   const chunks = [], central = [];
   let offset = 0, centralSize = 0;
@@ -902,6 +947,7 @@ export async function makeZip(entries) {
   const dosTime = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
   const dosDate = ((Math.max(1980, now.getFullYear()) - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
   for (const entry of entries) {
+    signal?.throwIfAborted();
     const name = UTF8.encode(entry.name), data = await bytesOf(entry.data), crc = crc32(data);
     if (name.length > 65535 || data.length > 0xffffffff || offset > 0xffffffff) throw new Error('导出内容超出 ZIP 文件大小限制。');
     const local = new Uint8Array(30 + name.length), localView = new DataView(local.buffer);
@@ -914,7 +960,10 @@ export async function makeZip(entries) {
     centralView.setUint16(8, 0x0800, true); centralView.setUint16(12, dosTime, true); centralView.setUint16(14, dosDate, true);
     centralView.setUint32(16, crc, true); centralView.setUint32(20, data.length, true); centralView.setUint32(24, data.length, true);
     centralView.setUint16(28, name.length, true); centralView.setUint32(42, offset, true); directory.set(name, 46);
-    chunks.push(local, data); central.push(directory); offset += local.length + data.length; centralSize += directory.length;
+    // Keep immutable frame blobs in the archive. The temporary CRC buffer can
+    // then be collected before the next image is read.
+    chunks.push(local, entry.data instanceof Blob ? entry.data : data);
+    central.push(directory); offset += local.length + data.length; centralSize += directory.length;
   }
   if (offset + centralSize > 0xffffffff) throw new Error('导出内容超出 ZIP 文件大小限制。');
   const end = new Uint8Array(22), endView = new DataView(end.buffer);

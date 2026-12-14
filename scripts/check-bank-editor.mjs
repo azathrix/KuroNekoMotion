@@ -10,6 +10,7 @@ import {newAsset} from '../dist/asset-model.js';
 
 const root=await mkdtemp(join(process.env.KURO_TEST_DIR||tmpdir(),'kuro-plugin-'));
 const first=newAsset('generic','First',80,80,'',{rootKind:'group'});
+first.appearances.alt={name:'临时',texture:null};
 first.animations.push({...first.animations[0],id:'other',name:'第二个动作',events:[{name:'event',time:.1}]});
 const scenes=['first','second'].map(id=>({id,runtime:exportRuntime({...first,id,name:id})}));
 const project={format:'kuro-motion-collection',entry:'first',id:'pair',scenes};
@@ -31,11 +32,17 @@ func run():
  var ui = EditorInterface.get_inspector().find_child('KuroBankPreview',true,false)
  assert(ui and ui.scenes.item_count==3 and ui.actions.item_count==2)
  assert(not actor.is_playing() and actor.current_asset=='first')
+ assert(ui.looks.item_count==2)
+ ui.looks.item_selected.emit(0)
+ assert(actor.get_current_appearance()=='alt')
  ui.actions.item_selected.emit(1)
  ui.clock.value=.25
  assert(actor.current_action()=='other' and actor.get_current_time()==.25)
  ui.toggle.pressed.emit()
  assert(actor.is_playing())
+ actor.seek_time(0)
+ actor._advance(.2)
+ assert(events.is_empty() and actor.get_current_time()>.1)
  ui.toggle.pressed.emit()
  ui.pin.pressed.emit()
  assert(actor.autoplay_animation=='other')
@@ -45,6 +52,14 @@ func run():
  var history=undo.get_history_undo_redo(undo.get_object_history_id(actor))
  assert(history.undo() and actor.current_asset=='first')
  assert(history.undo() and actor.autoplay_animation=='idle')
+ assert(history.redo() and actor.autoplay_animation=='other')
+ assert(history.redo() and actor.current_asset=='second')
+ var valid=actor.bank_path
+ actor.bank_path='res://missing.json'
+ assert(actor.reload_bank()!=OK and actor.bank_status().rejected)
+ assert(actor.current_asset=='second' and not actor._get_configuration_warnings().is_empty())
+ actor.bank_path=valid
+ assert(actor.reload_bank()==OK and not actor.bank_status().rejected and actor._get_configuration_warnings().is_empty())
  EditorInterface.inspect_object(null)
  actor.queue_free()
  print('KURO_PLUGIN_OK')
@@ -61,5 +76,5 @@ try{
   assert.equal(run.status,0,run.error?.message||log);
   assert.doesNotMatch(log,/SCRIPT ERROR|Parse Error|ERROR:/);
   assert.match(log,/KURO_PLUGIN_OK/);
-  console.log('PASS Godot editor addon, selection, silent seek, playback, default action and undo');
+  console.log('PASS Godot editor addon, selection, appearance, silent playback, default action, undo/redo and reload recovery');
 }finally{await rm(root,{recursive:true,force:true,maxRetries:3});}

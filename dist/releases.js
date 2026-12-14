@@ -1,5 +1,10 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.59.0',kind:'feature',title:'Godot 多角色播放与透明序列交付',changes:[
+    '同一固定 Bank 的多个角色复用已校验的动作数据与贴图，独立控制暂停、外观和事件。附带双角色 Godot 4.7 工程和 Windows 游戏验证脚本。',
+    '叠影可按相邻关键帧、方向和所选分支预览。按时间轴选区或整个动作输出原画布透明 PNG 序列、接触表与事件清单，支持取消。',
+    '修正快速更换特效贴图后检查器折叠状态可能丢失的问题。'
+  ],compatibility:'场景和项目保持 v2，工程目录保持 v1。请同步更新播放器与插件。关闭 hot_reload 后新实例可复用已加载的同版场景。'},
   {version:'0.58.0',kind:'feature',title:'Godot 检查器与导出插件',changes:[
     '在 Godot 检查器选择场景、预览动作和外观、拖动时间、暂停和重载。设置默认动作与切换场景支持撤销。',
     '插件显示当前版本和回退状态。导出时从默认 Bank 入口收集当前与上一版需要的对象，核对内容散列。'
