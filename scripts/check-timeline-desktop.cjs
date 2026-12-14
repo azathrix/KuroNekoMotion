@@ -45,19 +45,19 @@ async function session(dir,width,height,work){
 // Include input delivery, layout and two animation frames in the wall time.
 async function measure(p,report,name,work){
   await p.evaluate(()=>new Promise(done=>requestAnimationFrame(t=>{
-    const m=window.measurement={start:t,prev:t,gap:0};
+    const m=window.measurement={start:t,prev:t,gap:0,peakHeap:0};
     function frame(now){
       if(window.measurement!==m)return;
-      m.gap=Math.max(m.gap,now-m.prev);m.prev=now;requestAnimationFrame(frame);
+      m.gap=Math.max(m.gap,now-m.prev);m.prev=now;m.peakHeap=Math.max(m.peakHeap,performance.memory?.usedJSHeapSize||0);requestAnimationFrame(frame);
     }
     requestAnimationFrame(frame);done();
   })));
   await work();await settle(p);
   const result=await p.evaluate(()=>{
-    const {start,gap}=window.measurement;window.measurement=null;
+    const {start,gap,peakHeap}=window.measurement;window.measurement=null;
     const host=document.getElementById('timelineTracks'),r=host.getBoundingClientRect(),y=document.querySelector('.t-events').getBoundingClientRect().bottom;
     const visible=[...host.querySelectorAll('[data-track]')].filter(e=>{const b=e.getBoundingClientRect();return b.top<r.bottom&&b.bottom>y;});
-    return {ms:Math.round(performance.now()-start),gap:Math.round(gap),visible:visible.length,buttons:host.querySelectorAll('.t-key').length,
+    return {ms:Math.round(performance.now()-start),gap:Math.round(gap),peakHeap,visible:visible.length,buttons:host.querySelectorAll('.t-key').length,
       selection:document.getElementById('keyStats').textContent};
   });
   (report[name]??=[]).push(result);
@@ -83,7 +83,7 @@ async function sweep(p,modern){
   if(modern)assert.equal(await p.textContent('#keyStats'),'100 轨 · 100 键');
 }
 
-async function viewLifecycle(p,dir,project){
+async function viewLifecycle(p,dir,project,report){
   const files=()=>Object.fromEntries(fs.readdirSync(project,{recursive:true}).filter(f=>/\.(scene|anim)$/.test(f))
     .map(f=>[f,require('node:crypto').createHash('sha256').update(fs.readFileSync(path.join(project,f))).digest('hex')]));
   const before=files();
@@ -94,9 +94,9 @@ async function viewLifecycle(p,dir,project){
     assert.equal(await p.textContent('#trackCount'),'91 / 100');assert.equal(await p.getAttribute('#trackKeyed','aria-pressed'),'true');
     assert.equal(await p.locator('.pu-tab-button .pu-dirty-dot').count(),0);
   };
-  await pinned();await p.locator('[data-pu-open-tab]').first().click();await ready(p);
+  await pinned();await measure(p,report,'tabOut',async()=>{await p.locator('[data-pu-open-tab]').first().click();await ready(p);});
   await drop(p);assert.equal(await p.locator('.t-pins').count(),0);assert.equal(await p.textContent('#trackCount'),'100 / 100');
-  await p.locator('[data-pu-open-tab]').nth(1).click();await ready(p);await pinned();
+  await measure(p,report,'tabBack',async()=>{await p.locator('[data-pu-open-tab]').nth(1).click();await ready(p);await pinned();});
   for(const [f,digest] of Object.entries(before))assert.equal(files()[f],digest,'view edits changed '+f);
   const resource=name=>p.locator(`.pu-file-row[aria-label$="/${name}.scene"]`);
   await resource('百轨节拍').click();await type(p,'F2');await p.fill('#projectAssetName','百轨改名');await p.click('#projectAssetAccept');
@@ -149,7 +149,7 @@ async function run(width,height){
     });
     if(modern)assert(report.restore[i].visible>0&&report.restore[i].buttons>=120,'restored tracks must be usable');
     assert.match(await p.locator('.t-key[data-ki="20"]').first().getAttribute('title'),/2\.06667 s/);
-    if(i===1&&modern)await viewLifecycle(p,dir,project);
+    if(i===1&&modern)await viewLifecycle(p,dir,project,report);
   });
   if(modern)await session(dir,width,height,async p=>{
     await p.click('.pm-open');await ready(p);

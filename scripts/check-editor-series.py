@@ -29,4 +29,9 @@ with sync_playwright() as pw:
     p.wait_for_function("()=> /粒子/.test(playbackMonitor.innerText)&&!playbackMonitor.innerText.includes('0.000 s')")
     p.click('#playBtn');assert not errors,errors
     print('PASS live clock and effect counts')
+    p.get_by_role('menuitem',name='项目',exact=True).click()
+    p.get_by_role('menuitem',name='对照恢复副本…',exact=True).click()
+    p.wait_for_selector('#draftCopy');assert '0 项差异' in p.inner_text('#dialogRoot')
+    p.keyboard.press('Escape');assert not errors,errors
+    print('PASS compare draft against saved scene')
     browser.close()

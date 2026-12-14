@@ -194,7 +194,12 @@ export async function openFolderStore(directory,options={}) {
     function references(descriptor) {
       for (const entry of Object.values(descriptor?.data?.sceneLibrary||{})) if (entry.projectAssetId) required.add(entry.projectAssetId);
     }
-    for (const [id,item] of Object.entries(meta.assets)) {
+    // Read the active document's textures first without changing asset order.
+    const active=editor?.documents?.[editor.activeDocumentId]?.assetId;
+    const order=Object.keys(meta.assets);
+    const prioritized=order.toSorted((a,b)=>Number(b===active)-Number(a===active));
+    for (const id of prioritized) {
+      const item=meta.assets[id];
       check(item.id===id && item.file===scenePath(item),'场景路径与工程索引不符 · '+item.name);
       const descriptor=await json(item.file);
       headers.set(id,descriptor);references(descriptor);
@@ -210,6 +215,7 @@ export async function openFolderStore(directory,options={}) {
     if (!editor?.openTabIds?.length && headers.size) required.add(headers.keys().next().value);
     let project={format:PROJECT_FORMAT,version:PROJECT_VERSION,id:meta.id,name:meta.name,folders:meta.folders,
       assets:{},documents:{},session:editor?.session||{},openTabIds:editor?.openTabIds||[],activeDocumentId:editor?.activeDocumentId??null};
+    for (const id of order)project.assets[id]=null;
     for (const [id,descriptor] of headers) {
       const {file,...item}=meta.assets[id],lazy=!required.has(id);
       check(!['__proto__','constructor','prototype'].includes(id),'场景 ID 无效。');

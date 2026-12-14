@@ -6,6 +6,7 @@ import {refreshSceneInstances,getSceneBindPose} from './scene-model.js';
 import {typeOf,presetRoot,presetRootNames,setPresetType,newPreset,addNode,assetNames,nodeNames,nodeIcons,nodeTypeCatalog,fresh,selectedBranchRoots,reorderLayers,subtree,isSpatialNode,nodeClassName,sceneOrigin,nodeCreationSupport} from './asset-model.js';
 import {createProjectController} from './project-controller.js';
 import {previewScene,sceneCover} from './scene-preview.js';
+import {imagePool,idleCovers,recoveryDiff} from './project-performance.js';
 import {copyScene} from './scene-copy.js';
 import {createProjectUI,PROJECT_ASSET_MIME,PROJECT_FOLDER_MIME} from './project-ui.js';
 import {showProjectManager} from './project-manager.js';
@@ -80,7 +81,7 @@ const selectionGlow=createSelectionGlow();
 const onionSkin=createOnionSkin();
 state.onionEnabled=false;state.onion={...onionDefaults};
 let project = newPreset('generic','未命名预设',1024,1024,transparent());
-const history = [], future = [], imageCache = new Map();
+const history = [], future = [];
 let image = null, appearances = {}, textureImages={}, drag = null, saveTimer = null, lastFrame = 0, lastDraw = 0, lastTimeline = 0, pendingAppearance = null;
 let projectLoadToken=0,imageLoadToken=0,workspaceBusy=null,recoveryIssue=null,workspaceReady=false,pendingSaves=0;
 let selectionViewKey=null;
@@ -324,11 +325,9 @@ async function replaceProject(next,label='打开分层角色',operation=beginPro
 async function restoreWorkspace(workspace,label='恢复工程',operation=beginProjectLoad()){
   return replaceProject(workspace.project,label,{...operation,nextNavigation:workspace.navigation||[]});
 }
-function loadImage(src){
-  if(imageCache.has(src))return imageCache.get(src);
-  const task=new Promise((resolve,reject)=>{const im=new Image();im.onload=()=>resolve(im);im.onerror=()=>reject(new Error('图片加载失败'));im.src=src;});
-  imageCache.set(src,task);task.catch(()=>imageCache.delete(src));return task;
-}
+const loadImage=imagePool(src=>new Promise((resolve,reject)=>{
+  const im=new Image();im.onload=()=>resolve(im);im.onerror=()=>reject(new Error('图片加载失败'));im.src=src;
+}));
 async function prepareImages(next){
   const [asset,stateImages,layerImages]=await Promise.all([
     next.asset?.src ? loadImage(next.asset.src) : null,
@@ -1817,7 +1816,20 @@ if(folderHost&&globalThis.kuroMotion){
   });
   $('motionCancel').onclick=()=>motion.cancel().catch(error=>toast(error.message,true));
 }
+function compareRecovery(){
+  stopForDialog();projectController.capture();
+  const doc=projectController.getDocument(),asset=projectController.getProject()?.assets[doc?.assetId];
+  if(!doc)return;
+  const rows=recoveryDiff(asset?.scene,doc.scene);
+  modal('对照恢复副本 · '+doc.scene.name,`<p>${asset?'已保存场景 → 当前草稿':'尚未保存的场景'} · ${rows.length} 项差异</p>
+    <p class="help-text">${esc(state.saveError|| (state.savePending||state.dirty?'当前修改仍在等待写入。':'重开工程时，自动恢复的内容在当前草稿中。'))}</p>
+    <div style="max-height:44vh;overflow:auto">${rows.map(r=>`<div class="sc-reset"><span>${r.name} · ${esc(r.label)} <small>${esc(r.id)}</small></span><span>${r.state}</span></div>`).join('')}</div>`,
+    '<button class="btn secondary" id="draftDownload">导出项目备份</button><button class="btn primary" id="draftCopy">另存恢复副本</button>');
+  $('draftDownload').onclick=()=>{closeDialog();projectController.backup();};
+  $('draftCopy').onclick=()=>{closeDialog();projectController.saveAs(doc.id);};
+}
 const desktopShell=createDesktopShell({workspace,canEdit,toast,extraCommands:[
+  {id:'project.compare',label:'对照恢复副本…',group:'项目',section:1,run:compareRecovery},
   ...(motion?[motion.command]:[]),
   ...(globalThis.atelierHost?.cel?[{id:'cel.workshop',label:'整身动画工坊…',group:'工具',section:2,mutates:true,
     keywords:'H3 Wan Seedance Codex 逐帧 角色 原画 视频',run:async()=>{
@@ -1965,7 +1977,7 @@ projectController=createProjectController({folders:folderHost,getScene:()=>motio
   newPreset:(name,rootKind,opts={})=>newPreset(opts.type||'generic',name,opts.width||1024,opts.height||1024,transparent(),{rootKind,rootName:opts.rootName,rootOrigin:opts.rootOrigin??{x:0,y:0}}),getAnimation:animation,getSelectedIds:selectedNodeIds,
   getSelectedNode:placementParent,hasPoseDraft:()=>posePreview.has(poseContext()),download});
 projectUI=createProjectUI({tabsHost:$('documentTabs'),resourcesHost:$('projectAssets'),getProject:projectController.getProject,getActiveScene:()=>project,getAssetItems:projectController.getBrowserTextures,
-  cover:item=>sceneCover(item.scene,item.cover,prepareImages),
+  cover:idleCovers(item=>sceneCover(item.scene,item.cover,prepareImages)),
   async onPreview(id){
     stopForDialog();const scene=await projectController.previewAsset(id);if(!scene)return;
     const resources=await prepareImages(scene),p=projectController.getProject();

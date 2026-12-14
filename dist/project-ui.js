@@ -330,7 +330,7 @@ export function createProjectUI(api={}){
       const item=findItem(slot.closest('[data-pu-item]').dataset.puItem);
       if(item&&api.cover&&!slot.dataset.loading){
         slot.dataset.loading='1';
-        api.cover(item).then(src=>{if(src&&slot.isConnected){const image=new Image();image.src=src;image.alt='';image.draggable=false;slot.replaceChildren(image);}}).catch(()=>{slot.title='空格预览已保存场景';});
+        api.cover(item,slot).then(src=>{if(src&&slot.isConnected){const image=new Image();image.src=src;image.alt='';image.draggable=false;slot.replaceChildren(image);}}).catch(()=>{slot.title='空格预览已保存场景';});
       }
     }
     const count=visible.filter(item=>item.kind==='folder').length;

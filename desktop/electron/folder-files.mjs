@@ -96,10 +96,11 @@ export async function openFiles(directory, {create=false}={}) {
     const id=randomUUID(), journal={id,items};
     const stage=await locate('.kuro/txn-'+id,{folder:true,make:true});
     const marker=await locate(pending);
-    let live=false;
+    let live=false,writing=pending;
     try {
-      for (const dir of directories) await locate(dir,{folder:true,make:true});
+      for (const dir of directories) {writing=dir;await locate(dir,{folder:true,make:true});}
       for (const [i,{name,before,after}] of items.entries()) {
+        writing=name;
         managed(name);
         const target=await locate(name,{make:true});
         const data=await fs.readFile(target).catch(missing);
@@ -108,15 +109,16 @@ export async function openFiles(directory, {create=false}={}) {
         if (after!==null) await writeNew(path.join(stage,i+'.new'),next.get(name).data);
       }
       // Link a complete, durable journal without overwriting another writer.
-      const log=path.join(stage,'journal');
+      writing=pending;const log=path.join(stage,'journal');
       await writeNew(log,JSON.stringify(journal));
       await fs.link(log,marker); live=true;
       for (const [i,{name,after}] of items.entries()) {
+        writing=name;
         const target=await locate(name);
         if (after===null) await fs.unlink(target);
         else await fs.rename(path.join(stage,i+'.new'),target);
       }
-      await fs.unlink(marker);live=false;
+      writing=pending;await fs.unlink(marker);live=false;
       for (const {name,after} of items) {
         if (after===null) known.delete(name); else known.set(name,after);
       }
@@ -125,7 +127,8 @@ export async function openFiles(directory, {create=false}={}) {
         try { await rollback(journal);live=false; }
         catch (cause) { throw Error('写入未完成，已保留恢复日志 · '+cause.message); }
       }
-      throw error;
+      const reason=error.code==='ENOSPC'?'磁盘空间不足':error.code==='EACCES'||error.code==='EPERM'?'文件被占用或不可写':error.message;
+      throw Error(`工程写入失败 · ${writing} · ${reason}`,{cause:error});
     } finally {
       if (!live) await fs.rm(stage,{recursive:true,force:true}).catch(()=>{});
     }
