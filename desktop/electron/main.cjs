@@ -16,8 +16,11 @@ const DIST_ROOT = path.resolve(__dirname, '../../dist');
 const ICON_PATH = path.resolve(__dirname, 'icon.png');
 const SMOKE_TEST = process.argv.includes('--smoke-test');
 const SMOKE_LAUNCHER = process.argv.includes('--smoke-launcher');
+// Playwright supplies a separate profile so restart tests can reopen their projects.
+const OFFSCREEN = process.argv.includes('--kuro-headless');
+const HIDDEN = OFFSCREEN || SMOKE_TEST || SMOKE_LAUNCHER;
 
-if (SMOKE_TEST || SMOKE_LAUNCHER) {
+if (SMOKE_TEST || SMOKE_LAUNCHER || (OFFSCREEN && !app.commandLine.getSwitchValue('user-data-dir'))) {
   const tempData = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-motion-smoke-'));
   app.setPath('userData', tempData);
 }
@@ -142,10 +145,13 @@ function createWindow() {
     backgroundColor: '#1c1c1f',
     icon: fs.existsSync(ICON_PATH) ? ICON_PATH : undefined,
     autoHideMenuBar: true,
-    show: !(SMOKE_TEST || SMOKE_LAUNCHER),
+    show: !HIDDEN,
+    skipTaskbar: HIDDEN,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       additionalArguments: SMOKE_TEST ? ['--atelier-smoke-test'] : [],
+      offscreen: OFFSCREEN,
+      backgroundThrottling: !HIDDEN,
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -265,7 +271,7 @@ function createWindow() {
 }
 
 app.on('second-instance', () => {
-  if (!mainWindow) return;
+  if (!mainWindow || HIDDEN) return;
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.focus();
 });

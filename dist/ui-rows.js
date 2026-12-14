@@ -4,21 +4,24 @@
 const identities=new WeakMap();
 
 export function syncRows(host,rows,html,empty=''){
-  if(!rows.length||!identities.has(host.firstElementChild)){
+  function replaceAll(){
     host.innerHTML=rows.length?rows.map(html).join(''):empty;
     let index=0;
     for(let el=host.firstElementChild;el;el=el.nextElementSibling){
       const row=rows[index++];
       if(row)identities.set(el,{key:row.key,revision:row.revision});
     }
-    return;
   }
+  if(!rows.length||!identities.has(host.firstElementChild))return replaceAll();
   const keep=new Map(),wanted=new Map(rows.map(row=>[row.key,row.revision]));
   for(const el of [...host.children]){
     const old=identities.get(el);
     if(old&&wanted.has(old.key)&&wanted.get(old.key)===old.revision)keep.set(old.key,el);
     else el.remove();
   }
+  // Switching documents often replaces the entire hierarchy. Parse one
+  // fragment instead of inserting hundreds of independent subtrees.
+  if(!keep.size)return replaceAll();
   let cursor=host.firstElementChild;
   for(const row of rows){
     const el=keep.get(row.key);

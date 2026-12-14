@@ -1,5 +1,9 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.40.0',kind:'feature',title:'百轨编辑和离屏验证',changes:[
+    '切换场景时合并时间轴的布局读写，整棵节点树更换时一次构建。密集动作只更新可见区域附近的播放线。',
+    '桌面测试支持离屏客户端，工程重启、键盘、拖放与截图可以在后台完成。'
+  ],compatibility:'场景与项目沿用格式 2，文件夹工程沿用格式 1。离屏模式需要自动化工具驱动。'},
   {version:'0.39.0',kind:'feature',title:'继承式检查器、字段录制与分支隐藏',changes:[
     '检查器从节点自身类型排到父类。Sprite2D 可直接选择、拖入或导入图片，调整偏移、尺寸、锚点和裁区，底部预览当前图片。',
     '横拖数值框或字段名调值，Shift 精调，Esc 取消。开启录制后，变换、普通图片和 16 项粒子与拖尾属性写入当前帧。',

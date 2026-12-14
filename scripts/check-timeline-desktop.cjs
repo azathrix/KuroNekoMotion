@@ -23,11 +23,12 @@ const drop=async p=>{
 async function session(dir,width,height,work){
   const exe=process.env.KURO_EXE;
   const app=await _electron.launch({executablePath:exe||require('electron'),cwd:source,
-    args:[...(exe?[]:[source]),'--user-data-dir='+path.join(dir,'profile')]});
+    args:[...(exe?[]:[source]),'--kuro-headless','--user-data-dir='+path.join(dir,'profile')]});
   const p=await app.firstWindow(),errors=[];
   p.on('pageerror',e=>errors.push(e.message));p.setDefaultTimeout(12000);
   try{
     await p.waitForSelector('#pmNewToggle');
+    assert(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().every(w=>!w.isVisible()&&!w.isFocused()&&w.webContents.isOffscreen())));
     await app.evaluate(({dialog,BrowserWindow},[dir,w,h])=>{
       dialog.showOpenDialog=async()=>({canceled:false,filePaths:[dir]});
       const win=BrowserWindow.getAllWindows()[0];

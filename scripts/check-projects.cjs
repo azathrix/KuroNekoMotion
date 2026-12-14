@@ -21,11 +21,12 @@ async function drop(p,selector,file){
 }
 async function session(run){
   const exe=process.env.KURO_EXE;
-  const app=await _electron.launch({executablePath:exe||require('electron'),args:[...(exe?[]:['.']),'--user-data-dir='+profile]});
+  const app=await _electron.launch({executablePath:exe||require('electron'),args:[...(exe?[]:['.']),'--kuro-headless','--user-data-dir='+profile]});
   const p=await app.firstWindow(),errors=[];
   p.on('pageerror',e=>errors.push(e.message));p.setDefaultTimeout(15000);
   try{
     await p.waitForSelector('#pmNewToggle');
+    assert(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().every(w=>!w.isVisible()&&!w.isFocused()&&w.webContents.isOffscreen())));
     assert((await p.title()).includes(version));
     assert.equal(await p.locator('#pmStorage,#pmFilter,#pmNewRoot').count(),0);
     await app.evaluate(({dialog},root)=>{

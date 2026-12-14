@@ -124,7 +124,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
   }
   // Keep the track buttons and lanes in the DOM for keyboard selection,
   // search and drop targets. Dense clips only need key buttons near the view.
-  let keyWindow=null;
+  let keyWindow=null,resetScroll=false,trackWidth=0;
   function updateKeyWindow(repaint=false){
     if(!keyWindow)return;
     const {holders,draw,painted,fixedCount}=keyWindow;
@@ -152,6 +152,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     }
     for(const i of needed)if(repaint===true||!painted.has(i)){
       const holder=holders[i],next=draw[i](holder.parentElement),previous=painted.get(i);
+      if(!painted.has(i))holder.nextElementSibling.style.left=100*state.time/clip().duration+'%';
       if(next===previous)continue;
       // A beat often changes just one button per visible row. Keep adjacent
       // keys mounted. Rebuild the whole row for structural or broad changes.
@@ -172,7 +173,9 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     updateKeyWindow();
   }
   host.addEventListener('scroll',syncScroll,{passive:true});
-  if(typeof ResizeObserver!=='undefined')new ResizeObserver(()=>updateKeyWindow()).observe(host);
+  if(typeof ResizeObserver!=='undefined')new ResizeObserver(()=>{
+    trackWidth=host.clientWidth;updateKeyWindow();
+  }).observe(host);
   host.setAttribute('tabindex','-1');host.setAttribute('aria-label','动画时间轴');
   const tools=document.createElement('div');tools.className='time-tools';
   panel.insertBefore(tools,$('phaseRail'));
@@ -220,7 +223,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
         clipboard=[];trackView='editable';branchRoot=null;branchSelection=null;lastTap=null;
       }
       restoring=false;revealId=null;lastMode=null;
-      lastDoc=docKey;lastId=a.id;reset();filter='';zoom=1;anchor=null;host.scrollTop=0;host.scrollLeft=0;
+      lastDoc=docKey;lastId=a.id;reset();filter='';zoom=1;anchor=null;resetScroll=true;
     }else if(oldDuration!==a.duration){
       if(range&&range.end>a.duration+1e-6)range=null;
       if(!range)loopRange=false;
@@ -320,7 +323,10 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     }
     const {visible:scope,total,inherited}=timelineTrackView(doc,{mode:trackView,selectedId:branchRoot,query:filter});
     $('trackCount').title=trackView==='editable'&&inherited?`已隐藏 ${inherited} 条引用子轨道；切换“全部轨道”可只读查看`:trackView==='branch'?`分支：${doc.bones.find(n=>n.id===branchRoot)?.name||'未选择'} · 当前显示 / 全部轨道`:'当前显示 / 全部轨道';
-    const desired=d*82/(Math.max(380,host.clientWidth-220)*zoom);
+    // Read scroll positions together, before writing the headings. On a tab
+    // change do not force the outgoing document to lay out one final time.
+    const startScroll=resetScroll?0:host.scrollTop,leftScroll=resetScroll?0:host.scrollLeft,pinScroll=resetScroll?0:pinPane?.scrollTop||0;
+    const desired=d*82/(Math.max(380,(trackWidth||host.clientWidth)-220)*zoom);
     const unit=10**Math.floor(Math.log10(desired));
     const step=unit*[1,1.5,2,2.5,3,4,5,6,8,10].find(m=>m*unit>=desired);
     const n=d/step;
@@ -353,7 +359,6 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     const line=`<div class="t-line" style="left:${cursor}%"></div>`;
     const span=windowed?null:range;
     const shade=`<div class="t-band" ${span?'':'hidden'} style="left:${100*(span?.start||0)/d}%;width:${100*((span?.end||0)-(span?.start||0))/d}%"></div>`;
-    const startScroll=host.scrollTop,leftScroll=host.scrollLeft,pinScroll=pinPane?.scrollTop||0;
     const pct=time=>time/d*100;
     const handles=['start','end'].map(edge=>`<button type="button" class="t-range-edge" data-range-edge="${edge}" ${span?'':'hidden'} style="left:${pct(span?.[edge]||0)}%" aria-label="拖动调整选区${edge==='start'?'起点':'终点'}" title="拖动调整选区${edge==='start'?'起点':'终点'}"></button>`).join('');
     const playhead=`<button type="button" class="t-playhead" data-playhead style="left:${cursor}%" aria-label="拖动播放头预览" title="拖动播放头 · 连续预览"></button>`;
@@ -452,15 +457,10 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
       host.innerHTML=content+(rows.length?'':`<p class="t-empty">${trackView==='editable'&&state.selected&&isInstanceChild(doc.bones.find(n=>n.id===state.selected))?'所选节点属于引用场景。切换“选中分支”或“全部轨道”可只读查看。':prefs.keyed?'没有匹配的变换键或图片键。关闭「仅有键」查看其他轨道。':'当前范围没有匹配的轨道。可清空搜索或切换显示范围。'}</p>`)+'</div>';
       pinPane=fixedCount?host.querySelector('.t-pins'):null;
       if(pinPane){
-        pinPane.scrollTop=pinScroll;pinPane.scrollLeft=leftScroll;
         pinPane.addEventListener('scroll',()=>updateKeyWindow(),{passive:true});
       }
-      host.scrollTop=startScroll;host.scrollLeft=leftScroll;
-      if(before){
-        const row=Array.from(host.querySelectorAll('.t-sheet > [data-row-id]')).find(r=>r.dataset.rowId===before.id);
-        if(row)host.scrollTop=row.offsetTop+row.offsetHeight*before.offset-stickyHeight();
-      }
       keyWindow=windowed?{content,fixedCount,holders:host.querySelectorAll('[data-track-keys]'),counts:host.querySelectorAll('[data-track] small,[data-image-track] small'),draw,painted:new Map()}:null;
+      if(keyWindow)keyWindow.cursors=host.querySelectorAll('.t-ruler .t-line,.t-events .t-line,.t-guide .t-line,.t-playhead');
       if(!windowed&&pictures.size)paintThumbnails(host);
     }
     if(keyWindow){
@@ -478,9 +478,18 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
         row.classList.toggle('marked',marked);
         if(button.getAttribute('aria-pressed')!==String(marked))button.setAttribute('aria-pressed',String(marked));
       });
-      updateKeyWindow(reuse);position();
+      position();
       if(keyWindow.range!==range||keyWindow.duration!==d)paintBands();
     }
+    if(!reuse||resetScroll){
+      if(pinPane){pinPane.scrollTop=pinScroll;pinPane.scrollLeft=leftScroll;}
+      host.scrollTop=startScroll;host.scrollLeft=leftScroll;resetScroll=false;
+      if(before){
+        const row=Array.from(host.querySelectorAll('.t-sheet > [data-row-id]')).find(r=>r.dataset.rowId===before.id);
+        if(row)host.scrollTop=row.offsetTop+row.offsetHeight*before.offset-stickyHeight();
+      }
+    }
+    if(keyWindow)updateKeyWindow(reuse);
     if(reuse){stats();return;}
     // Replacing the input mid-composition would close the IME candidate list.
     const search=$('trackSearch');
@@ -494,7 +503,12 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
   }
   function position(){
     const x=100*state.time/clip().duration;
-    host.querySelectorAll('.t-line,.t-playhead').forEach(n=>n.style.left=x+'%');
+    if(keyWindow){
+      // Only rows near the viewport have keys. Keep the playhead in sync
+      // there and on the ruler instead of touching every offscreen row.
+      for(const el of keyWindow.cursors)el.style.left=x+'%';
+      for(const i of keyWindow.painted.keys())keyWindow.holders[i].nextElementSibling.style.left=x+'%';
+    }else host.querySelectorAll('.t-line,.t-playhead').forEach(n=>n.style.left=x+'%');
     if(state.playing&&zoom>1){const r=host.querySelector('.t-lane')?.getBoundingClientRect(),h=host.getBoundingClientRect();if(r){const px=r.left+x*r.width/100;if(px>h.right-16||px<h.left+host.querySelector('.t-name').offsetWidth)host.scrollLeft=x*r.width/100-60;}}
   }
   function selectBone(id){

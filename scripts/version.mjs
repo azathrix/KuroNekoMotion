@@ -83,7 +83,7 @@ export function afterAllArtifactBuild({artifactPaths}){
   for(const exe of artifactPaths.filter(file=>file.endsWith('.exe'))){
     assert.equal(path.basename(exe),portable,'便携版文件名与应用版本不一致');
     fs.writeFileSync(exe.replace(/-Portable\.exe$/,'-Changes.md'),'# KuroNeko Motion\n\n'+notes(currentRelease));
-    for(const source of ['scripts/kuro-mcp.cjs','docs/MCP_TOOLS.md','docs/USER_GUIDE.md','docs/IMAGE_KEYS.md','docs/PARTICLES.md','docs/CEL_WORKSHOP.md','docs/TIMING.md','docs/ROADMAP.md','docs/EDITOR_031_038.md','docs/GODOT_BANK.md','docs/GODOT_RUNTIME.md']){
+    for(const source of ['scripts/kuro-mcp.cjs','docs/PRODUCTION.md','docs/MCP_TOOLS.md','docs/USER_GUIDE.md','docs/IMAGE_KEYS.md','docs/PARTICLES.md','docs/CEL_WORKSHOP.md','docs/TIMING.md','docs/ROADMAP.md','docs/EDITOR_031_038.md','docs/GODOT_BANK.md','docs/GODOT_RUNTIME.md']){
       fs.copyFileSync(path.join(root,source),path.join(path.dirname(exe),path.basename(source)));
     }
   }
