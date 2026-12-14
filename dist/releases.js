@@ -1,5 +1,9 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.46.0',kind:'feature',title:'自由三角网格编辑',changes:[
+    '工具 → 自由网格可从刚性图片创建带 UV 的三角网格。支持在面内加点、移动轮廓和内点、移除三面相接的内点及局部撤销。',
+    '新增顶点按重心坐标继承影响骨与绑定位置，阻止翻面，存在变形动画时保护原始索引。'
+  ],compatibility:'沿用 surface v1。矩形蒙皮保留原画笔。带换图键或插槽顺序的工程限制新增网格。索引网格暂限源场景使用。'},
   {version:'0.45.0',kind:'feature',title:'双骨骼 IK 目标与权重动画',changes:[
     '选中下段骨骼，在工具菜单设置目标位置、弯曲方向、两段的旋转上下限，在不同时间记录目标和权重。',
     '删除最后一个目标键可恢复原动作。导出时按 60 fps 和原有关键时刻计算姿势，保留可编辑工程中的原始键。'

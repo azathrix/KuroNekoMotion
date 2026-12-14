@@ -47,6 +47,27 @@ def draw_chain(p):
     a,b=scene['bones'][-2:]
     assert b['parent']==a['id'] and abs(b['x']-a['tipX'])<1e-5 and abs(b['y']-a['tipY'])<1e-5,(a,b)
     print('PASS continuous bone drawing and joint continuity')
+    for item in ['工具','双骨骼 IK…']:
+        p.get_by_role('menuitem',name=item,exact=True).click()
+    p.fill('#ikMix','68')
+    p.click('#ikRecord')
+    p.wait_for_selector('#ikRecord',state='detached')
+    scene=helpers['saved_scene'](p)
+    assert next(a for a in scene['animations'] if a['id']=='idle')['ikTargets'][b['id']]['keys'][0]['weight']==.68
+    print('PASS IK target recording and save')
+
+def mesh(p):
+    p.fill('#layerSearch','山巅回廊')
+    p.click('[data-bone="temple"] .tree-name')
+    for item in ['工具','自由网格…']:
+        p.get_by_role('menuitem',name=item,exact=True).click()
+    box=p.locator('#meshView').bounding_box()
+    p.mouse.click(box['x']+.63*box['width'],box['y']+.43*box['height'])
+    assert '5 个点' in p.inner_text('#meshStats')
+    p.click('#meshApply')
+    scene=helpers['saved_scene'](p)
+    assert len(next(l for l in scene['layers'] if l['id']=='temple')['surface']['triangles'])==4
+    print('PASS indexed mesh edit and save')
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
@@ -55,10 +76,12 @@ if __name__=='__main__':
     args=parser.parse_args()
     with sync_playwright() as pw:
         browser=pw.chromium.launch(channel=args.channel or None,headless=True)
+        browser.on('context',lambda c:c.on('page',lambda p:p.on('pageerror',lambda e:print(e.stack))))
         try:
             p=helpers['open_example'](browser,'Demo',args)
             field_keys(p)
             draw_chain(p)
+            mesh(p)
             assert not p.page_errors(),p.page_errors()
         finally:
             browser.close()
