@@ -2,9 +2,34 @@ import {keyedFields,samplePose,getBoneWorld} from './engine.js';
 import {fresh} from './asset-model.js';
 import {hiddenNodeIds} from './scene-guards.js';
 import {refreshSceneInstances} from './scene-model.js';
+import {sampleSparsePose,getAuthoredChannelsMap,applyAdditivePose,blendSparsePoses} from './animation-blend.js';
+import {makeSampleTimes} from './kinematics.js';
 
 const wrap=x=>((x+180)%360+360)%360-180;
 const clamp=(x,lo,hi)=>Math.min(hi,Math.max(lo,x));
+export function composeClip(p,base,overlay,{root=null,channels=null,weight=1,offset=0,speed=1,fade=0,additive=false}={}){
+  if(!overlay||!(weight>=0&&weight<=1&&speed>=.05&&speed<=8&&offset>=0&&offset<base.duration&&fade>=0&&Number.isFinite(fade)))throw Error('检查叠加动作、速度、权重与起始时间。');
+  const mask={rootBoneId:root,channels},owned=getAuthoredChannelsMap(p,overlay,mask),source={...base,loop:false};
+  const targets=Object.entries(owned).map(([id,set])=>({id,fields:[...set],samples:[]}));
+  if(!targets.length)throw Error('叠加动作没有符合范围的姿势键。');
+  for(const {id} of targets)assertWritable(p,base,id);
+  const end=Math.min(base.duration,overlay.loop?base.duration:offset+overlay.duration/speed),referenceSample=sampleSparsePose(p,overlay,0);
+  const times=makeSampleTimes(base.duration,60,[offset,end,offset+fade,end-fade,
+    ...Object.values(base.tracks).flatMap(keys=>keys.map(k=>k.time)),...Object.values(overlay.tracks).flatMap(keys=>keys.map(k=>offset+k.time/speed))]);
+  for(const time of times){
+    const a=sampleSparsePose(p,source,time);
+    let pose=a.pose;
+    if(time>=offset&&time<=end){
+      const b=sampleSparsePose(p,overlay,(time-offset)*speed),w=weight*(fade?clamp(Math.min(time-offset,end-time)/fade,0,1):1);
+      b.authored=owned;
+      pose=additive?applyAdditivePose(p,a,b,{weight:w,mask,referenceSample}).pose:blendSparsePoses(p,a,b,w,{mask,easing:'linear'}).pose;
+    }
+    for(const target of targets)target.samples.push({time,pose:pose[target.id]});
+  }
+  const result=structuredClone(base);
+  for(const {id,fields,samples} of targets)replaceChannels(result,id,fields,samples);
+  return result;
+}
 export function addBakedClip(p,source,result,name){
   const a={...result,name:name.trim()||source.name+' · 烘焙',id:fresh(p.animations,'baked')};
   p.animations.push(a);

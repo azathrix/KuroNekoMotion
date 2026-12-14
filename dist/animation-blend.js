@@ -5,6 +5,8 @@
 
 import {samplePose, computeBoneMatrices, renderCharacter, getLayerTextureId} from './engine.js';
 import {imageFrame} from './image-tracks.js';
+import {surfaceFrame,wardrobeFrame,materialFrame} from './mesh-motion.js';
+const visualFrames=[surfaceFrame,wardrobeFrame,materialFrame];
 import {isSpatialNode,hiddenNodeIds} from './scene-guards.js';
 import {playbackTracks} from './clip-track.js';
 
@@ -144,7 +146,7 @@ export function sampleSparsePose(project, animationId, time = 0, options = null)
     : project?.animations?.find(a => a.id === animationId);
   const pose = samplePose(project, animation || animationId, time, options);
   const authored = getAuthoredChannelsMap(project, animation, options?.mask || animation?.mask || null);
-  const appearance = options?.appearance || animation?.appearance || project?.appearance || 'normal';
+  const appearance = pose[wardrobeFrame]?.appearance || options?.appearance || animation?.appearance || project?.appearance || 'normal';
   const layerSwaps = options?.layerSwaps || animation?.layerSwaps || null;
   return {
     animationId: animation?.id || String(animationId || ''),
@@ -382,6 +384,7 @@ export function blendSparsePoses(project, sampleA, sampleB, weight, {
   // A sparse overlay leaves the underlying pictures in place unless it has
   // explicitly keyed a replacement for a layer within the active bone mask.
   if(sampleA?.pose?.[imageFrame])outPose[imageFrame]=sampleA.pose[imageFrame];
+  for(const symbol of visualFrames)if(sampleA?.pose?.[symbol])outPose[symbol]=sampleA.pose[symbol];
   if(w>=.5&&sampleB?.pose?.[imageFrame]){
     const frames=new Map(outPose[imageFrame]);
     for(const [id,key] of sampleB.pose[imageFrame]){
@@ -447,6 +450,7 @@ export function applyAdditivePose(project, baseSample, additiveSample, {
   }
 
   if(baseSample?.pose?.[imageFrame])outPose[imageFrame]=baseSample.pose[imageFrame];
+  for(const symbol of visualFrames)if(baseSample?.pose?.[symbol])outPose[symbol]=baseSample.pose[symbol];
   return {pose: outPose, authored: outAuthored};
 }
 
@@ -545,6 +549,8 @@ function transitionPasses(projectFrom, sampleFrom, projectTo, sampleTo, rawWeigh
 
   const w = smoothstep(progress);
   const swappedIds = new Set(compat.swappedAttachments.map(s => s.layerId));
+  const visuals=progress>=clamp(swapThreshold,0,1)?sampleTo.pose:sampleFrom.pose;
+  for(const symbol of visualFrames){if(visuals[symbol])blended.pose[symbol]=visuals[symbol];else delete blended.pose[symbol];}
   const fromImages=sampleFrom.pose[imageFrame],toImages=sampleTo.pose[imageFrame];
   if(fromImages||toImages){
     for(const id of fromImages?.keys()||[])swappedIds.add(id);

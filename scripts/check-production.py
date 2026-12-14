@@ -81,6 +81,24 @@ def mesh(p):
     scene=helpers['saved_scene'](p)
     assert any(next(a for a in scene['animations'] if a['id']=='idle')['meshMotion']['deform']['temple'][0]['values'])
     print('PASS weight assignment and vertex deformation')
+    for item in ['工具','外观与遮挡键…']:
+        p.get_by_role('menuitem',name=item,exact=True).click()
+    p.locator('div.mesh-bar').filter(has_text='山巅回廊').locator('input').fill('25')
+    p.click('#keyCostume')
+    for item in ['工具','图片材质…']:
+        p.get_by_role('menuitem',name=item,exact=True).click()
+    p.fill('#mat4','45');p.click('#matKey')
+    scene=helpers['saved_scene'](p)
+    a=next(a for a in scene['animations'] if a['id']=='idle')
+    assert a['materials']['temple'][0]['values'][4]==.45 and a['wardrobe'][0]['layers']['temple']['z']==25
+    for item in ['工具','动作合成…']:
+        p.get_by_role('menuitem',name=item,exact=True).click()
+    p.select_option('#mixScope','all');p.select_option('#mixFields','')
+    p.fill('#bakeName','动作合成回归');p.click('#bakeConfirm')
+    assert not p.locator('#bakeHelp').count(),p.inner_text('#bakeHelp')
+    scene=helpers['saved_scene'](p)
+    assert scene['animations'][-1]['name']=='动作合成回归' and scene['animations'][-1]['events']==a['events']
+    print('PASS wardrobe, material key, composition and event ownership')
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {springClip,addBakedClip} from '../dist/motion-bake.js';
+import {springClip,addBakedClip,composeClip} from '../dist/motion-bake.js';
 import {samplePose,validateProject} from '../dist/engine.js';
 import {newAsset,addNode} from '../dist/asset-model.js';
 function setup(){
@@ -9,6 +9,15 @@ function setup(){
   Object.assign(a,{duration:1,loop:false,events:[{time:.2,name:'beat'}],tracks:{root:[{time:0},{time:.2,rotation:50},{time:1,rotation:50}],tip:[{time:0,x:0,easing:'smooth'},{time:.4,x:9}]}});
   return {p,a};
 }
+test('composition limits relative rotation to a masked branch without doubling events or affecting position',()=>{
+  const {p,a}=setup(),overlay=structuredClone(a);overlay.id='overlay';overlay.tracks.tip=[{time:0,rotation:20},{time:1,rotation:80}];
+  p.animations.push(overlay);
+  const combined=composeClip(p,a,overlay,{root:'tip',channels:['rotation'],additive:true,weight:.5,offset:.2,fade:.1});
+  const t=.7,actual=samplePose(p,combined,t),base=samplePose(p,a,t);
+  assert.ok(Math.abs(actual.tip.rotation-15)<1e-6);assert.equal(actual.tip.x,base.tip.x);assert.deepEqual(actual.root,base.root);
+  assert.equal(samplePose(p,combined,.1).tip.rotation,0);assert.deepEqual(combined.events,a.events);
+  addBakedClip(p,a,combined,'混合');assert.deepEqual(validateProject(p),[]);
+});
 test('spring responds to parent acceleration and settles without changing the original clip or X interpolation',()=>{
   const {p,a}=setup(),backup=structuredClone(p),next=springClip(p,a,'tip',{limit:20});
   assert.deepEqual(p,backup);assert.deepEqual(next,springClip(p,a,'tip',{limit:20}));

@@ -1,5 +1,9 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.54.0',kind:'feature',title:'分支动作合成与混合',changes:[
+    '以当前动作为基础，选择第二条动作，按分支和通道混合或相对首帧叠加。可调起始时间、速度、权重和淡入淡出。',
+    '生成独立新动作，保留基础动作的事件、换图、材质和特效。预览叠加保留底层网格与外观。'
+  ],compatibility:'姿势合成输出普通关键帧，不跨骨架迁移拓扑。引用子场景仍用 Clip 轨道编辑。'},
   {version:'0.53.0',kind:'feature',title:'骨骼弹性跟随',changes:[
     '根据骨骼轴心加速度和方向变化模拟弹簧与阻尼，支持频率、偏角上限和权重。循环动作预热两轮。',
     '生成独立的可编辑旋转曲线，保留原动作、非旋转通道和事件。'

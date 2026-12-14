@@ -14,7 +14,7 @@ import {versionLabel,releaseHistoryHTML} from './releases.js';
 import {slashDemo,withAtmosphere,withSwordFx} from './fx-presets.js';
 import {computeBoneMatrices,sampleEffects,keyedFields} from './engine.js';
 import {drawBone} from './rig-authoring.js';
-import {springClip,addBakedClip} from './motion-bake.js';
+import {springClip,addBakedClip,composeClip} from './motion-bake.js';
 import {openMeshEditor,openDeform} from './mesh-editor.js';
 import {layerDepth,inAppearance,costumeAt,recordCostume,wardrobeFrame} from './mesh-motion.js';
 import {materialAt} from './mesh-motion.js';
@@ -594,6 +594,16 @@ function bakeDialog(title,body,make){
     let result,id;try{result=make(a);}catch(e){$('bakeHelp').textContent=e.message;return;}
     if(commit(title,p=>{id=addBakedClip(p,a,result,$('bakeName').value);})){closeDialog();state.animation=id;timeline.reset();seek(0);refresh();}
   };
+}
+function composeDialog(){
+  const options=project.animations.filter(a=>a.id!==state.animation);
+  if(!options.length)return toast('合成需要至少两个动作。',true);
+  bakeDialog('动作合成',`<div class="property-grid"><label class="field"><span>叠加动作</span><select class="input" id="mixSource">${options.map(a=>`<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}</select></label>
+    <label class="field"><span>方式</span><select class="input" id="mixMode"><option value="blend">按权重混合</option><option value="add">相对首帧叠加</option></select></label>
+    <label class="field"><span>范围</span><select class="input" id="mixScope"><option value="branch">${esc(bone().name)} 分支</option><option value="all">全身</option></select></label>
+    <label class="field"><span>通道</span><select class="input" id="mixFields"><option value="rotation">旋转</option><option value="x,y">位置</option><option value="sx,sy">缩放</option><option value="opacity">透明度</option><option value="">全部姿势通道</option></select></label>
+    ${field('权重 %','mixWeight',75)}${field('起点 s','mixStart',0,.01)}${field('速度','mixSpeed',1,.05)}${field('淡入淡出 s','mixFade',.1,.01)}</div><p class="help-text">采样姿势通道，图片、网格、特效和事件沿用基础动作。</p>`,
+    a=>composeClip(project,a,options.find(o=>o.id===$('mixSource').value),{root:$('mixScope').value==='branch'?bone().id:null,channels:$('mixFields').value?$('mixFields').value.split(','):null,weight:$('mixWeight').valueAsNumber/100,offset:$('mixStart').valueAsNumber,speed:$('mixSpeed').valueAsNumber,fade:$('mixFade').valueAsNumber,additive:$('mixMode').value==='add'}));
 }
 function springDialog(){
   const id=bone().id;
@@ -2093,6 +2103,7 @@ const desktopShell=createDesktopShell({workspace,canEdit,toast,extraCommands:[
   {id:'editor.wardrobe',label:'外观与遮挡键…',section:1,group:'工具',mutates:true,run:wardrobeDialog},
   {id:'editor.material',label:'图片材质…',section:1,group:'工具',mutates:true,run:materialDialog},
   {id:'editor.spring',label:'弹性跟随…',section:1,group:'工具',mutates:true,run:springDialog},
+  {id:'editor.compose',label:'动作合成…',section:1,group:'工具',mutates:true,run:composeDialog},
 ]});
 const viewKeys=['stage','tool','right','animation','selected','selectedIds','selectedLayer','selectedLayerIds','time','speed','loop','previewLoop','autoKey','zoom','panX','panY','manualView','bones','mesh','checker','timeline','inspectLayer','isolate','onionEnabled','onion','trajectory','importedTextureIds'];
 function captureEditorView(){return{interactionVersion:19,...Object.fromEntries(viewKeys.map(key=>[key,clone(state[key])])),layerSearch:$('layerSearch').value};}
