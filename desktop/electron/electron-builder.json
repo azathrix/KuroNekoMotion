@@ -11,6 +11,7 @@
   "files": [
     "desktop/electron/main.cjs",
     "desktop/electron/motion-host.cjs",
+    "desktop/electron/cel-*.cjs",
     "scripts/kuro-mcp.cjs",
     "desktop/electron/preload.cjs",
     "desktop/electron/folder-*.mjs",

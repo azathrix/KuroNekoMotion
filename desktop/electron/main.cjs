@@ -1,11 +1,12 @@
 'use strict';
 
-const { app, BrowserWindow, Menu, protocol, shell, dialog, ipcMain } = require('electron');
+const { app, BrowserWindow, Menu, protocol, shell, dialog, ipcMain, safeStorage } = require('electron');
 const { randomUUID } = require('node:crypto');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
+const { registerCelHost } = require('./cel-host.cjs');
 const { registerMotionHost } = require('./motion-host.cjs');
 
 const APP_SCHEME = 'app';
@@ -263,6 +264,7 @@ app.whenReady().then(async () => {
   const picker = SMOKE_TEST || SMOKE_LAUNCHER ? {showOpenDialog:async()=>({canceled:false,filePaths:[app.getPath('userData')]})} : dialog;
   registerFolderHost({app, dialog:picker, ipcMain, shell}, () => mainWindow);
   registerMotionHost({ app, ipcMain }, () => mainWindow);
+  registerCelHost({ app, ipcMain, safeStorage, dialog, shell }, () => mainWindow);
   registerAppProtocol();
   createWindow();
   app.on('activate', () => {

@@ -1,12 +1,16 @@
 # 网页离线运行与 Windows 便携版
 
+## GitHub 发布
+
+面向正式仓库的发布使用 `v` 加三段版本号的标签。将已通过检查的发布提交同步到主分支，确认远端标签和版本不存在，再推送指向该提交的新标签。工作流按标签检出，验证包版本、检查与测试、Windows 打包、两种后台启动、源码包和哈希清单。全部通过才创建 GitHub Release。版本说明和文件名保持三段数字。标签推送会公开发布，需要明确授权。只做本地打包无需标签。
+
 ## 当前交付
 
 静态网页编辑器和 Windows x64 便携版共用 `dist/` 下的编辑器。便携版通过 `app://atelier-motion` 载入本地文件，启动后先进入工程管理。Windows 版直接在所选路径创建工程，迁移时请复制含 `project.kuro` 和 `.kuro/` 的整个文件夹，或在目标工程导入完整备份。
 
 本地构建名为 `KuroNekoMotion-<版本>-Portable.exe`，同时生成对应的 `KuroNekoMotion-<版本>-Changes.md`。本地构建未签名。请查看[版本规则](VERSIONING.md)、[验收范围](PREVIEW.md)和[许可清单](LICENSING.md)。
 
-同目录附带 `IMAGE_KEYS.md`、`MCP_TOOLS.md` 和可独立启动的 `kuro-mcp.cjs`。只有使用 [MCP 客户端](MCP_TOOLS.md) 时才需要安装 Node.js。
+同目录附带 `CEL_WORKSHOP.md`、`IMAGE_KEYS.md`、`MCP_TOOLS.md` 和可独立启动的 `kuro-mcp.cjs`。只有使用 [MCP 客户端](MCP_TOOLS.md) 时才需要安装 Node.js。
 
 `npm run package:source` 使用 Node 校验版本并由 Python 生成 `release/KuroNekoMotion-<版本>-Source.zip`。`--output` 可改输出路径，文件名须与当前版本一致。
 

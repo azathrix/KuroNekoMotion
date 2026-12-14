@@ -13,6 +13,12 @@ contextBridge.exposeInMainWorld('atelierHost', Object.freeze({
   platform: 'electron',
   saveOutput: (name,bytes) => ipcRenderer.invoke('kuro:export',name,bytes),
   folders: Object.freeze(folders),
+  cel: Object.freeze(Object.fromEntries(['status','save','clear','plan','cancel','probe','submit','poll','list','frame','reveal'].map(name =>
+    [name,async (...args) => {
+      const result = await ipcRenderer.invoke('kuro:cel:'+name,...args);
+      if (result.error) throw Error(result.error);
+      return result.value;
+    }]))),
   os: process.platform,
   smokeTest: process.argv.includes('--atelier-smoke-test')
 }));

@@ -1777,6 +1777,17 @@ if(folderHost&&globalThis.kuroMotion){
 }
 const desktopShell=createDesktopShell({workspace,canEdit,toast,extraCommands:[
   ...(motion?[motion.command]:[]),
+  ...(globalThis.atelierHost?.cel?[{id:'cel.workshop',label:'整身动画工坊…',group:'工具',section:2,mutates:true,
+    keywords:'H3 Wan Seedance Codex 逐帧 角色 原画 视频',run:async()=>{
+      stopForDialog();
+      const {openWorkshop}=await import('./cel-workshop.js');
+      if(!canEdit())return;
+      openWorkshop({host:globalThis.atelierHost.cel,modal,closeDialog,toast,captureContext,contextIsCurrent,canEdit,
+        add:next=>projectController.add(next,{untitled:true}),
+        append:(result,context)=>installResourceChange(result.next,'追加整身动作',context,'body',result.ids,{
+          onInstall(){state.animation=result.id;state.time=0;}
+        })});
+    }}]:[]),
   {id:'project.new',label:'新建工程…',group:'项目',run:()=>openProjectManager({create:true})},
   ...(folderHost?[{id:'project.folder-open',label:'打开工程…',group:'项目',shortcut:'Ctrl Shift O',keywords:'project.kuro',run:()=>projectController.openFolder()}]:[]),
   {id:'project.manager',label:'工程管理…',keywords:'切换 最近 项目管理',group:'项目',run:()=>openProjectManager()},
