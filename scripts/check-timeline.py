@@ -264,11 +264,31 @@ def check(page, sample, width, output):
             assert page.get_attribute('#spanLoop', 'aria-pressed') == 'true'
             assert page.text_content('#selectSpan') == '1.967 – 2.033 s'
             shot(mode)
+        # The live offset has more digits than the count and must not move the
+        # dragged row by wrapping the toolbar in a narrow dock.
+        toolbar = box('.time-tools')['height']
+        assert toolbar < 40
+        rect = loc('.t-key.picked').evaluate_all('''els=>{
+            const top=document.querySelector('.t-events').getBoundingClientRect().bottom;
+            return els.map(e=>e.getBoundingClientRect()).find(r=>r.top>top).toJSON()
+        }''')
+        mouse.move(rect['x']+7, rect['y']+8)
+        mouse.down()
+        mouse.move(rect['x']+7+box('[data-ruler]')['width']/90, rect['y']+8)
+        assert '+2 帧' in page.text_content('#keyStats')
+        assert box('.time-tools')['height'] == toolbar
+        key('Escape')
+        mouse.up()
+        selection(100)
+        neighbor = loc('.t-key[data-ki="19"]').first.element_handle()
         shift('+2')
         selection(100)
-        assert all('2.06667 s' in title for title in loc('.t-key.picked').evaluate_all('els=>els.map(e=>e.title)'))
+        picked = loc('.t-key.picked').evaluate_all('els=>els.map(e=>[e.title,e.ariaPressed,e.style.translate])')
+        assert picked and all('2.06667 s' in title and pressed == 'true' and not offset for title, pressed, offset in picked)
         key('Control+z')
         assert '2 s' in loc('.t-key[data-ki="20"]').first.get_attribute('title')
+        assert not loc('.t-key.picked,.t-key[aria-pressed=true]').count()
+        assert neighbor.evaluate("e=>e.isConnected && e.title.includes('1.9 s')")
         key('Control+y')
         key('Control+s')
         saved()

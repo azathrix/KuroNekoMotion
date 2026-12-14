@@ -80,6 +80,10 @@
   .time-tools #selMove .icon{display:none}
   .time-tools:has(#timelineKeyActions:not([hidden])){padding-inline:4px;column-gap:2px}
   .time-tools:has(#timelineKeyActions:not([hidden])) :is(button,select){padding-inline:3px;font-size:12px}
+  /* Reserve the signed drag offset so a live time readout cannot push the
+     zoom group to another row and move the tracks underneath the pointer. */
+  .time-tools:has(#timelineKeyActions:not([hidden])) .t-group+.t-group{padding-left:2px}
+  .time-tools #keyStats{min-width:17ch;word-spacing:-2px}
   .time-tools:has(#timelineKeyActions:not([hidden])) #selEase{width:52px}
   .time-tools:has(#timelineKeyActions:not([hidden])) #selectSpan{font-size:11px;word-spacing:-2px}
 }

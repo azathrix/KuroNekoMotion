@@ -155,11 +155,20 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
       holders[i].replaceChildren();painted.delete(i);
     }
     for(const i of needed)if(repaint===true||!painted.has(i)){
-      const html=draw[i](holders[i].parentElement);
-      if(html!==painted.get(i)){
-        holders[i].innerHTML=html;painted.set(i,html);
-        if(holders[i].parentElement.dataset.imageLayer)paintThumbnails(holders[i]);
+      const holder=holders[i],next=draw[i](holder.parentElement),previous=painted.get(i);
+      if(next===previous)continue;
+      // A beat often changes just one button per visible row. Keep adjacent
+      // keys mounted. Rebuild the whole row for structural or broad changes.
+      if(Array.isArray(next)&&Array.isArray(previous)&&next.length===previous.length){
+        const changed=[];
+        for(let j=0;j<next.length;j++)if(next[j]!==previous[j])changed.push(j);
+        if(changed.length<=next.length/4){
+          for(const j of changed)holder.children[j].outerHTML=next[j];
+          painted.set(i,next);continue;
+        }
       }
+      holder.innerHTML=Array.isArray(next)?next.join(''):next;painted.set(i,next);
+      if(holder.parentElement.dataset.imageLayer)paintThumbnails(holder);
     }
   }
   function syncScroll(){
@@ -406,12 +415,14 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
       }
       const keyButtons=lane=>{
         graph(lane);
-        return path+keys.map((k,i)=>{
+        const buttons=keys.map((k,i)=>{
           const picked=selectionIndex.has(id,k.time);
           if(locked&&!curve&&keys.length>60&&i!==keys.length-1&&i%Math.max(1,Math.round(keys.length/(70*zoom))))return '';
           const value=curveValue(k,channel),label=formatCurveValue(value,channel);
           return `<button class="t-key ${picked?'picked':''} ${locked?'frozen':''}" style="left:${pct(k.time)}%;top:${top(value)}%" data-ki="${i}" data-easing="${k.easing||'linear'}" title="${esc(b.name)} · ${sec(k.time)} s · ${label} · ${easingNames[k.easing||'linear']}" aria-label="${esc(b.name)} ${sec(k.time)} 秒 ${channelNames[channel]} ${label}" aria-pressed="${picked}" ${locked?'disabled':''}></button>`;
-        }).join('');
+        });
+        // Only editable, non-curve lanes map one key to one child element.
+        return windowed&&!curve&&!locked?buttons:path+buttons.join('');
       };
       const count=b.instanceOwner?'只读':isSceneInstance(b)&&a.clipTracks?.[id]?.length?'Clip×'+a.clipTracks[id].length:locked&&!b.locked?'IK':String(keys.length||'·');
       lanes.push({boneId:id,keys,locked,keyY:curve?k=>{if(!path)graph();return top(curveValue(k,channel))/100;}:null});
@@ -1062,7 +1073,13 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     // The preview may have modified buttons without changing cached markup.
     if(keyWindow&&!g&&drag){
       if(drag.kind==='key'||drag.kind==='box'){
-        for(const i of keyWindow.painted.keys())keyWindow.painted.set(i,null);
+        for(const [i,markup] of keyWindow.painted){
+          if(drag.kind==='key'&&Array.isArray(markup)){
+            // The drag changes the class and translation directly. aria-pressed
+            // still identifies buttons selected before the pointer went down.
+            for(const el of keyWindow.holders[i].querySelectorAll('.picked,[aria-pressed=true]'))markup[+el.dataset.ki]=null;
+          }else keyWindow.painted.set(i,null);
+        }
       }else if(drag.kind==='event'||drag.seg)keyWindow.content=null;
     }
     drag=g;onDrag(g);
