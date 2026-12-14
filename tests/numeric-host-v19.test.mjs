@@ -17,6 +17,7 @@ const hostSource=[
   excerpt('function record(','\nfunction saveCurrentPreset('),
   excerpt('function commit(','\nasync function undo('),
   excerpt('function isAnimationPreview()','\nfunction renderEditingContext()'),
+  excerpt('const nodeFields=','\nfunction renderSceneNodeProperties()'),
   excerpt('function bindNumeric(','\nfunction renderRight()'),
   excerpt('function ensureAnimationContext()','\nfunction updateTransformInputs()')
 ].join('\n');
@@ -41,7 +42,7 @@ function harness(options={}){
     const persistenceFailure=error=>messages.push({error:error.message}),clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
     const saveProject=async(doc)=>{writes.push(clone(doc));};
     const setTimeout=fn=>{const id=++timerId;timers.set(id,fn);return id;},clearTimeout=id=>timers.delete(id);
-    const $=id=>{if(!elements.has(id)){const label={classList:{add(){}},title:''};elements.set(id,{id,type:'number',value:'0',min:'',max:'',step:'1',disabled:false,
+    const $=id=>{if(!elements.has(id)){const label={classList:{add(){}},title:''};elements.set(id,{id,type:'number',dataset:{},value:'0',min:'',max:'',step:'1',disabled:false,
       get valueAsNumber(){return this.value===''?NaN:Number(this.value);},closest:()=>({querySelector:()=>label})});}return elements.get(id);};
     const resolveNumericLabel=()=>null;
     const createNumericScrubber=callbacks=>{
@@ -51,7 +52,7 @@ function harness(options={}){
     ${hostSource}
     installNumericScrubbing();
     function bindTransforms(){
-      const b=bone(),positionReadonly=false;${recordingDeclaration}
+      const b=bone(),positionReadonly=false,inherited=false;${recordingDeclaration}
       const value=getNodeLocalTransform(project,b.id,options);
       for(const [id,key]of [['nodeSceneX','x'],['nodeSceneY','y'],['nodeSceneRotation','rotation'],['nodeSceneSx','sx'],['nodeSceneSy','sy']])$(id).value=String(value[key]*(key==='sx'||key==='sy'?100:1));
       ${transformLoop}

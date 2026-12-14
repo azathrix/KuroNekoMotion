@@ -6,7 +6,7 @@ import {assetDesk} from '../dist/asset-desk.js';
 import {getSceneBindPose} from '../dist/scene-model.js';
 import {validateProject,applyEdit,samplePose} from '../dist/engine.js';
 import {canEditPose,createPosePreview,syncNodeSelection,clearLayerSelection} from '../dist/editor-interaction.js';
-import {getNodeLocalTransform,setNodeLocalTransform,sampleEditorPose} from '../dist/node-transform.js';
+import {getNodeLocalTransform,setNodeLocalTransform,sampleEditorPose,setOpacityKey} from '../dist/node-transform.js';
 import {getNodeSetupTransform} from '../dist/scene-authoring.js';
 import {copyScene} from '../dist/scene-copy.js';
 import {formatCurveValue,dragCurveValue} from '../dist/timeline.js';
@@ -141,19 +141,21 @@ test('obsolete documents cannot open a partial properties editor or mutate their
 // Run the current inspector's real bindings and transaction function against the
 // real local-transform model. Only DOM fields and rendering are observation hooks.
 function numericInspector(initial,{recording=false}={}){
-  const fields=Object.fromEntries(['nodeSceneX','nodeSceneY','nodeSceneRotation','nodeSceneSx','nodeSceneSy'].map(id=>[id,{
-    id,type:'number',value:'',min:'',max:'',step:'.1',disabled:false,
+  const fields=Object.fromEntries(['nodeSceneX','nodeSceneY','nodeSceneRotation','nodeSceneSx','nodeSceneSy','nodeSceneOpacity'].map(id=>[id,{
+    id,type:'number',dataset:{},value:'',min:'',max:'',step:'.1',disabled:false,
     get valueAsNumber(){return this.value===''?NaN:Number(this.value);},
     closest(){return {querySelector:()=>({classList:{add(){}},title:''})};}
   }]));
   const source=[excerpt(app,'function commit(','\nasync function autoSave('),
     excerpt(app,'function prepareTransformEdit(){','\nfunction renderEditingContext('),
     excerpt(app,'function bindNumeric(','\nfunction installNumericScrubbing('),
-    excerpt(app,"  for(const [id,key]of [['nodeSceneX','x']", "\n  area.querySelectorAll('[data-open-attachment]')")].join('\n');
-  const build=new Function('initial','$','recording','validateProject','setNodeLocalTransform','getNodeSetupTransform','createPosePreview','copyScene',`
+    excerpt(app,'const nodeFields=', '\nfunction renderSceneNodeProperties()'),
+    excerpt(app,"  const alpha=$('nodeSceneOpacity')", "\n  area.querySelectorAll('[data-open-attachment]')")].join('\n');
+  const build=new Function('initial','$','recording','validateProject','setNodeLocalTransform','getNodeSetupTransform','createPosePreview','copyScene','setOpacityKey',`
     let project=structuredClone(initial),renders=0;
     const projectController={historySnapshot:()=>copyScene(project)};
-    const clone=structuredClone,numericBindings=new WeakMap(),history=[],messages=[],b=project.bones[0],positionReadonly=false;
+    const clone=structuredClone,numericBindings=new WeakMap(),history=[],messages=[],b=project.bones[0],positionReadonly=false,inherited=false;
+    const animation=()=>project.animations[0];
     const state={stage:recording?'animate':'assets',autoKey:recording,animation:project.animations[0].id,time:0,playing:false};
     const options={recording,animationId:project.animations[0].id,time:0},posePreview=createPosePreview();
     const canEdit=()=>true,renderRight=()=>renders++,toast=(message,error)=>messages.push({message,error});
@@ -162,7 +164,7 @@ function numericInspector(initial,{recording=false}={}){
     ${source}
     return {get:()=>project,history,messages,renders:()=>renders,bindings:()=>numericBindings};
   `);
-  const inspector=build(initial,id=>fields[id],recording,validateProject,setNodeLocalTransform,getNodeSetupTransform,createPosePreview,copyScene);
+  const inspector=build(initial,id=>fields[id],recording,validateProject,setNodeLocalTransform,getNodeSetupTransform,createPosePreview,copyScene,setOpacityKey);
   return {...inspector,fields,change(id,value){fields[id].value=String(value);fields[id].onchange();}};
 }
 
@@ -181,6 +183,7 @@ test('recording through the same inspector preserves position, rotation and zero
   const initial=blank('effect',{rootKind:'group'});initial.bones[0].setupTransform={sx:2,sy:.5};
   initial.animations[0].tracks.root=[{time:0,rotation:15,x:10,y:20,sx:1.5,sy:.75,opacity:0}];
   const setup=structuredClone(initial.bones),editor=numericInspector(initial,{recording:true});
+  assert.equal(editor.fields.nodeSceneOpacity.dataset.keyState,'current');
   assert.equal(editor.fields.nodeSceneSx.min,'0.2');assert.equal(editor.fields.nodeSceneSy.max,'5000');
   editor.change('nodeSceneSx',400);editor.change('nodeSceneSy',100);
   assert.deepEqual(editor.messages.filter(item=>item.error),[],'valid changes must target the live selected animation');
