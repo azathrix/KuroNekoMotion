@@ -1,5 +1,9 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.51.0',kind:'feature',title:'拖尾纹理与 UV 滚动',changes:[
+    '拖尾支持场景纹理、整段拉伸或按路径长度重复，滚动速度可为负数。',
+    '弯曲轨迹按三角形映射，动作中断后保留消退路径与滚动相位。'
+  ],compatibility:'未指定纹理时保持原渐变。带贴图的拖尾按段取透明度，使用纹理原色。'},
   {version:'0.50.0',kind:'feature',title:'粒子贴图、图集与生命周期曲线',changes:[
     '粒子检查器可选择项目贴图、图集行列和帧率，设置角速度。按寿命播一遍或按帧率循环。',
     '尺寸进度和透明度倍率支持等时采样曲线，跟随粒子寿命继续播放。引用统计与嵌套实例保留特效贴图。'

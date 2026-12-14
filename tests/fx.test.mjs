@@ -26,6 +26,18 @@ function trailFixture(){
   return p;
 }
 
+test('ribbon UV follows path distance and keeps scrolling after interruption',()=>{
+  const p=trailFixture(),cfg=p.bones[1].trail,clock=createEffectPlayback();
+  Object.assign(cfg,{texture:'normal',scroll:-.5,tileLength:25});
+  const result=sampleEffects(p,'idle',.5,{effectPlayback:clock}),r=result.ribbons[0];
+  near(r.points[0].u,-.25);near(r.points.at(-1).u,3.75);assert.deepEqual(validateProject(p),[]);
+  const tile=graphics.createCanvas(2,2),g=tile.getContext('2d');g.fillStyle='lime';g.fillRect(0,0,2,2);
+  const ctx=graphics.createCanvas(128,64).getContext('2d');
+  renderCharacter(ctx,p,{},null,{fxFrame:result,textureImages:{normal:tile}});
+  assert.ok(ctx.getImageData(80,32,1,1).data[1]>200);
+  clock.interrupt();clock.advance(.1);near(sampleEffects(p,'idle',0,{effectPlayback:clock}).ribbons[0].points[0].u,-.3);
+});
+
 test('particle atlases sample distinct cells, age curves and spin through sustained playback',()=>{
   const p=fixture(),c=p.bones[1].emitter;
   Object.assign(c,{texture:'normal',columns:2,spin:90,alphaCurve:[0,1,0],sizeCurve:[0,.2,1],endSize:18,rate:0,burst:1});

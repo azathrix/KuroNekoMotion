@@ -7,6 +7,7 @@ export const emitterDefaults=Object.freeze({seed:51,rate:30,burst:0,life:1.2,spe
 export const trailDefaults=Object.freeze({life:.22,width:42,endWidth:0,samples:24,opacity:.8,color:'#ffdf9b',endColor:'#b96dff',blend:'add',point:'pivot',offsetX:0,offsetY:0,z:19});
 export const effectLimits=Object.freeze({nodes:64,windows:512,particlesPerNode:512,particles:4096,pointsPerNode:256,points:4096});
 export const fxImageRanges={columns:[1,64,1],rows:[1,64,1],fps:[0,240,1],spin:[-3600,3600,1]};
+export const trailImageRanges={tileLength:[0,8192,1],scroll:[-100,100,.01]};
 export function lifeSample(values,u,base){
   if(!values)return base;
   const index=clamp(u,0,1)*(values.length-1),i=Math.floor(index);
@@ -38,7 +39,7 @@ export function validateEffects(project){
     const key=node.kind==='emitter'?'emitter':'trail',defaults=key==='emitter'?emitterDefaults:trailDefaults,config=node[key];
     if(!object(config)){errors.push(`Missing ${key} configuration: ${node.id}.`);continue;}
     for(const [k,v] of Object.entries(config)){
-      if(key==='emitter'&&k==='texture'){
+      if(k==='texture'){
         if(v!==''&&(typeof v!=='string'||!Object.hasOwn(project.textures||{},v)))errors.push(`特效贴图不存在 · ${node.id}`);
         continue;
       }
@@ -46,8 +47,9 @@ export function validateEffects(project){
         if(!Array.isArray(v)||v.length<2||v.length>32||!v.every(n=>Number.isFinite(n)&&n>=0&&n<=1))errors.push(`生命周期曲线无效 · ${node.id}`);
         continue;
       }
-      if(key==='emitter'&&Object.hasOwn(fxImageRanges,k)){
-        const [min,max]=fxImageRanges[k];
+      const limits=key==='emitter'?fxImageRanges:trailImageRanges;
+      if(Object.hasOwn(limits,k)){
+        const [min,max]=limits[k];
         if(!Number.isFinite(v)||v<min||v>max||['columns','rows'].includes(k)&&!Number.isInteger(v))errors.push(`序列帧参数无效 · ${node.id}`);
         continue;
       }
@@ -103,7 +105,7 @@ function particleBounds({x,y,size,a,b,c,d,shape,texture},bound){
   }
 }
 
-function ribbonAt(node,id,cfg,points,bound){
+function ribbonAt(node,id,cfg,points,bound,time){
   if(points.length<2||points.every(p=>p.width<=0||p.color[3]<=0))return null;
   const sides=[];
   for(let i=0;i<points.length;i++){
@@ -119,7 +121,16 @@ function ribbonAt(node,id,cfg,points,bound){
     for(const p of q.points)bound(p.x,p.y);
     quads.push(q);
   }
-  return {node,id,blend:cfg.blend,z:cfg.z,points,quads};
+  if(cfg.texture){
+    let length=0;
+    for(let i=0;i<points.length;i++){
+      if(i)length+=Math.hypot(points[i].x-points[i-1].x,points[i].y-points[i-1].y);
+      points[i].u=length;
+    }
+    const phase=(time*(cfg.scroll||0))%1;
+    for(const p of points)p.u=p.u/(cfg.tileLength||length||1)+phase;
+  }
+  return {node,id,blend:cfg.blend,z:cfg.z,points,quads,...(cfg.texture?{texture:cfg.texture}:{})};
 }
 
 // evaluate(time) -> {matrices: {[nodeId]: affine6}, opacity:{[nodeId]:number}}
@@ -215,10 +226,10 @@ export function evaluateEffects(project,animation,time,evaluate,playback=null,so
           points.push(next);
           history?.push({...p,age:time-t,width:initialCfg.width*scale,endWidth:initialCfg.endWidth*scale});
         }
-        const ribbon=ribbonAt(node.id,`${node.id}:${wi}`,cfg,points,bound);
+        const ribbon=ribbonAt(node.id,`${node.id}:${wi}`,cfg,points,bound,time);
         if(!ribbon)continue;
         frame.ribbons.push(ribbon);
-        capture?.push({data:{node:node.id,id:ribbon.id,cfg,from,to,inherited},history,remaining:Math.min(cfg.life-history.at(-1).age,(w.cutoff??Infinity)-time)});
+        capture?.push({data:{node:node.id,id:ribbon.id,cfg,from,to,inherited,time},history,remaining:Math.min(cfg.life-history.at(-1).age,(w.cutoff??Infinity)-time)});
       }
     }
   }
@@ -275,7 +286,7 @@ export function createEffectPlayback(){
           const u=clamp((p.age+dt)/cfg.life,0,1);
           return {x:p.x,y:p.y,width:lerp(p.width,p.endWidth,u),color:rgba(from,to,u,cfg.opacity*(1-u)*(1-u)*inherited)};
         });
-        const ribbon=ribbonAt(node,prefix+data.id,cfg,path,bound);
+        const ribbon=ribbonAt(node,prefix+data.id,cfg,path,bound,data.time+dt);
         if(!ribbon)continue;
         frame.ribbons.push(ribbon);points+=path.length;counts.set(node,n+path.length);
       }else{
@@ -294,11 +305,27 @@ export function createEffectPlayback(){
 }
 
 const css=(c,a=c[3])=>`rgba(${Math.round(c[0]*255)},${Math.round(c[1]*255)},${Math.round(c[2]*255)},${a})`;
+function ribbonTriangle(ctx,pattern,p,q,r,u,v,du,dv,alpha){
+  if(Math.abs(du)<1e-7||alpha<=0)return;
+  const a=(q.x-p.x)/du,b=(q.y-p.y)/du,c=(r.x-p.x)/dv,d=(r.y-p.y)/dv;
+  if(Math.abs(a*d-b*c)<1e-10)return;
+  ctx.save();ctx.globalAlpha*=alpha;ctx.transform(a,b,c,d,p.x-a*u-c*v,p.y-b*u-d*v);
+  ctx.fillStyle=pattern;ctx.beginPath();ctx.moveTo(u,v);ctx.lineTo(u+du,v);ctx.lineTo(u,v+dv);ctx.closePath();ctx.fill();ctx.restore();
+}
+
 export function drawEffect(ctx,item,images){
   ctx.save();ctx.globalCompositeOperation=item.blend==='add'?'lighter':'source-over';
   if(item.quads){
+    const img=images?.[item.texture],pattern=item.texture&&img?.width&&ctx.createPattern(img,'repeat');
     for(let i=0;i<item.quads.length;i++){
-      const q=item.quads[i],a=item.points[i],b=item.points[i+1],g=ctx.createLinearGradient(a.x,a.y,b.x,b.y);
+      const q=item.quads[i],a=item.points[i],b=item.points[i+1];
+      if(pattern){
+        const w=img.naturalWidth||img.width,h=img.naturalHeight||img.height,du=(b.u-a.u)*w,[p0,p1,p2,p3]=q.points;
+        const alpha=(a.color[3]+b.color[3])/2;
+        ribbonTriangle(ctx,pattern,p0,p3,p1,a.u*w,0,du,h,alpha);
+        ribbonTriangle(ctx,pattern,p2,p1,p3,b.u*w,h,-du,-h,alpha);continue;
+      }
+      const g=ctx.createLinearGradient(a.x,a.y,b.x,b.y);
       g.addColorStop(0,css(a.color));g.addColorStop(1,css(b.color));ctx.fillStyle=g;
       ctx.beginPath();q.points.forEach((p,j)=>j?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath();ctx.fill();
     }
