@@ -1,4 +1,5 @@
 import {icon} from './icons.js';
+import {boneCoords,setBoneCoord} from './rig-authoring.js';
 import {isSpatialNode,nodeClassName,isInstanceChild,assertEditableNode,assertEditableLayer} from './scene-guards.js';
 import {getLayerTextureId,getLayerTriangles,getLayerAppearance} from './engine.js';
 import {initialSkin,skinPreset,setInfluence,listSkinInfluenceNodes,listRigParentNodes} from './skin-tools.js';
@@ -40,7 +41,7 @@ function sizeCanvas(canvas){
 
 /** Always-openable dockable Skeleton & Joint Binding window. */
 export function createSkeletonDesk({
-  host,getContext,sessionStore,selectNode,createBone,setBindMode,commit,bindNumeric,
+  host,getContext,sessionStore,selectNode,createBone,drawChain,setBindMode,commit,bindNumeric,
   openQuickRig,openMotionSeeds,openContacts,focusViewport,contextMenu,toast=()=>{},canEdit=()=>true
 }){
   if(!host)throw Error('骨骼面板缺少宿主容器。');
@@ -63,15 +64,16 @@ export function createSkeletonDesk({
     const filteredBones=query?bones.filter(b=>(b.name||'').toLowerCase().includes(query)):bones;
 
     const nextSig=JSON.stringify([
-      ctx.documentId,ctx.revision,ctx.stage,writable,session.filterQuery,
+      ctx.documentId,ctx.revision,ctx.stage,ctx.tool,writable,session.filterQuery,
       selected?.id,selected?.kind,selected?.name,selected?.locked,selected?.x,selected?.y,selected?.tipX,selected?.tipY,selected?.parent,
       bones.map(b=>[b.id,b.name,b.locked,!!isInstanceChild(b),Math.round((b.x||0)*10),Math.round((b.y||0)*10),Math.round((b.tipX||0)*10),Math.round((b.tipY||0)*10)])
     ]);
     if(nextSig===signature&&host.contains?.(host.ownerDocument?.activeElement))return;
     signature=nextSig;
 
-    const boneLen=isBoneSelected?Math.hypot((selected.tipX||0)-(selected.x||0),(selected.tipY||0)-(selected.y||0)):0;
-    const boneAngle=isBoneSelected?Math.atan2((selected.tipY||0)-(selected.y||0),(selected.tipX||0)-(selected.x||0))*180/Math.PI:0;
+    const space=session.space||'bind',coords=isBoneSelected?boneCoords(project,selected.id,space):null;
+    const boneLen=isBoneSelected?Math.hypot(coords.tipX-coords.x,coords.tipY-coords.y):0;
+    const boneAngle=isBoneSelected?Math.atan2(coords.tipY-coords.y,coords.tipX-coords.x)*180/Math.PI:0;
     const blockedParents=isBoneSelected?subtreeIds(project,selected.id):new Set();
     const validParents=isBoneSelected?listRigParentNodes(project,{excludeIds:blockedParents,ownerId:selected.parent}):[];
 
@@ -84,6 +86,7 @@ export function createSkeletonDesk({
         <div class="sd-header-actions">
           <button type="button" class="btn ${isRigMode?'primary':'secondary'} small" data-sk-action="toggle-rig" ${!editableBones.length||!writable?'disabled':''} title="${editableBones.length?'在 2D 视口直接拖动关节起点与末端':'添加可编辑的 Bone2D 节点后启用'}">${isRigMode?'完成绑定':'绑定模式'}</button>
           <button type="button" class="btn secondary small" data-sk-action="add-bone" ${!writable?'disabled':''}>${icon('plus',13)}添加骨骼</button>
+          ${drawChain?`<button type="button" class="btn secondary small" data-sk-action="draw" ${!writable?'disabled':''}>${ctx.tool==='draw-bone'?'结束连绘':'连续画骨'}</button>`:''}
         </div>
       </div>
 
@@ -94,11 +97,9 @@ export function createSkeletonDesk({
             <div><strong>${esc(selected.name)}</strong><small>Bone2D</small></div>
             ${isInstanceChild(selected)?'<span class="badge">引用只读</span>':selected.locked?'<span class="badge">已锁定</span>':''}
           </div>
+          <label class="field"><span>坐标</span><select class="input" data-sk-space>${Object.entries({bind:'绑定画布',local:'相对父轴心',world:'世界 · 绑定姿势'}).map(([v,name])=>`<option value="${v}" ${space===v?'selected':''}>${name}</option>`).join('')}</select></label>
           <div class="sd-grid">
-            <label class="field"><span>起点 X</span><input class="input" type="number" step="0.5" data-sk-coord="x" value="${fmt(selected.x)}" ${readonlyBone?'disabled':''}></label>
-            <label class="field"><span>起点 Y</span><input class="input" type="number" step="0.5" data-sk-coord="y" value="${fmt(selected.y)}" ${readonlyBone?'disabled':''}></label>
-            <label class="field"><span>末端 X</span><input class="input" type="number" step="0.5" data-sk-coord="tipX" value="${fmt(selected.tipX)}" ${readonlyBone?'disabled':''}></label>
-            <label class="field"><span>末端 Y</span><input class="input" type="number" step="0.5" data-sk-coord="tipY" value="${fmt(selected.tipY)}" ${readonlyBone?'disabled':''}></label>
+            ${Object.entries({x:'起点 X',y:'起点 Y',tipX:'末端 X',tipY:'末端 Y'}).map(([k,label])=>`<label class="field"><span>${label}</span><input class="input" type="number" step="0.5" data-sk-coord="${k}" value="${fmt(coords[k])}" ${readonlyBone?'disabled':''}></label>`).join('')}
           </div>
           <div class="sd-metrics">
             <span>长度 <strong>${fmt(boneLen)} px</strong></span>
@@ -174,23 +175,21 @@ export function createSkeletonDesk({
     });
     host.querySelectorAll?.('[data-sk-action="add-bone"]')?.forEach(btn=>{btn.onclick=()=>createBone();});
     const rigBtn=host.querySelector?.('[data-sk-action="toggle-rig"]');
+    host.querySelector?.('[data-sk-action="draw"]')?.addEventListener('click',drawChain);
+    host.querySelector?.('[data-sk-space]')?.addEventListener('change',e=>{session.space=e.target.value;signature='';render();});
     if(rigBtn)rigBtn.onclick=()=>setBindMode(!isRigMode);
     host.querySelectorAll?.('[data-sk-coord]')?.forEach(input=>{
       const key=input.dataset.skCoord;
       if(bindNumeric&&!readonlyBone){
         bindNumeric(input,{label:'调整骨骼绑定坐标',step:.5,pixelsPerStep:2,apply:(doc,val)=>{
-          const target=assertEditableNode(doc,selected.id);
-          if(!target||target.locked)throw Error('该骨骼节点已锁定。');
-          target[key]=val;
+          setBoneCoord(doc,selected.id,space,key,val);
         }});
       }else{
         input.onchange=()=>{
           const val=input.valueAsNumber;
           if(!Number.isFinite(val)){signature='';render();return;}
           commit('调整骨骼绑定坐标',doc=>{
-            const target=assertEditableNode(doc,selected.id);
-            if(!target||target.locked)throw Error('该骨骼节点已锁定。');
-            target[key]=val;
+            setBoneCoord(doc,selected.id,space,key,val);
           });
         };
       }

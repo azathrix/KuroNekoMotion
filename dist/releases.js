@@ -1,5 +1,9 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.44.0',kind:'feature',title:'连续画骨与关节坐标',changes:[
+    '工具菜单或骨骼面板启动连续画骨，拖动预览长度，自动从上一根末端接续，Shift 吸附方向。',
+    '骨骼面板支持用绑定画布、相对父轴心和绑定世界坐标编辑起点和末端。'
+  ],compatibility:'每段使用原有 Bone2D 数据，单独撤销。连绘工具在重开文档时自动退出。'},
   {version:'0.43.0',kind:'feature',title:'独立变换键与属性曲线',changes:[
     '检查器按字段录制位置、旋转、缩放和动画透明度。蓝边表示有动画，橙边表示当前帧有键。右键可复制、粘贴、重置、打键、删键或查看曲线。',
     '在曲线视图单独调整贝塞尔插值。局部变速按字段切分曲线，Godot 播放器分别采样。'

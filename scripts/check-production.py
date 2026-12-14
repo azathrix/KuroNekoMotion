@@ -35,6 +35,19 @@ def field_keys(p):
     assert any(k.get('channels')==['opacity'] and k.get('opacity')==.52 for k in keys)
     print('PASS texture audit, frame jump, independent opacity, curve navigation, history and save')
 
+def draw_chain(p):
+    for item in ['工具','连续画骨']:
+        p.get_by_role('menuitem',name=item,exact=True).click()
+    box=p.locator('#stageCanvas').bounding_box()
+    x,y=box['x']+box['width']*.35,box['y']+box['height']*.4
+    for dx,dy in [(80,20),(36,70)]:
+        p.mouse.move(x,y);p.mouse.down();x+=dx;y+=dy;p.mouse.move(x,y,steps=5);p.mouse.up()
+    p.keyboard.press('Escape')
+    scene=helpers['saved_scene'](p)
+    a,b=scene['bones'][-2:]
+    assert b['parent']==a['id'] and abs(b['x']-a['tipX'])<1e-5 and abs(b['y']-a['tipY'])<1e-5,(a,b)
+    print('PASS continuous bone drawing and joint continuity')
+
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--url',default='http://127.0.0.1:3000/')
@@ -45,6 +58,7 @@ if __name__=='__main__':
         try:
             p=helpers['open_example'](browser,'Demo',args)
             field_keys(p)
+            draw_chain(p)
             assert not p.page_errors(),p.page_errors()
         finally:
             browser.close()

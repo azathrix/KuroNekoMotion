@@ -13,6 +13,7 @@ import {showProjectManager} from './project-manager.js';
 import {versionLabel,releaseHistoryHTML} from './releases.js';
 import {slashDemo,withAtmosphere,withSwordFx} from './fx-presets.js';
 import {computeBoneMatrices,sampleEffects,keyedFields} from './engine.js';
+import {drawBone} from './rig-authoring.js';
 import {layerDepth,inAppearance} from './mesh-motion.js';
 import {projectFileTypes,hasSpineFiles,readProjectDrop,openSpineImport,isSpineDrop} from './spine-import.js';
 import {openSkinStudio} from './skin-studio.js';
@@ -977,7 +978,8 @@ function updateStatus(nodeCount){
   $('statusMiddle').textContent=state.stage==='rig'?'绑定姿势':animation().name+' · '+(project.appearances[project.appearance]?.name||'原始外观');
   $('statusRight').textContent={select:'Q 选择 · W 移动 · E 旋转 · R 缩放',move:'W 移动 · Shift 锁轴 · Ctrl 吸附',rotate:'E 旋转 · Ctrl 吸附 15°',scale:'R 缩放 · 中心等比 · Ctrl 吸附',pan:'H 平移 · 滚轮缩放',cut:'单击加点 · 双击完成 · Esc 取消',weights:'涂抹增加所选骨骼权重'}[state.tool]||'';
   $('canvasInfo').textContent=state.tool==='cut'?'圈出部件 · Enter 完成':state.stage==='rig'?'拖动关节调整绑定 · 完成后返回场景':state.inspectLayer?'图片附件布局 · 返回节点可操作整个分支':state.autoKey?'● 录制已开启 · 修改写入当前帧':isAnimationPreview()?'预览中 · 拖时间尺可预览 · 修改对象会返回基础变换':'W 移动 · E 旋转 · R 缩放 · F 聚焦 · Alt 点选内部节点';
-  canvas.style.cursor=state.tool==='pan'?'grab':['rotate','scale'].includes(state.tool)?'crosshair':'default';
+  canvas.style.cursor=state.tool==='pan'?'grab':['rotate','scale','draw-bone'].includes(state.tool)?'crosshair':'default';
+  if(state.tool==='draw-bone')$('canvasInfo').textContent='连续画骨 · Shift 吸附 15° · Esc 结束';
   const selected=bone(),status=$('selectionStatus');
   const count=selectedNodeIds().length;
   if(count===1&&selected.instanceOwner)$('statusRight').textContent='双击树节点编辑源场景 · F 聚焦';
@@ -1151,6 +1153,11 @@ function draw(){
   const part=(project.parts||[]).find(p=>p.id===state.activePart);
   if(part&&state.stage==='assets'&&state.tool==='cut')drawPolygon(part.points,true);
   if(state.cut.length)drawPolygon(state.cut,false);
+  if(drag?.kind==='draw-bone'){
+    const {start,current:end}=drag;drawPolygon([start,end],false);
+    ctx.fillStyle='#ffd1ab';ctx.font=`${12/state.zoom}px sans-serif`;
+    ctx.fillText(`${Math.round(Math.hypot(end.x-start.x,end.y-start.y))} px`,end.x+8/state.zoom,end.y-6/state.zoom);
+  }
   ctx.restore();$('zoomLabel').textContent=Math.round(state.zoom*100)+'%';
   for(const id of ['bones','mesh','bg']){const el=$(id+'Toggle'),on=id==='bg'?state.checker:state[id];el.classList.toggle('active',on);el.setAttribute('aria-pressed',String(on));}
 }
@@ -1363,6 +1370,11 @@ canvas.addEventListener('pointerdown',e=>{
   if(e.button===2)return;e.preventDefault();canvas.focus();canvas.setPointerCapture(e.pointerId);
   closeContextMenu({restoreFocus:false});const p=screenPoint(e.clientX,e.clientY);
   if(state.tool==='pan'||e.button===1){drag={kind:'pan',x:e.clientX,y:e.clientY,panX:state.panX,panY:state.panY};return;}
+  if(state.tool==='draw-bone'&&state.stage==='rig'){
+    if(!canEdit())return;
+    const parent=state.selected||presetRoot(project).id,last=parent===state.chainEnd&&getBoneWorld(project,pose(),parent);
+    drag={kind:'draw-bone',parent,start:last?{x:last.tipX,y:last.tipY}:p,current:p,projectRef:project,revision:state.revision};draw();return;
+  }
   if(state.tool==='cut'){
     const last=state.cut.at(-1),first=state.cut[0],near=q=>q&&Math.hypot(q.x-p.x,q.y-p.y)*state.zoom<5;
     if(state.cut.length>=3&&(near(first)||near(last))){finishCut();return;}
@@ -1432,6 +1444,10 @@ canvas.addEventListener('pointermove',e=>{
     const pending=drag;drag=null;startNodeDrag(pending.start,pending.hit);renderRight();renderEditingContext();if(!drag)return;
   }
   if(drag.kind==='pan'){state.panX=drag.panX+e.clientX-drag.x;state.panY=drag.panY+e.clientY-drag.y;draw();return;}
+  if(drag.kind==='draw-bone'){
+    const {start}=drag,dx=p.x-start.x,dy=p.y-start.y,r=Math.hypot(dx,dy),a=Math.round(Math.atan2(dy,dx)*12/Math.PI)*Math.PI/12;
+    drag.current=e.shiftKey?{x:start.x+r*Math.cos(a),y:start.y+r*Math.sin(a)}:p;draw();return;
+  }
   if(drag.kind==='box'){drag.current=p;drag.changed=Math.hypot(p.x-drag.start.x,p.y-drag.start.y)*state.zoom>=3;draw();return;}
   if(!canEdit()||drag.projectRef!==project||drag.revision!==state.revision||drag.clipId!==state.animation||drag.stage!==state.stage||drag.time!==state.time){cancelCanvasDrag();return;}
   if(!drag.changed&&Math.hypot(p.x-drag.start.x,p.y-drag.start.y)*state.zoom<3)return;
@@ -1492,6 +1508,13 @@ canvas.addEventListener('pointermove',e=>{
 });
 function endCanvasDrag(){
   if(!drag)return;
+  if(drag.kind==='draw-bone'){
+    const {parent,start,current,projectRef,revision}=drag;drag=null;
+    if(project!==projectRef||state.revision!==revision||state.tool!=='draw-bone'||Math.hypot(current.x-start.x,current.y-start.y)*state.zoom<3){draw();return;}
+    let id;
+    if(commit('绘制骨骼',p=>{id=drawBone(p,parent,start,current).id;})){state.chainEnd=id;selectNode(id);}
+    else draw();return;
+  }
   if(drag.kind==='pan'){
     if(state.panX!==drag.panX||state.panY!==drag.panY)state.manualView=true;
     drag=null;return;
@@ -1683,6 +1706,14 @@ function openSkeletonWorkspace(){
   workspace.focusPanel('skeleton');
   skeletonDesk?.render();
 }
+function toggleBoneDrawing(){
+  if(state.tool==='draw-bone'){setStage('assets');return;}
+  if(!canEdit())return;
+  const parent=state.selected||presetRoot(project).id,support=nodeCreationSupport(project,'bone',parent);
+  if(!support.allowed||hiddenNodeIds(project).has(parent))return toast(support.reason||'请先显示父节点。',true);
+  setStage('rig');state.chainEnd=null;state.bones=true;state.tool='draw-bone';refresh();canvas.focus();
+  toast('拖动画骨，下一段从末端接续 · Shift 吸附 15° · Esc 结束');
+}
 function openSkinWorkspace(layerId){
   if(layerId)state.selectedLayer=layerId;
   workspace.focusPanel('skin');
@@ -1741,6 +1772,7 @@ editorCore.registerTool({id:'ai.settings',title:'AI 设置',icon:'settings',grou
 toolShelf=createToolShelf({host:$('editorToolsBody'),core:editorCore,getContext:editorContext,runTool:runEditorTool});
 propertyDesk=createPropertyDesk({host:$('propertyAnimationBody'),getContext:()=>({...editorContext(),selectedNodeId:state.selected}),commit:(label,change)=>editorCore.commit(label,change),seek,toast,refresh,canEdit});
 skeletonDesk=createSkeletonDesk({
+  drawChain:toggleBoneDrawing,
   host:$('skeletonBody'),getContext:editorContext,sessionStore:toolSessionStore,
   selectNode:id=>{selectNode(id);},
   createBone:createBoneUnderSelection,
@@ -1946,6 +1978,7 @@ const desktopShell=createDesktopShell({workspace,canEdit,toast,extraCommands:[
   {id:'texture.audit',label:'纹理查重与替换…',group:'工具',section:2,run:textureAuditDialog},
   {id:'editor.properties',label:'编辑属性动画',section:3,group:'动画',keywords:'particle curve key rate 发射速率',run:()=>openPropertyAnimation()},
   {id:'editor.bind',label:'编辑骨骼绑定姿势',section:1,group:'工具',mutates:true,run:()=>runEditorTool('skeleton.bind')},
+  {id:'editor.draw-bone',label:'连续画骨',section:1,group:'工具',mutates:true,run:toggleBoneDrawing},
 ]});
 const viewKeys=['stage','tool','right','animation','selected','selectedIds','selectedLayer','selectedLayerIds','time','speed','loop','previewLoop','autoKey','zoom','panX','panY','manualView','bones','mesh','checker','timeline','inspectLayer','isolate','onionEnabled','onion','trajectory','importedTextureIds'];
 function captureEditorView(){return{interactionVersion:19,...Object.fromEntries(viewKeys.map(key=>[key,clone(state[key])])),layerSearch:$('layerSearch').value};}
@@ -1966,6 +1999,7 @@ async function activateProjectDocument(next,document={},options={}){
   history.splice(0,history.length,...(document.history?.past||[]));future.splice(0,future.length,...(document.history?.future||[]));
   Object.assign(state,{stage:'assets',tool:'move',tree:'bones',right:'properties',manualView:false,selected:next.bones[0].id,selectedIds:[next.bones[0].id],selectedLayer:null,selectedLayerIds:[],animation:next.animations[0].id,time:0,autoKey:false,playing:false,bones:false,inspectLayer:false,isolate:false,previewLoop:null,cut:[]});
   for(const key of viewKeys)if(document.view?.[key]!==undefined)state[key]=clone(document.view[key]);
+  state.chainEnd=null;if(state.tool==='draw-bone'){state.tool='move';state.stage='assets';}
   if(!document.dirty||!Array.isArray(document.view?.importedTextureIds))state.importedTextureIds=[];
   if((document.view?.interactionVersion||0)<19&&state.tool==='select')state.tool='move';
   if(state.stage==='states')state.stage='preview';
@@ -2783,6 +2817,7 @@ document.addEventListener('keydown',e=>{
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='w'){e.preventDefault();projectController.close();return;}
   if((e.ctrlKey||e.metaKey)&&e.key==='Tab'){e.preventDefault();const p=projectController.getProject(),ids=p.openTabIds,i=ids.indexOf(p.activeDocumentId);projectController.openDocument(ids[(i+(e.shiftKey?-1:1)+ids.length)%ids.length]);return;}
   if(editing)return;
+  if(e.key==='Escape'&&state.tool==='draw-bone'){e.preventDefault();toggleBoneDrawing();return;}
   const inTimeline=!!e.target.closest?.('#timelinePanel'),inTree=!!e.target.closest?.('#leftPanel'),inScene=e.target===canvas;
   if((inTimeline||trackDrag)&&timeline.shortcut(e)){e.preventDefault();return;}
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='d'&&(inTree||inScene)){e.preventDefault();desk.duplicateSelected();return;}
