@@ -14,6 +14,7 @@ import {versionLabel,releaseHistoryHTML} from './releases.js';
 import {slashDemo,withAtmosphere,withSwordFx} from './fx-presets.js';
 import {computeBoneMatrices,sampleEffects,keyedFields} from './engine.js';
 import {drawBone} from './rig-authoring.js';
+import {springClip,addBakedClip} from './motion-bake.js';
 import {openMeshEditor,openDeform} from './mesh-editor.js';
 import {layerDepth,inAppearance,costumeAt,recordCostume,wardrobeFrame} from './mesh-motion.js';
 import {materialAt} from './mesh-motion.js';
@@ -584,6 +585,19 @@ function renderSceneNodeProperties(){
 function sceneSettingsDialog(){
   stopForDialog();modal('场景设置','<div class="readonly-pose"><div><small>画布宽</small><strong>'+project.canvas.width+' px</strong></div><div><small>画布高</small><strong>'+project.canvas.height+' px</strong></div><div><small>根节点类型</small><strong>'+esc(nodeClassName(presetRoot(project)))+'</strong></div></div><p class="help-text">场景能力由根节点及其子节点类型决定，不再需要单独选择用途分类。如需更改根节点类型，请在节点树右键选择「更改类型…」。</p>','<button class="btn primary" id="closeSceneSettings">完成</button>');
   $('closeSceneSettings').onclick=closeDialog;
+}
+function bakeDialog(title,body,make){
+  stopForDialog();const a=animation();
+  modal(title,`<label class="field"><span>新动作名称</span><input class="input" id="bakeName" value="${esc(a.name+' · '+title)}" maxlength="60"></label>${body}<p class="help-text" id="bakeHelp">生成独立动作，保留原动作及其事件。</p>`,
+    '<button class="btn primary" id="bakeConfirm">生成新动作</button>');
+  $('bakeConfirm').onclick=()=>{
+    let result,id;try{result=make(a);}catch(e){$('bakeHelp').textContent=e.message;return;}
+    if(commit(title,p=>{id=addBakedClip(p,a,result,$('bakeName').value);})){closeDialog();state.animation=id;timeline.reset();seek(0);refresh();}
+  };
+}
+function springDialog(){
+  const id=bone().id;
+  bakeDialog('弹性跟随',`<p class="help-text">${esc(bone().name)} · 选中末梢骨骼，按轴心加速度和朝向计算惯性。每秒采样 60 次。</p><div class="property-grid">${field('频率 Hz · 0.2–12','springFreq',3,.1)}${field('阻尼比 · 0.05–2','springDamp',.55,.05)}${field('最大偏角 °','springLimit',35)}${field('权重 %','springMix',100)}</div>`,a=>springClip(project,a,id,{frequency:$('springFreq').valueAsNumber,damping:$('springDamp').valueAsNumber,limit:$('springLimit').valueAsNumber,mix:$('springMix').valueAsNumber/100}));
 }
 function materialDialog(){
   const l=layer(),a=animation(),t=state.time;
@@ -2078,6 +2092,7 @@ const desktopShell=createDesktopShell({workspace,canEdit,toast,extraCommands:[
   {id:'editor.deform',label:'顶点变形…',section:1,group:'工具',mutates:true,run:()=>{stopForDialog();openDeform({project,layer:layer(),clip:animation(),time:state.time,textureImages,modal,closeDialog,commit,toast,seek});}},
   {id:'editor.wardrobe',label:'外观与遮挡键…',section:1,group:'工具',mutates:true,run:wardrobeDialog},
   {id:'editor.material',label:'图片材质…',section:1,group:'工具',mutates:true,run:materialDialog},
+  {id:'editor.spring',label:'弹性跟随…',section:1,group:'工具',mutates:true,run:springDialog},
 ]});
 const viewKeys=['stage','tool','right','animation','selected','selectedIds','selectedLayer','selectedLayerIds','time','speed','loop','previewLoop','autoKey','zoom','panX','panY','manualView','bones','mesh','checker','timeline','inspectLayer','isolate','onionEnabled','onion','trajectory','importedTextureIds'];
 function captureEditorView(){return{interactionVersion:19,...Object.fromEntries(viewKeys.map(key=>[key,clone(state[key])])),layerSearch:$('layerSearch').value};}

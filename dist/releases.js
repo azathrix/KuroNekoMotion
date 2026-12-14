@@ -1,5 +1,9 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.53.0',kind:'feature',title:'骨骼弹性跟随',changes:[
+    '根据骨骼轴心加速度和方向变化模拟弹簧与阻尼，支持频率、偏角上限和权重。循环动作预热两轮。',
+    '生成独立的可编辑旋转曲线，保留原动作、非旋转通道和事件。'
+  ],compatibility:'按 60 fps 生成姿势键，无需游戏端物理模拟。适用于末梢骨骼，受接地或 IK 控制的关节需先解除约束。'},
   {version:'0.52.0',kind:'feature',title:'图片材质与动画',changes:[
     '普通图片、柔性蒙皮和自由网格可叠加 RGB 染色、灰度、闪白和 UV 空间溶解，在工具窗口实时预览裁片。',
     '支持独立基础材质、线性或保持关键帧，变速时保留插值。'
