@@ -47,10 +47,16 @@ with sync_playwright() as pw:
     if args.bank:
         p.wait_for_function('()=>!!navigator.serviceWorker.controller')
         p.evaluate('()=>navigator.serviceWorker.ready')
+        cached=p.evaluate('''async()=> (await (await caches.open((await caches.keys()).find(k=>k.startsWith('atelier-motion-v')))).keys()).length''')
+        print('Cached resources',cached)
+        p.on('requestfailed',lambda req: print('Offline miss',req.url,req.failure))
         p.context.set_offline(True)
         p.reload(wait_until='networkidle')
-        if p.locator('#pmNewToggle').is_visible(): p.locator('.pm-open').first.click()
-        p.wait_for_selector('#app:not([inert]) #canvasWrap.is-ready')
+        p.wait_for_selector('.pm-open, #app:not([inert]) #canvasWrap.is-ready')
+        if p.locator('.pm-open').first.is_visible(): p.locator('.pm-open').first.click()
+        try: p.wait_for_selector('#app:not([inert]) #canvasWrap.is-ready',timeout=15000)
+        except Exception:
+            print(errors,p.inner_text('body')[:450]);raise
         p.get_by_role('menuitem',name='文件',exact=True).click()
         p.get_by_role('menuitem',name='导出场景…',exact=True).click()
         p.click('[data-export=bank]')
