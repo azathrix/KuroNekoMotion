@@ -169,6 +169,9 @@ func load_asset(path: String) -> Error:
 	_positions.clear()
 	_animations = _document.get("animations", []).duplicate(true)
 	for animation: Dictionary in _animations:
+		for properties: Dictionary in animation.get("propertyTracks", {}).values():
+			for curve: Array in properties.values():
+				curve.sort_custom(_key_before)
 		var animation_tracks: Dictionary = animation.get("tracks", {})
 		for bone_id: String in animation_tracks:
 			var keys: Array = animation_tracks[bone_id]
@@ -609,6 +612,9 @@ func _layer_texture_id(layer: Dictionary, proposed_appearance: String, proposed_
 	var owner: String = str(layer.get("appearanceRoot", _root_id))
 	var target: String = _root_id if proposed_root_id.is_empty() else proposed_root_id
 	var appearance_name: String = proposed_appearance if owner == target else get_current_appearance(owner)
+	if layer.has("_image"):
+		var key: Dictionary = layer["_image"]
+		return key.get("textureOverrides", {}).get(appearance_name, key["texture"])
 	var overrides: Dictionary = layer.get("textureOverrides", {})
 	if overrides.has(appearance_name) and not str(overrides[appearance_name]).is_empty():
 		return str(overrides[appearance_name])
@@ -619,19 +625,21 @@ func _layer_texture_id(layer: Dictionary, proposed_appearance: String, proposed_
 	return str(layer.get("texture", "normal"))
 
 
-func _apply_layer_textures(appearance_name: String, preset_root_id: String = "") -> Error:
+func _apply_layer_textures(appearance_name: String, preset_root_id: String = "", subset: Array = _layers) -> Error:
 	var selected: Dictionary = {}
-	for layer: Dictionary in _layers:
+	for layer: Dictionary in subset:
 		var texture_id: String = _layer_texture_id(layer, appearance_name, preset_root_id)
 		if not _atlas_textures.has(texture_id):
 			return _fail("Layer %s refers to missing texture %s." % [layer["id"], texture_id], ERR_INVALID_DATA)
 		selected[str(layer["id"])] = texture_id
-	for layer: Dictionary in _layers:
+	for layer: Dictionary in subset:
 		var texture_id: String = selected[str(layer["id"])]
 		var texture: Texture2D = _atlas_textures[texture_id]
 		var descriptor: Dictionary = _document["textures"][texture_id]
 		var ratio := Vector2(float(texture.get_width()) / float(descriptor["width"]), float(texture.get_height()) / float(descriptor["height"]))
 		var rect: Dictionary = layer["rect"]
+		if layer.has("_image"):
+			rect = layer["_image"].get("rect", {"x":0, "y":0, "width":descriptor["width"], "height":descriptor["height"]})
 		var start := Vector2(float(rect["x"]), float(rect["y"])) * ratio
 		var size := Vector2(float(rect["width"]), float(rect["height"])) * ratio
 		var node: Polygon2D = _layer_nodes[str(layer["id"])]
@@ -646,11 +654,50 @@ func _apply_layer_textures(appearance_name: String, preset_root_id: String = "")
 	return OK
 
 
+func get_layer_uvs() -> Dictionary:
+	var coordinates: Dictionary = {}
+	for id: String in _layer_nodes:
+		coordinates[id] = _layer_nodes[id].uv
+	return coordinates
+
+
+func _upper_key(keys: Array, time: float) -> int:
+	var lo := 0
+	var hi := keys.size()
+	while lo < hi:
+		var mid: int = (lo + hi) >> 1
+		if keys[mid]["time"] <= time:
+			lo = mid + 1
+		else:
+			hi = mid
+	return lo
+
+
+func _refresh_image(layer: Dictionary, node: Polygon2D, keys: Array, time: float) -> void:
+	var index: int = _upper_key(keys, time + 1e-9) - 1
+	var key: Dictionary = keys[index] if index >= 0 else {}
+	if key == layer.get("_image", {}):
+		return
+	if index < 0:
+		layer.erase("_image")
+	else:
+		layer["_image"] = key
+	var size := Vector2(key.get("width", layer["width"]), key.get("height", layer["height"]))
+	var center := Vector2(layer["x"] + key.get("x", 0), layer["y"] + key.get("y", 0)) + size * 0.5
+	layer["_static_transform"] = Transform2D(deg_to_rad(layer.get("rotation", 0.0)), center) * Transform2D(0.0, -size * 0.5)
+	node.polygon = PackedVector2Array([Vector2.ZERO, Vector2(size.x, 0), size, Vector2(0, size.y)])
+	_apply_layer_textures(_appearance_name, "", [layer])
+
+
 func _apply_layer_pose() -> void:
 	_positions.clear()
+	var images: Dictionary = _active_animation.get("imageTracks", {})
+	var time: float = get_current_time()
 	for layer: Dictionary in _layers:
 		var layer_id: String = layer["id"]
 		var node: Polygon2D = _layer_nodes[layer_id]
+		if images.has(layer_id) or layer.has("_image"):
+			_refresh_image(layer, node, images.get(layer_id, []), time)
 		var alpha: float = float(layer.get("opacity", 1.0)) * float(_world_opacities[layer["bone"]])
 		node.self_modulate.a = alpha
 		node.visible = bool(layer.get("visible", true)) and alpha > 0.0
@@ -807,6 +854,9 @@ func _validate_document(data: Dictionary) -> String:
 			return "Every animation needs a positive duration."
 		if not animation.get("tracks", {}) is Dictionary or not animation.get("events", []) is Array:
 			return "Animation tracks must be an object and events an array."
+		var channel_error: String = _validate_channels(animation, data, ids)
+		if not channel_error.is_empty():
+			return channel_error
 		for bone_id: Variant in animation.get("tracks", {}):
 			if not ids.has(bone_id) or not animation["tracks"][bone_id] is Array:
 				return "Animation track refers to an unknown bone or invalid keys."
@@ -848,6 +898,61 @@ func _validate_document(data: Dictionary) -> String:
 			return "Every appearance must be an object."
 		if appearance.get("src", null) != null and not appearance["src"] is String:
 			return "Appearance image must be a data URL, local path, or null."
+	return ""
+
+
+const PROPERTY_LIMITS := {
+	"emitter.opacity":[0,1], "emitter.size":[0,2000], "emitter.endSize":[0,2000], "emitter.speed":[0,5000],
+	"emitter.speedRandom":[0,1], "emitter.direction":[-360,360], "emitter.spread":[0,360], "emitter.radius":[0,2000],
+	"emitter.gravityX":[-10000,10000], "emitter.gravityY":[-10000,10000], "trail.width":[0,2000], "trail.endWidth":[0,2000],
+	"trail.opacity":[0,1], "trail.offsetX":[-100000,100000], "trail.offsetY":[-100000,100000]
+}
+
+
+func _validate_channels(clip: Dictionary, data: Dictionary, ids: Dictionary) -> String:
+	var span: float = clip["duration"]
+	if not clip.get("imageTracks", {}) is Dictionary or not clip.get("propertyTracks", {}) is Dictionary:
+		return "Invalid image or property tracks."
+	for id: String in clip.get("imageTracks", {}):
+		var layers: Array = data["layers"].filter(func(item: Dictionary) -> bool: return item["id"] == id)
+		if layers.is_empty() or layers[0].has("skin") or layers[0].has("surface") or layers[0].get("carrier", false) or not clip.imageTracks[id] is Array:
+			return "Image keys require a plain picture layer: " + id
+		var previous := -1.0
+		for key: Variant in clip.imageTracks[id]:
+			if not key is Dictionary or not _valid_key_time(key, span) or key.time <= previous or not key.get("textureOverrides", {}) is Dictionary:
+				return "Invalid image key: " + id
+			previous = key.time
+			for field: String in ["x", "y", "width", "height"]:
+				if not _finite_number(key.get(field, 1)) or (field in ["width", "height"] and key.get(field, 1) <= 0):
+					return "Invalid image geometry: " + id
+			for texture: Variant in [key.get("texture")] + key.get("textureOverrides", {}).values():
+				if not texture is String or not data.textures.has(texture):
+					return "Missing image texture: " + id
+				if key.has("rect"):
+					var rect: Variant = key.rect
+					for field: String in ["x", "y", "width", "height"]:
+						if not rect is Dictionary or not _finite_number(rect.get(field)):
+							return "Invalid image crop: " + id
+					if rect.x < 0 or rect.y < 0 or rect.width <= 0 or rect.height <= 0 or rect.x + rect.width > data.textures[texture].width + 1e-6 or rect.y + rect.height > data.textures[texture].height + 1e-6:
+						return "Image crop exceeds texture: " + id
+	for id: String in clip.get("propertyTracks", {}):
+		if not ids.has(id) or not clip.propertyTracks[id] is Dictionary:
+			return "Unknown property target: " + id
+		for prop: String in clip.propertyTracks[id]:
+			var keys: Variant = clip.propertyTracks[id][prop]
+			if not keys is Array or (not keys.is_empty() and (not PROPERTY_LIMITS.has(prop) or ids[id].get("kind") != prop.get_slice(".", 0))):
+				return "Unsupported property: " + id + " / " + prop
+			for key: Variant in keys:
+				if not key is Dictionary or not _valid_key_time(key, span) or not _finite_number(key.get("value")) or key.value < PROPERTY_LIMITS[prop][0] or key.value > PROPERTY_LIMITS[prop][1]:
+					return "Invalid property key: " + id + " / " + prop
+				if key.get("easing", "linear") not in ["linear", "smooth", "step", "bezier"]:
+					return "Invalid interpolation: " + prop
+				if key.get("easing") == "bezier":
+					if not key.get("curve") is Array or key.curve.size() != 4:
+						return "Invalid curve: " + prop
+					for control: Variant in key.curve:
+						if not _finite_number(control) or control < 0 or control > 1:
+							return "Invalid curve: " + prop
 	return ""
 
 
@@ -1120,6 +1225,30 @@ func _fx_config(bone: Dictionary, kind: String) -> Dictionary:
 	return config
 
 
+func _sample_properties(config: Dictionary, node_id: String, time: float, current: bool) -> Dictionary:
+	var tracks: Dictionary = _active_animation.get("propertyTracks", {}).get(node_id, {})
+	if tracks.is_empty():
+		return config
+	var result: Dictionary = config.duplicate()
+	var duration: float = _active_animation["duration"]
+	var looping: bool = _active_animation.get("loop", false)
+	for id: String in tracks:
+		var keys: Array = tracks[id]
+		var field: String = id.get_slice(".", 1)
+		if keys.is_empty() or (field == "opacity") != current:
+			continue
+		var i: int = _upper_key(keys, time)
+		if keys.size() == 1 or (not looping and (i == 0 or i == keys.size())):
+			result[field] = keys[0 if i == 0 else -1].value
+			continue
+		var left: Dictionary = keys[i - 1]
+		var right: Dictionary = keys[i % keys.size()]
+		var start: float = left.time - (duration if i == 0 else 0.0)
+		var end: float = right.time + (duration if i == keys.size() else 0.0)
+		result[field] = lerpf(left.value, right.value, _easing_progress(left, (time - start) / maxf(1e-12, end - start)))
+	return result
+
+
 func _fx_random(seed: int, index: int, channel: int) -> float:
 	# Every product remains within signed 64-bit range before the low 32 bits are kept.
 	var h: int = (seed ^ (((index + 1) & 0xffffffff) * 0x45d9f3b) ^ (((channel + 1) & 0xffffffff) * 0x27d4eb2d)) & 0xffffffff
@@ -1321,6 +1450,7 @@ func _fx_emit(frame: Dictionary, box: Array, node: Dictionary, config: Dictionar
 	if age < -0.000000001 or age >= life - 0.000000001:
 		return false
 	age = maxf(0.0, age)
+	config = _sample_properties(config, node.id, birth, false)
 	var index: int = n + 1048576 if kind == "burst" else n
 	var seed: int = int(config["seed"])
 	var disk: float = _fx_random(seed, index, 0) * TAU
@@ -1375,14 +1505,15 @@ func _fx_ribbon(node: Dictionary, config: Dictionary, start: float, end: float, 
 		if not snapshot["matrices"].has(node["id"]):
 			continue
 		var matrix: Array = snapshot["matrices"][node["id"]]
-		var base_x: float = float(node["tipX"] if config["point"] == "tip" else node["x"]) + float(config["offsetX"])
-		var base_y: float = float(node["tipY"] if config["point"] == "tip" else node["y"]) + float(config["offsetY"])
+		var initial: Dictionary = _sample_properties(config, node.id, at, false)
+		var base_x: float = float(node["tipX"] if config["point"] == "tip" else node["x"]) + float(initial["offsetX"])
+		var base_y: float = float(node["tipY"] if config["point"] == "tip" else node["y"]) + float(initial["offsetY"])
 		var x: float = matrix[0] * base_x + matrix[2] * base_y + matrix[4]
 		var y: float = matrix[1] * base_x + matrix[3] * base_y + matrix[5]
 		var u: float = clampf((time - at) / float(config["life"]), 0.0, 1.0)
 		var alpha: float = float(config["opacity"]) * (1.0 - u) * (1.0 - u) * inherited
 		var determinant: float = float(matrix[0]) * float(matrix[3]) - float(matrix[1]) * float(matrix[2])
-		var width: float = lerpf(float(config["width"]), float(config["endWidth"]), u) * sqrt(absf(determinant))
+		var width: float = lerpf(float(initial["width"]), float(initial["endWidth"]), u) * sqrt(absf(determinant))
 		var next: Dictionary = {"x":x, "y":y, "width":width, "color":_fx_color(config["color"], config["endColor"], u, alpha)}
 		if not points.is_empty():
 			var old: Dictionary = points.back()
@@ -1445,7 +1576,7 @@ func _sample_effects() -> Dictionary:
 		var inherited: float = float(current["opacity"].get(node["id"], 1.0))
 		if inherited <= 0.0:
 			continue
-		var config: Dictionary = _fx_config(node, kind)
+		var config: Dictionary = _sample_properties(_fx_config(node, kind), node.id, time, true)
 		if config["opacity"] <= 0.0:
 			continue
 		var node_particles: int = 0

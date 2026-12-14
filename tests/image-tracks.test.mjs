@@ -145,8 +145,9 @@ test('invalid image references, meshes, times, overrides and crop extents fail v
   const p=fixture(),before=structuredClone(p);
   assert.throws(()=>applyEdit(p,{type:'set_image_key',animationId:'idle',layerId:'picture',key:{time:0,texture:'missing'}}),/纹理/);
   assert.deepEqual(p,before);
-  assert.throws(()=>assertGodotExportSupported(p),/图片关键帧/);
-  await assert.rejects(exportGodot(p),/图片关键帧/);
+  assert.doesNotThrow(()=>assertGodotExportSupported(p));
+  const skinned=fixture();skinned.layers[0].skin={};
+  await assert.rejects(exportGodot(skinned),/图片关键帧/);
   const invalid=fixture();clip(invalid).imageTracks.missing=clip(invalid).imageTracks.picture;
   assert.throws(()=>addSceneResource(scene(),invalid),/普通图片图层/);
   const stripped=applyEdit(p,{type:'delete_image_key',animationId:'idle',layerId:'picture',time:.2});
@@ -214,7 +215,7 @@ test('linked clips remap each texture and layer through nested instances with in
   const outer=scene('Parent');
   instantiateScene(outer,addSceneResource(outer,p),{at:.3,useClipTrack:true});
   assert.deepEqual(textures(outer,1.1),['other','atlas']);
-  assert.ok(godotExportDiagnostics(outer).some(d=>d.code==='unsupported-image-track'));
+  assert.ok(!godotExportDiagnostics(outer).some(d=>d.code==='unsupported-image-track'));
   const stretched=editTiming(outer,'idle',{type:'stretch',start:0,end:1.5,duration:3});
   assert.deepEqual(textures(stretched,2.2),['other','atlas']);
 });

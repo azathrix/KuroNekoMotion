@@ -25,7 +25,7 @@ export function showExportDialog({scene,clip,time,hasDraft,blending,modal,closeD
   modal('导出场景',`<div class="ex-source">${icon('scene',18)}<strong title="${esc(scene.name)}">${esc(scene.name)}</strong><span id="exportContext"></span></div>
     <div class="ex-layout">
       <div class="ex-formats" role="group" aria-label="导出格式">${formats.map(f=>`<button type="button" data-export="${f.id}" ${f.disabled?'disabled':''}>${icon(f.glyph,17)}${f.name}<small>${f.ext}</small></button>`).join('')}
-        ${unsupported?`<div class="ex-unsupported" title="${esc(diagnostics[0].message)}">Godot 暂不支持${esc(unsupported)}</div>`:''}
+        ${unsupported?`<details class="ex-unsupported"><summary>Godot 暂不支持${esc(unsupported)} · ${diagnostics.length} 项</summary>${diagnostics.map(d=>`<p style="overflow-wrap:anywhere">${esc(d.message)}</p>`).join('')}</details>`:''}
       </div>
       <div class="ex-options"><h3 id="exportTitle"></h3><p id="exportDesc"></p>
         <label class="ex-field">动作<select class="input" id="exportClip">${scene.animations.map((a,i)=>`<option value="${i}" ${a.id===clip.id?'selected':''}>${esc(a.name||a.id)}</option>`).join('')}</select></label>

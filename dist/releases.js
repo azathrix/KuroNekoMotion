@@ -1,5 +1,9 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.36.0',kind:'feature',title:'Godot 4.7 换图与特效属性',changes:[
+    '普通图片键支持裁区、位置、显示宽高和外观映射，循环开始恢复底图。',
+    '粒子出生参数、实时透明度和拖尾历史支持 15 条数值通道，导出窗口可展开查看受限节点和通道。'
+  ],compatibility:'使用同包 Godot 播放器。动态发射速率、索引网格、动作部件切换与子场景 Clip 仍由导出诊断拦截。'},
   {version:'0.35.0',kind:'feature',title:'整身工坊修帧与停留节奏',changes:[
     '按原片帧号替换或还原同画幅 PNG，支持前后帧叠影、重置脚底和批量停留。',
     '预览、图片键、接触事件和导出清单使用相同的累计帧号。清单保留原片帧号、替换标记、起始帧和停留时长。'

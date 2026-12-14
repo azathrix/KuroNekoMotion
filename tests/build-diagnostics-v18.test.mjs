@@ -19,11 +19,11 @@ function animate(project,id='emitter.rate'){
 
 test('Godot capability diagnostics identify each unsupported direct property track without changing the document',()=>{
   const project=animate(preset());
-  project.animations[0].propertyTracks.trail={'trail.width':[{time:0,value:42}]};
+  project.animations[0].propertyTracks.trail={'trail.width':[{time:0,value:42}],'trail.life':[{time:0,value:1}]};
   const before=structuredClone(project),diagnostics=godotExportDiagnostics(project);
   assert.deepEqual(diagnostics.map(({code,path,animationId,nodeId,propertyId})=>({code,path,animationId,nodeId,propertyId})),[
     {code:'unsupported-property-animation',path:'Fire',animationId:'idle',nodeId:'emitter',propertyId:'emitter.rate'},
-    {code:'unsupported-property-animation',path:'Fire',animationId:'idle',nodeId:'trail',propertyId:'trail.width'}
+    {code:'unsupported-property-animation',path:'Fire',animationId:'idle',nodeId:'trail',propertyId:'trail.life'}
   ]);
   assert.match(diagnostics[0].message,/Fire.*Ignite.*Sparks.*emitter\.rate/);
   assert.throws(()=>assertGodotExportSupported(project),/Godot.*属性动画.*Fire.*Ignite.*Sparks.*emitter\.rate/);
@@ -31,14 +31,14 @@ test('Godot capability diagnostics identify each unsupported direct property tra
 });
 
 test('Godot diagnostics traverse multiple nested preset libraries with the source asset path',()=>{
-  const leaf=animate(preset('Embers','embers'),'emitter.opacity'),branch=preset('Sword','sword'),parent=preset('Character','hero');
+  const leaf=animate(preset('Embers','embers'),'emitter.rate'),branch=preset('Sword','sword'),parent=preset('Character','hero');
   branch.sceneLibrary={embers:{name:'Blade sparks',scene:leaf}};
   parent.sceneLibrary={sword:{name:'Equipped sword',scene:branch}};
   const before=structuredClone(parent),diagnostics=godotExportDiagnostics(parent);
   assert.equal(diagnostics.length,1);
   assert.equal(diagnostics[0].path,'Character / Equipped sword / Blade sparks');
-  assert.equal(diagnostics[0].propertyId,'emitter.opacity');
-  assert.throws(()=>assertGodotExportSupported(parent),/Equipped sword.*Blade sparks.*emitter\.opacity/);
+  assert.equal(diagnostics[0].propertyId,'emitter.rate');
+  assert.throws(()=>assertGodotExportSupported(parent),/Equipped sword.*Blade sparks.*emitter\.rate/);
   assert.deepEqual(parent,before);
 });
 

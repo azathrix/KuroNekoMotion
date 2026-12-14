@@ -1,5 +1,6 @@
-// Target capability checks are separate from document validity. Authoring and
-// native JSON backups support these tracks before the Godot adapter does.
+import {getPropertyDescriptor} from './property-registry.js';
+
+// Check target capabilities independently of document validation.
 export function godotExportDiagnostics(project){
   const diagnostics=[],seen=new Set();
   function visit(value,path){
@@ -10,11 +11,13 @@ export function godotExportDiagnostics(project){
     for(const animation of value.animations||[]){
       for(const [layerId,keys] of Object.entries(animation.imageTracks||{}))if(Array.isArray(keys)&&keys.length){
         const layer=value.layers?.find(item=>item.id===layerId);
+        if(layer&&!layer.surface&&!layer.skin&&!layer.carrier)continue;
         diagnostics.push({code:'unsupported-image-track',path,animationId:animation.id,nodeId:layer?.bone,layerId,message:`${path} / ${animation.name||animation.id} / ${layer?.name||layerId} (图片关键帧)`});
       }
       for(const [nodeId,properties] of Object.entries(animation.propertyTracks||{})){
         for(const [propertyId,keys] of Object.entries(properties||{}))if(Array.isArray(keys)&&keys.length){
           const node=value.bones?.find(item=>item.id===nodeId);
+          if(node&&getPropertyDescriptor(propertyId,node)&&propertyId!=='emitter.rate')continue;
           diagnostics.push({code:'unsupported-property-animation',path,animationId:animation.id,nodeId,propertyId,message:`${path} / ${animation.name||animation.id} / ${node?.name||nodeId} / ${propertyId}`});
         }
       }
