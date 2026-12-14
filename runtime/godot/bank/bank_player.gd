@@ -25,6 +25,45 @@ func _ready() -> void:
 		reload_bank()
 
 
+func list_actions() -> Dictionary:
+	var result := {}
+	for clip: Dictionary in _animations:
+		result[clip.id] = {"name":clip.get("name",clip.id), "duration":clip.duration, "loop":clip.get("loop",false)}
+	return result
+
+
+func current_action() -> String:
+	return _active_animation.get("id", "")
+
+
+func preview_action(id: String, seconds: float = 0.0) -> Error:
+	## Silent selection and seek. No event at time zero, no edit to autoplay.
+	for clip: Dictionary in _animations:
+		if clip.id == id and is_finite(seconds):
+			_active_animation = clip
+			_tracks = clip.get("tracks", {})
+			_playing = false
+			seek_time(seconds)
+			return OK
+	return ERR_INVALID_PARAMETER
+
+
+func bank_status() -> Dictionary:
+	return {"asset":current_asset,"revision":bank_revision,"scene_revision":scene_revision,
+		"fallback":using_fallback,"rejected":not _bank_problem.is_empty(),"action":current_action(),
+		"time":get_current_time(),"playing":is_playing(),"textures":_atlas_textures.size()}
+
+
+func _get_configuration_warnings() -> PackedStringArray:
+	if bank_path.is_empty() or not FileAccess.file_exists(bank_path):
+		return PackedStringArray(["请选择 motion_bank/bank.json。"])
+	if not _bank_problem.is_empty():
+		return PackedStringArray(["无法读取指定场景，请检查资源 ID 和 Bank 完整性。"])
+	if using_fallback:
+		return PackedStringArray(["入口损坏，正在使用 previous.json。"])
+	return PackedStringArray()
+
+
 func _process(delta: float) -> void:
 	if hot_reload and not bank_path.is_empty():
 		_elapsed += delta
@@ -176,6 +215,7 @@ func reload_bank() -> Error:
 			bank_revision = version.revision
 			using_fallback = path != bank_path
 			_bank_problem = ""
+			update_configuration_warnings()
 			if changed:
 				bank_loaded.emit(bank_revision, using_fallback)
 			return OK
@@ -196,7 +236,9 @@ func reload_bank() -> Error:
 		var matches := _animations.filter(func(clip: Dictionary) -> bool: return clip.get("id") == action or clip.get("name") == action)
 		var chosen: Dictionary = matches[0] if not matches.is_empty() else _animations[0]
 		if switching:
-			if not autoplay_animation.is_empty():
+			if Engine.is_editor_hint():
+				preview_action(chosen.id)
+			elif not autoplay_animation.is_empty():
 				play_animation(chosen.id)
 		elif has_action:
 			# Resume silently. Replaying the initial event during hot reload would
@@ -205,10 +247,12 @@ func reload_bank() -> Error:
 			_tracks = chosen.get("tracks", {})
 			_playing = resume
 			seek_time(previous_time if not matches.is_empty() else 0.0)
+		update_configuration_warnings()
 		bank_loaded.emit(bank_revision, using_fallback)
 		return OK
 	if _bank_problem != _observed:
 		_bank_problem = _observed
+		update_configuration_warnings()
 		bank_rejected.emit("Cannot verify motion bank: " + bank_path)
 		push_warning("Cannot verify motion bank: " + bank_path)
 	return ERR_FILE_CORRUPT

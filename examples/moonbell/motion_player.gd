@@ -292,6 +292,7 @@ func set_appearance(appearance_name: String, preset_root_id: String = "") -> Err
 			_appearance_name = appearance_name
 		else:
 			_preset_appearances[id] = appearance_name
+		_apply_layer_pose()
 	return error
 
 
@@ -844,6 +845,8 @@ func _emit_start_events() -> void:
 	var animation_name: String = str(_active_animation.get("name", _active_animation.get("id", "")))
 	var revision: int = _state_revision
 	var children: Array = _step_links(0.0, 0.0, 0.0, true)
+	if Engine.is_editor_hint():
+		return
 	for event: Dictionary in _active_animation.get("events", []):
 		if float(event["time"]) == 0.0:
 			animation_event.emit(str(event["name"]), animation_name, 0.0)
@@ -856,6 +859,8 @@ func _emit_start_events() -> void:
 
 
 func _emit_crossed_events(from_time: float, to_time: float, duration: float, looping: bool, children: Array = []) -> void:
+	if Engine.is_editor_hint():
+		return
 	# Count boundaries with the same predicate at each end. A frame's upper
 	# bound becomes the next frame's lower bound, including across loops.
 	var occurrences: Array = []

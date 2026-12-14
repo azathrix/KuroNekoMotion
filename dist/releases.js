@@ -1,5 +1,9 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.58.0',kind:'feature',title:'Godot 检查器与导出插件',changes:[
+    '在 Godot 检查器选择场景、预览动作和外观、拖动时间、暂停和重载。设置默认动作与切换场景支持撤销。',
+    '插件显示当前版本和回退状态。导出时从默认 Bank 入口收集当前与上一版需要的对象，核对内容散列。'
+  ],compatibility:'更新整个 addons/kuro_motion 并启用插件。非默认 Bank 路径需另行配置导出过滤器。'},
   {version:'0.57.0',kind:'feature',title:'多场景 Godot Bank v2',changes:[
     '导出范围可选当前场景或项目内已保存的全部场景。以项目资源 ID 索引，跨场景复用相同贴图与动作。',
     'Godot 按 ID 选场景，更新其他场景时保留当前实例。增量写入检查整个对象集合并保留上一份可用入口。'
