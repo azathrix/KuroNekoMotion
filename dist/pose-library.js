@@ -28,7 +28,7 @@ export function poseEdits(scene,clip,time,entry,{mirror=false,pairs={},fields=ch
     if(!node||!isSpatialNode(node))errors.push(id+' → 缺少 '+target);
     else if(used.has(target))errors.push('重复目标 '+target);
     else if(automated.has(target))errors.push('自动接地控制 '+target);
-    else if(node.kind!==byId.get(id)?.kind||rest(node)!==entry.bind[target])errors.push('绑定不兼容 '+target);
+    else if(node.kind!==byId.get(id)?.kind||rest(node)!==entry.bind[target]||rest(byId.get(id))!==entry.bind[id])errors.push('绑定不兼容 '+target);
     used.add(target);
     const key=Object.fromEntries(fields.map(k=>[k,mirror&&(k==='x'||k==='rotation')?-values[k]:values[k]]));
     if(!Object.values(key).every(Number.isFinite))throw Error('姿势数值损坏 · '+id);

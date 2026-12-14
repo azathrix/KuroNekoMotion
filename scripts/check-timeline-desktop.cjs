@@ -35,7 +35,7 @@ async function session(dir,width,height,work){
       win.setIgnoreMouseEvents(true);win.unmaximize();win.setContentSize(w,h);
     },[dir,width,height]);
     await p.waitForFunction(([w,h])=>innerWidth===w&&innerHeight===h,[width,height]);
-    await work(p);assert.deepEqual(errors,[]);
+    await work(p,app);assert.deepEqual(errors,[]);
   }catch(error){
     console.error(dir,errors,(await p.innerText('body')).slice(-350));
     await p.screenshot({path:path.join(dir,'error.png')});throw error;
@@ -123,11 +123,38 @@ async function workshop(p){
   console.log('PASS workshop PNG sequence, trim, exclusion and two image keys');
 }
 
+async function bankUpdate(p,app,dir){
+  const archive=path.join(dir,'bank.zip'),entry=path.join(dir,'motion_bank','bank.json');
+  await app.evaluate(({dialog},[archive,entry])=>{
+    dialog.showSaveDialog=async()=>({canceled:false,filePath:archive});
+    dialog.showOpenDialog=async()=>({canceled:false,filePaths:[entry]});
+  },[archive,entry]);
+  async function output(update){
+    for(const name of ['文件','导出场景…'])await p.getByRole('menuitem',{name,exact:true}).click();
+    await p.click('[data-export=bank]');
+    if(update)await p.selectOption('#bankMode','update');
+    await p.click('#exportConfirm');
+    await p.waitForSelector('#exportConfirm',{state:'detached'});
+  }
+  await output(false);
+  require('node:child_process').execFileSync('python',['-m','zipfile','-e',archive,dir]);
+  const first=read(entry),load=hash=>read(path.join(dir,'motion_bank','objects',hash+'.kmo'));
+  const before=load(first.revision);
+  await output(true);assert.deepEqual(read(entry),first);assert.ok(!fs.existsSync(path.join(dir,'motion_bank','previous.json')));
+  await type(p,'Control+z');await settle(p);await output(true);
+  const after=load(read(entry).revision);
+  assert.deepEqual(read(path.join(dir,'motion_bank','previous.json')),first);
+  assert.equal(after.layout,before.layout);assert.deepEqual(after.textures,before.textures);
+  assert.notEqual(after.animations[0].hash,before.animations[0].hash);assert.deepEqual(after.animations[1],before.animations[1]);
+  await type(p,'Control+y');await settle(p);await type(p,'Control+s');await waitForSave(p);
+  console.log('PASS desktop Bank ZIP, reuse, one modified action and rollback entry');
+}
+
 async function run(width,height){
   const dir=path.join(root,String(width)),project=path.join(dir,'百轨验证'),report={width,height};
   fs.mkdirSync(dir);const timed=(p,name,work)=>measure(p,report,name,work);
   let modern;
-  await session(dir,width,height,async p=>{
+  await session(dir,width,height,async(p,app)=>{
     report.title=await p.title();modern=!!await p.locator('#trackKeyed').count();
     await p.click('#pmNewToggle');await p.fill('#pmNewName','百轨验证');await p.click('#pmChooseParent');await p.click('#pmCreateConfirm');await ready(p);
     await timed(p,'import',()=>drop(p));assert(report.import[0].buttons<2000);
@@ -149,6 +176,7 @@ async function run(width,height){
       assert.deepEqual(read(path.join(project,'Assets/百轨节拍/Animations/百轨同步.anim')),expected);
       if(!i){await type(p,'Control+z');await type(p,'Control+s');await waitForSave(p);}
     }
+    if(width===1440&&await p.locator('#exportBtn').count()&&await p.evaluate(()=>!!window.atelierHost?.updateBank))await bankUpdate(p,app,dir);
   });
   for(let i=0;i<2;i++)await session(dir,width,height,async p=>{
     await timed(p,'restore',async()=>{

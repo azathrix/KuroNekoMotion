@@ -1,0 +1,74 @@
+import {lstat,readFile,writeFile,rename,unlink,mkdir} from 'node:fs/promises';
+import {randomUUID} from 'node:crypto';
+import {join,dirname,basename,resolve} from 'node:path';
+import {buildMotionBank,bankHash,objectName,validHash,validPointer} from '../../dist/motion-bank.js';
+
+const writing=new Set();
+async function regular(path,directory=false){
+  const entry=await lstat(path).catch(e=>{if(e.code!=='ENOENT')throw e;});
+  if(!entry)return false;
+  if(entry.isSymbolicLink()||!(directory?entry.isDirectory():entry.isFile()))throw Error(`Bank 路径不是普通${directory?'目录':'文件'} · ${path}`);
+  return true;
+}
+async function atomic(path,data){
+  const temp=join(dirname(path),'.kuro-'+randomUUID());
+  try{
+    await writeFile(temp,data,{flag:'wx',flush:true});await rename(temp,path);
+  }catch(e){await unlink(temp).catch(()=>{});throw e;}
+}
+async function readObject(dir,hash){
+  if(!validHash(hash))return null;
+  const file=join(dir,objectName(hash));if(!await regular(file))return null;
+  const data=await readFile(file);return await bankHash(data)===hash?data:null;
+}
+function parse(bytes){try{return JSON.parse(bytes);}catch{return null;}}
+async function complete(dir,pointer,verified){
+  if(!validPointer(pointer))return false;
+  const m=parse(await readObject(dir,pointer.revision));
+  if(!m||m.asset!==pointer.asset||m.format!==pointer.format||m.version!==1||![m.animations,m.subClips,m.textures].every(Array.isArray))return false;
+  const refs=[m.layout,...[...m.animations,...m.subClips,...m.textures].map(ref=>ref?.hash)];
+  verified.add(pointer.revision);
+  for(const hash of new Set(refs)){
+    if(!await readObject(dir,hash))return false;
+    verified.add(hash);
+  }
+  return true;
+}
+
+// The editor chooses an existing bank.json via a native picker. The CLI can
+// also initialize an empty destination. Only names derived from SHA-256 enter
+// the object directory, and publication is the last rename.
+export async function writeMotionBank(file,runtime,{create=false}={}){
+  file=resolve(file);
+  if(basename(file)!=='bank.json')throw Error('请选择 motion_bank 里的 bank.json。');
+  if(writing.has(file))throw Error('此 Bank 正在更新。');
+  writing.add(file);
+  try{
+    const {objects,pointer}=await buildMotionBank(runtime),dir=dirname(file),previous=join(dir,'previous.json'),pool=join(dir,'objects');
+    if(create)await mkdir(dir,{recursive:true});
+    if(!await regular(dir,true))throw Error('找不到 Bank 目录。');
+    const exists=await regular(file),backup=await regular(previous),hasPool=await regular(pool,true);
+    if(!exists&&!create)throw Error('找不到 bank.json，请先解压首次导出的工程。');
+    const original=exists?await readFile(file):null,current=parse(original);
+    const prior=backup?parse(await readFile(previous)):null;
+    if(current&&(current.format!==pointer.format||current.version!==pointer.version))throw Error('Bank 格式或版本不兼容，请重新导出到独立目录。');
+    if((exists||backup)&&!validPointer(current)&&!validPointer(prior))throw Error('Bank 入口损坏或版本不兼容，请重新导出。');
+    if([current,prior].some(entry=>entry?.asset&&entry.asset!==pointer.asset))throw Error('Bank 属于另一个场景，请选择同一来源的 bank.json。');
+    if(backup&&!validPointer(prior))throw Error('目标目录的 previous.json 不是有效的 Bank 入口，已停止写入。');
+    if(!hasPool)await mkdir(pool);
+    const verified=new Set(),good=await complete(dir,current,verified);
+    let written=0;
+    for(const [hash,data] of objects){
+      if(verified.has(hash)||await readObject(dir,hash))continue;
+      await atomic(join(dir,objectName(hash)),data);
+      if(!await readObject(dir,hash))throw Error(`Bank 写入校验失败 · ${hash}`);
+      written++;
+    }
+    if(!exists||!good||current.revision!==pointer.revision){
+      if(exists&&!(await readFile(file)).equals(original))throw Error('写入期间 Bank 已被其他窗口更新。');
+      if(good)await atomic(previous,original);
+      await atomic(file,JSON.stringify(pointer));
+    }
+    return {path:file,revision:pointer.revision,written,reused:objects.size-written};
+  }finally{writing.delete(file);}
+}

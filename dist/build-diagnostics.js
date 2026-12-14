@@ -5,6 +5,8 @@ export function godotExportDiagnostics(project){
   const diagnostics=[],seen=new Set();
   function visit(value,path){
     if(!value||seen.has(value))return;seen.add(value);
+    const root=value.bones?.find(n=>!n.parent);
+    if(root?.kind&&!['node','group'].includes(root.kind))diagnostics.push({code:'unsupported-root',path,nodeId:root.id,message:`${path} / ${root.name||root.id} (${root.kind}) 请使用 Node 或 Node2D 作为根`});
     if(value.layers?.some(l=>l.surface)||value.animations?.some(a=>a.meshMotion)){
       diagnostics.push({code:'unsupported-mesh-motion',path,message:`${path} (三角网格、插槽与变形轨道)`});
     }
@@ -38,6 +40,7 @@ export function godotExportDiagnostics(project){
 }
 
 export function godotFeatureLabel({code}){
+  if(code==='unsupported-root')return '功能节点作为根';
   if(code==='unsupported-clip-override')return '动作遮罩或指定外观';
   if(code==='unsupported-image-track')return '图片关键帧';
   if(code==='unsupported-mesh-motion')return '三角网格与插槽动画';

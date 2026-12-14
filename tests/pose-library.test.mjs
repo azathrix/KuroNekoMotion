@@ -20,6 +20,7 @@ test('mirrored hand updates only selected fields and preserves target opacity, c
 test('incompatible bind pose, contact constraints and missing targets prevent all writes',()=>{
   const {p,a,entry}=setup(),opts={mirror:true};
   a.contactConstraints=[{bone:'hand_r'}];assert.throws(()=>poseEdits(p,a,0,entry,opts),/接地/);
-  delete a.contactConstraints;p.bones.at(-1).x++;assert.throws(()=>poseEdits(p,a,0,entry,opts),/绑定/);
+  delete a.contactConstraints;p.bones[1].x++;assert.throws(()=>poseEdits(p,a,0,entry,opts),/绑定/);
+  p.bones[1].x--;p.bones.at(-1).x++;assert.throws(()=>poseEdits(p,a,0,entry,opts),/绑定/);
   p.bones.pop();assert.throws(()=>poseEdits(p,a,0,entry,opts),/缺少/);
 });

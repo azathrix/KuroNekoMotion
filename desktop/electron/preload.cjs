@@ -12,6 +12,7 @@ const folders = Object.fromEntries(['list','forget','open','create','save','hydr
 contextBridge.exposeInMainWorld('atelierHost', Object.freeze({
   platform: 'electron',
   saveOutput: (name,bytes) => ipcRenderer.invoke('kuro:export',name,bytes),
+  updateBank: runtime => ipcRenderer.invoke('kuro:bank',runtime),
   folders: Object.freeze(folders),
   cel: Object.freeze(Object.fromEntries(['status','save','clear','plan','cancel','probe','submit','poll','list','frame','reveal'].map(name =>
     [name,async (...args) => {

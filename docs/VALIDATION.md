@@ -1,5 +1,14 @@
 # 验证记录
 
+## 0.31.0 至 0.38.0 · 场景复用、动画工具和 Godot 4.7
+
+逐版复查见[操作与验收](EDITOR_031_038.md)和 [Godot Bank 试用](GODOT_BANK.md)。本批在各功能完成时做相关模块检查，最终在隔离源码上做集成验收。使用 `GODOT_BIN` 指定 Windows Godot 4.7.1 Mono 的控制台程序。
+
+- `scripts/check-editor-series.py` 检查场景封面、播放诊断、恢复对照、镜像姿势和撤销。传入 `--bank` 后，Edge 断网重载原工程，导出分层角色，核对 9 个动作、插件和所有依赖散列。
+- `scripts/check-timeline-desktop.cjs` 使用独立目录检查 100 轨、6,000 个姿势键的工程，包含拖动、撤销重做、磁盘读回、跨文档视图、工坊序列和 Bank 增量更新。
+- `tests/godot-channels.test.mjs`、`tests/godot-links.test.mjs` 和 `tests/motion-bank.test.mjs` 对照换图、特效属性、嵌套时钟、事件和热更新。遇到局部变速导致的漏发后，新增双播放器回归用例，修复后收到完整的 6 个事件。
+- 当前验收针对本机编辑、导出和预览。未检查不同显卡的逐像素差异、移动端、发行游戏的 PCK、实体手写笔及中文输入法候选窗。
+
 ## 0.27.0 · 图片关键帧、序列帧导入与桌面 MCP · 2026-12-13
 
 从暂存区隔离检出后运行 `npm run check`，另对 125 个 JS 文件执行语法检查。配置 Godot 4.7.1 Mono 后，`npm test` 通过 967 项，零失败、零跳过。Godot 测试覆盖已有播放功能，含图片轨道的运行包仍拦截导出。

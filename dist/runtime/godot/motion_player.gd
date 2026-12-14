@@ -139,7 +139,10 @@ func load_asset(path: String) -> Error:
 		return _fail("JSON line %d: %s" % [parser.get_error_line(), parser.get_error_message()], parse_error)
 	if not parser.data is Dictionary:
 		return _fail("Asset root must be an object.", ERR_INVALID_DATA)
-	var candidate: Dictionary = parser.data
+	return _install_document(parser.data, path)
+
+
+func _install_document(candidate: Dictionary, path: String) -> Error:
 	var validation_error: String = _validate_document(candidate)
 	if not validation_error.is_empty():
 		return _fail(validation_error, ERR_INVALID_DATA)
@@ -148,11 +151,13 @@ func load_asset(path: String) -> Error:
 	for texture_id: String in candidate["textures"]:
 		var source: String = str(candidate["textures"][texture_id]["src"])
 		var atlas: Texture2D = loaded_sources.get(source)
+		if atlas == null and source.begins_with("data:image/") and _document.get("textures", {}).get(texture_id, {}).get("src") == source:
+			atlas = _atlas_textures.get(texture_id)
 		if atlas == null:
 			atlas = _read_texture(source, path.get_base_dir())
 			if atlas == null:
 				return ERR_CANT_OPEN
-			loaded_sources[source] = atlas
+		loaded_sources[source] = atlas
 		atlas_textures[texture_id] = atlas
 
 	# Commit only after the complete preset and every texture were successfully read.
@@ -181,6 +186,20 @@ func load_asset(path: String) -> Error:
 	_positions.clear()
 	_animations = _document.get("animations", []).duplicate(true)
 	for animation: Dictionary in _animations + _document.get("subClips", {}).values():
+		# Consecutive speed pieces share particle ownership and nested clocks.
+		# Segment IDs and reported loop numbers still belong to each piece.
+		for track: Dictionary in animation.get("childTracks", []):
+			var previous: Dictionary = {}
+			for i: int in range(track.segments.size()):
+				var segment: Dictionary = track.segments[i]
+				segment._run = i
+				segment._cycles = 0
+				if segment.get("continues", false):
+					var duration: float = _document.subClips[segment.clip].duration
+					var end: float = previous.offset + _segment_limit(previous, duration) * previous.speed
+					segment._run = previous._run
+					segment._cycles = previous._cycles + floori((end + EPS) / duration)
+				previous = segment
 		for properties: Dictionary in animation.get("propertyTracks", {}).values():
 			for curve: Array in properties.values():
 				curve.sort_custom(_key_before)
@@ -422,8 +441,8 @@ func _step_links(start: float, finish: float, wall: float, entering: bool) -> Ar
 	return pending
 
 
-# Each interval owns its right boundary. A new block replaces the previous
-# clock, even when both segments address the same child action.
+# Each interval owns its right boundary. A speed cut restarts local elapsed
+# time while keeping the same child clock for the continuous source interval.
 func _visit_links(anim: Dictionary, start: float, finish: float, outer_a: float, outer_b: float, wall: float, entering: bool, path: Array, epoch: String, pending: Array, budget: Array, ending: bool) -> void:
 	budget[0] -= 1
 	if budget[0] < 0:
@@ -446,11 +465,11 @@ func _visit_links(anim: Dictionary, start: float, finish: float, outer_a: float,
 			var b: float = minf(finish, next)
 			var ta: float = clampf((a - start) / span, 0, 1) if span > 0 else 0.0
 			var tb: float = clampf((b - start) / span, 0, 1) if span > 0 else 1.0
-			var token: String = epoch + "/" + str(i)
+			var token: String = epoch + "/" + str(seg._run)
 			var state: Dictionary = _clocks.get(track.placement, {})
-			var initial: bool = state.get("epoch", "") != token
+			var initial: bool = state.get("epoch", "") != token or state.index != i
 			if initial:
-				state = {"epoch":token, "elapsed":a - seg.start, "history":[[a, a - seg.start]]}
+				state = {"epoch":token, "index":i, "elapsed":maxf(0.0, a - seg.start), "history":[[a, a - seg.start]]}
 				_clocks[track.placement] = state
 			var before: float = state.elapsed
 			var dt: float = wall * (tb - ta) if seg.mode == "independent" else b - a
@@ -469,14 +488,15 @@ func _visit_links(anim: Dictionary, start: float, finish: float, outer_a: float,
 			var cycle: int = floori((first + EPS) / clip.duration)
 			var pos: float = first
 			var enter: bool = initial and not seg.get("continues", false) and (entering or seg.start > start + EPS) and before < EPS
-			var interrupted: bool = (ending and b >= finish - EPS) or next <= finish + EPS or state.finished
+			var continues: bool = i + 1 < track.segments.size() and track.segments[i + 1].get("continues", false)
+			var interrupted: bool = (ending and b >= finish - EPS) or ((next <= finish + EPS or state.finished) and not continues)
 			while budget[0] > 0:
 				var end: float = minf(last, (cycle + 1) * clip.duration)
 				var route: Array = path + [{"instanceId":track.localId,"segmentId":seg.id,"cycle":cycle}]
 				var u: float = lerpf(ta, tb, (pos - first) / (dt * seg.speed)) if dt > 0 else ta
 				var v: float = lerpf(ta, tb, (end - first) / (dt * seg.speed)) if dt > 0 else tb
 				var final: bool = end >= last - EPS
-				_visit_links(clip, maxf(0, pos - cycle * clip.duration), end - cycle * clip.duration, lerpf(outer_a, outer_b, u), lerpf(outer_a, outer_b, v), wall * (v - u), enter, route, token + ":" + str(cycle), pending, budget, not final or interrupted)
+				_visit_links(clip, maxf(0, pos - cycle * clip.duration), end - cycle * clip.duration, lerpf(outer_a, outer_b, u), lerpf(outer_a, outer_b, v), wall * (v - u), enter, route, token + ":" + str(cycle + seg._cycles), pending, budget, not final or interrupted)
 				if not seg.loop or last < (cycle + 1) * clip.duration - EPS or (final and interrupted):
 					break
 				cycle += 1
@@ -513,7 +533,7 @@ func _resolve_tracks(anim: Dictionary, time: float, frame: Dictionary, chain: Ar
 			continue
 		var seg: Dictionary = track.segments[index]
 		var clip: Dictionary = _document.subClips[seg.clip]
-		var token: String = epoch + "/" + str(index)
+		var token: String = epoch + "/" + str(seg._run)
 		var clock: Dictionary = _clocks.get(track.placement, {})
 		var independent: bool = seg.mode == "independent"
 		var history: Array = clock.history if independent and clock.get("epoch") == token else []
@@ -535,7 +555,7 @@ func _resolve_tracks(anim: Dictionary, time: float, frame: Dictionary, chain: Ar
 			continue
 		placement[5] = alpha
 		var child_rate: float = (1.0 if independent else rate) * seg.speed
-		var route: Array = chain + [{"id":track.placement,"epoch":token,"time":local,"elapsed":elapsed,"speed":seg.speed,"start":seg.start,"parent":time,"history":history}]
+		var route: Array = chain + [{"id":track.placement,"epoch":token,"time":local,"elapsed":elapsed,"pieces":track.segments,"index":index,"parent":time,"history":history}]
 		for id: String in clip.tracks:
 			frame.poses[id] = _fx_pose(clip.tracks[id], local, clip.duration, clip.loop and local != clip.duration)
 		for id: String in clip.get("imageTracks", {}):
@@ -543,7 +563,7 @@ func _resolve_tracks(anim: Dictionary, time: float, frame: Dictionary, chain: Ar
 		if active and not finished:
 			for id: String in clip.get("effects", {}):
 				frame.effects[id] = {"clip":clip, "time":local, "chain":route, "rate":child_rate}
-		_resolve_tracks(clip, local, frame, route, token + ":" + str(cycle), child_rate, active and not finished)
+		_resolve_tracks(clip, local, frame, route, token + ":" + str(cycle + seg._cycles), child_rate, active and not finished)
 
 
 func _numeric_pose(id: String, time: float, frame: Dictionary) -> Array:
@@ -1134,13 +1154,17 @@ func _validate_document(data: Dictionary) -> String:
 			if not _finite_number(track.get("x")) or not _finite_number(track.get("y")) or not _finite_number(track.get("scale")) or track.scale <= 0:
 				return "Invalid clip transform."
 			var previous := -1.0
+			var segment_ids := {}
 			for seg: Variant in track.segments:
 				if not seg is Dictionary or not children.has(seg.get("clip")) or not seg.get("id") is String or not seg.get("loop") is bool or seg.get("mode") not in ["sync", "independent"] or seg.get("stopMode") not in ["hide", "hold"]:
 					return "Invalid clip reference or mode."
 				for field: String in ["start", "offset", "speed", "duration", "fadeIn", "fadeOut", "repetitions"]:
 					if not _finite_number(seg.get(field)) or seg[field] < 0:
 						return "Invalid clip field: " + field
-				if seg.start <= previous or seg.start >= animation.duration or seg.speed < 0.05 or seg.speed > 20 or seg.duration <= 0:
+				if seg.id.is_empty() or segment_ids.has(seg.id) or not seg.get("continues", false) is bool or not seg.get("fixed", false) is bool:
+					return "Invalid clip identity or flags."
+				segment_ids[seg.id] = true
+				if seg.start <= previous or seg.start >= animation.duration or seg.speed < 0.05 or seg.speed > 20 or seg.duration <= 0 or seg.repetitions > 500 or floorf(seg.repetitions) != seg.repetitions or seg.fadeIn + seg.fadeOut > seg.duration + 0.000001:
 					return "Invalid clip timing."
 				previous = seg.start
 		if not animation.get("tracks", {}) is Dictionary or not animation.get("events", []) is Array:
@@ -1200,10 +1224,19 @@ func _valid_clip_path(clip: Dictionary, library: Dictionary, depth: int) -> bool
 		return false
 	var checked: Dictionary = {}
 	for track: Dictionary in clip.get("childTracks", []):
+		var prior: Dictionary = {}
 		for seg: Dictionary in track.segments:
 			var child: Dictionary = library[seg.clip]
 			if seg.offset >= child.duration or child.get("id") != seg.get("sourceClip") or not child.get("loop") is bool:
 				return false
+			if seg.get("continues", false):
+				if prior.is_empty() or prior.clip != seg.clip or prior.mode != "sync" or seg.mode != "sync" or seg.offset <= 0:
+					return false
+				var span: float = _segment_limit(prior, child.duration)
+				var end: float = prior.offset + span * prior.speed
+				if absf(prior.start + span - seg.start) > EPS or absf((fposmod(end, child.duration) if prior.loop else end) - seg.offset) > EPS:
+					return false
+			prior = seg
 			if not checked.has(seg.clip) and not _valid_clip_path(child, library, depth + 1):
 				return false
 			checked[seg.clip] = true
@@ -1618,9 +1651,17 @@ func _fx_parent_time(time: float) -> float:
 	var chain: Array = _fx_scope.get("chain", [])
 	for i: int in range(chain.size() - 1, -1, -1):
 		var clock: Dictionary = chain[i]
-		var local: float = maxf(0, clock.elapsed - (clock.time - time) / clock.speed)
-		var parent: float = clock.start + local if clock.history.is_empty() else _clock_value(clock.history, local, 1)
-		time = clampf(parent, clock.start, clock.parent)
+		var index: int = clock.index
+		var piece: Dictionary = clock.pieces[index]
+		var remaining: float = clock.time - time - clock.elapsed * piece.speed
+		while remaining > EPS and index > piece._run:
+			var boundary: float = piece.start
+			index -= 1
+			piece = clock.pieces[index]
+			remaining -= (boundary - piece.start) * piece.speed
+		var local: float = maxf(0, -remaining / piece.speed)
+		var parent: float = piece.start + local if clock.history.is_empty() else _clock_value(clock.history, local, 1)
+		time = clampf(parent, piece.start, clock.parent)
 	return time
 
 

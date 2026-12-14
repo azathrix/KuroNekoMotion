@@ -1,5 +1,11 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.38.0',kind:'feature',title:'Godot Bank 与热更新插件试用',changes:[
+    '导出可直接打开的 Godot 4.7 试用工程，内含 KuroBankPlayer 节点、示例场景和按 SHA-256 分块的 Bank。',
+    '桌面版可选择同一场景的 bank.json 增量更新。插件验证依赖后切换，加载失败保留当前画面，冷启动可回退到上一版。',
+    '修复父动作局部变速时嵌套独立时钟重置、子事件漏发和存活粒子位置跳动。',
+    '补充功能根节点导出提示，阻止把缺失源引用的动态运行数据当作可编辑工程。修正镜像源骨骼校验及工坊快速切帧时的替换标记。'
+  ],compatibility:'场景和项目仍为 v2。Bank v1 是单场景试用格式，采用与 Godot 运行包相同的轨道限制。请保留可编辑工程。'},
   {version:'0.37.0',kind:'feature',title:'Godot 子场景时钟与事件归属',changes:[
     'Godot 按实例解析子场景 Clip，支持同步、独立时钟、偏移、重复、淡入淡出和末帧保持。child_event 提供完整实例路径。',
     '切换动作可指定稀疏姿势过渡和粒子消退，拖动时间不派发事件。嵌套换图和粒子历史跟随子动作采样。'

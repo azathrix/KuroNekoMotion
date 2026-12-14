@@ -2254,9 +2254,9 @@ function helpDialog(){
     <div><b>轨道</b><span><strong>选择一拍并移帧</strong><small>展开时间轴分组，右键轨道名固定常用轨。「仅有键」显示当前动作有变换键或图片键的节点。拖空白处可跨屏框选，也可 Shift 拖标尺后按 Ctrl A。右键所选键，点「移动所选关键帧…」输入 +2 或 -2。切到曲线后横拖整组改时，纵拖单键改值。</small></span></div>
     <div><b>04</b><span><strong>预览与绑定工具</strong><small>拖动时间尺或播放头只改变时间。Shift 拖标尺建立循环选区；清除选区回到整段。循环按钮只控制预览，动作默认循环在“管理动作”里设置。骨骼绑定、网格、权重各从选中节点的检查器进入，完成工具后继续当前文档。</small></span></div>
     <div><b>05</b><span><strong>整理自己的工作区</strong><small>在场景标签上按左右键切换，配合 Alt 调整顺序。拖窗口标签可停靠或浮动，双击最大化，Esc 恢复。把场景或目录拖到文件夹或路径栏可移动资源。将节点拖进资源库能另存为场景。</small></span></div>
-    <div><b>06</b><span><strong>属性动画与保存</strong><small>选中粒子或拖尾，点击参数旁的菱形，或打开属性动画窗口。改值或点击菱形在当前时间打帧，可调整曲线、移动和删除关键帧。Ctrl S 保存预设，完整项目备份可迁移工程。本版属性动画先支持编辑器与图片导出，Godot 接入后续完成。</small></span></div></div>
+    <div><b>06</b><span><strong>属性动画与保存</strong><small>选中粒子或拖尾，点击参数旁的菱形，或打开属性动画窗口。改值或点击菱形在当前时间打帧，可调整曲线、移动和删除关键帧。Ctrl S 保存预设，完整项目备份可迁移工程。Godot 支持粒子初值、透明度和拖尾属性。</small></span></div></div>
     <h3 class="section-title">常用快捷键</h3><div class="shortcut-grid">${[['空格','播放 / 暂停'],['K','记录当前姿势'],['Ctrl Z / Ctrl Shift Z','撤销 / 重做'],['Ctrl S / Ctrl Shift S','保存预设 / 另存为'],['Ctrl N / Ctrl Shift N','新建场景 / 新建 2D 场景'],['F / Home','聚焦选择 / 查看全部'],['W / E / R / H','移动 / 旋转 / 缩放 / 平移画布'],['拖动标尺','连续预览'],['Shift 拖标尺','建立循环选区'],['Ctrl C / V','时间轴内复制 / 粘贴关键帧'],['Ctrl D','层级内复制分支'],['Delete','删除所在面板选中的内容'],['F2','重命名节点或资源'],['Shift F','专注画布'],['Ctrl Shift P','搜索编辑器命令'],['F10','打开应用菜单']].map(([key,desc])=>'<span class="shortcut">'+key+'</span><span>'+desc+'</span>').join('')}</div>
-    <div class="connection-note">${folderHost?'Ctrl Shift O 打开 project.kuro。「项目 → 打开工程目录」查看当前工程。右键资源、文件夹或动作可在资源管理器中定位。<br>':''}「文件 → 导出场景」输出场景、图片或运行包。「项目 → 导出完整项目备份」保留全部场景与草稿。Godot 运行包暂不支持子场景 Clip、属性动画、三角网格与动作换图。</div>`);
+    <div class="connection-note">${folderHost?'Ctrl Shift O 打开 project.kuro。「项目 → 打开工程目录」查看当前工程。右键资源、文件夹或动作可在资源管理器中定位。<br>':''}「文件 → 导出场景」输出场景、图片、运行包或 Godot Bank 试用工程。可展开查看受限的节点和通道。「项目 → 导出完整项目备份」保留全部场景与草稿。</div>`);
 }
 function fileData(file){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error('无法读取文件'));reader.readAsDataURL(file);});}
 async function importImages(files,mode){

@@ -62,6 +62,17 @@ if (!gotLock) {
 
 let mainWindow = null;
 
+ipcMain.handle('kuro:bank', async (event, runtime) => {
+  const contents = mainWindow?.webContents;
+  if (!contents || event.sender !== contents || event.senderFrame !== contents.mainFrame || !contents.getURL().startsWith(APP_ORIGIN + '/')) throw Error('无效的工作区。');
+  const {canceled,filePaths} = await dialog.showOpenDialog(mainWindow, {
+    title:'更新同一场景的 Bank · 选择 motion_bank/bank.json',properties:['openFile'],filters:[{name:'bank.json',extensions:['json']}]
+  });
+  if(canceled||!filePaths[0])return null;
+  const {writeMotionBank}=await import('./folder-bank.mjs');
+  return writeMotionBank(filePaths[0],runtime);
+});
+
 ipcMain.handle('kuro:export', async (event, filename, bytes) => {
   const contents = mainWindow?.webContents;
   if (!contents || event.sender !== contents || event.senderFrame !== contents.mainFrame || !contents.getURL().startsWith(APP_ORIGIN + '/')) throw Error('无效的工作区。');

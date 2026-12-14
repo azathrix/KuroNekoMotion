@@ -22,7 +22,7 @@ v1 整图网格和缺少根用途声明的旧文件直接拒绝，不会自动�
 godot --path runtime/godot -- --asset=/absolute/path/scene.motion.json
 ```
 
-本实现已在 **Godot 4.7.2** 上执行脚本导入、运行时合同检查和演示场景启动检查。使用 Godot 4 的常规 GDScript、`Transform2D`、`Image` 和 `Polygon2D` API；其他 4.x 小版本尚未逐一验证。
+0.36.0 至 0.38.0 的原生对照使用 Windows 上的 **Godot 4.7.1 Mono**。历史版本的 Godot 4.7.2 检查见文末。播放器使用 Godot 4 的 GDScript、`Transform2D`、`Image` 和 `Polygon2D` API。
 
 ## 可运行的游戏调用示例
 
@@ -110,7 +110,9 @@ func _on_motion_finished(animation_name: String) -> void:
 | `get_anchor(id: String) -> Vector2` | 返回播放器局部坐标系内的当前空间枢轴。ID 不存在或属于 Node 时返回零向量；通过 `has_anchor` 区分真实原点和不可用节点。 |
 | `get_effect_frame() -> Dictionary` | 读取当前采样的粒子、拖尾几何、范围和预算标志的深拷贝，坐标为资产局部像素。用于调试与验证，无副作用。 |
 | `get_layer_opacities() -> Dictionary` | 按图层 ID 读取实际叠乘的透明度，不含图层显隐及游戏外部节点的调制。 |
-| `play_animation(name: String) -> Error` | 按动作 ID 或显示名称选择动作，从 0 秒开始播放。 |
+| `play_animation(name, blend_seconds = 0.0, keep_particles = false) -> Error` | 按动作 ID 或显示名称选择动作，从 0 秒开始播放。可指定过渡秒数和旧粒子消退。 |
+| `get_clip_states() -> Dictionary` | 按实例读取片段、局部时间、循环次数、时钟模式和透明度。 |
+| `get_layer_uvs() -> Dictionary` | 读取各图层在当前纹理上的像素坐标。 |
 | `set_appearance(name: String, root_id: String = "") -> Error` | 仅切换主预设或指定子根的实际纹理。保留其他实例的外观、骨骼姿势、暂停状态与动作时间；未知根或外观返回错误。 |
 | `seek_time(seconds: float)` | 跳转时间；循环动作取正模，非循环动作限制在时长内。保留原有播放或暂停状态，不发送游戏事件。 |
 | `pause()` | 暂停当前动作。 |
@@ -127,12 +129,13 @@ func _on_motion_finished(animation_name: String) -> void:
 | `get_layer_vertices() -> Dictionary` | v2 按图层 ID 返回角色画布坐标的顶点副本。蒙皮网格从左上角按行排列，普通四边形按左上、右上、右下、左下排列。 |
 | `get_layer_texture_ids() -> Dictionary` | v2 返回当前每个图层实际选择的 texture ID。 |
 
-`playback_speed` 为非负播放速度，默认 `1.0`；`0.0` 会停止时间推进。节点不提供骨骼编辑、权重绘制、关键帧插入或 AI 调整 API。
+`playback_speed` 为非负播放速度，默认 `1.0`。设为 `0.0` 时主动作和同步片段停在当前位置，已激活的独立片段仍按实际时间推进。使用 `pause()` 同时暂停所有片段。
 
 | 信号 | 参数与含义 |
 | --- | --- |
 | `preset_loaded(preset_name)` | 预设与全部图片加载成功。 |
 | `animation_event(event_name, animation_name, time_seconds)` | 播放跨过一个事件时发出；时间是动作内标记时间。 |
+| `child_event(event_name, animation_id, time_seconds, path)` | 子动作的事件。路径记录每层的实例、片段及循环次数。 |
 | `animation_finished(animation_name)` | 非循环动作走到终点时发出一次。 |
 | `runtime_error(message)` | 文件、数据、图片或动作选择失败，同时在 Godot 调试输出中记录错误。 |
 
@@ -208,7 +211,8 @@ func _on_motion_finished(animation_name: String) -> void:
 | --- | --- | --- |
 | `.atelier-project.json` | 项目目录、权威预设资源、打开文档与图片 | 编辑器工作区备份，Godot 播放器不直接加载。 |
 | 编辑器与 `.atelier.json` | 自包含源库、引用关系、实例根节点、可重建的预览缓存 | 源在标签页中编辑，保存到项目后更新引用。 |
-| Godot 包中的 `.motion.json` | 导出时展开的节点、图片层、轨道、粒子和拖尾配置 | 一个 `AtelierMotionPlayer` 采样主资产的当前动作与时间。 |
+| Godot 包中的 `.motion.json` | 展开的节点和图层、固定轨道、子动作引用、粒子和拖尾配置 | 一个 `AtelierMotionPlayer` 采样主动作及其子片段。 |
+| Bank 试用工程中的 `motion_bank/bank.json` | 单场景清单入口，引用按内容散列保存的文件 | `KuroBankPlayer` 加载和热更新，保留各播放器独立的状态。 |
 | Godot 包中的 `demo_scene.tscn` | 演示界面与播放器节点 | 用于运行和查看 JSON 资产。 |
 
 Godot 导出会先依据源场景库重新生成引用内容，再去除场景库、引用所有权和编辑缓存标记。引用节点的父子变换与可见效果保留在展开结果中。**当前场景引用不会导出为 Godot `PackedScene` 或多个互相引用的 `.tscn` 文件，也没有按引用实例单独切换源动作的运行时调度接口。** 源场景后来发生变化时，需要重新导出游戏使用的运行包。
@@ -265,7 +269,7 @@ motion.set_appearance("normal", "actor_right")
 print(motion.get_current_appearance("actor_left"))
 ```
 
-两次调用只改变指定实例的贴图，不改变两者的动画时间、姿势、粒子、场景主根外观或另一个实例的选择。传空 ID 仍表示主预设。独立换皮不等于独立动作调度：同一包的子动画仍已经展开到主时间轴；游戏需要独立动作时使用独立播放器。
+两次调用各自只改变指定实例的贴图，保留动画时间、姿势、粒子和场景主根外观。传空 ID 仍表示主预设。子动作由主动作中的片段和时钟控制。游戏需要随时切换某个实体的动作时，给该实体创建独立播放器。
 
 ## 版本 2 图层
 

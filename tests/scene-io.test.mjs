@@ -120,6 +120,7 @@ test('editable JSON round-trips two linked Clip levels, image data and instance 
   const data=json(await unzip((await exportGodot(restored)).blob),'asset.motion.json');
   const first=data.animations[0].childTracks[0],inner=data.subClips[first.segments[0].clip].childTracks[0];
   assert.ok(data.subClips[inner.segments[0].clip].effects);assert.equal(data.sceneLibrary,undefined);
+  await assert.rejects(importProjectFile({text:async()=>JSON.stringify(data)}),/可编辑的子场景引用/);
 });
 
 test('Godot ZIP contains authoritative flat playback data and no editor reference or navigation metadata',async()=>{

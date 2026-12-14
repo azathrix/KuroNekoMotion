@@ -1,10 +1,11 @@
 """Short UI checks for the scene library and animation tools."""
-import argparse
+import argparse,hashlib,json,zipfile
 from playwright.sync_api import sync_playwright
 
 parser=argparse.ArgumentParser()
 parser.add_argument('--url',default='http://127.0.0.1:3000/')
 parser.add_argument('--width',type=int,default=1440)
+parser.add_argument('--bank',help='Save and verify a Godot Bank project ZIP')
 args=parser.parse_args()
 with sync_playwright() as pw:
     browser=pw.chromium.launch(channel='msedge')
@@ -42,4 +43,33 @@ with sync_playwright() as pw:
     p.click('#poseApply');p.wait_for_selector('#poseProof',state='detached')
     p.keyboard.press('Control+z');assert not errors,errors
     print('PASS save, mirror, apply and undo pose')
+    if args.bank:
+        p.wait_for_function('()=>!!navigator.serviceWorker.controller')
+        p.evaluate('()=>navigator.serviceWorker.ready')
+        p.context.set_offline(True)
+        p.reload(wait_until='networkidle')
+        if p.locator('#pmNewToggle').is_visible(): p.locator('.pm-open').first.click()
+        p.wait_for_selector('#app:not([inert]) #canvasWrap.is-ready')
+        p.get_by_role('menuitem',name='文件',exact=True).click()
+        p.get_by_role('menuitem',name='导出场景…',exact=True).click()
+        p.click('[data-export=bank]')
+        assert not p.locator('#bankMode').is_visible()
+        with p.expect_download(timeout=25000) as event:
+            p.click('#exportConfirm')
+        event.value.save_as(args.bank)
+        with zipfile.ZipFile(args.bank) as archive:
+            assert archive.testzip() is None
+            pointer=json.loads(archive.read('motion_bank/bank.json'))
+            def get(key):
+                data=archive.read('motion_bank/objects/'+key+'.kmo')
+                assert hashlib.sha256(data).hexdigest()==key
+                return data
+            manifest=json.loads(get(pointer['revision']))
+            assert manifest['asset']==pointer['asset'] and len(manifest['animations'])==9
+            get(manifest['layout'])
+            for section in ('animations','subClips','textures'):
+                for entry in manifest[section]: get(entry['hash'])
+            assert 'addons/kuro_motion/plugin.cfg' in archive.namelist()
+        assert not errors,errors
+        print('PASS offline reload, Bank project ZIP, nine clips, plugin and dependency hashes')
     browser.close()

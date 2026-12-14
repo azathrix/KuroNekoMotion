@@ -63,6 +63,7 @@ export function review({root,get,num,note,bind,api,onPick}){
     if(flags.value&&Number(flags.value)!==i)flags.selectedIndex=0;
     index=i;get('seek').value=i;get('frame').textContent='F'+i+' / '+(source.frames-1);
     const {plane,meta}=await frame(i);
+    if(token!==serial||!root.isConnected)return;
     if(replacements.has(i))get('frame').textContent+=' · 替换';
     get('revert').disabled=!replacements.has(i);
     const prev=get('onion').checked&&i>0?await frame(i-1):null;

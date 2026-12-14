@@ -71,6 +71,11 @@ test('diagnostic paths keep stable IDs when display names are absent',()=>{
   assert.match(diagnostic.message,/预设.*idle.*emitter.*emitter\.rate/);
 });
 
+test('Godot package and Bank identify unsupported functional roots before downloading',async()=>{
+  const p=preset();p.bones[0].kind='anchor';
+  for(const options of [{},{bank:'project'},{bank:'update'}])await assert.rejects(exportGodot(p,options),/Fire.*Root.*anchor.*Node2D/);
+});
+
 test('public Godot export blocks direct and nested unsupported tracks before image preparation or download',async()=>{
   const direct=animate(preset()),nested=preset('Parent');nested.sceneLibrary={leaf:{name:'Nested effect',scene:animate(preset('Nested'))}};
   // No browser globals, image loader or mocked ZIP output are installed: these

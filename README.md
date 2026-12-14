@@ -14,7 +14,9 @@
   <a href="CONTRIBUTING.md">参与开发</a>
 </p>
 
-**0.37.0** · [时间轴](docs/TIMING.md)支持层级折叠、固定常用轨、跨屏框选和整批移帧。选中一拍的关键帧，切到曲线继续编辑。查看[各版本改动](CHANGELOG.md)、[验收范围](docs/PREVIEW.md)、[版本规则](docs/VERSIONING.md)和[开发路线](docs/ROADMAP.md)。
+**0.38.0** · [Godot Bank 试用](docs/GODOT_BANK.md)支持导出 Godot 4.7 工程、增量更新和损坏回退。查看[各版本改动](CHANGELOG.md)、[验收范围](docs/PREVIEW.md)、[版本规则](docs/VERSIONING.md)和[开发路线](docs/ROADMAP.md)。
+
+[时间轴](docs/TIMING.md)支持层级折叠、固定常用轨、跨屏框选和整批移帧。选中一拍的关键帧，切到曲线继续编辑。也可在[姿势库和播放诊断](docs/EDITOR_031_038.md)里镜像选中的分支、查看父子动作的事件来源。
 
 桌面版[整身动画工坊](docs/CEL_WORKSHOP.md)支持自动取回本机 H3 任务、整段检查、排除坏帧和动作入轨。可给 Node2D 添加图片附件，在时间轴上记录[图片关键帧与序列帧](docs/IMAGE_KEYS.md)。桌面版可从工具菜单开启[本机 MCP](docs/MCP_TOOLS.md)，实时编辑当前动作。
 
@@ -73,6 +75,8 @@ Windows x64 便携版启动后选「新建工程」，填名称，在「工程�
 | [导出](docs/GODOT_RUNTIME.md) | 可编辑场景、图片、序列帧、图层素材包，以及受支持的 Godot 播放数据 |
 
 Godot 4.7 运行包支持普通图片键、子场景 Clip、实例事件、粒子与拖尾的 15 条属性通道。动态发射速率、索引网格、按动作指定外观、遮罩和部件覆盖仍受限。游戏逻辑由宿主项目负责。见[分版操作与验证](docs/EDITOR_031_038.md)。
+
+在「文件 → 导出场景 → Godot Bank 试用」生成带插件的工程。桌面版可选择同一场景的 `motion_bank/bank.json` 更新已解压的工程。[Bank 使用和回退](docs/GODOT_BANK.md) · [后续优先级](docs/ROADMAP.md)
 
 桌面工程按场景、动作和贴图等资源分别保存。迁移时可复制整个目录，包含 `.kuro/` 中的草稿。网页版保存在当前浏览器的 IndexedDB，跨环境使用完整项目备份。`Ctrl S` 会更新使用该场景的实例。可选的 [AI 工具](docs/AI.md)在发起请求时会把相应输入发往你配置的服务。
 

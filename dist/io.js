@@ -3,6 +3,7 @@ import { exportRuntime, validateProject, samplePose, renderCharacter, collectBou
 import {VALID_NODE_KINDS} from './scene-guards.js';
 import {refreshSceneInstances} from './scene-model.js';
 import {assertGodotExportSupported} from './build-diagnostics.js';
+import {bankProjectEntries} from './motion-bank.js';
 import {applyLayerSwapsToProject} from './animation-blend.js';
 
 const DATABASE = 'atelier-motion';
@@ -60,6 +61,9 @@ function checkedProject(value) {
 
 function sourceProject(value) {
   const project = clone(checkedProject(value));
+  if(project.format==='atelier-motion-runtime'&&[...project.animations,...Object.values(project.subClips||{})].some(a=>a.childTracks?.some(track=>track.segments?.some(seg=>!seg.fixed)))){
+    throw Error('此 Godot 运行文件只保留播放片段。请导入源场景 .atelier.json 或完整项目备份，以保留可编辑的子场景引用。');
+  }
   project.format = 'atelier-motion';
   project.version = value.version;
   delete project.assetType;
@@ -590,10 +594,22 @@ export async function downloadProject(value) {
   return download(blob, `${safeName(project.name)}.atelier.json`);
 }
 
-export async function exportGodot(value, {packageRuntime} = {}) {
+export async function exportGodot(value, {packageRuntime,bank} = {}) {
   assertGodotExportSupported(value);
   const project = await portableProject(value, true);
   const runtime = exportRuntime(project);
+  if(bank==='update'){
+    const result=await globalThis.atelierHost.updateBank(runtime);
+    return result?{...result,bank:true}:{canceled:true};
+  }
+  if(bank==='project'){
+    const entries=await bankProjectEntries(runtime,async path=>{
+      const response=await fetch(new URL('./runtime/godot/'+path,import.meta.url));
+      if(!response.ok)throw Error('缺少 Godot 插件文件 · '+path);
+      return response.text();
+    });
+    return download(await makeZip(entries),`${safeName(project.name)}-godot-bank.zip`);
+  }
   if (packageRuntime) {
     const entries = await packageRuntime(runtime);
     return download(await makeZip(entries), `${safeName(project.name)}-godot-demo.zip`);
