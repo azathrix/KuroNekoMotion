@@ -294,9 +294,9 @@ test('v22 relink, upgrade, duplicate, localize, delete and Godot capability diag
   assert.equal(parent.bones.find(b => b.id === inst).sceneInstance.bindings.attack, undefined);
   assert.equal(parent.animations[0].clipTracks[inst].length, 1);
 
-  // Honest Godot diagnostic reports unsupported-clip-track before v0.25 Bank runtime
-  const diag = godotExportDiagnostics(parent);
-  assert.equal(diag.some(d => d.code === 'unsupported-clip-track'), true);
+  assert.equal(godotExportDiagnostics(parent).some(d => d.code === 'unsupported-clip-track'), false);
+  const broken=structuredClone(parent);delete broken.bones.find(b=>b.id===inst).sceneInstance;
+  assert.equal(godotExportDiagnostics(broken).some(d=>d.code==='unsupported-clip-track'),true);
 
   // Relink instance to `slash_b` -> reconciles clip by matching name ('轻斩' -> 'crimson_arc')
   relinkSceneInstance(parent, inst, altId);

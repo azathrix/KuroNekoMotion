@@ -213,7 +213,23 @@ func _on_motion_finished(animation_name: String) -> void:
 
 Godot 导出会先依据源场景库重新生成引用内容，再去除场景库、引用所有权和编辑缓存标记。引用节点的父子变换与可见效果保留在展开结果中。**当前场景引用不会导出为 Godot `PackedScene` 或多个互相引用的 `.tscn` 文件，也没有按引用实例单独切换源动作的运行时调度接口。** 源场景后来发生变化时，需要重新导出游戏使用的运行包。
 
-每个主动作中绑定的源动作、开始时间和重复方式，会在导出前展开到主动作的轨道及特效时间窗。`play_animation()` 选择的是主资产动作。引用预设的完整外观目录与图层覆盖保留在展开数据中，不会烘成单张选中皮肤。每个稳定实例根保留 `preset.appearance` 和 `preset.appearances`，图层通过 `appearanceRoot` 指向所属根；运行时可独立切换同源的不同实例。当前保留主动作上的动画事件，源场景动作里的事件不会自动转发成游戏信号。
+固定绑定使用展开的姿势轨道和特效时段。0.37.0 起，子场景 Clip 保留片段引用。主动作的 `childTracks` 使用 `subClips` 内映射到实例的动作，重复使用同一动作的多个片段共用其数据。每个稳定实例根保留 `preset.appearance` 和 `preset.appearances`，图层通过 `appearanceRoot` 指向所属根。运行时能独立切换同源实例的外观。
+
+### Godot 4.7 播放接口
+
+```gdscript
+player.child_event.connect(func(label, action_id, at, path):
+    print(path, action_id, at, label)
+)
+player.play_animation("idle")
+player.play_animation("move", 0.15, true)
+```
+
+`play_animation` 需要包里已有的动作 ID 或名字。第二参数是同一骨架的过渡秒数，默认直接切换。过渡从当前姿势开始，旋转取短弧，保留未写通道，图片在中点离散切换。第三参数指定是否让切换前仍活着的粒子继续消退，默认清空。动作遮罩、双图交叉淡化、叠加与惯性过渡没有纳入这个接口。拖尾采样当前动作历史，打断时清空旧拖尾。
+
+主事件继续使用 `animation_event`。子事件使用 `child_event`，`path` 从外到内记录 `instanceId`、`segmentId`、`cycle`。游戏侧可按路径区分同名事件。回调中切换动作会中断上一动作剩余通知。`seek_time` 静默定位并重置独立时钟。`get_clip_states()` 以展开的实例 ID 返回当前子动作、时间、循环、透明度与时钟模式。独立时钟使用播放期间的实际时间，暂停时冻结。
+
+普通图片键支持裁区、尺寸、偏移、外观映射。`get_layer_uvs()` 返回实际纹理的像素坐标。粒子初值与拖尾偏移、宽度按历史采样，透明度按当前时刻。动态 `emitter.rate`、动作指定外观、动作部件覆盖、动作遮罩和 Spine 索引网格会在编辑器导出前提示。新运行包应随同版本播放器一起更新。
 
 同一场景包里的战损外观可按子根独立切换。需要游戏分别控制角色动作、导弹位置或爆炸生命周期时，分别导出对应资产，为它们创建独立的 `AtelierMotionPlayer`，并挂到游戏自己的角色、投射物或特效节点下。程序通过 `play_animation()`、`set_appearance()`、挂点和动画事件控制显示结果。运动轨迹、目标选择、碰撞与命中判断，以及何时创建或销毁这些实例，始终由游戏逻辑负责。
 

@@ -1,5 +1,9 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.37.0',kind:'feature',title:'Godot 子场景时钟与事件归属',changes:[
+    'Godot 按实例解析子场景 Clip，支持同步、独立时钟、偏移、重复、淡入淡出和末帧保持。child_event 提供完整实例路径。',
+    '切换动作可指定稀疏姿势过渡和粒子消退，拖动时间不派发事件。嵌套换图和粒子历史跟随子动作采样。'
+  ],compatibility:'请配套更新播放器。仅支持同骨架姿势过渡和离散图片切换。动作遮罩、指定外观、部件切换、动态发射速率及索引网格仍受限。'},
   {version:'0.36.0',kind:'feature',title:'Godot 4.7 换图与特效属性',changes:[
     '普通图片键支持裁区、位置、显示宽高和外观映射，循环开始恢复底图。',
     '粒子出生参数、实时透明度和拖尾历史支持 15 条数值通道，导出窗口可展开查看受限节点和通道。'

@@ -16,7 +16,7 @@
 
 ## 预设引用与运行边界
 
-可编辑 `.atelier.json` 保留预设源定义和引用关系；导出时把引用展开成主预设的节点、图片层、轨道和特效时间窗。运行时用一个播放器采样主预设，不生成 `PackedScene` 引用树，也不为每个内部引用提供独立动作调度。游戏需要独立控制角色、导弹或爆炸时，分别创建独立播放器实例。
+可编辑 `.atelier.json` 保留预设源定义和引用关系。导出时展开节点和图层，子场景 Clip 通过片段引用采样，时钟按实例独立保存。`get_clip_states()` 返回当前片段信息，`child_event` 通知携带完整实例路径。游戏需要分别控制不同实体时，为每个实体创建独立播放器。
 
 网页中的项目资源、目录、多个预设标签页和 Ctrl S 保存属于编辑端；`.atelier-project.json` 是完整项目备份，播放器不加载这个容器。Godot 继续只读取导出的 `asset.motion.json`。
 
@@ -30,4 +30,4 @@
 
 `get_preset_roots()` 返回主根与子根的 `{id, type, name}`。`get_preset_type(root_id)`、`list_appearances(root_id)`、`get_current_appearance(root_id)` 可查询指定根。`set_appearance(appearance_id, root_id)` 只修改该根的贴图，保留其他实例、动作时间和暂停状态。省略根 ID 表示主预设。
 
-子根的数据是 `preset: {type, appearance, appearances}`，图片层通过 `appearanceRoot` 指向该祖先根。所有基础纹理与外观覆盖均保留；同源角色放在同一场景中可以分别换皮。子动画仍展开到主动作时间轴，独立换皮不会创建独立动作播放器。静态预设需要一个空动作，空的 `animations` 数组不属于有效运行包。
+子根的数据是 `preset: {type, appearance, appearances}`，图片层通过 `appearanceRoot` 指向该祖先根。所有基础纹理与外观覆盖均保留，同源角色放在同一场景中可以分别换皮。静态预设需要一个空动作，空的 `animations` 数组不属于有效运行包。

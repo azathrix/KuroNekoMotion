@@ -5,6 +5,7 @@ extends Node2D
 
 signal preset_loaded(preset_name: String)
 signal animation_event(event_name: String, animation_name: String, time_seconds: float)
+signal child_event(event_name: String, animation_id: String, time_seconds: float, path: Array)
 signal animation_finished(animation_name: String)
 signal runtime_error(message: String)
 
@@ -40,6 +41,13 @@ var _effect_nodes: Dictionary = {}
 var _effect_cache: Dictionary = {}
 var _effect_glow: Texture2D
 var _effect_particle_work: int = 0
+var _clocks: Dictionary = {}
+var _linked: Dictionary = {}
+var _blend: Dictionary = {}
+var _live_births: Array = []
+var _tails: Array = []
+var _fx_scope: Dictionary = {}
+const EPS := 1e-9
 
 
 
@@ -52,7 +60,10 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	if _playing:
-		_advance(delta * maxf(playback_speed, 0.0))
+		_advance(delta * maxf(playback_speed, 0.0), delta)
+	elif not _tails.is_empty() and not _active_animation.is_empty() and not _active_animation.get("loop", false) and _playhead >= _active_animation.duration:
+		_age_tails(delta)
+		_apply_effect_pose()
 
 
 func get_preset_type(preset_root_id: String = "") -> String:
@@ -147,6 +158,7 @@ func load_asset(path: String) -> Error:
 	# Commit only after the complete preset and every texture were successfully read.
 	_state_revision += 1
 	_document = candidate
+	_reset_clocks()
 	_atlas_textures = atlas_textures
 	_clear_layer_nodes()
 	_clear_effect_nodes()
@@ -168,7 +180,7 @@ func load_asset(path: String) -> Error:
 	_canvas_size = Vector2(float(canvas["width"]), float(canvas["height"]))
 	_positions.clear()
 	_animations = _document.get("animations", []).duplicate(true)
-	for animation: Dictionary in _animations:
+	for animation: Dictionary in _animations + _document.get("subClips", {}).values():
 		for properties: Dictionary in animation.get("propertyTracks", {}).values():
 			for curve: Array in properties.values():
 				curve.sort_custom(_key_before)
@@ -194,13 +206,28 @@ func load_asset(path: String) -> Error:
 	return OK
 
 
-func play_animation(animation_name: String) -> Error:
+func play_animation(animation_name: String, blend_seconds: float = 0.0, keep_particles: bool = false) -> Error:
 	## Accepts either an animation ID or its display name. Starts at time zero.
 	for animation: Dictionary in _animations:
 		if str(animation.get("id", "")) == animation_name or str(animation.get("name", "")) == animation_name:
+			if not is_finite(blend_seconds) or blend_seconds < 0.0:
+				return _fail("Invalid blend duration.", ERR_INVALID_PARAMETER)
+			var frozen: Dictionary = {}
+			if blend_seconds > 0 and not _active_animation.is_empty():
+				frozen = _freeze_pose(blend_seconds)
+			var particles: Array = _tails + _live_births if keep_particles else []
+			_reset_clocks()
+			_tails = particles.slice(-4096)
+			_blend = frozen
 			_state_revision += 1
 			_active_animation = animation
 			_tracks = animation.get("tracks", {})
+			if not _blend.is_empty():
+				for id: String in _tracks:
+					var authored: Dictionary = {}
+					for key: Dictionary in _tracks[id]:
+						authored.merge(key)
+					_blend.authored[id] = authored
 			_playhead = 0.0
 			_playing = true
 			_apply_pose()
@@ -229,6 +256,7 @@ func seek_time(time_seconds: float) -> void:
 	## Scrubbing never emits gameplay events. It does not change play/pause state.
 	if not is_finite(time_seconds):
 		return
+	_reset_clocks()
 	_state_revision += 1
 	if _active_animation.is_empty():
 		_playhead = 0.0
@@ -253,6 +281,7 @@ func play() -> void:
 	_playing = true
 	if not bool(_active_animation.get("loop", false)) and _playhead >= float(_active_animation["duration"]):
 		_playhead = 0.0
+		_reset_clocks()
 		_apply_pose()
 		_emit_start_events()
 
@@ -315,8 +344,10 @@ func get_layer_texture_ids() -> Dictionary:
 	return selected
 
 
-func _advance(delta: float) -> void:
-	if _active_animation.is_empty() or delta <= 0.0:
+func _advance(delta: float, wall: float = -1.0) -> void:
+	if wall < 0.0:
+		wall = delta
+	if _active_animation.is_empty() or wall <= 0.0 or delta < 0.0:
 		return
 	var previous_time: float = _playhead
 	var revision: int = _state_revision
@@ -325,8 +356,19 @@ func _advance(delta: float) -> void:
 	_playhead += delta
 	if not looping:
 		_playhead = minf(_playhead, duration)
+		if delta > 0.0:
+			wall *= (_playhead - previous_time) / delta
+	var events: Array = _step_links(previous_time, _playhead, wall, false)
+	_age_tails(wall)
+	if not _blend.is_empty() and _playhead >= _blend.duration:
+		_blend = {}
+	for birth: Dictionary in _live_births:
+		if (not looping and _playhead >= duration) or (birth.has("owner") and _clock_ended(birth.owner)):
+			birth.age += wall * birth.rate
+			if birth.age < birth.limit and _tails.size() < 4096:
+				_tails.append(birth)
 	_apply_pose()
-	_emit_crossed_events(previous_time, _playhead, duration, looping)
+	_emit_crossed_events(previous_time, _playhead, duration, looping, events)
 	# Gameplay handlers may change animation, seek, or pause in an event callback.
 	if revision != _state_revision:
 		return
@@ -335,10 +377,224 @@ func _advance(delta: float) -> void:
 		animation_finished.emit(str(_active_animation.get("name", _active_animation.get("id", ""))))
 
 
+func _reset_clocks() -> void:
+	_clocks = {}
+	_linked = {}
+	_blend = {}
+	_tails = []
+	_live_births = []
+	_fx_scope = {}
+
+
+func get_clip_states() -> Dictionary:
+	return _linked.get("states", {}).duplicate(true)
+
+
+func _segment_limit(seg: Dictionary, duration: float) -> float:
+	var span: float = duration - seg.offset
+	if seg.loop:
+		span = duration * seg.repetitions if seg.repetitions > 0 else INF
+	return minf(seg.duration, span / seg.speed)
+
+
+func _clock_ended(owner: Array) -> bool:
+	for token: Dictionary in owner:
+		if not _clocks.has(token.id) or _clocks[token.id].epoch != token.epoch or _clocks[token.id].finished:
+			return true
+	return false
+
+
+func _step_links(start: float, finish: float, wall: float, entering: bool) -> Array:
+	var pending: Array = []
+	if not _active_animation.has("childTracks"):
+		return pending
+	var duration: float = _active_animation.duration
+	var cycle: int = floori(start / duration) if _active_animation.get("loop", false) else 0
+	var last: int = floori(finish / duration) if _active_animation.get("loop", false) else 0
+	var budget := [16384]
+	for i: int in range(cycle, last + 1):
+		if budget[0] <= 0:
+			break
+		var a: float = maxf(i * duration, start)
+		var b: float = minf((i + 1) * duration, finish)
+		var elapsed: float = wall * (b - a) / (finish - start) if finish > start else wall
+		_visit_links(_active_animation, a - i * duration, b - i * duration, a, b, elapsed, entering or i > cycle, [], str(i), pending, budget, b >= (i + 1) * duration - EPS)
+	return pending
+
+
+# Each interval owns its right boundary. A new block replaces the previous
+# clock, even when both segments address the same child action.
+func _visit_links(anim: Dictionary, start: float, finish: float, outer_a: float, outer_b: float, wall: float, entering: bool, path: Array, epoch: String, pending: Array, budget: Array, ending: bool) -> void:
+	budget[0] -= 1
+	if budget[0] < 0:
+		return
+	var span: float = finish - start
+	if not path.is_empty():
+		for event: Dictionary in anim.get("events", []):
+			if event.time > finish + EPS or (event.time < start - EPS if entering else event.time <= start + EPS):
+				continue
+			var at: float = lerpf(outer_a, outer_b, clampf((event.time - start) / span, 0, 1)) if span > 0 else outer_a
+			pending.append({"event":event, "clip":anim.id, "time":at, "path":path.duplicate(true)})
+	for track: Dictionary in anim.get("childTracks", []):
+		for i: int in range(track.segments.size()):
+			var seg: Dictionary = track.segments[i]
+			var next: float = track.segments[i + 1].start if i + 1 < track.segments.size() else INF
+			if seg.start > finish + EPS or next <= start + EPS:
+				continue
+			var clip: Dictionary = _document.subClips[seg.clip]
+			var a: float = maxf(start, seg.start)
+			var b: float = minf(finish, next)
+			var ta: float = clampf((a - start) / span, 0, 1) if span > 0 else 0.0
+			var tb: float = clampf((b - start) / span, 0, 1) if span > 0 else 1.0
+			var token: String = epoch + "/" + str(i)
+			var state: Dictionary = _clocks.get(track.placement, {})
+			var initial: bool = state.get("epoch", "") != token
+			if initial:
+				state = {"epoch":token, "elapsed":a - seg.start, "history":[[a, a - seg.start]]}
+				_clocks[track.placement] = state
+			var before: float = state.elapsed
+			var dt: float = wall * (tb - ta) if seg.mode == "independent" else b - a
+			var limit: float = _segment_limit(seg, clip.duration)
+			state.elapsed = before + maxf(0.0, dt)
+			state.finished = state.elapsed >= limit - EPS
+			if seg.mode == "independent" and dt > 0:
+				var history: Array = state.history
+				if history.size() >= 2 and absf((history[-1][0] - history[-2][0]) * dt - (history[-1][1] - history[-2][1]) * (b - a)) < 1e-12:
+					history.pop_back()
+				history.append([b, state.elapsed])
+			if before >= limit - EPS:
+				continue
+			var first: float = seg.offset + before * seg.speed
+			var last: float = seg.offset + minf(limit, state.elapsed) * seg.speed
+			var cycle: int = floori((first + EPS) / clip.duration)
+			var pos: float = first
+			var enter: bool = initial and not seg.get("continues", false) and (entering or seg.start > start + EPS) and before < EPS
+			var interrupted: bool = (ending and b >= finish - EPS) or next <= finish + EPS or state.finished
+			while budget[0] > 0:
+				var end: float = minf(last, (cycle + 1) * clip.duration)
+				var route: Array = path + [{"instanceId":track.localId,"segmentId":seg.id,"cycle":cycle}]
+				var u: float = lerpf(ta, tb, (pos - first) / (dt * seg.speed)) if dt > 0 else ta
+				var v: float = lerpf(ta, tb, (end - first) / (dt * seg.speed)) if dt > 0 else tb
+				var final: bool = end >= last - EPS
+				_visit_links(clip, maxf(0, pos - cycle * clip.duration), end - cycle * clip.duration, lerpf(outer_a, outer_b, u), lerpf(outer_a, outer_b, v), wall * (v - u), enter, route, token + ":" + str(cycle), pending, budget, not final or interrupted)
+				if not seg.loop or last < (cycle + 1) * clip.duration - EPS or (final and interrupted):
+					break
+				cycle += 1
+				pos = cycle * clip.duration
+				enter = true
+
+
+func _clock_value(history: Array, time: float, axis: int) -> float:
+	for i: int in range(history.size() - 1, 0, -1):
+		var a: Array = history[i - 1]
+		var b: Array = history[i]
+		if time >= a[axis] - EPS and b[axis] > a[axis]:
+			return lerpf(a[1-axis], b[1-axis], (time - a[axis]) / (b[axis] - a[axis]))
+	return history[0][1-axis] + time - history[0][axis]
+
+
+func _frame_at(time: float) -> Dictionary:
+	var frame := {"poses":{}, "images":{}, "effects":{}, "states":{}}
+	if _active_animation.has("childTracks"):
+		var cycle: int = floori(_playhead / _active_animation.duration) if _active_animation.get("loop", false) else 0
+		_resolve_tracks(_active_animation, time, frame, [], str(cycle), 1.0, true)
+	return frame
+
+
+func _resolve_tracks(anim: Dictionary, time: float, frame: Dictionary, chain: Array, epoch: String, rate: float, active: bool) -> void:
+	for track: Dictionary in anim.get("childTracks", []):
+		var index: int = track.segments.size() - 1
+		while index >= 0 and time < track.segments[index].start - EPS:
+			index -= 1
+		var placement := [track.x, track.y, 0.0, track.scale, track.scale, 0.0]
+		if not track.segments[0].get("fixed", false):
+			frame.poses[track.placement] = placement
+		if index < 0:
+			continue
+		var seg: Dictionary = track.segments[index]
+		var clip: Dictionary = _document.subClips[seg.clip]
+		var token: String = epoch + "/" + str(index)
+		var clock: Dictionary = _clocks.get(track.placement, {})
+		var independent: bool = seg.mode == "independent"
+		var history: Array = clock.history if independent and clock.get("epoch") == token else []
+		var elapsed: float = maxf(0.0, time - seg.start)
+		if not history.is_empty():
+			elapsed = clock.elapsed if time >= history[-1][0] - EPS else _clock_value(history, time, 0)
+		var limit: float = _segment_limit(seg, clip.duration)
+		var finished: bool = elapsed >= limit - EPS
+		var raw: float = seg.offset + (limit if finished else elapsed) * seg.speed
+		var cycle: int = maxi(0, floori((raw + (-EPS if finished else EPS)) / clip.duration)) if seg.loop else 0
+		var local: float = clampf(raw - cycle * clip.duration, 0.0, clip.duration)
+		var alpha := 0.0 if finished and seg.stopMode != "hold" else 1.0
+		if seg.fadeIn > EPS:
+			alpha *= clampf(elapsed / seg.fadeIn, 0, 1)
+		if seg.fadeOut > EPS:
+			alpha *= clampf((seg.duration - elapsed) / seg.fadeOut, 0, 1)
+		frame.states[track.id] = {"time":local,"cycle":cycle,"segmentId":seg.id,"animationId":clip.id,"active":not finished,"alpha":alpha,"mode":seg.mode}
+		if alpha <= EPS:
+			continue
+		placement[5] = alpha
+		var child_rate: float = (1.0 if independent else rate) * seg.speed
+		var route: Array = chain + [{"id":track.placement,"epoch":token,"time":local,"elapsed":elapsed,"speed":seg.speed,"start":seg.start,"parent":time,"history":history}]
+		for id: String in clip.tracks:
+			frame.poses[id] = _fx_pose(clip.tracks[id], local, clip.duration, clip.loop and local != clip.duration)
+		for id: String in clip.get("imageTracks", {}):
+			frame.images[id] = {"keys":clip.imageTracks[id],"time":local}
+		if active and not finished:
+			for id: String in clip.get("effects", {}):
+				frame.effects[id] = {"clip":clip, "time":local, "chain":route, "rate":child_rate}
+		_resolve_tracks(clip, local, frame, route, token + ":" + str(cycle), child_rate, active and not finished)
+
+
+func _numeric_pose(id: String, time: float, frame: Dictionary) -> Array:
+	var pose: Array
+	if frame.poses.has(id):
+		pose = frame.poses[id]
+	else:
+		pose = _fx_pose(_tracks.get(id, []), time, _active_animation.get("duration", 1.0), _active_animation.get("loop", false))
+	if _blend.is_empty() or time >= _blend.duration:
+		return pose
+	var weight: float = smoothstep(0.0, _blend.duration, time)
+	var old: Array = _blend.poses[id]
+	var mixed: Array = []
+	var channels: Array = ["x", "y", "rotation", "sx", "sy", "opacity"]
+	for i: int in range(6):
+		var value: float = pose[i]
+		if not frame.poses.has(id) and not _blend.authored.get(id, {}).has(channels[i]):
+			value = old[i]
+		if i == 2:
+			value = old[i] + fposmod(value - old[i] + 180.0, 360.0) - 180.0
+		mixed.append(lerpf(old[i], value, weight))
+	return mixed
+
+
+func _freeze_pose(seconds: float) -> Dictionary:
+	var frozen := {"duration":seconds, "poses":{}, "images":{}, "authored":{}}
+	for id: String in _bone_order:
+		frozen.poses[id] = _numeric_pose(id, get_current_time(), _linked)
+	for layer: Dictionary in _layers:
+		if layer.has("_image"):
+			frozen.images[layer.id] = [layer._image]
+	return frozen
+
+
+func _current_pose(id: String, duration: float, looping: bool) -> NodeSample:
+	if _blend.is_empty() and not _linked.poses.has(id):
+		return _sample_node(_tracks.get(id, []), _playhead, duration, looping)
+	var v: Array = _numeric_pose(id, get_current_time(), _linked)
+	var result := NodeSample.new()
+	result.offset = Vector2(v[0], v[1])
+	result.rotation = v[2]
+	result.scale = Vector2(v[3], v[4])
+	result.opacity = v[5]
+	return result
+
+
 func _apply_pose() -> void:
 	if _document.is_empty():
 		return
 	_skin_world_transforms.clear()
+	_linked = _frame_at(get_current_time())
 	var duration: float = float(_active_animation.get("duration", 1.0))
 	var looping: bool = bool(_active_animation.get("loop", false))
 	for bone_id: String in _bone_order:
@@ -349,8 +605,7 @@ func _apply_pose() -> void:
 			_world_transforms[bone_id] = Transform2D.IDENTITY
 			_world_opacities[bone_id] = 1.0
 			continue
-		var keys: Array = _tracks.get(bone_id, [])
-		var pose: NodeSample = _sample_node(keys, _playhead, duration, looping)
+		var pose: NodeSample = _current_pose(bone_id, duration, looping)
 		var local_delta: Transform2D = _animation_delta(bone, pose)
 		var parent_id: String = str(bone.get("parent", "")) if bone.get("parent", null) != null else ""
 		var parent_transform: Transform2D = _world_transforms.get(parent_id, Transform2D.IDENTITY)
@@ -404,7 +659,7 @@ func _skin_transforms(owner: String) -> Dictionary:
 		if bone.get("kind", "bone") == "node":
 			neutral[id] = Transform2D.IDENTITY
 			continue
-		var pose: NodeSample = _sample_node(_tracks.get(id, []), _playhead, duration, looping)
+		var pose: NodeSample = _current_pose(id, duration, looping)
 		var parent: String = "" if bone.get("parent", null) == null else str(bone["parent"])
 		var setup: Transform2D = Transform2D.IDENTITY if setup_path.has(id) else _setup_delta(bone)
 		neutral[id] = neutral.get(parent, Transform2D.IDENTITY) * setup * _animation_delta(bone, pose)
@@ -511,14 +766,19 @@ func _easing_progress(key: Dictionary, progress: float) -> float:
 func _emit_start_events() -> void:
 	var animation_name: String = str(_active_animation.get("name", _active_animation.get("id", "")))
 	var revision: int = _state_revision
+	var children: Array = _step_links(0.0, 0.0, 0.0, true)
 	for event: Dictionary in _active_animation.get("events", []):
 		if float(event["time"]) == 0.0:
 			animation_event.emit(str(event["name"]), animation_name, 0.0)
 			if revision != _state_revision:
 				return
+	for item: Dictionary in children:
+		child_event.emit(item.event.name, item.clip, item.event.time, item.path)
+		if revision != _state_revision:
+			return
 
 
-func _emit_crossed_events(from_time: float, to_time: float, duration: float, looping: bool) -> void:
+func _emit_crossed_events(from_time: float, to_time: float, duration: float, looping: bool, children: Array = []) -> void:
 	# Count boundaries with the same predicate at each end. A frame's upper
 	# bound becomes the next frame's lower bound, including across loops.
 	var occurrences: Array = []
@@ -531,12 +791,18 @@ func _emit_crossed_events(from_time: float, to_time: float, duration: float, loo
 				occurrences.append({"time": event_time + cycle * duration, "event": event})
 		elif event_time > from_time and event_time <= to_time:
 			occurrences.append({"time": event_time, "event": event})
-	occurrences.sort_custom(_key_before)
+	occurrences.append_array(children)
+	for i: int in range(occurrences.size()):
+		occurrences[i].order = i
+	occurrences.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.order < b.order if a.time == b.time else a.time < b.time)
 	var animation_name: String = str(_active_animation.get("name", _active_animation.get("id", "")))
 	var revision: int = _state_revision
 	for occurrence: Dictionary in occurrences:
 		var event: Dictionary = occurrence["event"]
-		animation_event.emit(str(event["name"]), animation_name, float(event["time"]))
+		if occurrence.has("path"):
+			child_event.emit(event.name, occurrence.clip, event.time, occurrence.path)
+		else:
+			animation_event.emit(str(event["name"]), animation_name, float(event["time"]))
 		if revision != _state_revision:
 			return
 
@@ -696,7 +962,12 @@ func _apply_layer_pose() -> void:
 	for layer: Dictionary in _layers:
 		var layer_id: String = layer["id"]
 		var node: Polygon2D = _layer_nodes[layer_id]
-		if images.has(layer_id) or layer.has("_image"):
+		if not _blend.is_empty() and _playhead < _blend.duration * 0.5:
+			_refresh_image(layer, node, _blend.images.get(layer_id, []), INF)
+		elif _linked.images.has(layer_id):
+			var picture: Dictionary = _linked.images[layer_id]
+			_refresh_image(layer, node, picture.keys, picture.time)
+		elif images.has(layer_id) or layer.has("_image"):
 			_refresh_image(layer, node, images.get(layer_id, []), time)
 		var alpha: float = float(layer.get("opacity", 1.0)) * float(_world_opacities[layer["bone"]])
 		node.self_modulate.a = alpha
@@ -849,9 +1120,29 @@ func _validate_document(data: Dictionary) -> String:
 		return geometry_error
 	if not data.get("animations") is Array or data["animations"].is_empty():
 		return "Presets require at least one animation. A static preset uses an empty clip."
-	for animation: Variant in data.get("animations", []):
+	if not data.get("subClips", {}) is Dictionary:
+		return "Invalid sub-clip library."
+	var children: Dictionary = data.get("subClips", {})
+	for animation: Variant in data.animations + children.values():
 		if not animation is Dictionary or not _finite_number(animation.get("duration")) or float(animation["duration"]) <= 0.0:
 			return "Every animation needs a positive duration."
+		if not animation.get("childTracks", []) is Array:
+			return "Malformed clip track list."
+		for track: Variant in animation.get("childTracks", []):
+			if not track is Dictionary or not track.get("localId") is String or not ids.has(track.get("id")) or not ids.has(track.get("placement")) or not track.get("segments") is Array or track.segments.is_empty() or track.segments.size() > 128:
+				return "Invalid clip placement or segments."
+			if not _finite_number(track.get("x")) or not _finite_number(track.get("y")) or not _finite_number(track.get("scale")) or track.scale <= 0:
+				return "Invalid clip transform."
+			var previous := -1.0
+			for seg: Variant in track.segments:
+				if not seg is Dictionary or not children.has(seg.get("clip")) or not seg.get("id") is String or not seg.get("loop") is bool or seg.get("mode") not in ["sync", "independent"] or seg.get("stopMode") not in ["hide", "hold"]:
+					return "Invalid clip reference or mode."
+				for field: String in ["start", "offset", "speed", "duration", "fadeIn", "fadeOut", "repetitions"]:
+					if not _finite_number(seg.get(field)) or seg[field] < 0:
+						return "Invalid clip field: " + field
+				if seg.start <= previous or seg.start >= animation.duration or seg.speed < 0.05 or seg.speed > 20 or seg.duration <= 0:
+					return "Invalid clip timing."
+				previous = seg.start
 		if not animation.get("tracks", {}) is Dictionary or not animation.get("events", []) is Array:
 			return "Animation tracks must be an object and events an array."
 		var channel_error: String = _validate_channels(animation, data, ids)
@@ -888,6 +1179,9 @@ func _validate_document(data: Dictionary) -> String:
 		for event: Variant in animation.get("events", []):
 			if not event is Dictionary or not _valid_key_time(event, float(animation["duration"])) or not event.get("name", null) is String:
 				return "Events need a name and a time inside the animation."
+	for animation: Dictionary in data.animations + children.values():
+		if not _valid_clip_path(animation, children, 0):
+			return "Cyclic, expired or overly deep child clip."
 	var effect_error: String = _validate_effects(data, ids)
 	if not effect_error.is_empty():
 		return effect_error
@@ -899,6 +1193,21 @@ func _validate_document(data: Dictionary) -> String:
 		if appearance.get("src", null) != null and not appearance["src"] is String:
 			return "Appearance image must be a data URL, local path, or null."
 	return ""
+
+
+func _valid_clip_path(clip: Dictionary, library: Dictionary, depth: int) -> bool:
+	if depth > 8:
+		return false
+	var checked: Dictionary = {}
+	for track: Dictionary in clip.get("childTracks", []):
+		for seg: Dictionary in track.segments:
+			var child: Dictionary = library[seg.clip]
+			if seg.offset >= child.duration or child.get("id") != seg.get("sourceClip") or not child.get("loop") is bool:
+				return false
+			if not checked.has(seg.clip) and not _valid_clip_path(child, library, depth + 1):
+				return false
+			checked[seg.clip] = true
+	return true
 
 
 const PROPERTY_LIMITS := {
@@ -1226,12 +1535,13 @@ func _fx_config(bone: Dictionary, kind: String) -> Dictionary:
 
 
 func _sample_properties(config: Dictionary, node_id: String, time: float, current: bool) -> Dictionary:
-	var tracks: Dictionary = _active_animation.get("propertyTracks", {}).get(node_id, {})
+	var clip: Dictionary = _fx_scope.get("clip", _active_animation)
+	var tracks: Dictionary = clip.get("propertyTracks", {}).get(node_id, {})
 	if tracks.is_empty():
 		return config
 	var result: Dictionary = config.duplicate()
-	var duration: float = _active_animation["duration"]
-	var looping: bool = _active_animation.get("loop", false)
+	var duration: float = clip.duration
+	var looping: bool = clip.get("loop", false)
 	for id: String in tracks:
 		var keys: Array = tracks[id]
 		var field: String = id.get_slice(".", 1)
@@ -1304,6 +1614,16 @@ func _fx_multiply(a: Array, b: Array) -> Array:
 		a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]]
 
 
+func _fx_parent_time(time: float) -> float:
+	var chain: Array = _fx_scope.get("chain", [])
+	for i: int in range(chain.size() - 1, -1, -1):
+		var clock: Dictionary = chain[i]
+		var local: float = maxf(0, clock.elapsed - (clock.time - time) / clock.speed)
+		var parent: float = clock.start + local if clock.history.is_empty() else _clock_value(clock.history, local, 1)
+		time = clampf(parent, clock.start, clock.parent)
+	return time
+
+
 func _fx_snapshot(time: float) -> Dictionary:
 	if _effect_cache.has(time):
 		return _effect_cache[time]
@@ -1312,15 +1632,14 @@ func _fx_snapshot(time: float) -> Dictionary:
 	# of rounding each intermediate transform to Vector2's float32 components.
 	var transforms: Dictionary = {}
 	var opacities: Dictionary = {}
-	var duration: float = float(_active_animation.get("duration", 1.0))
-	var looping: bool = bool(_active_animation.get("loop", false))
+	var frame: Dictionary = _linked if time == get_current_time() else _frame_at(time)
 	for id: String in _bone_order:
 		var bone: Dictionary = _bones[id]
 		if bone.get("kind", "bone") == "node":
 			transforms[id] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
 			opacities[id] = 1.0
 			continue
-		var pose: Array = _fx_pose(_tracks.get(id, []), time, duration, looping)
+		var pose: Array = _numeric_pose(id, time, frame)
 		var x: float = float(bone["x"])
 		var y: float = float(bone["y"])
 		var angle: float = float(pose[2]) * PI / 180.0
@@ -1371,7 +1690,7 @@ func _validate_effects(data: Dictionary, ids: Dictionary) -> String:
 		effects[bone["id"]] = bone
 	if effects.size() > 64:
 		return "An asset supports at most 64 particle or trail nodes."
-	for animation: Dictionary in data.get("animations", []):
+	for animation: Dictionary in data.animations + data.get("subClips", {}).values():
 		if not animation.get("effects", {}) is Dictionary:
 			return "Animation effects must be an object."
 		var schedule: Dictionary = animation.get("effects", {})
@@ -1443,14 +1762,21 @@ func _fx_capacity(_frame: Dictionary, node_particles: int) -> int:
 	return maxi(0, mini(512 - node_particles, 4096 - _effect_particle_work))
 
 
+func _age_tails(wall: float) -> void:
+	for birth: Dictionary in _tails:
+		birth.age += wall * birth.rate
+	_tails = _tails.filter(func(birth: Dictionary) -> bool: return birth.age < birth.limit - EPS)
+
+
 func _fx_emit(frame: Dictionary, box: Array, node: Dictionary, config: Dictionary, kind: String, n: int,
-		birth: float, time: float, window_index: int, current: Dictionary, inherited: float) -> bool:
+		birth: float, time: float, window_index: int, current: Dictionary, inherited: float, tail: bool = false) -> bool:
 	var age: float = time - birth
 	var life: float = float(config["life"])
 	if age < -0.000000001 or age >= life - 0.000000001:
 		return false
 	age = maxf(0.0, age)
-	config = _sample_properties(config, node.id, birth, false)
+	if not tail:
+		config = _sample_properties(config, node.id, birth, false)
 	var index: int = n + 1048576 if kind == "burst" else n
 	var seed: int = int(config["seed"])
 	var disk: float = _fx_random(seed, index, 0) * TAU
@@ -1459,7 +1785,7 @@ func _fx_emit(frame: Dictionary, box: Array, node: Dictionary, config: Dictionar
 	var speed: float = float(config["speed"]) * (1.0 - float(config["speedRandom"]) + 2.0 * float(config["speedRandom"]) * _fx_random(seed, index, 3))
 	var vx: float = cos(angle) * speed
 	var vy: float = sin(angle) * speed
-	var snapshot: Dictionary = current if config["space"] == "local" else _fx_snapshot(birth)
+	var snapshot: Dictionary = current if tail or config["space"] == "local" else _fx_snapshot(_fx_parent_time(birth))
 	if not snapshot["matrices"].has(node["id"]):
 		return false
 	var matrix: Array = snapshot["matrices"][node["id"]]
@@ -1475,6 +1801,11 @@ func _fx_emit(frame: Dictionary, box: Array, node: Dictionary, config: Dictionar
 	var size: float = lerpf(float(config["size"]), float(config["endSize"]), u)
 	if alpha <= 0.0 or size <= 0.0:
 		return false
+	if not tail:
+		var record := {"age":age,"node":node,"config":config,"kind":kind,"n":n,"wi":window_index,"matrix":matrix,"inherited":inherited,"rate":_fx_scope.get("rate", 1.0),"limit":minf(life, _fx_scope.get("cutoff", INF) - birth)}
+		if _fx_scope.has("chain"):
+			record.owner = _fx_scope.chain
+		_live_births.append(record)
 	var rotation: float = atan2(vy + gravity_y * age, vx + gravity_x * age) if config["shape"] == "spark" else 0.0
 	var cosine: float = cos(rotation)
 	var sine: float = sin(rotation)
@@ -1501,7 +1832,7 @@ func _fx_ribbon(node: Dictionary, config: Dictionary, start: float, end: float, 
 	var samples: int = int(config["samples"])
 	for i: int in range(samples):
 		var at: float = lerpf(start, end, float(i) / float(samples - 1))
-		var snapshot: Dictionary = _fx_snapshot(at)
+		var snapshot: Dictionary = _fx_snapshot(_fx_parent_time(at))
 		if not snapshot["matrices"].has(node["id"]):
 			continue
 		var matrix: Array = snapshot["matrices"][node["id"]]
@@ -1558,6 +1889,8 @@ func _fx_ribbon(node: Dictionary, config: Dictionary, start: float, end: float, 
 
 func _sample_effects() -> Dictionary:
 	_effect_cache.clear()
+	_live_births = []
+	_fx_scope = {}
 	_effect_particle_work = 0
 	var time: float = get_current_time() if not _active_animation.is_empty() else 0.0
 	var frame: Dictionary = {"time":time, "particles":[], "ribbons":[], "bounds":null, "truncated":false}
@@ -1570,7 +1903,10 @@ func _sample_effects() -> Dictionary:
 		var kind: String = str(node.get("kind", "bone"))
 		if kind != "emitter" and kind != "trail":
 			continue
-		var windows: Array = _active_animation.get("effects", {}).get(node["id"], [])
+		_fx_scope = _linked.effects.get(node.id, {}).duplicate()
+		var clip: Dictionary = _fx_scope.get("clip", _active_animation)
+		time = _fx_scope.get("time", frame.time)
+		var windows: Array = clip.get("effects", {}).get(node["id"], [])
 		if windows.is_empty():
 			continue
 		var inherited: float = float(current["opacity"].get(node["id"], 1.0))
@@ -1585,7 +1921,8 @@ func _sample_effects() -> Dictionary:
 			var window: Dictionary = windows[wi]
 			var start: float = float(window["start"])
 			var end: float = float(window["end"])
-			var cutoff: float = float(window.get("cutoff", _active_animation["duration"]))
+			var cutoff: float = float(window.get("cutoff", clip.duration))
+			_fx_scope.cutoff = window.get("cutoff", INF)
 			if time < start - 0.000000001 or time >= cutoff - 0.000000001:
 				continue
 			if kind == "emitter":
@@ -1624,6 +1961,14 @@ func _sample_effects() -> Dictionary:
 				if ribbon.is_empty():
 					continue
 				frame["ribbons"].append(ribbon)
+	_fx_scope = {}
+	for birth: Dictionary in _tails:
+		if _effect_particle_work >= 4096:
+			frame.truncated = true
+			break
+		_effect_particle_work += 1
+		var snapshot := {"matrices":{birth.node.id:birth.matrix}}
+		_fx_emit(frame, box, birth.node, birth.config, birth.kind, birth.n, 0, birth.age, birth.wi, snapshot, birth.inherited, true)
 	if box[0] != INF:
 		frame["bounds"] = {"x":box[0], "y":box[1], "width":box[2] - box[0], "height":box[3] - box[1], "minX":box[0], "minY":box[1], "maxX":box[2], "maxY":box[3]}
 	return frame

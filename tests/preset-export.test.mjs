@@ -107,6 +107,9 @@ test('the outer root controls a nested package purpose and flattened geometry ke
   assert.deepEqual(p,before);assert.equal(runtime.bones.find(n=>!n.parent).preset.type,'scene');assert.equal(runtime.bones.filter(n=>!n.parent).length,1);
   assert.ok(runtime.bones.some(n=>n.kind==='bone'));assert.ok(runtime.bones.some(n=>n.kind==='emitter'));assert.ok(runtime.bones.some(n=>n.kind==='trail'));
   assert.ok(runtime.layers.some(l=>l.skin));assert.equal(runtime.sceneLibrary,undefined);
+  const key=runtime.animations[0].childTracks[0].segments[0].clip;
+  assert.deepEqual(runtime.subClips[key].events,source.animations[0].events);
+  delete runtime.animations[0].childTracks;delete runtime.subClips;
   assert.deepEqual(runtime,jsonClone(exportRuntime(flattenScene(p))));
 });
 

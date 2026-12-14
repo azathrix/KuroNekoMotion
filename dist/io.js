@@ -1,7 +1,7 @@
 /* Portable project storage and dependency-free exports for Atelier Motion. */
 import { exportRuntime, validateProject, samplePose, renderCharacter, collectBounds, getLayerTextureId, sampleEffects } from './engine.js';
 import {VALID_NODE_KINDS} from './scene-guards.js';
-import {refreshSceneInstances,flattenScene} from './scene-model.js';
+import {refreshSceneInstances} from './scene-model.js';
 import {assertGodotExportSupported} from './build-diagnostics.js';
 import {applyLayerSwapsToProject} from './animation-blend.js';
 
@@ -593,7 +593,7 @@ export async function downloadProject(value) {
 export async function exportGodot(value, {packageRuntime} = {}) {
   assertGodotExportSupported(value);
   const project = await portableProject(value, true);
-  const runtime = exportRuntime(flattenScene(project));
+  const runtime = exportRuntime(project);
   if (packageRuntime) {
     const entries = await packageRuntime(runtime);
     return download(await makeZip(entries), `${safeName(project.name)}-godot-demo.zip`);

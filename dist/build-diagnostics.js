@@ -9,6 +9,9 @@ export function godotExportDiagnostics(project){
       diagnostics.push({code:'unsupported-mesh-motion',path,message:`${path} (三角网格、插槽与变形轨道)`});
     }
     for(const animation of value.animations||[]){
+      if(animation.mask||animation.appearance){
+        diagnostics.push({code:'unsupported-clip-override',path,animationId:animation.id,message:`${path} / ${animation.name||animation.id} (${animation.mask?'动作混合遮罩':'动作指定外观'})`});
+      }
       for(const [layerId,keys] of Object.entries(animation.imageTracks||{}))if(Array.isArray(keys)&&keys.length){
         const layer=value.layers?.find(item=>item.id===layerId);
         if(layer&&!layer.surface&&!layer.skin&&!layer.carrier)continue;
@@ -23,7 +26,7 @@ export function godotExportDiagnostics(project){
       }
       for(const [nodeId,segments] of Object.entries(animation.clipTracks||{}))if(Array.isArray(segments)&&segments.length){
         const node=value.bones?.find(item=>item.id===nodeId);
-        diagnostics.push({code:'unsupported-clip-track',path,animationId:animation.id,nodeId,message:`${path} / ${animation.name||animation.id} / ${node?.name||nodeId} (子场景 Clip 轨道)`});
+        if(!node?.sceneInstance)diagnostics.push({code:'unsupported-clip-track',path,animationId:animation.id,nodeId,message:`${path} / ${animation.name||animation.id} / ${node?.name||nodeId} (子场景 Clip 缺少引用根)`});
       }
       if(animation.layerSwaps&&Object.keys(animation.layerSwaps).length){
         diagnostics.push({code:'unsupported-layer-swap',path,animationId:animation.id,message:`${path} / ${animation.name||animation.id} (动作部件切换)`});
@@ -35,6 +38,7 @@ export function godotExportDiagnostics(project){
 }
 
 export function godotFeatureLabel({code}){
+  if(code==='unsupported-clip-override')return '动作遮罩或指定外观';
   if(code==='unsupported-image-track')return '图片关键帧';
   if(code==='unsupported-mesh-motion')return '三角网格与插槽动画';
   return code==='unsupported-clip-track'?'子场景 Clip 轨道':code==='unsupported-layer-swap'?'动作部件切换':'属性动画';

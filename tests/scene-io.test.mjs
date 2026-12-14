@@ -117,7 +117,9 @@ test('editable JSON round-trips two linked Clip levels, image data and instance 
   const effects=sampleEffects(restored,'idle',.5);
   assert.equal(effects.particles.length,6);
   assert.deepEqual(effects,sampleEffects(project,'idle',.5));
-  await assert.rejects(exportGodot(restored),/子场景 Clip 轨道/);
+  const data=json(await unzip((await exportGodot(restored)).blob),'asset.motion.json');
+  const first=data.animations[0].childTracks[0],inner=data.subClips[first.segments[0].clip].childTracks[0];
+  assert.ok(data.subClips[inner.segments[0].clip].effects);assert.equal(data.sceneLibrary,undefined);
 });
 
 test('Godot ZIP contains authoritative flat playback data and no editor reference or navigation metadata',async()=>{

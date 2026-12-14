@@ -347,7 +347,7 @@ function bindingSegment(binding,sourceScene,anim){
 // Two adjoining sync pieces can describe one continuous source interval.
 // The left piece delivers its endpoint. Continue the nested clocks there too.
 // At a loop wrap the right piece owns the new frame at zero.
-function continuousCut(left,right,clip){
+export function continuousCut(left,right,clip){
   if(!left||!right||left.mode!=='sync'||right.mode!=='sync'||left.sourceClip!==right.sourceClip||!right.offset)return false;
   const span=segmentLimit(left,clip);
   if(Math.abs(left.start+span-right.start)>EPS)return false;

@@ -5,6 +5,7 @@
 
 import { remapSkin } from './skin-weights.js';
 import {copyScene} from './scene-copy.js';
+import {compileRuntimeClips} from './runtime-clips.js';
 import {evaluateEffects,drawEffect,validateEffects,emitterDefaults,trailDefaults} from './fx.js';
 import {assertEditableNode,assertEditableLayer,assertCanRetime,assertCanChangeLoop,hasLockedTiming,isSceneInstance,validateSceneStructure,isSpatialNode,VALID_NODE_KINDS} from './scene-guards.js';
 import {validateSceneCache} from './scene-cache.js';
@@ -949,6 +950,8 @@ export function exportRuntime(project) {
   if (errors.length) throw new Error(errors.join('\n'));
   const out = clone(project);
   out.format = 'atelier-motion-runtime';
+  if(project.sceneLibrary)compileRuntimeClips(project,out);
+  delete out.editorSceneResource;
   delete out.assetType;
   delete out.selectedBone;
   delete out.selectedLayer;
