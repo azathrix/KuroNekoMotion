@@ -4,11 +4,12 @@ from playwright.sync_api import sync_playwright
 
 parser=argparse.ArgumentParser()
 parser.add_argument('--url',default='http://127.0.0.1:3000/')
+parser.add_argument('--channel',default='msedge')
 parser.add_argument('--width',type=int,default=1440)
 parser.add_argument('--bank',help='Save and verify a Godot Bank project ZIP')
 args=parser.parse_args()
 with sync_playwright() as pw:
-    browser=pw.chromium.launch(channel='msedge')
+    browser=pw.chromium.launch(channel=args.channel,headless=True)
     p=browser.new_page(viewport={'width':args.width,'height':680 if args.width<1200 else 900})
     errors=[]
     p.on('pageerror',lambda error: errors.append(str(error)))
@@ -72,4 +73,18 @@ with sync_playwright() as pw:
             assert 'addons/kuro_motion/plugin.cfg' in archive.namelist()
         assert not errors,errors
         print('PASS offline reload, Bank project ZIP, nine clips, plugin and dependency hashes')
+        for name in ['文件','导出场景…']:
+            p.get_by_role('menuitem',name=name,exact=True).click()
+        p.click('[data-export=bank]')
+        p.select_option('#bankScope','all')
+        with p.expect_download(timeout=25000) as event:
+            p.click('#exportConfirm')
+        with zipfile.ZipFile(event.value.path()) as archive:
+            pointer=json.loads(archive.read('motion_bank/bank.json'))
+            catalogue=json.loads(get(pointer['revision']))
+            assert pointer['version']==catalogue['version']==2
+            active=next(item for item in catalogue['scenes'] if item['id']==catalogue['entry'])
+            assert len(json.loads(get(active['revision']))['animations'])==9
+        assert not errors,errors
+        print('PASS offline project Bank v2 with saved scene and indexed manifest')
     browser.close()

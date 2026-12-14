@@ -4,6 +4,7 @@ import {VALID_NODE_KINDS} from './scene-guards.js';
 import {refreshSceneInstances} from './scene-model.js';
 import {assertGodotExportSupported} from './build-diagnostics.js';
 import {bankProjectEntries} from './motion-bank.js';
+import {projectDependencies} from './project-model.js';
 import {applyLayerSwapsToProject} from './animation-blend.js';
 
 const DATABASE = 'atelier-motion';
@@ -594,10 +595,25 @@ export async function downloadProject(value) {
   return download(blob, `${safeName(project.name)}.atelier.json`);
 }
 
-export async function exportGodot(value, {packageRuntime,bank} = {}) {
-  assertGodotExportSupported(value);
-  const project = await portableProject(value, true);
-  const runtime = exportRuntime(project);
+export async function bankCollection(workspace){
+  const assets=Object.values(workspace.assets),scenes=[];
+  if(!assets.length)throw Error('请先保存至少一个项目场景。');
+  const {forward}=projectDependencies(workspace);
+  for(const {id,path,scene} of assets){
+    try{
+      assertGodotExportSupported(scene);
+      const runtime=exportRuntime(await portableProject(scene,true));
+      scenes.push({id,path,runtime,dependencies:forward.get(id)});
+    }catch(error){throw Error(`${path} · ${error.message}`);}
+  }
+  const entry=workspace.documents[workspace.activeDocumentId]?.assetId||scenes[0].id;
+  return {format:'kuro-motion-collection',id:workspace.id,entry,scenes};
+}
+
+export async function exportGodot(value, {packageRuntime,bank,workspace} = {}) {
+  if(!workspace)assertGodotExportSupported(value);
+  const project = workspace||await portableProject(value, true);
+  const runtime = workspace?await bankCollection(workspace):exportRuntime(project);
   if(bank==='update'){
     const result=await globalThis.atelierHost.updateBank(runtime);
     return result?{...result,bank:true}:{canceled:true};

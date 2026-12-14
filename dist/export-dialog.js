@@ -8,7 +8,8 @@ const esc=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>
 const $=id=>document.getElementById(id);
 const seconds=t=>`${+t.toFixed(3)} s`;
 
-export function showExportDialog({scene,clip,time,hasDraft,blending,modal,closeDialog,toast,initial='project'}){
+export function showExportDialog({scene,workspace,clip,time,hasDraft,blending,modal,closeDialog,toast,initial='project'}){
+  const assets=Object.values(workspace?.assets||{});
   const diagnostics=godotExportDiagnostics(scene);
   const unsupported=[...new Set(diagnostics.map(godotFeatureLabel))].join('、');
   const desktop=!!globalThis.atelierHost?.saveOutput;
@@ -19,7 +20,7 @@ export function showExportDialog({scene,clip,time,hasDraft,blending,modal,closeD
     {id:'spritesheet',glyph:'grid',name:'动作精灵图',ext:'ZIP',description:'输出一张透明 PNG 图集和一份包含帧位置、时间与事件的 JSON。',save:()=>exportSpriteSheet(scene,chosen.id,+fps.value)},
     {id:'layers',glyph:'layers',name:'分层素材',ext:'ZIP',description:'按外观整理各部件的原始 PNG，附带场景和素材清单。',disabled:!layerCount,save:()=>exportLayers(scene)},
     {id:'godot',glyph:'bone',name:'Godot 运行包',ext:'ZIP',description:'包含当前场景的运行数据、播放器和可打开的 Godot 演示工程。',disabled:!!unsupported,save:()=>exportGodot(scene)},
-    {id:'bank',glyph:'scene',name:'Godot Bank 试用',ext:'ZIP',description:'首次导出后解压，用 Godot 4.7 打开 project.godot。包含当前场景、热更新播放器和插件。',disabled:!!unsupported,save:()=>exportGodot(scene,{bank:$('bankMode').value})}
+    {id:'bank',glyph:'scene',name:'Godot Bank',ext:'ZIP',description:'首次导出后解压，用 Godot 4.7 打开 project.godot。包含场景、热更新播放器和插件。',disabled:!!unsupported&&!assets.length,save:()=>exportGodot(scene,{bank:$('bankMode').value,workspace:$('bankScope').value==='all'?workspace:null})}
   ];
   if(['moonbell','windbell'].includes(scene.id))formats.push({id:scene.id,glyph:'play',name:'Godot 交互示例',ext:'ZIP',description:'包含角色、场景和演示控制脚本。',disabled:!!unsupported,save:()=>exportGodot(scene,{packageRuntime:scene.id==='moonbell'?moonbellPackage:windbellPackage})});
   let chosen=clip,format=formats.find(f=>f.id===initial&&!f.disabled)||formats[0];
@@ -29,7 +30,8 @@ export function showExportDialog({scene,clip,time,hasDraft,blending,modal,closeD
         ${unsupported?`<details class="ex-unsupported"><summary>Godot 暂不支持${esc(unsupported)} · ${diagnostics.length} 项</summary>${diagnostics.map(d=>`<p style="overflow-wrap:anywhere">${esc(d.message)}</p>`).join('')}</details>`:''}
       </div>
       <div class="ex-options"><h3 id="exportTitle"></h3><p id="exportDesc"></p>
-        <label class="ex-field" hidden>输出方式<select class="input" id="bankMode"><option value="project">新建试用工程 ZIP</option><option value="update">增量更新已有 Bank</option></select></label>
+        <label class="ex-field" hidden>场景范围<select class="input" id="bankScope"><option value="one" ${unsupported?'disabled':''}>当前场景 · v1</option><option value="all" ${assets.length?'':'disabled'}>项目内已保存场景 · v2（${assets.length}）</option></select></label>
+        <label class="ex-field" hidden>输出方式<select class="input" id="bankMode"><option value="project">新建工程 ZIP</option><option value="update">增量更新已有 Bank</option></select></label>
         <label class="ex-field">动作<select class="input" id="exportClip">${scene.animations.map((a,i)=>`<option value="${i}" ${a.id===clip.id?'selected':''}>${esc(a.name||a.id)}</option>`).join('')}</select></label>
         <label class="ex-field">时间（秒）<input class="input" id="exportTime" type="number" min="0" step="any" required></label>
         <label class="ex-field">帧率<select class="input" id="exportFps">${[12,15,24,25,30,48,60].map(n=>`<option value="${n}" ${n===24?'selected':''}>${n} fps</option>`).join('')}</select></label>
@@ -55,7 +57,10 @@ export function showExportDialog({scene,clip,time,hasDraft,blending,modal,closeD
     $('exportDesc').textContent=format.description+(blending&&(frame||sheet)?'仅导出所选动作，不含临时过渡或叠加。':'');
     action.parentNode.hidden=!(frame||sheet);position.parentNode.hidden=!frame;fps.parentNode.hidden=!sheet;
     $('bankMode').parentNode.hidden=format.id!=='bank'||!globalThis.atelierHost?.updateBank;
+    $('bankScope').parentNode.hidden=format.id!=='bank';
+    const collection=format.id==='bank'&&$('bankScope').value==='all';
     if(format.id==='bank'&&$('bankMode').value==='update')$('exportDesc').textContent='选择此场景上次导出的 motion_bank/bank.json。只写变更的内容，并保留上一次可用的入口。';
+    if(collection)$('exportDesc').textContent='按项目资源 ID 打包已保存的场景，草稿不参与。当前场景优先作为入口。'+($('bankMode').value==='update'?'请选择同一个项目的 v2 入口。':'播放器可切换场景，共用同一份贴图。');
     confirm.disabled=frame&&!position.validity.valid;
     error.hidden=!confirm.disabled;error.textContent=confirm.disabled?`请输入 0 到 ${chosen.duration} 之间的时间。`:'';
     const source=frame||sheet?chosen:clip;
@@ -70,10 +75,11 @@ export function showExportDialog({scene,clip,time,hasDraft,blending,modal,closeD
       if(capped)summary.push(['帧数上限',`96 帧，实际 ${(1/step).toFixed(2)} fps`]);
     }
     if(format.id==='layers')summary=[['图层',layerCount],['外观',Object.keys(scene.appearances||{}).length]];
+    if(collection)summary=[['项目',workspace.name],['已保存',`${assets.length} 个场景 · ${assets.reduce((n,a)=>n+a.scene.animations.length,0)} 个动作`]];
     $('exportSummary').innerHTML=summary.map(([key,value])=>`<dt>${key}</dt><dd>${esc(value)}</dd>`).join('');
   }
   for(const button of box.querySelectorAll('[data-export]'))button.onclick=()=>{format=formats.find(f=>f.id===button.dataset.export);refresh();};
-  action.onchange=selectAction;position.oninput=fps.onchange=$('bankMode').onchange=refresh;
+  action.onchange=selectAction;position.oninput=fps.onchange=$('bankMode').onchange=$('bankScope').onchange=refresh;
   $('exportCancel').onclick=closeDialog;
   confirm.onclick=async()=>{
     if(confirm.disabled)return;

@@ -2497,7 +2497,7 @@ function chooseImage(mode){
 }
 function exportDialog(initial){
   stopForDialog();
-  showExportDialog({scene:project,clip:animation(),time:state.time,hasDraft:posePreview.has(poseContext()),
+  showExportDialog({scene:project,workspace:projectController.getProject(),clip:animation(),time:state.time,hasDraft:posePreview.has(poseContext()),
     blending:displayedFrame?.transition!=null||!!displayedFrame?.overlay,modal,closeDialog,toast,initial});
 }
 function newAnimationDialog(){

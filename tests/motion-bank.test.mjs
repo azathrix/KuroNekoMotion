@@ -13,6 +13,8 @@ import {addSceneResource,instantiateScene} from '../dist/scene-model.js';
 import {createClipPlaybackRuntime} from '../dist/clip-track.js';
 import {editTiming} from '../dist/timing.js';
 import {nativeCheck,compare} from './helpers/godot-run.mjs';
+import {createProject,addPreset,updateDocument} from '../dist/project-model.js';
+import {bankCollection} from '../dist/io.js';
 
 async function projectFiles(runtime){
   const files={};
@@ -20,6 +22,73 @@ async function projectFiles(runtime){
   for(const entry of await bankProjectEntries(runtime,read))files[entry.name]=entry.data;
   return files;
 }
+
+test('project Bank collects saved definitions by project asset ID even with duplicate source IDs and open drafts',async()=>{
+  const p=newAsset('generic','First',120,100,'',{rootKind:'group'});
+  let project=createProject(p,{assetId:'one'});
+  project=addPreset(project,p,{assetId:'two',name:'Second'});
+  project=updateDocument(project,'two',{scene:{...p,name:'draft'}});
+  const collection=await bankCollection(project),{manifest}=await buildMotionBank(collection);
+  assert.equal(manifest.entry,'two');assert.equal(manifest.version,2);
+  assert.deepEqual(manifest.scenes.map(s=>[s.id,s.name,s.source]),[['one','First',p.id],['two','Second',p.id]]);
+  collection.scenes[0].dependencies=['two'];collection.scenes[1].dependencies=['one'];
+  await assert.rejects(buildMotionBank(collection),/循环/);
+});
+
+test('Bank v2 deduplicates across scenes and preserves unaffected native players on update, failure and fallback',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'kuro-collection-')),file=join(dir,'bank.json');
+  try{
+    const p=newAsset('generic','Actor',120,100,'',{rootKind:'group'});
+    addImageNode(p,'root',timelineFixture().textures.amber,50,50,1);
+    p.animations[0].tracks.root=[{time:0,x:5}];
+    const runtime=exportRuntime(p),second=structuredClone(runtime);
+    second.animations[0].tracks.root[0].x=30;
+    const group={format:'kuro-motion-collection',entry:'a',id:'two-actors',scenes:[{id:'b',runtime:second},{id:'a',runtime}]};
+    const first=await buildMotionBank(group),files=await projectFiles(group);
+    assert.equal(first.objects.size,7);
+    assert.equal((await writeMotionBank(file,group,{create:true})).written,7);
+    group.scenes.reverse();assert.equal((await writeMotionBank(file,group)).written,0);
+    files['motion_bank/previous.json']=files['motion_bank/bank.json'];
+    second.animations[0].tracks.root[0].x=45;
+    const changed=await writeMotionBank(file,group),next=await buildMotionBank(group);
+    assert.equal(changed.written,3);assert.deepEqual(JSON.parse(await readFile(join(dir,'previous.json'))),first.pointer);
+    await assert.rejects(writeMotionBank(file,{...group,id:'another'}),/另一个项目/);
+    await assert.rejects(writeMotionBank(file,runtime),/版本不兼容/);
+    for(const [hash,data] of next.objects)files['motion_bank/'+objectName(hash)]=data;
+    files['new.json']=next.pointer;
+    await nativeCheck(t,files,`
+const Bank = preload('res://addons/kuro_motion/bank_player.gd')
+func replace(path, text):
+ var f = FileAccess.open(path,FileAccess.WRITE)
+ f.store_string(text)
+ f.close()
+func _initialize():
+ var a = Bank.new()
+ var b = Bank.new()
+ assert(a.reload_bank()==OK and b.select_asset('b')==OK)
+ assert(a.current_asset=='a' and b.current_asset=='b' and b.list_assets().size()==2)
+ a.seek_time(.3)
+ b.seek_time(.6)
+ b.pause()
+ var first = a._layer_nodes.values()[0]
+ assert(b.select_asset('absent')!=OK and b.asset_id=='b' and b.get_anchor('root').x==90)
+ replace(a.bank_path,FileAccess.get_file_as_string('res://new.json'))
+ assert(a.reload_bank()==OK and b.reload_bank()==OK)
+ assert(first==a._layer_nodes.values()[0] and not b.is_playing())
+ var report = [a.get_anchor('root').x,b.get_anchor('root').x,a.get_current_time(),b.get_current_time()]
+ assert(a.select_asset('b')==OK and a.get_current_time()==0 and a.get_anchor('root').x==105)
+ replace('res://motion_bank/${objectName(next.manifest.scenes.find(s=>s.id==='b').revision)}','broken')
+ assert(b.reload_bank()!=OK and b.get_anchor('root').x==105)
+ var cold=Bank.new()
+ assert(cold.select_asset('b')==OK and cold.using_fallback)
+ report.append(cold.get_anchor('root').x)
+ print('RESULT ',JSON.stringify(report))
+ a.free()
+ b.free()
+ cold.free()
+ quit()`,report=>compare(report,[65,105,.3,.6,90]));
+  }finally{await rm(dir,{recursive:true,force:true});}
+});
 
 test('bank changes one action or texture plus manifest, preserves prior entry and repairs a corrupt object',async()=>{
   const dir=await mkdtemp(join(tmpdir(),'kuro-bank-')),file=join(dir,'bank.json');

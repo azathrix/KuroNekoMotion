@@ -10,14 +10,41 @@ const encode=value=>utf8.encode(JSON.stringify(value,(key,v)=>{
 }));
 export const objectName=hash=>`objects/${hash}.kmo`;
 export const validHash=hash=>typeof hash==='string'&&/^[0-9a-f]{64}$/.test(hash);
-export const validPointer=pointer=>pointer?.format===format&&pointer.version===1&&identifier(pointer.asset)&&validHash(pointer.revision);
+export const validPointer=pointer=>pointer?.format===format&&[1,2].includes(pointer.version)&&identifier(pointer.asset)&&validHash(pointer.revision);
 
 export async function bankHash(data){
   const digest=await crypto.subtle.digest('SHA-256',data);
   return Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
 }
 
+// A v2 catalogue references ordinary v1 manifests. Project asset IDs remain
+// distinct even when two documents were created from the same source scene.
+async function buildCollection({id,scenes,entry}){
+  if(!identifier(id)||!Array.isArray(scenes)||!scenes.length)throw Error('Bank 需要已保存的项目场景。');
+  const ids=new Set(scenes.map(s=>s.id));
+  if(ids.size!==scenes.length||!ids.has(entry)||![...ids].every(identifier))throw Error('Bank 场景 ID 重复或入口不存在。');
+  const objects=new Map(),manifest={format,version:2,asset:id,entry,scenes:[]};
+  for(const item of [...scenes].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0)){
+    if(item.runtime?.format!=='atelier-motion-runtime')throw Error(`Bank 场景数据无效 · ${item.id}`);
+    const dependencies=[...new Set(item.dependencies||[])].sort();
+    for(const key of dependencies)if(!ids.has(key)||key===item.id)throw Error(`Bank 场景依赖无效 · ${item.id} / ${key}`);
+    const bank=await buildMotionBank(item.runtime);
+    for(const [key,data] of bank.objects)if(!objects.has(key))objects.set(key,data);
+    manifest.scenes.push({id:item.id,name:item.runtime.name||item.id,path:item.path||item.id,dependencies,source:bank.pointer.asset,revision:bank.pointer.revision});
+  }
+  const remaining=new Map(manifest.scenes.map(scene=>[scene.id,scene.dependencies]));
+  while(remaining.size){
+    const start=remaining.size;
+    for(const [id,deps] of remaining)if(deps.every(d=>!remaining.has(d)))remaining.delete(id);
+    if(remaining.size===start)throw Error('Bank 场景依赖存在循环。');
+  }
+  const data=encode(manifest),revision=await bankHash(data);
+  objects.set(revision,data);
+  return {pointer:{format,version:2,asset:id,revision},manifest,objects};
+}
+
 export async function buildMotionBank(runtime){
+  if(runtime?.format==='kuro-motion-collection')return buildCollection(runtime);
   if(runtime?.format!=='atelier-motion-runtime'||runtime.version!==2||runtime.renderMode!=='layers'||!Array.isArray(runtime.animations)||!runtime.animations.length||!identifier(runtime.id))throw Error('Bank 需要带稳定场景 ID 的 v2 运行数据。');
   const {animations,subClips={},textures,...layout}=runtime,objects=new Map(),bySource=new Map();
   if(new Set(animations.map(clip=>clip.id)).size!==animations.length)throw Error('Bank 中存在重复的动作 ID。');
@@ -44,6 +71,7 @@ export async function buildMotionBank(runtime){
     if(!identifier(id)||!identifier(clip.id)||!Number.isFinite(clip.duration)||clip.duration<=0)throw Error(`Bank 动作无效 · ${id}`);
     for(const event of clip.events||[])if(typeof event.name!=='string'||!Number.isFinite(event.time)||event.time<0||event.time>clip.duration+1e-9)throw Error(`Bank 动作事件无效 · ${id}`);
     const images=new Set(),children=new Set();
+    for(const swap of Object.values(clip.layerSwaps||{}))if(swap.texture)images.add(swap.texture);
     for(const keys of Object.values(clip.imageTracks||{}))for(const key of keys){
       images.add(key.texture);for(const value of Object.values(key.textureOverrides||{}))images.add(value);
     }
@@ -72,6 +100,7 @@ export function bankEntries({pointer,objects}){
 export const addonFiles=['bank_player.gd','plugin.gd','plugin.cfg','README.md'];
 export async function bankProjectEntries(runtime,read){
   const entries=bankEntries(await buildMotionBank(runtime)),folder='addons/kuro_motion/';
+  if(runtime.format==='kuro-motion-collection')runtime=runtime.scenes.find(s=>s.id===runtime.entry).runtime;
   for(const file of addonFiles){
     const data=await read('bank/'+file);
     entries.push({name:folder+file,data:file==='bank_player.gd'?data.replace('extends "../motion_player.gd"','extends "motion_player.gd"'):data});

@@ -1,5 +1,9 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.57.0',kind:'feature',title:'多场景 Godot Bank v2',changes:[
+    '导出范围可选当前场景或项目内已保存的全部场景。以项目资源 ID 索引，跨场景复用相同贴图与动作。',
+    'Godot 按 ID 选场景，更新其他场景时保留当前实例。增量写入检查整个对象集合并保留上一份可用入口。'
+  ],compatibility:'继续读写单场景 Bank v1。v2 使用独立目录，项目草稿不会进入 v2。场景与工程格式不变。'},
   {version:'0.56.0',kind:'feature',title:'Godot 自由网格与材质',changes:[
     'Godot 播放主场景的三角网格、逐影响权重、变形、剪切和镜像，按插槽顺序切换附件。',
     '材质支持染色、灰度、闪白、溶解及多边形裁剪。修正原生图片与特效的绘制顺序，拒绝错误索引和变形长度。'

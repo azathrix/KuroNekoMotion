@@ -25,10 +25,19 @@ function parse(bytes){try{return JSON.parse(bytes);}catch{return null;}}
 async function complete(dir,pointer,verified){
   if(!validPointer(pointer))return false;
   const m=parse(await readObject(dir,pointer.revision));
-  if(!m||m.asset!==pointer.asset||m.format!==pointer.format||m.version!==1||![m.animations,m.subClips,m.textures].every(Array.isArray))return false;
+  if(!m||m.asset!==pointer.asset||m.format!==pointer.format||m.version!==pointer.version)return false;
+  if(m.version===2){
+    if(!Array.isArray(m.scenes)||!m.scenes.some(s=>s?.id===m.entry)||new Set(m.scenes.map(s=>s?.id)).size!==m.scenes.length)return false;
+    for(const scene of m.scenes){
+      if(!scene?.id||!await complete(dir,{format:m.format,version:1,asset:scene.source,revision:scene.revision},verified))return false;
+    }
+    verified.add(pointer.revision);return true;
+  }
+  if(![m.animations,m.subClips,m.textures].every(Array.isArray))return false;
   const refs=[m.layout,...[...m.animations,...m.subClips,...m.textures].map(ref=>ref?.hash)];
   verified.add(pointer.revision);
   for(const hash of new Set(refs)){
+    if(verified.has(hash))continue;
     if(!await readObject(dir,hash))return false;
     verified.add(hash);
   }
@@ -53,7 +62,7 @@ export async function writeMotionBank(file,runtime,{create=false}={}){
     const prior=backup?parse(await readFile(previous)):null;
     if(current&&(current.format!==pointer.format||current.version!==pointer.version))throw Error('Bank 格式或版本不兼容，请重新导出到独立目录。');
     if((exists||backup)&&!validPointer(current)&&!validPointer(prior))throw Error('Bank 入口损坏或版本不兼容，请重新导出。');
-    if([current,prior].some(entry=>entry?.asset&&entry.asset!==pointer.asset))throw Error('Bank 属于另一个场景，请选择同一来源的 bank.json。');
+    if([current,prior].some(entry=>entry?.asset&&entry.asset!==pointer.asset))throw Error(`Bank 属于另一个${pointer.version===2?'项目':'场景'}，请选择同一来源的 bank.json。`);
     if(backup&&!validPointer(prior))throw Error('目标目录的 previous.json 不是有效的 Bank 入口，已停止写入。');
     if(!hasPool)await mkdir(pool);
     const verified=new Set(),good=await complete(dir,current,verified);

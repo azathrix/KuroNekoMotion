@@ -14,7 +14,7 @@
   <a href="CONTRIBUTING.md">参与开发</a>
 </p>
 
-**0.56.0** · 检查器按节点继承顺序分组，可横拖数值、直接换图、自动录制和隐藏整条分支。查看[各版本改动](CHANGELOG.md)、[验收范围](docs/PREVIEW.md)、[版本规则](docs/VERSIONING.md)和[开发路线](docs/ROADMAP.md)。
+**0.57.0** · 检查器按节点继承顺序分组，可横拖数值、直接换图、自动录制和隐藏整条分支。查看[各版本改动](CHANGELOG.md)、[验收范围](docs/PREVIEW.md)、[版本规则](docs/VERSIONING.md)和[开发路线](docs/ROADMAP.md)。
 
 [Godot Bank 试用](docs/GODOT_BANK.md)支持导出 Godot 4.7 工程、增量更新和损坏回退。
 
