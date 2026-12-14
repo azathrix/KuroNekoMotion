@@ -5,6 +5,7 @@
 
 import { remapSkin } from './skin-weights.js';
 import {copyScene} from './scene-copy.js';
+import {applyTargets,bakeTargets,checkTargets} from './kinematics.js';
 import {compileRuntimeClips} from './runtime-clips.js';
 import {evaluateEffects,drawEffect,validateEffects,emitterDefaults,trailDefaults} from './fx.js';
 import {assertEditableNode,assertEditableLayer,assertCanRetime,assertCanChangeLoop,hasLockedTiming,isSceneInstance,validateSceneStructure,isSpatialNode,VALID_NODE_KINDS,hiddenNodeIds} from './scene-guards.js';
@@ -131,6 +132,7 @@ function sampleSortedTrack(sorted, time, duration, loop, meshMotion) {
 // A curve needs just one local transform. A linked clip can replace the
 // sampled transform, so keep the full pose evaluator in that case.
 export function createTrackSampler(project, animation, id) {
+  if(animation.ikTargets)return time=>samplePose(project,animation,time)[id];
   if (Object.keys(animation.clipTracks || {}).length || Object.keys(project.sceneLibrary || {}).length) return time => samplePose(project, animation, time)[id];
   const keys = [...(animation.tracks?.[id] || [])].sort((a,b) => a.time-b.time);
   if (!keys.length) return () => ({rotation:0, x:0, y:0});
@@ -157,6 +159,7 @@ export function samplePose(project, animationId, time = 0, options = null) {
       runtime: options?.clipRuntime || null
     });
   }
+  if(animation?.ikTargets)applyTargets(project,animation,t,basePose,hidden);
   return basePose;
 }
 
@@ -732,6 +735,7 @@ export function applyEdit(project, edit) {
           if(duration!==old&&rebuildTiming)retimeClipTracks(out,animation,t=>t*factor);
           retimeMeshMotion(animation,t=>t*factor);
           for (const keys of Object.values(animation.tracks)) for (const key of keys) key.time *= factor;
+          for(const target of Object.values(animation.ikTargets||{}))for(const key of target.keys)key.time*=factor;
           for (const keys of Object.values(animation.imageTracks||{})) for (const key of keys) key.time *= factor;
           for (const properties of Object.values(animation.propertyTracks||{})) for (const keys of Object.values(properties)) for (const key of keys) key.time *= factor;
           for (const event of animation.events || []) event.time *= factor;
@@ -888,6 +892,7 @@ export function validateProject(project) {
     if (!animation || typeof animation !== 'object') { errors.push('Invalid animation record.'); continue; }
     if (!animation.id || animIds.has(animation.id)) errors.push(`Duplicate animation: ${animation.id}`);
     animIds.add(animation.id);
+    if(animation.ikTargets!==undefined)errors.push(...checkTargets(project,animation,nodes));
     if (!Number.isFinite(animation.duration) || animation.duration <= 0) errors.push(`Invalid duration: ${animation.id}`);
     for (const [id, keys] of Object.entries(animation.tracks || {})) {
       if (!nodes.has(id)) errors.push(`Animation ${animation.id} references missing bone ${id}.`);
@@ -988,6 +993,7 @@ export function exportRuntime(project) {
   if (errors.length) throw new Error(errors.join('\n'));
   const out = clone(project);
   out.format = 'atelier-motion-runtime';
+  out.animations=out.animations.map(clip=>bakeTargets(project,clip));
   if(project.sceneLibrary)compileRuntimeClips(project,out);
   // Bake visibility into the runtime's existing layer flags and schedules, too.
   const hidden=hiddenNodeIds(project);

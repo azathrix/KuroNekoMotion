@@ -1,5 +1,6 @@
 import {validateProject,poseFields,keyedFields} from './engine.js';
 import {copyScene} from './scene-copy.js';
+import {sampleTarget} from './kinematics.js';
 import {rebakeContacts} from './kinematics.js';
 import {assertEditableNode,assertEditableLayer,assertCanRetime} from './scene-guards.js';
 import {EASING_TYPES,validCurve,sliceEasing} from './easing.js';
@@ -230,6 +231,10 @@ function stretch(project,clip,cmd,bones) {
   if(Math.abs(length-clip.duration)<1e-12) return false;
   retimeClipTracks(project,clip,remap,cmd);
   const propertyTracks=retimePropertyTracks(clip,{start,end,mapTime:remap},bones);
+  for(const target of Object.values(clip.ikTargets||{})){
+    const times=[...new Set([...target.keys.map(k=>k.time),start,end])].sort((a,b)=>a-b);
+    target.keys=times.map(t=>({...sampleTarget(target.keys,t),time:remap(t)}));
+  }
   for(const layer of project.layers){
     const keys=clip.imageTracks?.[layer.id];
     if(!keys?.length||layer.instanceOwner)continue;

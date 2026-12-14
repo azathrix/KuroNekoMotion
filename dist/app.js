@@ -44,7 +44,7 @@ import {createWorkflowController,loadLayeredDemo,loadMoonbellDemo,loadWindbellDe
 import {showExportDialog} from './export-dialog.js';
 import {icon} from './icons.js';
 import {createSourceLayerProject,splitLayerByPolygon} from './source-layers.js';
-import {rebakeContacts} from './kinematics.js';
+import {rebakeContacts,sampleTarget,solveTwoBoneDetailed} from './kinematics.js';
 import {createDocumentLock} from './document-lock.js';
 import {checkpointProject,checkpointStoredCurrent,downloadStoredProject,importWorkspaceFile,prepareWorkspace,downloadRecoveryData} from './io.js';
 import {openContextMenu,closeContextMenu,isContextMenuOpen} from './context-menu.js';
@@ -1584,6 +1584,43 @@ function persistTimelineView(){
     void projectController.persistDraft().catch(persistenceFailure);
   });
 }
+function openArmIK(){
+  const lower=bone(),upper=project.bones.find(n=>n.id===lower?.parent),a=animation(),t=state.time;
+  if(![upper,lower].every(n=>n&&(n.kind||'bone')==='bone'&&!n.locked&&!n.instanceOwner)||hiddenNodeIds(project).has(lower.id))return toast('请选择两根相连可编辑骨骼中的下段。',true);
+  stopForDialog();const id=lower.id,track=a.ikTargets?.[id],initial=sampleEditorPose(project,{...a,ikTargets:undefined},t);
+  const w=getBoneWorld(project,initial,id),goal=track?sampleTarget(track.keys,t):{x:w.tipX,y:w.tipY,weight:1};
+  const limits=track?.limits??[-180,180,-180,180];
+  modal('双骨骼 IK',`<p class="help-text">${esc(upper.name)} → ${esc(lower.name)} · ${t.toFixed(3)} s · 目标使用场景坐标</p>
+    <div class="property-grid">${field('目标 X','ikX',goal.x,.1)}${field('目标 Y','ikY',goal.y,.1)}${field('权重 %','ikMix',goal.weight*100)}
+    <label class="field"><span>弯曲方向</span><select id="ikSide" class="input"><option value="1">正向</option><option value="-1">反向</option></select></label>
+    ${limits.map((v,i)=>field(['上段下限 °','上段上限 °','下段下限 °','下段上限 °'][i],'ikLimit'+i,v)).join('')}</div>
+    <p class="help-text" id="ikStatus"></p>${(track?.keys||[]).map((key,i)=>`<button class="btn secondary small" data-ikt="${i}">${num(key.time)} s · ${num(key.weight*100)}%</button>`).join('')}`,
+    '<button class="btn secondary" id="ikRemove">删除当前键</button><button class="btn primary" id="ikRecord">记录目标和权重</button>');
+  $('ikSide').value=String(track?.bend??1);
+  const at=track?.keys.findIndex(k=>Math.abs(k.time-t)<1e-5)??-1;
+  $('ikRemove').disabled=at<0;
+  const value=id=>$(id).valueAsNumber;
+  function write(remove){
+    if(!canEdit()||animation()!==a)return;
+    const key={time:t,x:value('ikX'),y:value('ikY'),weight:value('ikMix')/100},bend=+$('ikSide').value;
+    if(!remove){
+      if(![key.x,key.y,key.weight].every(Number.isFinite)||key.weight<0||key.weight>1){$('ikStatus').textContent='输入有效的坐标和 0–100% 权重。';return;}
+      try{solveTwoBoneDetailed(project,initial,upper.id,id,key,bend);}catch(e){$('ikStatus').textContent=e.message;return;}
+    }
+    const ok=commit(remove?'删除 IK 键':'记录双骨骼 IK',p=>{
+      const clip=p.animations.find(c=>c.id===a.id),tracks=clip.ikTargets??={},keys=tracks[id]?.keys||[];
+      if(at>=0)keys.splice(at,1);
+      if(!remove)keys.push(key);
+      if(keys.length)tracks[id]={upper:upper.id,bend,keys:keys.sort((a,b)=>a.time-b.time),limits:limits.map((_,i)=>value('ikLimit'+i))};
+      else delete tracks[id];
+      if(!Object.keys(tracks).length)delete clip.ikTargets;
+    },true);
+    if(ok){closeDialog();seek(t);refresh();}
+  }
+  $('ikStatus').textContent='目标与权重按时间线性变化，角度范围和弯曲方向作用于整条约束。点击已有键可跳转。';
+  $('ikRecord').onclick=()=>write(false);$('ikRemove').onclick=()=>write(true);
+  for(const b of $('dialogRoot').querySelectorAll('[data-ikt]'))b.onclick=()=>{closeDialog();seek(track.keys[b.dataset.ikt].time);openArmIK();};
+}
 function openContacts(){
   state.playing=false;updateTransport();
   openRigTools({project,animationId:animation().id,selectedBone:state.selected,time:state.time,modal,closeDialog,toast,commit});
@@ -1979,6 +2016,7 @@ const desktopShell=createDesktopShell({workspace,canEdit,toast,extraCommands:[
   {id:'editor.properties',label:'编辑属性动画',section:3,group:'动画',keywords:'particle curve key rate 发射速率',run:()=>openPropertyAnimation()},
   {id:'editor.bind',label:'编辑骨骼绑定姿势',section:1,group:'工具',mutates:true,run:()=>runEditorTool('skeleton.bind')},
   {id:'editor.draw-bone',label:'连续画骨',section:1,group:'工具',mutates:true,run:toggleBoneDrawing},
+  {id:'editor.ik',label:'双骨骼 IK…',section:1,group:'工具',mutates:true,run:openArmIK},
 ]});
 const viewKeys=['stage','tool','right','animation','selected','selectedIds','selectedLayer','selectedLayerIds','time','speed','loop','previewLoop','autoKey','zoom','panX','panY','manualView','bones','mesh','checker','timeline','inspectLayer','isolate','onionEnabled','onion','trajectory','importedTextureIds'];
 function captureEditorView(){return{interactionVersion:19,...Object.fromEntries(viewKeys.map(key=>[key,clone(state[key])])),layerSearch:$('layerSearch').value};}

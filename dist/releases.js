@@ -1,5 +1,9 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.45.0',kind:'feature',title:'双骨骼 IK 目标与权重动画',changes:[
+    '选中下段骨骼，在工具菜单设置目标位置、弯曲方向、两段的旋转上下限，在不同时间记录目标和权重。',
+    '删除最后一个目标键可恢复原动作。导出时按 60 fps 和原有关键时刻计算姿势，保留可编辑工程中的原始键。'
+  ],compatibility:'场景 v2 新增可选 ikTargets。运行包包含普通姿势键。相同关节不能同时受接地和双骨骼 IK 控制。'},
   {version:'0.44.0',kind:'feature',title:'连续画骨与关节坐标',changes:[
     '工具菜单或骨骼面板启动连续画骨，拖动预览长度，自动从上一根末端接续，Shift 吸附方向。',
     '骨骼面板支持用绑定画布、相对父轴心和绑定世界坐标编辑起点和末端。'

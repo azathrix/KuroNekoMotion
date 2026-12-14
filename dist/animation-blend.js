@@ -115,6 +115,9 @@ export function getAuthoredChannelsMap(project, animation, mask = null) {
   }
 
   // Child instances driven by `clipTracks` own their derived placement & child nodes while active
+  for(const [id,track] of Object.entries(animation.ikTargets||{}))if(!hidden.has(id))for(const bone of [id,track.upper]){
+    if(!resolvedMask||resolvedMask.bones.has(bone)&&(!resolvedMask.channels||resolvedMask.channels.has('rotation')))(map[bone]??=new Set()).add('rotation');
+  }
   const tracks = playbackTracks(project, animation);
   if (tracks) {
     for (const instanceId of Object.keys(tracks)) {

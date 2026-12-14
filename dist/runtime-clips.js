@@ -1,5 +1,6 @@
 import {instanceSource,playbackTracks,resolveSourceClip,normalizeClipSegment,continuousCut} from './clip-track.js';
 import {remapImageKey} from './image-tracks.js';
+import {bakeTargets} from './kinematics.js';
 
 // Keep references at segment granularity. The player looks up the mapped clip
 // for each instance, including repeats, without baking sampled parent keys.
@@ -17,7 +18,7 @@ export function compileRuntimeClips(scene,runtime){
       const instance={id:node(id),localId:id,placement:node(placement.id),source:ref.resourceId,x:root.x-placement.x,y:root.y-placement.y,scale:ref.scale??1,segments:[]};
       (output.childTracks??=[]).push(instance);
       for(const seg of [...segments].sort((a,b)=>a.start-b.start)){
-        const clip=resolveSourceClip(child,seg);
+        const original=resolveSourceClip(child,seg),clip=original&&bakeTargets(child,original);
         if(!clip)throw Error(`子场景动作不存在 · ${id} / ${seg.sourceClip}`);
         const key=JSON.stringify([instance.id,clip.id,!!seg.fixed]);
         const timing=seg.fixed?{offset:0,fadeIn:0,fadeOut:0,repetitions:0,...seg}:normalizeClipSegment(seg,{sourceScene:child,parentDuration:animation.duration});

@@ -8,6 +8,62 @@ const angle=(x,y)=>Math.atan2(y,x)/DEG;
 const wrap=value=>((value+180)%360+360)%360-180;
 const point=value=>value&&Number.isFinite(value.x)&&Number.isFinite(value.y);
 
+export function sampleTarget(keys,time){
+  const i=keys.findLastIndex(k=>k.time<=time+1e-9);
+  if(i<0)return keys[0];
+  const a=keys[i],b=keys[i+1];if(!b)return a;
+  const t=clamp((time-a.time)/(b.time-a.time),0,1);
+  return Object.fromEntries(['x','y','weight'].map(f=>[f,a[f]+(b[f]-a[f])*t]));
+}
+
+export function checkTargets(project,clip,nodes){
+  if(!clip.ikTargets||Array.isArray(clip.ikTargets)||typeof clip.ikTargets!=='object')return ['IK 轨道无效。'];
+  const owned=new Set(),errors=[];
+  for(const [id,track] of Object.entries(clip.ikTargets||{})){
+    const lower=nodes.get(id),upper=nodes.get(lower?.parent);
+    const valid=[lower,upper].every(n=>n&&(n.kind??'bone')==='bone'&&!n.instanceOwner&&!owned.has(n.id));
+    if(!valid||track?.upper!==upper.id||![1,-1].includes(track.bend)||!Array.isArray(track.limits)||track.limits.length!==4||
+      !track.limits.every(v=>Number.isFinite(v)&&Math.abs(v)<=180)||track.limits[0]>track.limits[1]||track.limits[2]>track.limits[3]||
+      !Array.isArray(track.keys)||!track.keys.length||!track.keys.every((k,i)=>point(k)&&Number.isFinite(k.weight)&&k.weight>=0&&k.weight<=1&&Number.isFinite(k.time)&&k.time>=0&&k.time<=clip.duration&&(!i||track.keys[i-1].time<k.time))){
+      errors.push(`请检查双骨骼 IK 层级、目标键和角度范围 · ${id}`);continue;
+    }
+    owned.add(id);owned.add(upper.id);
+  }
+  for(const chain of Object.values(project.rig?.chains||{}))if(clip.contactConstraintsEnabled!==false&&clip.contactConstraints?.some(c=>c.bone===chain.end)&&[chain.upper,chain.lower,chain.end].some(id=>owned.has(id)))errors.push('双骨骼 IK 与接地约束不能同时控制相同关节。');
+  return errors;
+}
+
+export function applyTargets(project,clip,time,pose,hidden){
+  for(const [id,track] of Object.entries(clip.ikTargets)){
+    if(hidden.has(id)||hidden.has(track.upper))continue;
+    const target=sampleTarget(track.keys,time);if(!target.weight)continue;
+    let solved;
+    try{solved=solveTwoBoneDetailed(project,pose,track.upper,id,target,track.bend).pose;}
+    catch(error){if(/重合|不可逆/.test(error.message))continue;throw error;}
+    for(const [index,bone] of [track.upper,id].entries()){
+      const base=pose[bone].rotation||0,limit=2*index;
+      const angle=clamp(solved[bone].rotation,track.limits[limit],track.limits[limit+1]);
+      pose[bone].rotation=base+wrap(angle-base)*target.weight;
+    }
+  }
+}
+
+// Keep the original FK and target keys editable. Only the outgoing animation
+// contains the sampled result, including exact authored beats between frames.
+export function bakeTargets(project,clip){
+  if(!clip.ikTargets)return clip;
+  const {ikTargets,...out}=clip,tracks=out.tracks={...clip.tracks};
+  const ids=new Set(Object.entries(ikTargets).flatMap(([id,t])=>[id,t.upper]));
+  const times=makeSampleTimes(clip.duration,60,[...Object.values(ikTargets).flatMap(t=>t.keys.map(k=>k.time)),...Object.values(clip.tracks).flatMap(t=>t.map(k=>k.time))]);
+  const source={...clip,loop:false};
+  for(const id of ids)tracks[id]=[];
+  for(const time of times){
+    const pose=samplePose(project,source,time);
+    for(const id of ids)if(pose[id])tracks[id].push({time,...pose[id],easing:'linear'});
+  }
+  return out;
+}
+
 // Solve in the upper node's parent space. Subtracting a parent angle would
 // only be correct for pure rotation, not for scale/shear higher in the tree.
 function localVector(m,x,y){

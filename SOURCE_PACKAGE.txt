@@ -1,4 +1,4 @@
-KuroNeko Motion 0.44.0 source
+KuroNeko Motion 0.45.0 source
 
 See CHANGELOG.md for changes and project compatibility.
 Includes the web editor, desktop host, both Godot runtime copies, GitHub
