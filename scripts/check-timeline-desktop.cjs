@@ -30,7 +30,9 @@ async function session(dir,width,height,work){
     await p.waitForSelector('#pmNewToggle');
     await app.evaluate(({dialog,BrowserWindow},[dir,w,h])=>{
       dialog.showOpenDialog=async()=>({canceled:false,filePaths:[dir]});
-      const win=BrowserWindow.getAllWindows()[0];win.unmaximize();win.setContentSize(w,h);
+      const win=BrowserWindow.getAllWindows()[0];
+      // Isolate the scripted CDP gestures from the physical desktop cursor.
+      win.setIgnoreMouseEvents(true);win.unmaximize();win.setContentSize(w,h);
     },[dir,width,height]);
     await p.waitForFunction(([w,h])=>innerWidth===w&&innerHeight===h,[width,height]);
     await work(p);assert.deepEqual(errors,[]);

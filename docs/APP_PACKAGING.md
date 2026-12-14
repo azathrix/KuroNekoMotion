@@ -6,7 +6,7 @@
 
 本地构建名为 `KuroNekoMotion-<版本>-Portable.exe`，同时生成对应的 `KuroNekoMotion-<版本>-Changes.md`。本地构建未签名。请查看[版本规则](VERSIONING.md)、[验收范围](PREVIEW.md)和[许可清单](LICENSING.md)。
 
-同目录附带 `CEL_WORKSHOP.md`、`IMAGE_KEYS.md`、`MCP_TOOLS.md` 和可独立启动的 `kuro-mcp.cjs`。只有使用 [MCP 客户端](MCP_TOOLS.md) 时才需要安装 Node.js。
+同目录附带 `TIMING.md`、`CEL_WORKSHOP.md`、`IMAGE_KEYS.md`、`MCP_TOOLS.md` 和可独立启动的 `kuro-mcp.cjs`。只有使用 [MCP 客户端](MCP_TOOLS.md) 时才需要安装 Node.js。
 
 `npm run package:source` 使用 Node 校验版本并由 Python 生成 `release/KuroNekoMotion-<版本>-Source.zip`。`--output` 可改输出路径，文件名须与当前版本一致。
 

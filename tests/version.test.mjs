@@ -30,6 +30,8 @@ test('the editor, history and changelog use plain numeric versions',()=>{
     assert(history.includes(`<strong>${version}</strong>`));
     assert(changelog.includes(`## ${version} · ${title}\n`));
   }
+  assert.match(changelog,/## 0\.25\.1 [^\n]+\n\n\*\*更新类型\*\*\s+问题修复/);
+  assert.match(changelog,/## 0\.30\.0 [^\n]+\n\n\*\*更新类型\*\*\s+功能更新/);
   assert.doesNotMatch(history,/Preview|预览版|[大中小]版本/);
 });
 
@@ -43,7 +45,7 @@ test('the portable build writes notes beside the executable using the same versi
   assert(notes.includes(currentRelease.compatibility));
   const cli=readFileSync(join(directory,'kuro-mcp.cjs'),'utf8');
   assert(cli.includes("version: '"+currentRelease.version+"'"));
-  for(const guide of ['MCP_TOOLS.md','IMAGE_KEYS.md'])assert(readFileSync(join(directory,guide),'utf8').trim());
+  for(const guide of ['MCP_TOOLS.md','IMAGE_KEYS.md','TIMING.md'])assert(readFileSync(join(directory,guide),'utf8').trim());
   assert.doesNotMatch(notes,/Preview|预览版|[大中小]版本/);
 });
 
