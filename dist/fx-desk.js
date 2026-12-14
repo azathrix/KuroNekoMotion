@@ -1,7 +1,7 @@
 import {icon} from './icons.js';
 import {nodeOf,nodeCreationSupport,sceneOrigin} from './asset-model.js';
 import {nodeClassName} from './scene-guards.js';
-import {emitterDefaults,trailDefaults} from './fx.js';
+import {emitterDefaults,trailDefaults,fxImageRanges} from './fx.js';
 import {fxPresets,attachFx} from './fx-presets.js';
 import {getPropertyDescriptor} from './property-registry.js';
 import {getPropertyTrack,sampleProperty,upsertPropertyKey} from './property-animation.js';
@@ -26,10 +26,12 @@ export function createFxDesk(api){
   }
   function panelHTML(b,a,hidden=false){
     if(!isFx(b))return '';
-    const kind=b.kind,c={...(kind==='emitter'?emitterDefaults:trailDefaults),...b[kind]},windows=a.effects?.[b.id]||[];
+    const kind=b.kind,c={columns:1,rows:1,fps:0,spin:0,...(kind==='emitter'?emitterDefaults:trailDefaults),...b[kind]},windows=a.effects?.[b.id]||[];
+    const textures=[['','无 · 程序形状'],...Object.entries(project?.()?.textures||{}).filter(([id,t])=>id===c.texture||!t.placeholder&&!t.instanceOwner).map(([id,t])=>[id,t.name||id])];
+    const curve=(id,label)=>`<label class="field"><span>${label}</span><input class="input" type="text" data-life="${id}" value="${esc(c[id]?.join(' ')||'')}" placeholder="0 0.5 1"></label>`;
     const editable=!b.instanceOwner&&!b.locked;
     const param=(key,label)=>{
-      let field=number('fx-param-'+key,label,c[key],...(kind==='trail'&&key==='life'?[.01,5,.01]:ranges[key]));
+      let field=number('fx-param-'+key,label,c[key],...(kind==='trail'&&key==='life'?[.01,5,.01]:ranges[key]||fxImageRanges[key]));
       const id=kind+'.'+key;
       if(state?.autoKey&&getPropertyDescriptor(id,b))field=field.replace('<input ',hidden?'<input disabled ':`<input data-fx-record="${id}" `);
       else if(!hidden&&['animate','preview','states'].includes(state?.stage)&&getPropertyDescriptor(id,b)&&(b.instanceOwner||getPropertyTrack(a,b.id,id).length)){
@@ -49,6 +51,7 @@ export function createFxDesk(api){
         details('emission','发射',param('rate','每秒发射数')+param('burst','瞬时发射数')+param('radius','发射半径 px'),'开始与停止时间相同可制作一次爆发；将每秒发射数设为 0，只保留瞬时发射。')+
         details('motion','运动',param('speed','初速度 px/s')+param('speedRandom','速度随机 0–1')+param('direction','方向 °')+param('spread','散射角 °')+param('gravityX','水平加速度 px/s²')+param('gravityY','竖直加速度 px/s²'))+
         details('appearance','生命周期外观',param('size','出生尺寸 px')+param('endSize','结束尺寸 px')+color('color','出生颜色')+color('endColor','结束颜色')+param('opacity','不透明度 0–1'),'尺寸和颜色随粒子寿命从起始值变化到结束值。')+
+        details('atlas','贴图与曲线',select('texture','粒子贴图',textures)+param('columns','图集列数')+param('rows','图集行数')+param('fps','帧率')+param('spin','旋转 °/s')+curve('sizeCurve','尺寸进度')+curve('alphaCurve','透明度倍率'),'帧率为 0 时在寿命内播放一遍。曲线用空格分隔 2–32 个等时采样值，范围 0–1，留空恢复默认。')+
         details('render','渲染',select('shape','粒子形状',[['circle','圆点'],['glow','柔光'],['spark','菱形']])+select('blend','混合方式',[['normal','普通透明'],['add','发光叠加']])+param('z','绘制层级 Z')):
         details('basic','基础',param('life','保留时间 s')+param('samples','采样点数'), '拖尾记录预设内部已编排的挂点运动。游戏移动整个预设时，尚不会自动留下世界空间轨迹。')+
         details('motion','跟随位置',select('point','挂点位置',[['pivot','当前节点轴心'],['tip','当前节点末端']])+param('offsetX','偏移 X px')+param('offsetY','偏移 Y px'))+
@@ -61,6 +64,10 @@ export function createFxDesk(api){
     if(!isFx(b))return;
     for(const el of host.querySelectorAll('[data-fx-section]'))el.ontoggle=()=>el.open?sections.add(el.dataset.fxSection):sections.delete(el.dataset.fxSection);
     if(b.instanceOwner||b.locked)return;
+    for(const input of host.querySelectorAll('[data-life]'))input.onchange=()=>edit('调整生命周期曲线',doc=>{
+      const n=nodeOf(doc,b.id),text=input.value.trim();locked(n);
+      if(text)n.emitter[input.dataset.life]=text.split(/[\s,，]+/).map(Number);else delete n.emitter[input.dataset.life];
+    },host);
     for(const input of host.querySelectorAll('[id^="fx-param-"]')){
       const key=input.id.slice(9),kind=b.kind,id=b.id,label='调整'+(kind==='emitter'?'粒子':'拖尾')+'参数';
       const apply=(doc,value)=>{
@@ -73,7 +80,7 @@ export function createFxDesk(api){
         }else n[kind]={...n[kind],[key]:value};
       };
       if(input.type==='number'&&api.bindNumeric){
-        const [min,max,step]=kind==='trail'&&key==='life'?[.01,5,.01]:ranges[key];
+        const [min,max,step]=kind==='trail'&&key==='life'?[.01,5,.01]:ranges[key]||fxImageRanges[key];
         const property=getPropertyDescriptor(kind+'.'+key,b);
         api.bindNumeric(input,{label:state?.autoKey&&property?'记录'+property.label:label,min,max,step:property?.step??step,apply});
       }else input.onchange=()=>edit(label,doc=>apply(doc,input.type==='number'?input.valueAsNumber:input.value));

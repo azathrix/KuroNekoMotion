@@ -6,6 +6,12 @@ import {hiddenNodeIds} from './scene-guards.js';
 export const emitterDefaults=Object.freeze({seed:51,rate:30,burst:0,life:1.2,speed:80,speedRandom:.35,direction:-90,spread:40,gravityX:0,gravityY:-10,radius:10,size:10,endSize:0,opacity:.9,color:'#ffc778',endColor:'#ee6e42',blend:'add',shape:'glow',space:'asset',z:20});
 export const trailDefaults=Object.freeze({life:.22,width:42,endWidth:0,samples:24,opacity:.8,color:'#ffdf9b',endColor:'#b96dff',blend:'add',point:'pivot',offsetX:0,offsetY:0,z:19});
 export const effectLimits=Object.freeze({nodes:64,windows:512,particlesPerNode:512,particles:4096,pointsPerNode:256,points:4096});
+export const fxImageRanges={columns:[1,64,1],rows:[1,64,1],fps:[0,240,1],spin:[-3600,3600,1]};
+export function lifeSample(values,u,base){
+  if(!values)return base;
+  const index=clamp(u,0,1)*(values.length-1),i=Math.floor(index);
+  return lerp(values[i],values[Math.min(i+1,values.length-1)],index-i);
+}
 const EPS=1e-9,DEG=Math.PI/180,TAU=Math.PI*2;
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const lerp=(a,b,t)=>a+(b-a)*t;
@@ -32,6 +38,19 @@ export function validateEffects(project){
     const key=node.kind==='emitter'?'emitter':'trail',defaults=key==='emitter'?emitterDefaults:trailDefaults,config=node[key];
     if(!object(config)){errors.push(`Missing ${key} configuration: ${node.id}.`);continue;}
     for(const [k,v] of Object.entries(config)){
+      if(key==='emitter'&&k==='texture'){
+        if(v!==''&&(typeof v!=='string'||!Object.hasOwn(project.textures||{},v)))errors.push(`特效贴图不存在 · ${node.id}`);
+        continue;
+      }
+      if(key==='emitter'&&['sizeCurve','alphaCurve'].includes(k)){
+        if(!Array.isArray(v)||v.length<2||v.length>32||!v.every(n=>Number.isFinite(n)&&n>=0&&n<=1))errors.push(`生命周期曲线无效 · ${node.id}`);
+        continue;
+      }
+      if(key==='emitter'&&Object.hasOwn(fxImageRanges,k)){
+        const [min,max]=fxImageRanges[k];
+        if(!Number.isFinite(v)||v<min||v>max||['columns','rows'].includes(k)&&!Number.isInteger(v))errors.push(`序列帧参数无效 · ${node.id}`);
+        continue;
+      }
       if(!Object.hasOwn(defaults,k)){errors.push(`Unknown ${key} property ${k}: ${node.id}.`);continue;}
       if(k==='color'||k==='endColor'){
         if(typeof v!=='string'||!/^#[0-9a-f]{6}$/i.test(v))errors.push(`Invalid ${key} ${k}: ${node.id}.`);
@@ -64,15 +83,19 @@ export function validateEffects(project){
 function particleAt({id,node,matrix,x,y,vx,vy,initial,cfg,from,to,inherited},age){
   if(age>=cfg.life-EPS)return null;
   const xy=point(matrix,x+vx*age+.5*initial.gravityX*age*age,y+vy*age+.5*initial.gravityY*age*age);
-  const u=age/cfg.life,alpha=cfg.opacity*(1-u)*(1-u)*inherited,size=lerp(initial.size,initial.endSize,u);
+  const u=age/cfg.life,alpha=cfg.opacity*lifeSample(cfg.alphaCurve,u,(1-u)*(1-u))*inherited,size=lerp(initial.size,initial.endSize,lifeSample(cfg.sizeCurve,u,u));
   if(alpha<=0||size<=0)return null;
-  const rotation=cfg.shape==='spark'?Math.atan2(vy+initial.gravityY*age,vx+initial.gravityX*age):0,c=Math.cos(rotation),s=Math.sin(rotation);
+  const rotation=(cfg.spin||0)*age*DEG+(cfg.shape==='spark'?Math.atan2(vy+initial.gravityY*age,vx+initial.gravityX*age):0),c=Math.cos(rotation),s=Math.sin(rotation);
   const a=matrix[0]*c+matrix[2]*s,b=matrix[1]*c+matrix[3]*s,c2=-matrix[0]*s+matrix[2]*c,d=-matrix[1]*s+matrix[3]*c;
-  return {node,id,age,x:xy.x,y:xy.y,a,b,c:c2,d,size,color:rgba(from,to,u,alpha),shape:cfg.shape,blend:cfg.blend,z:cfg.z};
+  const columns=cfg.columns||1,rows=cfg.rows||1,count=columns*rows;
+  const frame=cfg.fps?Math.floor(age*cfg.fps+EPS)%count:Math.min(count-1,Math.floor(u*count));
+  return {node,id,age,x:xy.x,y:xy.y,a,b,c:c2,d,size,color:rgba(from,to,u,alpha),shape:cfg.shape,blend:cfg.blend,z:cfg.z,...(cfg.texture?{texture:cfg.texture,columns,rows,frame}:{})};
 }
 
-function particleBounds({x,y,size,a,b,c,d,shape},bound){
-  if(shape==='spark'){
+function particleBounds({x,y,size,a,b,c,d,shape,texture},bound){
+  if(texture){
+    const rx=(Math.abs(a)+Math.abs(c))*size/2,ry=(Math.abs(b)+Math.abs(d))*size/2;bound(x-rx,y-ry);bound(x+rx,y+ry);
+  }else if(shape==='spark'){
     for(const [dx,dy] of [[-size/2,0],[0,-size*.12],[size/2,0],[0,size*.12]])bound(x+a*dx+c*dy,y+b*dx+d*dy);
   }else{
     const rx=size/2*Math.hypot(a,c),ry=size/2*Math.hypot(b,d);
@@ -271,7 +294,7 @@ export function createEffectPlayback(){
 }
 
 const css=(c,a=c[3])=>`rgba(${Math.round(c[0]*255)},${Math.round(c[1]*255)},${Math.round(c[2]*255)},${a})`;
-export function drawEffect(ctx,item){
+export function drawEffect(ctx,item,images){
   ctx.save();ctx.globalCompositeOperation=item.blend==='add'?'lighter':'source-over';
   if(item.quads){
     for(let i=0;i<item.quads.length;i++){
@@ -282,7 +305,11 @@ export function drawEffect(ctx,item){
   }else{
     ctx.transform(item.a,item.b,item.c,item.d,item.x,item.y);
     const r=item.size/2;
-    if(item.shape==='glow'){
+    const image=images?.[item.texture];
+    if(item.texture&&image?.width){
+      const w=(image.naturalWidth||image.width)/item.columns,h=(image.naturalHeight||image.height)/item.rows;
+      ctx.globalAlpha*=item.color[3];ctx.drawImage(image,(item.frame%item.columns)*w,Math.floor(item.frame/item.columns)*h,w,h,-r,-r,item.size,item.size);
+    }else if(item.shape==='glow'){
       const g=ctx.createRadialGradient(0,0,0,0,0,r);
       for(const [at,a] of [[0,1],[.2,.82],[.55,.26],[1,0]])g.addColorStop(at,css(item.color,item.color[3]*a));
       ctx.fillStyle=g;ctx.beginPath();ctx.arc(0,0,r,0,TAU);ctx.fill();

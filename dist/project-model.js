@@ -715,6 +715,10 @@ function textureLocations(rows,scene,base,src){
     if(swap.texture)add(swap.texture,layers.get(id),clip);
   }
   forEachImageTexture(scene,(texture,id,clip,time)=>add(texture,layers.get(id),clip,time));
+  for(const n of scene.bones)if(!n.instanceOwner){
+    const match=matches.get(n.emitter?.texture||n.trail?.texture);
+    if(match)match.uses.push({...match.row,nodeId:n.id,nodeName:n.name||n.id});
+  }
   for(const {row,uses} of matches.values())if(uses.length)rows.push(...uses);else rows.push(row);
 }
 
@@ -879,6 +883,7 @@ export function extractBranchPreset(scene, nodeIds, {name, id = uid('preset'), d
   }
   const textures = new Set();
   forEachImageTexture(result,id=>textures.add(id));
+  for(const n of result.bones)if(n.emitter?.texture||n.trail?.texture)textures.add(n.emitter?.texture||n.trail.texture);
   for (const layer of result.layers) { textures.add(layer.texture); for (const texture of Object.values(layer.textureOverrides || {})) textures.add(texture); }
   for (const appearance of Object.values(result.appearances || {})) if (appearance.texture) textures.add(appearance.texture);
   for (const node of result.bones) for (const appearance of Object.values(node.preset?.appearances || {})) if (appearance.texture) textures.add(appearance.texture);

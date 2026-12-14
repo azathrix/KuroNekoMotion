@@ -26,6 +26,7 @@ function atomic(project,fn){
 function cleanupTextures(project,{clearingDerived=false}={}){
   const used=new Set((project.layers||[]).flatMap(l=>[l.texture,...Object.values(l.textureOverrides||{})]));
   forEachImageTexture(project,id=>used.add(id));
+  for(const n of project.bones)if(n.emitter?.texture||n.trail?.texture)used.add(n.emitter?.texture||n.trail.texture);
   for(const a of Object.values(project.appearances||{}))if(a.texture)used.add(a.texture);
   for(const node of project.bones||[])for(const a of Object.values(node.preset?.appearances||{}))if(a.texture)used.add(a.texture);
   for(const [id,texture] of Object.entries(project.textures||{}))if(texture.instanceOwner){

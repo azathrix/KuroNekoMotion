@@ -26,6 +26,17 @@ function trailFixture(){
   return p;
 }
 
+test('particle atlases sample distinct cells, age curves and spin through sustained playback',()=>{
+  const p=fixture(),c=p.bones[1].emitter;
+  Object.assign(c,{texture:'normal',columns:2,spin:90,alphaCurve:[0,1,0],sizeCurve:[0,.2,1],endSize:18,rate:0,burst:1});
+  const q=sampleEffects(p,'idle',1).particles[0];near(q.size,10);near(q.b,1);assert.equal(q.frame,1);near(q.color[3],1);
+  const atlas=graphics.createCanvas(2,1),g=atlas.getContext('2d');g.fillStyle='red';g.fillRect(0,0,1,1);g.fillStyle='blue';g.fillRect(1,0,1,1);
+  const ctx=graphics.createCanvas(64,64).getContext('2d');ctx.translate(15,24);
+  renderCharacter(ctx,p,samplePose(p,'idle',1),null,{animationId:'idle',time:1,textureImages:{normal:atlas}});
+  assert.ok(ctx.getImageData(25,24,1,1).data[2]>200);assert.deepEqual(validateProject(p),[]);
+  c.columns=1.5;assert.ok(validateProject(p).length);c.columns=2;c.texture='missing';assert.ok(validateProject(p).length);
+});
+
 test('hiding a parent skips effect evaluation, discards tails and mutes runtime schedules',()=>{
   for(const p of [fixture(),trailFixture()]){
     const effectPlayback=createEffectPlayback(),sample=()=>sampleEffects(p,'idle',.25,{effectPlayback});

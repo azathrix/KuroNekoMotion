@@ -569,7 +569,7 @@ function renderLayers(ctx, project, pose, opts) {
   let layersDrawn = 0, trianglesDrawn = 0;
   ctx.save(); ctx.globalAlpha *= clamp(finite(opts.opacity,1),0,1); ctx.imageSmoothingEnabled = opts.smoothing !== false;
   for (const {layer,alpha,z} of layers) {
-    while(effectIndex<effectItems.length&&effectItems[effectIndex].z<z)drawEffect(ctx,effectItems[effectIndex++]);
+    while(effectIndex<effectItems.length&&effectItems[effectIndex].z<z)drawEffect(ctx,effectItems[effectIndex++],opts.textureImages);
     const matrix = layerMatrix(layer,matrices[layer.bone]); layerMatrices[layer.id] = matrix;
     const points = layerVertices(layer,matrices,project);
     vertices.push(...points);
@@ -615,7 +615,7 @@ function renderLayers(ctx, project, pose, opts) {
       ctx.stroke();ctx.restore();
     }
   }
-  while(effectIndex<effectItems.length)drawEffect(ctx,effectItems[effectIndex++]);
+  while(effectIndex<effectItems.length)drawEffect(ctx,effectItems[effectIndex++],opts.textureImages);
   ctx.restore(); drawBoneOverlay(ctx,project,matrices,opts);
   const boundsPoints=effects?.bounds?[...vertices,{x:effects.bounds.minX,y:effects.bounds.minY},{x:effects.bounds.maxX,y:effects.bounds.maxY}]:vertices;
   // A fully faded frame is valid and must export as transparent pixels.

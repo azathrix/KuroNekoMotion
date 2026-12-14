@@ -662,6 +662,7 @@ export function insertEffect(p,fx,{parent,clipId,sourceClip,at=0,x,y,scale=1,rep
     }
     if(b.emitter)n.emitter={...copy(b.emitter),z:nodeZ.get(b.id)};
     if(b.trail)n.trail={...copy(b.trail),z:nodeZ.get(b.id)};
+    for(const cfg of [n.emitter,n.trail])if(cfg?.texture)cfg.texture=textures.get(cfg.texture);
     const windows=a.effects?.[b.id];
     if(windows?.length){
       const copied=[];

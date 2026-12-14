@@ -1,5 +1,9 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.50.0',kind:'feature',title:'粒子贴图、图集与生命周期曲线',changes:[
+    '粒子检查器可选择项目贴图、图集行列和帧率，设置角速度。按寿命播一遍或按帧率循环。',
+    '尺寸进度和透明度倍率支持等时采样曲线，跟随粒子寿命继续播放。引用统计与嵌套实例保留特效贴图。'
+  ],compatibility:'新增可选粒子配置。纹理按方形粒子显示，保留原色。此版本的新效果在编辑器中预览。'},
   {version:'0.49.0',kind:'feature',title:'外观与遮挡关键帧',changes:[
     '在工具菜单按动作时间记录外观、附件显隐和 Z 顺序。换装沿用当前时钟和事件，独立于默认绘制顺序。',
     '同一插槽选中新附件时互斥切换，保留各自的拓扑、权重和变形。'

@@ -39,6 +39,7 @@ function imageUsages(project,only){
 export function resourceUsage(project, resource, images=null) {
   const {kind, id} = resource || {}, usages = [];
   if (kind === 'texture') {
+    for(const n of project.bones||[])if(n.emitter?.texture===id||n.trail?.texture===id)usages.push({kind:'node',id:n.id,nodeId:n.id,name:n.name||n.id,detail:'特效贴图'});
     for(const usage of (images??imageUsages(project,id)).get(id)||[])usages.push(usage);
     for(const node of project.bones||[])for(const [stateId,state]of Object.entries(node.preset?.appearances||{})){
       if(state?.texture===id)usages.push({kind:'node',id:node.id,nodeId:node.id,name:node.name||node.id,detail:`子预设外观 · ${state.name||stateId}`});
