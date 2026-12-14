@@ -8,8 +8,11 @@ export function godotExportDiagnostics(project){
     if(!value||seen.has(value))return;seen.add(value);
     const root=value.bones?.find(n=>n&&!n.parent);
     if(root?.kind&&isSpatialNode(root)&&root.kind!=='group')diagnostics.push({code:'unsupported-root',path,nodeId:root.id,message:`${path} / ${root.name||root.id} (${root.kind}) 请使用 Node 或 Node2D 作为根`});
-    if(value.layers?.some(l=>l.surface)||value.animations?.some(a=>a.meshMotion)){
-      diagnostics.push({code:'unsupported-mesh-motion',path,message:`${path} (三角网格、插槽与变形轨道)`});
+    if(value!==project&&(value.layers?.some(l=>l.surface)||value.animations?.some(a=>a.meshMotion))){
+      diagnostics.push({code:'unsupported-mesh-motion',path,message:`${path} (嵌套场景中的三角网格、插槽与变形轨道)`});
+    }
+    if(value.layers?.some(l=>l.surface?.mask?.points?.length>256)||value.animations?.some(a=>a.meshMotion?.masks?.some(m=>m.keys?.some(k=>k.values?.length>256)))){
+      diagnostics.push({code:'unsupported-mask-size',path,message:`${path} (单个裁剪多边形最多 128 个点)`});
     }
     for(const animation of value.animations||[]){
       if(value!==project&&(animation.mask||animation.appearance||animation.wardrobe||animation.materials)){
@@ -45,6 +48,7 @@ export function godotFeatureLabel({code}){
   if(code==='unsupported-clip-override')return '动作遮罩或指定外观';
   if(code==='unsupported-image-track')return '图片关键帧';
   if(code==='unsupported-mesh-motion')return '三角网格与插槽动画';
+  if(code==='unsupported-mask-size')return '超过 128 点的裁剪';
   return code==='unsupported-clip-track'?'子场景 Clip 轨道':code==='unsupported-layer-swap'?'动作部件切换':'属性动画';
 }
 

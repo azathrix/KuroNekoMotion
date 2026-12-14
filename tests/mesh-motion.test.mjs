@@ -6,7 +6,9 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {createCanvas} from '@napi-rs/canvas';
-import {getLayerVertices,collectBounds,renderCharacter,samplePose,validateProject} from '../dist/engine.js';
+import {getLayerVertices,collectBounds,renderCharacter,samplePose,validateProject,exportRuntime} from '../dist/engine.js';
+import {nativeCheck,compare} from './helpers/godot-run.mjs';
+import {layerDepth} from '../dist/mesh-motion.js';
 import {layerUV} from '../dist/skin-tools.js';
 import {editTiming} from '../dist/timing.js';
 import {setNodeLocalTransform} from '../dist/node-transform.js';
@@ -97,7 +99,50 @@ test('per-influence deform, animated bone and independent slot edits all contrib
   setNodeLocalTransform(p,'root',{x:4});
   assert.deepEqual(at(.25)[0],{x:10,y:3});
   assert.equal(collectBounds(p,samplePose(p,'move',.25)).minX,9.5);
-  assert.throws(()=>assertGodotExportSupported(p),/三角网格/);
+  assert.doesNotThrow(()=>assertGodotExportSupported(p));
+  assert.throws(()=>assertGodotExportSupported({...scene(),sceneLibrary:{nested:{scene:p}}}),/嵌套场景/);
+});
+
+test('Godot indexed attachments agree on deforms, reflected bases, draw order, clipping, tint, alpha and UVs through backwards seeks',async t=>{
+  const p=scene(),a=p.animations[0],m=a.meshMotion;
+  p.textures.atlas.src=createCanvas(16,8).toDataURL('image/png');
+  setNodeLocalTransform(p,'slot',{x:2,y:4});
+  p.bones[1].rigidParent=true;
+  a.tracks.root=[{time:0,sx:1.4,sy:.65,rotation:15,opacity:.7}];
+  m.basis.joint=[{time:0,values:[0,1,1,1]},{time:.25,values:[.3,-1,1.5,1]}];
+  m.tint={slot:[{time:0,values:[1,.5,1,.2,0,0]}]};
+  m.masks=[{bone:'joint',keys:[{time:0,values:[0,0,5,0,0,10]}]}];
+  m.order[0].ranges=[{mask:0,from:0,to:1}];
+  a.materials={a:[{time:0,values:[1,1,1,0,0,0]},{time:1,values:[1,1,1,0,1,0]}]};
+  const times=[0,.125,.25,.49999,.5,.75,.23];
+  const frames=times.map(time=>{
+    const pose=samplePose(p,a,time),layers=p.layers.filter(l=>layerDepth(l,pose)!=null).sort((x,y)=>layerDepth(x,pose)-layerDepth(y,pose));
+    return {order:layers.map(l=>l.id),points:layers.flatMap(l=>getLayerVertices(p,pose,l.id).map(v=>[v.x,v.y])),alpha:.7,flash:time,mask:time<.5?3:0,green:.5};
+  });
+  const doc=exportRuntime(p),bad=structuredClone(doc),broken=structuredClone(doc);
+  bad.layers[0].surface.triangles[0][1]=9;broken.animations[0].meshMotion.deform.a[0].values.pop();
+  await nativeCheck(t,{'mesh.json':doc,'bad.json':bad,'broken.json':broken},`
+func _initialize():
+ var p = Player.new()
+ root.add_child(p)
+ assert(p.load_asset('res://mesh.json')==OK)
+ p.play_animation('move')
+ var frames = []
+ for time in ${JSON.stringify(times)}:
+  p.seek_time(time)
+  var order = []
+  var points = []
+  for child in p.get_children():
+   if child.visible:
+    order.append(p._layer_nodes.find_key(child))
+    for v in child.polygon:
+     points.append([v.x,v.y])
+  var mat = p._layer_nodes.a.material
+  frames.append({'order':order,'points':points,'alpha':p.get_layer_opacities().a,'flash':mat.get_shader_parameter('effects').y,'mask':mat.get_shader_parameter('mask_size'),'green':mat.get_shader_parameter('light_tint').y})
+ var uv = p.get_layer_uvs().b[0]
+ assert(p.load_asset('res://bad.json') != OK and p.load_asset('res://broken.json') != OK)
+ print('RESULT ',JSON.stringify([frames,uv.x,uv.y,p.get_current_time()],"",false,true))
+ quit()`,result=>compare(result,[frames,16,0,.23]));
 });
 
 test('partial retime preserves interpolated deformation and stepped reflection across cut edges',()=>{

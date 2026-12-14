@@ -1,5 +1,9 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.56.0',kind:'feature',title:'Godot 自由网格与材质',changes:[
+    'Godot 播放主场景的三角网格、逐影响权重、变形、剪切和镜像，按插槽顺序切换附件。',
+    '材质支持染色、灰度、闪白、溶解及多边形裁剪。修正原生图片与特效的绘制顺序，拒绝错误索引和变形长度。'
+  ],compatibility:'需要随包的 Godot 4.7 播放器。自由网格暂不用于嵌套场景，裁剪多边形最多 128 点。'},
   {version:'0.55.0',kind:'feature',title:'Godot 动作与特效播放',changes:[
     '动态发射率在导出时按曲线积分生成出生时间，原生播放器可随机定位。支持粒子图集、旋转、寿命曲线和拖尾纹理。',
     '主动作可使用外观、部件切换、外观与遮挡键和过渡遮罩。保留普通换图和子动作独立时钟。'

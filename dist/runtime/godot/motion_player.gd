@@ -45,6 +45,10 @@ var _clocks: Dictionary = {}
 var _linked: Dictionary = {}
 var _blend: Dictionary = {}
 var _wardrobe: Dictionary = {}
+var _mesh: Dictionary = {}
+var _order: Dictionary = {}
+var _slots: Dictionary = {}
+var _shaders: Dictionary = {}
 var _live_births: Array = []
 var _tails: Array = []
 var _fx_scope: Dictionary = {}
@@ -229,6 +233,7 @@ func _install_document(candidate: Dictionary, path: String) -> Error:
 		_appearance_name = str(_document.get("appearance", "normal"))
 	_active_animation = {}
 	_wardrobe = {}
+	_last_order = ""
 	_tracks = {}
 	_playhead = 0.0
 	_playing = false
@@ -640,6 +645,14 @@ func _apply_pose() -> void:
 	var costumes: Array = _active_animation.get("wardrobe", [])
 	var index := _upper_key(costumes, get_current_time() + 1e-9) - 1
 	_wardrobe = costumes[index] if index >= 0 else {}
+	_mesh = _active_animation.get("meshMotion", {})
+	var order_keys: Array = _mesh.get("order", [])
+	var order_index := _upper_key(order_keys, get_current_time()+EPS) - 1
+	_order = order_keys[order_index] if order_index >= 0 else {}
+	_slots.clear()
+	if not _order.is_empty():
+		for i in _order.ids.size():
+			_slots[_order.ids[i]] = i
 	var duration: float = float(_active_animation.get("duration", 1.0))
 	var looping: bool = bool(_active_animation.get("loop", false))
 	for bone_id: String in _bone_order:
@@ -658,6 +671,12 @@ func _apply_pose() -> void:
 		var local_delta: Transform2D = _animation_delta(bone, pose)
 		var parent_id: String = str(bone.get("parent", "")) if bone.get("parent", null) != null else ""
 		var parent_transform: Transform2D = _world_transforms.get(parent_id, Transform2D.IDENTITY)
+		if bone.get("rigidParent", false):
+			var pivot := Vector2(bone.x,bone.y)
+			var rotation_angle := parent_transform.x.angle() if parent_transform.x.length() > 1e-7 else parent_transform.y.angle()-PI/2
+			var rigid := Transform2D(rotation_angle, Vector2.ZERO)
+			rigid.origin = parent_transform * pivot - rigid * pivot
+			parent_transform = rigid
 		# Initial placement stays separate from animation channels. Keeping both
 		# complete affine matrices preserves non-uniform parent scaling and shear.
 		_world_transforms[bone_id] = parent_transform * _setup_delta(bone) * local_delta
@@ -668,6 +687,12 @@ func _apply_pose() -> void:
 
 func _animation_delta(bone: Dictionary, pose: NodeSample) -> Transform2D:
 	var pivot := Vector2(float(bone["x"]), float(bone["y"]))
+	var basis := _track_values(_mesh.get("basis", {}).get(bone.id, []), get_current_time(), true)
+	if not basis.is_empty():
+		var axis := Vector2.from_angle(deg_to_rad(pose.rotation))
+		var scale_x: float = pose.scale.x * (basis[2] if basis.size()==4 else 1.0)
+		var scale_y: float = pose.scale.y * basis[1] * (basis[3] if basis.size()==4 else 1.0)
+		return Transform2D(axis * scale_x, axis*basis[0]+Vector2(-axis.y,axis.x)*scale_y,pivot+pose.offset) * Transform2D(0.0,-pivot)
 	return Transform2D(deg_to_rad(pose.rotation), pose.scale, 0.0, pivot + pose.offset) * Transform2D(0.0, -pivot)
 
 
@@ -884,7 +909,17 @@ func _create_layer_nodes() -> void:
 		var half_size: Vector2 = size * 0.5
 		var center := Vector2(float(layer["x"]), float(layer["y"])) + half_size
 		layer["_static_transform"] = Transform2D(0.0, center) * Transform2D(deg_to_rad(float(layer.get("rotation", 0.0))), Vector2.ZERO) * Transform2D(0.0, -half_size)
-		if layer.has("skin"):
+		if layer.has("surface"):
+			var grid := PackedVector2Array()
+			for coord: Dictionary in layer.surface.uv:
+				grid.append(Vector2(coord.x,coord.y))
+			layer._grid = grid
+			node.polygon = grid
+			var faces: Array = []
+			for tri: Array in layer.surface.triangles:
+				faces.append(PackedInt32Array(tri))
+			node.polygons = faces
+		elif layer.has("skin"):
 			_create_layer_skin(layer, node, size)
 		else:
 			node.polygon = PackedVector2Array([Vector2.ZERO, Vector2(size.x, 0), size, Vector2(0, size.y)])
@@ -968,7 +1003,7 @@ func _apply_layer_textures(appearance_name: String, preset_root_id: String = "",
 		var node: Polygon2D = _layer_nodes[str(layer["id"])]
 		node.texture = texture
 		layer._texture_id = texture_id
-		if layer.has("skin"):
+		if layer.has("_grid"):
 			var uv := PackedVector2Array()
 			for point: Vector2 in layer["_grid"]:
 				uv.append(start + size * point)
@@ -1017,6 +1052,129 @@ func _effective_appearance(base: String) -> String:
 	return _wardrobe.appearance if not _wardrobe.get("appearance", "").is_empty() else _active_animation.get("appearance", base)
 
 
+func _track_values(keys: Array, time: float, basis: bool = false) -> Array:
+	if keys.is_empty():
+		return []
+	var i := _upper_key(keys, time+EPS)-1
+	if i < 0:
+		return []
+	var left: Dictionary = keys[i]
+	if i+1 == keys.size() or time <= left.time+EPS or left.get("step",false):
+		return left.values
+	var right: Dictionary = keys[i+1]
+	var t: float = (time-left.time)/(right.time-left.time)
+	var values := []
+	for k in left.values.size():
+		values.append(left.values[k] if basis and k==1 else lerpf(left.values[k],right.values[k],t))
+	return values
+
+
+func _indexed_vertices(layer: Dictionary, time: float) -> PackedVector2Array:
+	var surf: Dictionary = layer.surface
+	var bind: Array = surf.bind
+	var origin: Array = surf.get("origin",[0.0,0.0])
+	var offsets := _track_values(_mesh.get("deform",{}).get(layer.id,[]),time)
+	var slot: Transform2D = _world_transforms[layer.bone]
+	var parent: Transform2D = _world_transforms[_bones[layer.bone].parent]
+	var correction := Transform2D.IDENTITY if slot == parent or absf(parent.determinant())<1e-12 else slot * parent.affine_inverse()
+	var placement: Transform2D = layer._static_transform
+	var dx: float = layer.width/bind[2]
+	var dy: float = layer.height/bind[3]
+	var result := PackedVector2Array()
+	var k := 0
+	for row: Array in surf.weights:
+		var x: float = origin[0]
+		var y: float = origin[1]
+		for w: Dictionary in row:
+			var u: float = (w.x - bind[0] + (offsets[k] if not offsets.is_empty() else 0.0))*dx
+			var v: float = (w.y - bind[1] + (offsets[k+1] if not offsets.is_empty() else 0.0))*dy
+			k += 2
+			var m: Transform2D = _world_transforms[w.bone]
+			var p := m * (placement * Vector2(u,v))
+			x += (p.x-origin[0])*w.weight
+			y += (p.y-origin[1])*w.weight
+		result.append(correction * Vector2(x,y))
+	return result
+
+
+const LAYER_SHADER := """shader_type canvas_item;
+render_mode unshaded, blend_mix;
+uniform vec3 light_tint = vec3(1.0);
+uniform vec3 dark_tint = vec3(0.0);
+uniform vec3 rgb = vec3(1.0);
+uniform vec3 effects = vec3(0.0);
+uniform vec4 region = vec4(0.0,0.0,1.0,1.0);
+uniform int mask_size = 0;
+uniform vec2 boundary[128];
+varying vec2 local_vertex;
+void vertex(){ local_vertex = VERTEX; }
+void fragment(){
+    if (mask_size > 0) {
+        bool inside = false;
+        vec2 b = boundary[mask_size-1];
+        for(int i=0;i<mask_size;i++){
+            vec2 a = boundary[i];
+            if ((a.y > local_vertex.y) != (b.y > local_vertex.y) && local_vertex.x < (b.x-a.x)*(local_vertex.y-a.y)/(b.y-a.y)+a.x) inside = !inside;
+            b = a;
+        }
+        if(!inside) discard;
+    }
+    vec2 cell = floor((UV-region.xy)/region.zw*128.0);
+    if(mod(cell.x*37.0+cell.y*73.0+cell.x*cell.y*17.0,251.0)<effects.z*251.0) discard;
+    vec3 value = COLOR.rgb*light_tint+(vec3(1.0)-COLOR.rgb)*dark_tint;
+    float gray = dot(value,vec3(0.2126,0.7152,0.0722));
+    COLOR.rgb = mix(mix(value,vec3(gray),effects.x)*rgb,vec3(1.0),effects.y);
+}"""
+
+
+func _layer_material(layer: Dictionary, node: Polygon2D, time: float) -> void:
+	var surface: Dictionary = layer.get("surface", {})
+	var values := _track_values(_active_animation.get("materials",{}).get(layer.id,[]),time)
+	if values.is_empty():
+		values = layer.get("material", [])
+	var tint := _track_values(_mesh.get("tint",{}).get(layer.bone,[]),time)
+	var mask: Dictionary = surface.get("mask",{}) if _order.is_empty() else {}
+	var index: int = _slots.get(layer.id,-1)
+	for span: Dictionary in _order.get("ranges",[]):
+		if index >= span.from and index < span.to:
+			var shape: Dictionary = _mesh.masks[int(span.mask)]
+			mask = {"bone":shape.bone,"points":_track_values(shape.keys,time)}
+	var mode: String = "add" if surface.get("additive",false) else surface.get("blend","mix")
+	if mode=="mix" and values.is_empty() and tint.is_empty() and not surface.has("tint") and mask.is_empty():
+		node.material = null
+		return
+	if not _shaders.has(mode):
+		var shader := Shader.new()
+		var code := LAYER_SHADER.replace("blend_mix", "blend_mul" if mode=="multiply" else "blend_add" if mode=="add" else "blend_mix")
+		if mode=="screen":
+			code = code.replace("void fragment()", "uniform sampler2D scene_tex : hint_screen_texture, filter_nearest;\nvoid fragment()").replace("effects.y);", "effects.y);\n    COLOR.rgb = vec3(1.0)-(vec3(1.0)-texture(scene_tex,SCREEN_UV).rgb)*(vec3(1.0)-COLOR.rgb);")
+		shader.code = code
+		_shaders[mode] = shader
+	if not node.material:
+		node.material = ShaderMaterial.new()
+	var mat: ShaderMaterial = node.material
+	mat.shader = _shaders[mode]
+	if values.is_empty(): values = [1,1,1,0,0,0]
+	if tint.is_empty(): tint = [1,1,1,0,0,0]
+	var color: Array = surface.get("tint",[1,1,1])
+	var rgb := Vector3(color[0],color[1],color[2])
+	mat.set_shader_parameter("light_tint",Vector3(tint[0],tint[1],tint[2])*rgb)
+	mat.set_shader_parameter("dark_tint",Vector3(tint[3],tint[4],tint[5])*rgb)
+	mat.set_shader_parameter("rgb",Vector3(values[0],values[1],values[2]))
+	mat.set_shader_parameter("effects",Vector3(values[3],values[4],values[5]))
+	var meta: Dictionary = _document.textures[layer._texture_id]
+	var rect: Dictionary = layer._image.get("rect", {"x":0,"y":0,"width":meta.width,"height":meta.height}) if layer.has("_image") else layer.rect
+	mat.set_shader_parameter("region",Vector4(rect.x/meta.width,rect.y/meta.height,rect.width/meta.width,rect.height/meta.height))
+	var boundary := PackedVector2Array()
+	if not mask.is_empty() and not _bones[mask.bone].get("hidden",false):
+		for i in range(0,mask.points.size(),2):
+			boundary.append(_world_transforms[mask.bone] * Vector2(mask.points[i],mask.points[i+1]))
+	mat.set_shader_parameter("mask_size",boundary.size())
+	if not boundary.is_empty():
+		boundary.resize(128)
+		mat.set_shader_parameter("boundary",boundary)
+
+
 func _apply_layer_pose() -> void:
 	_positions.clear()
 	var images: Dictionary = _active_animation.get("imageTracks", {})
@@ -1041,9 +1199,17 @@ func _apply_layer_pose() -> void:
 		var swap: Dictionary = _active_animation.get("layerSwaps", {}).get(layer_id, {})
 		var exposure: Dictionary = _wardrobe.get("layers", {}).get(layer_id, {})
 		node.visible = swap.get("visible", layer.get("visible", true)) and alpha > 0 and exposure.get("show", true) and (not layer.has("appearanceIds") or _effective_appearance(_appearance_name) in layer.appearanceIds)
-		layer._depth = exposure.get("z", layer.z)
+		layer._depth = exposure.get("z",layer.get("z",0) if exposure.get("show",false) else _slots.get(layer_id,layer.get("z",0)))
+		_layer_material(layer,node,time)
 		var corners := PackedVector2Array()
-		if layer.has("skin"):
+		if layer.has("surface"):
+			var show: bool = layer.surface.active if _order.is_empty() else _slots.has(layer_id)
+			node.visible = node.visible and exposure.get("show",show)
+			var vertices := _indexed_vertices(layer,time)
+			node.polygon = vertices
+			_layer_vertices[layer_id] = vertices
+			corners = vertices.slice(0,int(layer.surface.hull))
+		elif layer.has("skin"):
 			# Skin points are already in character space. Leave the node transform at identity.
 			var skin: Dictionary = layer["skin"]
 			var vertices: PackedVector2Array = _deform_layer(layer["_bind"], skin["weights"], str(layer["bone"]))
@@ -1059,26 +1225,27 @@ func _apply_layer_pose() -> void:
 			corners = placement * node.polygon
 			_layer_vertices[layer_id] = corners
 		_layer_corners[layer_id] = corners
-		_positions.append_array(corners)
-	if not _wardrobe.is_empty() or _last_order != "":
+		if node.visible:
+			_positions.append_array(corners)
+	if not _order.is_empty() or not _wardrobe.is_empty() or _last_order != "":
 		_sort_exposures()
 
 
 var _last_order := ""
 func _sort_exposures() -> void:
-	var signature := str(_active_animation.get("id", "")) + "/" + str(_wardrobe.get("time", -1))
+	var signature := str(_active_animation.get("id", "")) + "/" + str(_wardrobe.get("time", -1)) + "/" + str(_order.get("time",-1))
 	if signature == _last_order:
 		return
-	_last_order = signature if not _wardrobe.is_empty() else ""
+	_last_order = signature if not _wardrobe.is_empty() or not _order.is_empty() else ""
 	var order := []
 	for layer: Dictionary in _layers:
-		order.append({"node":_layer_nodes[layer.id], "depth":layer.get("_depth", layer.z), "index":layer._source_order})
+		order.append({"node":_layer_nodes[layer.id], "depth":layer.get("_depth", layer.get("z",0)), "index":layer._source_order})
 	for id: String in _effect_nodes:
 		var bone: Dictionary = _bones[id]
 		order.append({"node":_effect_nodes[id],"depth":_fx_config(bone,bone.kind).z,"index":order.size()})
 	order.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.index < b.index if a.depth == b.depth else a.depth < b.depth)
 	for i in order.size():
-		move_child(order[i].node, i+1)
+		move_child(order[i].node, i)
 
 
 func _deform_layer(bind: PackedVector2Array, weights: Array, owner: String) -> PackedVector2Array:
@@ -1343,6 +1510,8 @@ const PROPERTY_LIMITS := {
 
 func _validate_channels(clip: Dictionary, data: Dictionary, ids: Dictionary) -> String:
 	var span: float = clip["duration"]
+	if not _valid_mesh_tracks(clip, data.layers, ids):
+		return "Invalid mesh animation or material keys."
 	if clip.has("appearance") and not data.get("appearances", {}).has(clip.appearance):
 		return "Unknown animation appearance."
 	if not clip.get("layerSwaps", {}) is Dictionary or not clip.get("wardrobe", []) is Array or not clip.get("rateSchedule", {}) is Dictionary:
@@ -1463,6 +1632,12 @@ func _validate_layers(data: Dictionary, bone_ids: Dictionary) -> String:
 			return "Layer %s refers to an unknown bone." % layer["id"]
 		if bone_ids[layer["bone"]].get("kind") == "node":
 			return "Node cannot own image or mesh attachments."
+		if layer.has("material") and not _numbers(layer.material,6,true):
+			return "Invalid layer material."
+		if layer.has("surface") and not _valid_surface(layer,bone_ids):
+			return "Invalid indexed surface: " + layer.id
+		if not layer.get("appearanceIds",[]) is Array:
+			return "Invalid layer appearance IDs."
 		var owner: Variant = layer.get("appearanceRoot", root_id)
 		if not owner is String or not palettes.has(owner):
 			return "Layer %s refers to an unknown preset appearance root." % layer["id"]
@@ -1517,6 +1692,130 @@ func _validate_layers(data: Dictionary, bone_ids: Dictionary) -> String:
 			if float(rect["x"]) + float(rect["width"]) > float(descriptor["width"]) + 0.0001 or float(rect["y"]) + float(rect["height"]) > float(descriptor["height"]) + 0.0001:
 				return "Layer %s rectangle exceeds texture %s." % [layer["id"], used_id]
 	return ""
+
+
+func _numbers(values: Variant, count: int, unit: bool = false) -> bool:
+	if not values is Array or values.size() != count:
+		return false
+	for v: Variant in values:
+		if not _finite_number(v) or (unit and (v < 0 or v > 1)):
+			return false
+	return true
+
+
+func _integer_in(value: Variant, low: int, high: int) -> bool:
+	return _finite_number(value) and value >= low and value <= high and value == floorf(value)
+
+
+func _spatial(ids: Dictionary, id: Variant) -> bool:
+	return ids.has(id) and ids[id].get("kind") != "node"
+
+
+func _valid_surface(layer: Dictionary, ids: Dictionary) -> bool:
+	var s: Variant = layer.surface
+	if layer.has("skin") or not _spatial(ids,ids[layer.bone].get("parent")) or not s is Dictionary or s.get("version") != 1 or not s.get("active") is bool:
+		return false
+	if not _numbers(s.get("bind"),4) or s.bind[2] <= 0 or s.bind[3] <= 0 or not _numbers(s.get("origin",[0,0]),2):
+		return false
+	if not s.get("uv") is Array or not _integer_in(s.get("hull"),3,s.uv.size()) or not s.get("triangles") is Array or s.triangles.is_empty():
+		return false
+	if not s.get("weights") is Array or s.weights.size()!=s.uv.size() or not _numbers(s.get("tint",[1,1,1]),3,true) or s.get("blend","mix") not in ["mix","multiply","screen"]:
+		return false
+	if s.has("mask"):
+		if not s.mask is Dictionary or not _spatial(ids,s.mask.get("bone")) or not s.mask.get("points") is Array:
+			return false
+		var n: int = s.mask.points.size()
+		if n < 6 or n > 256 or n%2 or not _numbers(s.mask.points,n):
+			return false
+	for point: Variant in s.uv:
+		if not point is Dictionary or not _finite_number(point.get("x")) or not _finite_number(point.get("y")):
+			return false
+	for tri: Variant in s.triangles:
+		if not _numbers(tri,3) or tri[0]==tri[1] or tri[1]==tri[2] or tri[0]==tri[2]:
+			return false
+		for index in tri:
+			if not _integer_in(index,0,s.uv.size()-1):
+				return false
+	for influences: Variant in s.weights:
+		if not influences is Array:
+			return false
+		var total := 0.0
+		for w: Variant in influences:
+			if not w is Dictionary or not _spatial(ids,w.get("bone")) or not _finite_number(w.get("x")) or not _finite_number(w.get("y")) or not _finite_number(w.get("weight")) or w.weight < 0:
+				return false
+			total += w.weight
+		if absf(total-1.0) >= 0.001:
+			return false
+	return true
+
+
+func _valid_lane(keys: Variant, span: float, count: int, kind: String) -> bool:
+	if not keys is Array or (kind=="mask" and keys.is_empty()):
+		return false
+	var last := -1.0
+	for key: Variant in keys:
+		if not key is Dictionary or not _valid_key_time(key,span) or key.time <= last or not key.get("step",false) is bool or not key.get("values") is Array:
+			return false
+		last = key.time
+		if count < 0:
+			count = key.values.size()
+		if not _numbers(key.values,count,kind in ["material","tint"]):
+			return false
+		if kind=="mask" and (count < 6 or count > 256 or count%2):
+			return false
+		if kind=="basis" and (count not in [2,4] or absf(key.values[1])!=1 or (count==4 and (key.values[2]<=0 or key.values[3]<=0))):
+			return false
+	return true
+
+
+func _valid_mesh_tracks(clip: Dictionary, layers: Array, ids: Dictionary) -> bool:
+	if not clip.has("meshMotion") and not clip.has("materials"):
+		return true
+	var index := {}
+	for layer: Dictionary in layers:
+		index[layer.id] = layer
+	if not clip.get("materials",{}) is Dictionary:
+		return false
+	for id: String in clip.get("materials",{}):
+		if not index.has(id) or not _valid_lane(clip.materials[id],clip.duration,6,"material"):
+			return false
+	if not clip.has("meshMotion"):
+		return true
+	var motion: Variant = clip.meshMotion
+	if not motion is Dictionary or motion.get("version") != 1 or not motion.get("order") is Array or not motion.get("masks",[]) is Array:
+		return false
+	for kind: String in ["basis","deform","tint"]:
+		if not motion.get(kind,{}) is Dictionary:
+			return false
+		for id: String in motion.get(kind,{}):
+			var size := -1 if kind=="basis" else 6
+			if kind=="deform":
+				if not index.get(id,{}).has("surface"):
+					return false
+				size = 0
+				for row: Array in index[id].surface.weights:
+					size += row.size()*2
+			elif not _spatial(ids,id):
+				return false
+			if not _valid_lane(motion[kind][id],clip.duration,size,kind):
+				return false
+	for shape: Variant in motion.get("masks",[]):
+		if not shape is Dictionary or not _spatial(ids,shape.get("bone")) or not _valid_lane(shape.get("keys"),clip.duration,-1,"mask"):
+			return false
+	var last := -1.0
+	for key: Variant in motion.order:
+		if not key is Dictionary or not _valid_key_time(key,clip.duration) or key.time<=last or not key.get("ids") is Array or not key.get("ranges",[]) is Array:
+			return false
+		last = key.time
+		var seen := {}
+		for id: Variant in key.ids:
+			if not index.get(id,{}).has("surface") or seen.has(index[id].bone):
+				return false
+			seen[index[id].bone] = true
+		for part: Variant in key.get("ranges",[]):
+			if not part is Dictionary or not _integer_in(part.get("mask"),0,motion.get("masks",[]).size()-1) or not _integer_in(part.get("from"),0,key.ids.size()-1) or not _integer_in(part.get("to"),int(part.from)+1,key.ids.size()):
+				return false
+	return true
 
 
 func _validate_layer_skin(skin: Variant, bone_ids: Dictionary) -> String:
@@ -1643,7 +1942,7 @@ func _create_effect_nodes() -> void:
 		_effect_glow = _make_effect_glow()
 	var order: Array = []
 	for layer: Dictionary in _layers:
-		order.append({"item":_layer_nodes[layer["id"]], "z":float(layer["z"]), "order":int(layer["_source_order"])})
+		order.append({"item":_layer_nodes[layer["id"]], "z":float(layer.get("z",0)), "order":int(layer["_source_order"])})
 	for index: int in range(_document["bones"].size()):
 		var bone: Dictionary = _document["bones"][index]
 		var kind: String = str(bone.get("kind", "bone"))
@@ -1665,7 +1964,7 @@ func _create_effect_nodes() -> void:
 		order.append({"item":node, "z":float(config.get("z", 20.0 if kind == "emitter" else 19.0)), "order":_layers.size()+index})
 	order.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["order"] < b["order"] if a["z"] == b["z"] else a["z"] < b["z"])
 	for i: int in range(order.size()):
-		move_child(order[i]["item"], i+1)
+		move_child(order[i]["item"], i)
 
 
 func _apply_effect_pose() -> void:
@@ -1826,8 +2125,16 @@ func _fx_snapshot(time: float) -> Dictionary:
 		var s: float = sin(angle)
 		var sx: float = pose[3]
 		var sy: float = pose[4]
-		var local: Array = [c * sx, s * sx, -s * sy, c * sy,
-			x + pose[0] - c * sx * x + s * sy * y, y + pose[1] - s * sx * x - c * sy * y]
+		var basis := _track_values(_mesh.get("basis",{}).get(id,[]),time,true)
+		var shear := 0.0
+		if not basis.is_empty():
+			shear = basis[0]
+			sx *= basis[2] if basis.size()==4 else 1.0
+			sy *= basis[1] * (basis[3] if basis.size()==4 else 1.0)
+		var bx := c*shear-s*sy
+		var by := s*shear+c*sy
+		var local: Array = [c * sx, s * sx, bx, by,
+			x + pose[0] - c * sx * x - bx * y, y + pose[1] - s * sx * x - by * y]
 		var setup: Dictionary = bone.get("setupTransform", {})
 		var setup_angle: float = float(setup.get("rotation", 0.0)) * PI / 180.0
 		var setup_c: float = cos(setup_angle)
@@ -1839,7 +2146,13 @@ func _fx_snapshot(time: float) -> Dictionary:
 			y + float(setup.get("y", 0.0)) - setup_s * setup_sx * x - setup_c * setup_sy * y]
 		local = _fx_multiply(setup_local, local)
 		var parent: String = "" if bone.get("parent", null) == null else str(bone["parent"])
-		transforms[id] = _fx_multiply(transforms.get(parent, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]), local)
+		var m: Array = transforms.get(parent, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0])
+		if bone.get("rigidParent",false):
+			var r := atan2(m[1],m[0]) if m[0]*m[0]+m[1]*m[1]>1e-14 else atan2(-m[2],m[3])
+			var u := cos(r)
+			var v := sin(r)
+			m = [u,v,-v,u,m[4]+(m[0]-u)*x+(m[2]+v)*y,m[5]+(m[1]-v)*x+(m[3]-u)*y]
+		transforms[id] = _fx_multiply(m, local)
 		opacities[id] = float(opacities.get(parent, 1.0)) * pose[5]
 	var snapshot: Dictionary = {"matrices":transforms, "opacity":opacities}
 	_effect_cache[time] = snapshot
