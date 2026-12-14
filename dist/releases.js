@@ -1,5 +1,9 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.49.0',kind:'feature',title:'外观与遮挡关键帧',changes:[
+    '在工具菜单按动作时间记录外观、附件显隐和 Z 顺序。换装沿用当前时钟和事件，独立于默认绘制顺序。',
+    '同一插槽选中新附件时互斥切换，保留各自的拓扑、权重和变形。'
+  ],compatibility:'新增可选 wardrobe 离散键，作用于当前文档。不会打开已隐藏的节点分支或已关闭基础可见性的图片。'},
   {version:'0.48.0',kind:'feature',title:'逐顶点变形关键帧',changes:[
     '选中自由网格，在当前帧拖动顶点。编辑器按骨骼、权重和插槽变换反算绑定空间的偏移，显示翻面提示。',
     '支持记录、归零、保持、删除以及跳转到已有变形键，局部变速保留变形轨道。'

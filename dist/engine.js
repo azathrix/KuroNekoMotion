@@ -16,7 +16,7 @@ import {getLayerAppearance,resolveImageLayer,sampleImageTracks,validateImageTrac
 export {getLayerAppearance} from './image-tracks.js';
 import {validateClipTracks,applyClipTracksToPose,evaluateClipTrackEffects,retimeClipTracks,rebuildTimedInstances} from './clip-track.js';
 import {validateAnimationTransitionMetadata} from './animation-blend.js';
-import {surfaceFrame,sampleMeshMotion,surfaceVertices,layerDepth,validateMeshMotion,retimeMeshMotion,inAppearance,rigidParent,layerMask} from './mesh-motion.js';
+import {surfaceFrame,sampleMeshMotion,surfaceVertices,layerDepth,validateMeshMotion,retimeMeshMotion,inAppearance,rigidParent,layerMask,wardrobeFrame,costumeAt} from './mesh-motion.js';
 
 const DEG = Math.PI / 180;
 const EPS = 1e-8;
@@ -151,7 +151,9 @@ export function samplePose(project, animationId, time = 0, options = null) {
   const hiddenLayers=hidden.size&&(animation?.meshMotion||animation?.imageTracks)?new Set((project.layers||[]).filter(l=>hidden.has(l.bone)).map(l=>l.id)):null;
   const basePose = Object.fromEntries((project.bones || []).filter(b=>isSpatialNode(b)&&!hidden.has(b.id)).map(b => [b.id,
     sampleTrack(animation?.tracks?.[b.id], t, duration, Boolean(animation?.loop),Boolean(animation?.meshMotion))]));
-  if(animation?.meshMotion)basePose[surfaceFrame]=sampleMeshMotion(animation.meshMotion,t,hidden,hiddenLayers);
+  const costume=costumeAt(animation,t);
+  if(costume)basePose[wardrobeFrame]=costume;
+  if(animation?.meshMotion)basePose[surfaceFrame]=sampleMeshMotion(animation.meshMotion,t,hidden,hiddenLayers,costume);
   if(animation?.imageTracks)sampleImageTracks(animation,t,basePose,hiddenLayers);
   if (animation?.clipTracks || project.sceneLibrary) {
     applyClipTracksToPose(project, animation, t, basePose, {
@@ -554,7 +556,7 @@ function drawRegion(ctx,image,grid,points,sx,sy,sw,sh){
 
 function renderLayers(ctx, project, pose, opts) {
   const opacity = Object.create(null), matrices = computeBoneMatrices(project, pose, opacity), layerMatrices = Object.create(null);
-  const appearance = opts.appearance || project.appearance || 'normal';
+  const appearance = pose?.[wardrobeFrame]?.appearance || opts.appearance || project.appearance || 'normal';
   const layers = (project.layers || []).filter(l=>l.visible!==false&&matrices[l.bone]!==hiddenMatrix).map((layer,index) => ({layer:resolveImageLayer(project,layer,pose,appearance),index,z:layerDepth(layer,pose,appearance),
       alpha:clamp(finite(layer.opacity,1) * (opacity[layer.bone] ?? 1),0,1)}))
     .filter(({alpha,z}) => z!==null && alpha > 0)

@@ -15,7 +15,7 @@ import {slashDemo,withAtmosphere,withSwordFx} from './fx-presets.js';
 import {computeBoneMatrices,sampleEffects,keyedFields} from './engine.js';
 import {drawBone} from './rig-authoring.js';
 import {openMeshEditor,openDeform} from './mesh-editor.js';
-import {layerDepth,inAppearance} from './mesh-motion.js';
+import {layerDepth,inAppearance,costumeAt,recordCostume,wardrobeFrame} from './mesh-motion.js';
 import {projectFileTypes,hasSpineFiles,readProjectDrop,openSpineImport,isSpineDrop} from './spine-import.js';
 import {openSkinStudio} from './skin-studio.js';
 import {layerUV,softParts,listSkinInfluenceNodes,listRigParentNodes} from './skin-tools.js';
@@ -584,6 +584,32 @@ function sceneSettingsDialog(){
   stopForDialog();modal('场景设置','<div class="readonly-pose"><div><small>画布宽</small><strong>'+project.canvas.width+' px</strong></div><div><small>画布高</small><strong>'+project.canvas.height+' px</strong></div><div><small>根节点类型</small><strong>'+esc(nodeClassName(presetRoot(project)))+'</strong></div></div><p class="help-text">场景能力由根节点及其子节点类型决定，不再需要单独选择用途分类。如需更改根节点类型，请在节点树右键选择「更改类型…」。</p>','<button class="btn primary" id="closeSceneSettings">完成</button>');
   $('closeSceneSettings').onclick=closeDialog;
 }
+function wardrobeDialog(){
+  stopForDialog();const clip=animation(),t=state.time,current=costumeAt(clip,t),entries=structuredClone(current?.layers||{});
+  const rows=project.layers.filter(l=>!l.carrier&&!l.instanceOwner).sort((a,b)=>(entries[b.id]?.z??b.z)-(entries[a.id]?.z??a.z));
+  modal(`外观与遮挡键 · ${clip.name} · ${t.toFixed(3)} s`,
+    `<label class="field"><span>外观</span><select id="costume" class="input"><option value="">沿用场景或动作</option>${Object.entries(project.appearances||{}).map(([id,a])=>`<option value="${esc(id)}">${esc(a.name||id)}</option>`).join('')}</select></label>
+    <p class="help-text">选择本帧起的外观和附件。Z 越大越靠前，留空沿用原顺序。显示同一插槽的新附件会隐藏其他附件。</p>
+    <div class="scene-order-list">${rows.map((l,i)=>`<div class="mesh-bar"><canvas width="36" height="34" data-layer-preview="${esc(l.id)}"></canvas><span style="flex:1">${esc(l.name)}</span>
+    <select id="expose${i}" class="input" aria-label="${esc(l.name)}显示"><option value="">沿用</option><option value="yes">显示</option><option value="no">隐藏</option></select>
+    <label>Z <input class="input" id="depth${i}" type="number" step="1" placeholder="${l.z}"></label></div>`).join('')}</div>`,
+    `<button class="btn secondary" id="dropCostume" ${Math.abs((current?.time??-1)-t)>1e-8?'disabled':''}>删除当前键</button><button class="btn primary" id="keyCostume">记录外观与遮挡</button>`);
+  $('costume').value=current?.appearance||'';drawLayerThumbnails($('dialogRoot'));
+  rows.forEach((l,i)=>{
+    const input=$('expose'+i),z=$('depth'+i),v=entries[l.id]||{};
+    input.value=v.show===undefined?'':v.show?'yes':'no';z.value=v.z??'';
+    input.disabled=z.disabled=!!(l.locked||project.bones.find(b=>b.id===l.bone)?.locked);
+    input.onchange=()=>{if(l.surface&&input.value==='yes')rows.forEach((s,j)=>{if(j!==i&&s.surface&&s.bone===l.bone&&!$('expose'+j).disabled)$('expose'+j).value='no';});};
+  });
+  function save(remove){
+    const layers={};rows.forEach((l,i)=>{
+      const visible=$('expose'+i).value,z=$('depth'+i);
+      if(visible||z.value!=='')layers[l.id]={...(visible?{show:visible==='yes'}:{}),...(z.value!==''?{z:z.valueAsNumber}:{})};
+    });
+    if(commit('编辑外观与遮挡键',p=>recordCostume(p.animations.find(a=>a.id===clip.id),t,remove?null:{appearance:$('costume').value,layers}),true)){closeDialog();seek(t);}
+  }
+  $('dropCostume').onclick=()=>save(true);$('keyCostume').onclick=()=>save(false);
+}
 function drawOrderDialog(){
   if(!isLayered())return;stopForDialog();
   const paint=()=>{
@@ -853,7 +879,7 @@ function hitLayer(p,current){
     if(item.visible===false||(item.opacity??1)*(opacity[item.bone]??1)<.03||(state.isolate&&item.id!==state.selectedLayer))continue;
     const l=view===project?item:project.layers.find(l=>l.id===item.id);
     const uv=layerUV(project,current,l,p,matrices);if(!uv)continue;
-    const frame=resolveImageLayer(view,item,current,view.appearance),textureId=getLayerTextureId(view,frame);
+    const appearance=current[wardrobeFrame]?.appearance||view.appearance,frame=resolveImageLayer(view,item,current,appearance),textureId=getLayerTextureId(view,frame,appearance);
     const im=textureImages[textureId];if(!im)return l;
     try{
       if(!alphaCache.has(im)){const c=document.createElement('canvas');c.width=im.naturalWidth;c.height=im.naturalHeight;const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(im,0,0);alphaCache.set(im,g.getImageData(0,0,c.width,c.height).data);}
@@ -1128,7 +1154,7 @@ function draw(){
     const matrices=plan?computeBoneMatrices(project,current):result.matrices;
     for(const b of project.bones){
       const selected=b.id===state.selected;
-      if(b.visible===false||selected||!inAppearance(b,project.appearance))continue;
+      if(b.visible===false||selected||!inAppearance(b,current[wardrobeFrame]?.appearance||project.appearance))continue;
       const p=getBoneWorld(project,current,b.id,matrices);if(!p)continue;
       const kind=b.kind||'bone',r=(selected?6:4)/state.zoom;
       ctx.strokeStyle=selected?'#f2ae8c':kind==='anchor'?'#9acbd5':'#b5b0c78a';ctx.fillStyle=selected?'#f2ae8c':'#b5b0c7';
@@ -1177,7 +1203,7 @@ function drawPolygon(points,closed){
 function nearestBone(p,current){
   let best=null;const matrices=computeBoneMatrices(project,current);
   for(const b of project.bones){
-    if(!inAppearance(b,project.appearance)||b.visible===false&&b.id!==state.selected)continue;const w=getBoneWorld(project,current,b.id,matrices);if(!w)continue;
+    if(!inAppearance(b,current[wardrobeFrame]?.appearance||project.appearance)||b.visible===false&&b.id!==state.selected)continue;const w=getBoneWorld(project,current,b.id,matrices);if(!w)continue;
     if(b.kind&&b.kind!=='bone'){const d=Math.hypot(p.x-w.x,p.y-w.y)*state.zoom;if(d<17&&(!best||d<best.d))best={b,w,d,tip:false};continue;}
     const length=(w.tipX-w.x)**2+(w.tipY-w.y)**2;
     const t=length?clamp(((p.x-w.x)*(w.tipX-w.x)+(p.y-w.y)*(w.tipY-w.y))/length,0,1):0;
@@ -2020,6 +2046,7 @@ const desktopShell=createDesktopShell({workspace,canEdit,toast,extraCommands:[
   {id:'editor.ik',label:'双骨骼 IK…',section:1,group:'工具',mutates:true,run:openArmIK},
   {id:'editor.mesh',label:'自由网格…',section:1,group:'工具',mutates:true,run:()=>{stopForDialog();openMeshEditor({project,layer:layer(),textureImages,modal,closeDialog,commit,toast});}},
   {id:'editor.deform',label:'顶点变形…',section:1,group:'工具',mutates:true,run:()=>{stopForDialog();openDeform({project,layer:layer(),clip:animation(),time:state.time,textureImages,modal,closeDialog,commit,toast,seek});}},
+  {id:'editor.wardrobe',label:'外观与遮挡键…',section:1,group:'工具',mutates:true,run:wardrobeDialog},
 ]});
 const viewKeys=['stage','tool','right','animation','selected','selectedIds','selectedLayer','selectedLayerIds','time','speed','loop','previewLoop','autoKey','zoom','panX','panY','manualView','bones','mesh','checker','timeline','inspectLayer','isolate','onionEnabled','onion','trajectory','importedTextureIds'];
 function captureEditorView(){return{interactionVersion:19,...Object.fromEntries(viewKeys.map(key=>[key,clone(state[key])])),layerSearch:$('layerSearch').value};}

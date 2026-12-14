@@ -1,6 +1,18 @@
 // Indexed attachments are independent of the rectangular weight-paint grid.
 // Pose metadata travels through shallow preview copies, never into a bone key.
 export const surfaceFrame=Symbol('indexed attachment frame');
+export const wardrobeFrame=Symbol('wardrobe frame');
+
+export function costumeAt(clip,time){
+  const keys=clip?.wardrobe;
+  return keys?.[previous(keys||[],time)]||null;
+}
+
+export function recordCostume(clip,time,entry){
+  const keys=(clip.wardrobe||[]).filter(k=>Math.abs(k.time-time)>1e-8);
+  if(entry)keys.push({...structuredClone(entry),time});
+  if(keys.length)clip.wardrobe=keys.sort((a,b)=>a.time-b.time);else delete clip.wardrobe;
+}
 
 // Preserve the motion of the pivot but remove stretch from the inherited axes.
 // The bake and the editor must agree even during a zero-width parent turn.
@@ -29,13 +41,13 @@ function sample(keys,time,basis=false){
   return a.values.map((v,j)=>basis&&j===1?v:v+(b.values[j]-v)*u);
 }
 
-export function sampleMeshMotion(motion,time,hidden,hiddenLayers){
+export function sampleMeshMotion(motion,time,hidden,hiddenLayers,costume){
   const key=motion.order[previous(motion.order,time)];
   const order=key&&new Map(key.ids.map((id,index)=>[id,index]));
   const basis=new Map(),deform=new Map();
   for(const [id,keys] of Object.entries(motion.basis))if(!hidden?.has(id))basis.set(id,sample(keys,time,true));
   for(const [id,keys] of Object.entries(motion.deform)){
-    if(!hiddenLayers?.has(id)&&(!order||order.has(id)))deform.set(id,sample(keys,time));
+    if(!hiddenLayers?.has(id)&&(!order||order.has(id)||costume?.layers[id]?.show))deform.set(id,sample(keys,time));
   }
   const tint=new Map();
   for(const [id,keys] of Object.entries(motion.tint||{}))if(!hidden?.has(id))tint.set(id,sample(keys,time));
@@ -69,7 +81,12 @@ export function inAppearance(item,appearance='normal'){
 }
 
 export function layerDepth(layer,pose,appearance){
+  const costume=pose?.[wardrobeFrame],item=costume?.layers[layer.id];
+  appearance=costume?.appearance||appearance;
   if(!inAppearance(layer,appearance))return null;
+  if(item?.show===false)return null;
+  if(item?.show)return item.z??layer.z;
+  if(item?.z!==undefined&&(!layer.surface||(pose?.[surfaceFrame]?.order?.has(layer.id)??layer.surface.active)))return item.z;
   if(!layer.surface)return layer.z??0;
   const order=pose?.[surfaceFrame]?.order;
   if(order)return order.get(layer.id)??null;
@@ -104,6 +121,7 @@ export function surfaceVertices(layer,matrices,frame,slotDelta){
 }
 
 export function retimeMeshMotion(clip,map,cuts=[]){
+  for(const k of clip.wardrobe||[])k.time=map(k.time);
   const motion=clip.meshMotion;
   if(!motion)return;
   for(const key of motion.order)key.time=map(key.time);
@@ -160,6 +178,18 @@ export function validateMeshMotion(project){
     owners.set(l.id,l.bone);
   }
   for(const clip of array(project.animations)?project.animations:[]){
+    if(clip?.wardrobe!==undefined){
+      const layers=new Map((project.layers||[]).map(l=>[l.id,l]));
+      if(!array(clip.wardrobe)||!clip.wardrobe.every((k,i)=>{
+        if(!finite(k?.time)||k.time<0||k.time>clip.duration||i&&k.time<=clip.wardrobe[i-1].time||!table(k.layers)||k.appearance&&!Object.hasOwn(project.appearances||{},k.appearance))return false;
+        const slots=new Set(),frame=clip.meshMotion?.order,active=array(frame)?frame[previous(frame,k.time)]?.ids:null;
+        for(const [id,v] of Object.entries(k.layers))if(!layers.has(id)||!table(v)||v.show!==undefined&&typeof v.show!=='boolean'||v.z!==undefined&&!finite(v.z))return false;
+        for(const l of layers.values())if(l.surface&&(k.layers[l.id]?.show??(array(active)?active.includes(l.id):l.surface.active))){
+          if(slots.has(l.bone))return false;slots.add(l.bone);
+        }
+        return true;
+      }))errors.push(`外观、遮挡键或插槽互斥无效 · ${clip.id}`);
+    }
     if(clip?.meshMotion===undefined)continue;
     const m=clip.meshMotion;
     const valid=(keys,test)=>array(keys)&&keys.every((key,i)=>finite(key?.time)&&key.time>=0&&(key.step===undefined||typeof key.step==='boolean')&&

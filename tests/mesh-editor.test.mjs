@@ -5,6 +5,8 @@ import {editableSurface,splitFace,dissolvePoint,movePoint,brushSurface,paintInfl
 import {getLayerVertices,validateProject} from '../dist/engine.js';
 import {deformDraft,writeDeform} from '../dist/mesh-editor.js';
 import {addNode} from '../dist/asset-model.js';
+import {recordCostume,layerDepth,wardrobeFrame} from '../dist/mesh-motion.js';
+import {samplePose} from '../dist/engine.js';
 
 function fixture(){
   const p=newAsset('generic','网格',300,300,'',{rootKind:'group'});
@@ -13,6 +15,16 @@ function fixture(){
   return {p,n,l};
 }
 const near=(x,y)=>assert.ok(Math.abs(x-y)<1e-6,`${x} != ${y}`);
+test('costume keys switch mutually exclusive slots without changing events or bind state',()=>{
+  const {p,l}=fixture(),a=p.animations[0];l.surface=editableSurface(p,l.id);
+  const alt=structuredClone(l);alt.id='alt';alt.surface.active=false;p.layers.push(alt);
+  p.appearances.alt={name:'替换'};const events=structuredClone(a.events);
+  recordCostume(a,.5,{appearance:'alt',layers:{alt:{show:true,z:9}}});assert.ok(validateProject(p).length);
+  recordCostume(a,.5,{appearance:'alt',layers:{alt:{show:true,z:9},[l.id]:{show:false}}});
+  const pose=samplePose(p,a,.5);assert.equal(pose[wardrobeFrame].appearance,'alt');
+  assert.equal(layerDepth(alt,samplePose(p,a,.499)),null);assert.equal(layerDepth(alt,pose),9);assert.equal(layerDepth(l,pose),null);
+  assert.deepEqual(a.events,events);assert.equal(alt.surface.active,false);assert.deepEqual(validateProject(p),[]);
+});
 test('dragged vertex follows the pointer exactly across mixed rotated axes and at half frames',()=>{
   const {p,n,l}=fixture(),a=p.animations[0],s=l.surface=editableSurface(p,l.id);
   const elbow=addNode(p,'bone','root','肘','elbow',40,70);
