@@ -52,3 +52,6 @@
   #celWorkshop button{padding:4px 7px}
   #celWorkshop .cel-row{gap:5px}
 }
+#celWorkshop .cel-scan label{flex-direction:row;align-items:center;white-space:nowrap}
+#celWorkshop .cel-scan input{flex:1}
+#celWorkshop .cel-scan select{width:170px}

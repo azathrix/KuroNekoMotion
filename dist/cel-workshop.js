@@ -1,4 +1,5 @@
 import {readRecipe} from './cel-recipe.js';
+import {createLocalPoll} from './cel-poll.js';
 import {panel} from './cel-panel.js';
 import {motions,suggestion} from './cel-frames.js';
 import {review,surface,png,picture} from './cel-review.js';
@@ -36,7 +37,7 @@ export function openWorkshop(api){
   }});
   const observer=new MutationObserver(()=>{
     if(root.isConnected)return;
-    observer.disconnect();player.clear();void host.cancel().catch(()=>{});
+    observer.disconnect();watch.stop();player.clear();void host.cancel().catch(()=>{});
   });
   observer.observe(document.getElementById('dialogRoot'),{childList:true,subtree:true});
 
@@ -179,6 +180,34 @@ export function openWorkshop(api){
   });
   bind('use',()=>{get('prompt').value=proposal;});
   let jobs=[];
+  const jobLabel=j=>[new Date(j.created).toLocaleString(),j.character,j.action,j.provider,states[j.status]].join('  ');
+  const showResult=job=>player.load({...job,locked:true,key:job.provider!=='art',
+    read:async i=>new Blob([await host.frame(job.localId,i)],{type:'image/png'})});
+  const cancel=document.createElement('button');
+  cancel.id='cel-stop-wait';cancel.textContent='停止等待';cancel.hidden=true;
+  cancel.title='只停止自动取回，ComfyUI 仍会继续生成。';
+  get('poll').after(cancel);
+  const watch=createLocalPoll({
+    poll:id=>host.poll(id),waiting:active=>{cancel.hidden=!active;},
+    fail:error=>{if(root.isConnected)note(error.message+' 请从生成记录手动取回。',true);},
+    async finish(job,untouched){
+      if(!root.isConnected||value('library')!==job.localId)return;
+      const entry=jobs.find(item=>item.localId===job.localId);
+      if(!entry)return;
+      Object.assign(entry,job);
+      get('library').selectedOptions[0].textContent=jobLabel(job);
+      select();
+      if(job.status!=='done')return;
+      if(!untouched||root.inert)return note('本地 H3 已取回。当前编辑已保留，需要时点「载入结果」。');
+      // Preview the new frames without clearing the current input plates or prompt.
+      root.inert=true;
+      try{await showResult(job);}finally{root.inert=false;}
+    }
+  });
+  cancel.onclick=()=>{watch.stop();note('已停止自动取回，生成仍在继续。稍后可手动取回。');};
+  root.addEventListener('input',watch.edited,true);
+  root.addEventListener('change',watch.edited,true);
+  root.addEventListener('click',e=>{if(e.target.closest('button,canvas'))watch.edited();},true);
   function select(){
     const job=jobs.find(j=>j.localId===value('library'));
     get('poll').disabled=!job||!['running','done'].includes(job.status);get('open').disabled=!job;
@@ -189,11 +218,11 @@ export function openWorkshop(api){
   async function library(selected){
     jobs=await host.list();
     get('library').replaceChildren(new Option('生成记录 · '+jobs.length,''),
-      ...jobs.map(j=>new Option([new Date(j.created).toLocaleString(),j.character,j.action,j.provider,states[j.status]].join('  '),j.localId)));
+      ...jobs.map(j=>new Option(jobLabel(j),j.localId)));
     get('library').value=selected||jobs[0]?.localId||'';
     return select();
   }
-  get('library').onchange=select;
+  get('library').onchange=()=>{watch.stop();select();};
   bind('send',async()=>{
     const job=spec(),dx=num('dx'),dy=num('dy');
     if(!job.prompt.trim())throw Error('请先填写提示词。');
@@ -203,6 +232,7 @@ export function openWorkshop(api){
       const [number,file]=row.querySelectorAll('input');return {n:Number(number.value),file:file.files[0]};
     }).sort((a,b)=>a.n-b.n);
     const head=get('first').files[0],tail=get('last').files[0],same=value('end')==='same';
+    watch.stop();
     root.inert=true;
     try{
       if(job.provider!=='art'){
@@ -216,15 +246,17 @@ export function openWorkshop(api){
       const created=await host.submit(job);
       if(!created)return note('已取消。');
       await library(created.localId);
-      if(created.status==='running')note('已提交。稍后点「取回结果」，关闭工坊后仍可从生成记录继续。');
+      if(!root.isConnected)return;
+      if(watch.start(created))note('本地 H3 已提交，完成后自动取回。关闭工坊后可从生成记录继续。');
+      else if(created.status==='running')note('已提交。稍后点「取回结果」，关闭工坊后仍可从生成记录继续。');
     }finally{root.inert=false;}
   });
   bind('poll',async()=>{
-    const id=value('library');if(!id)return;
+    const id=value('library');if(!id||root.inert)return;
     root.inert=true;
     try{
       note('正在检查任务并读取原片…');
-      const job=await host.poll(id);await library(id);
+      const job=await watch.manual(id);await library(id);
       if(job.status!=='done'||!root.isConnected)return;
       get('model').value=job.provider;get('motion').value=job.action;changeModel();motion();
       get('character').value=job.character;get('prompt').value=job.prompt;get('color').value=job.color;
@@ -237,7 +269,7 @@ export function openWorkshop(api){
         get('dim').value=dim;
       }
       if(job.provider==='h3')get('frames').value=job.frames;
-      await player.load({...job,locked:true,key:job.provider!=='art',read:async i=>new Blob([await host.frame(id,i)],{type:'image/png'})});
+      await showResult(job);
     }finally{root.inert=false;}
   });
   bind('open',()=>host.reveal(value('library')));

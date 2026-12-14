@@ -14,7 +14,7 @@
   <a href="CONTRIBUTING.md">参与开发</a>
 </p>
 
-**0.28.0** · 桌面版新增[整身动画工坊](docs/CEL_WORKSHOP.md)，支持本机 H3、可选远端生成、逐帧检查和动作入轨。可给 Node2D 添加图片附件，在时间轴上记录[图片关键帧与序列帧](docs/IMAGE_KEYS.md)。桌面版可从工具菜单开启[本机 MCP](docs/MCP_TOOLS.md)，实时编辑当前动作。查看[各版本改动](CHANGELOG.md)、[验收范围](docs/PREVIEW.md)和[开发计划](docs/VERSIONING.md)。
+**0.29.0** · 桌面版[整身动画工坊](docs/CEL_WORKSHOP.md)支持自动取回本机 H3 任务、整段检查、排除坏帧和动作入轨。可选远端生成。可给 Node2D 添加图片附件，在时间轴上记录[图片关键帧与序列帧](docs/IMAGE_KEYS.md)。桌面版可从工具菜单开启[本机 MCP](docs/MCP_TOOLS.md)，实时编辑当前动作。查看[各版本改动](CHANGELOG.md)、[验收范围](docs/PREVIEW.md)和[开发计划](docs/VERSIONING.md)。
 
 ## 风铃 · 云上引风
 
@@ -73,10 +73,6 @@ Windows x64 便携版启动后选「新建工程」，填名称，在「工程�
 Godot 运行包暂不支持子场景 Clip、粒子与拖尾的属性动画、按动作换图。编辑器会标出受影响的位置并禁用不兼容的运行包导出。Bank 和 Godot 编辑器插件仍在规划中。游戏逻辑由宿主项目负责。
 
 桌面工程按场景、动作和贴图等资源分别保存。迁移时可复制整个目录，包含 `.kuro/` 中的草稿。网页版保存在当前浏览器的 IndexedDB，跨环境使用完整项目备份。`Ctrl S` 会更新使用该场景的实例。可选的 [AI 工具](docs/AI.md)在发起请求时会把相应输入发往你配置的服务。
-
-## Windows 下载
-
-从 [GitHub Releases](https://github.com/azathrix/KuroNekoMotion/releases) 下载便携版、使用文档和校验清单。Windows 版未签名。使用 PowerShell 的 `Get-FileHash` 核对下载文件与同版 `SHA256SUMS.txt`。整身动画工坊可离线导入 PNG，模型和视频服务需另行配置。
 
 ## 从源码构建
 

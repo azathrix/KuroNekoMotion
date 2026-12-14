@@ -47,14 +47,31 @@ export function examine(data,width,height,{key=false,color='#17b58c',threshold=5
     center:[Math.round(sx/count*10)/10,Math.round(sy/count*10)/10]};
 }
 
-export function clipInfo({action,name,first,last,contact,loop,fps,width,height,foot,frames}){
+export function selectedFrames(first,last,omit=''){
+  const skip=new Set();
+  if(omit.trim())for(const chunk of omit.split(/[,，]/)){
+    const m=/^\s*[fF]?(\d+)\s*(?:[-–]\s*[fF]?(\d+))?\s*$/.exec(chunk);
+    if(!m)throw Error('排除帧请填 3, 15-19 这样的原片帧号。');
+    const from=Number(m[1]),to=Number(m[2]??m[1]);
+    if(from<first||to>last||to<from)throw Error('排除帧必须在选段内，且按从小到大填写。');
+    for(let i=from;i<=to;i++)skip.add(i);
+  }
+  const keep=[];
+  for(let i=first;i<=last;i++)if(!skip.has(i))keep.push(i);
+  if(!keep.length)throw Error('选段需要保留至少一帧。');
+  return keep;
+}
+
+export function clipInfo({action,name,first,last,contact,loop,fps,width,height,foot,frames,omit=''}){
   if(!Number.isInteger(first)||!Number.isInteger(last)||first<0||last<first||last>=frames)throw Error('请核对起止帧，首帧从 0 开始。');
   if(contact!=null&&(!Number.isInteger(contact)||contact<first||contact>last))throw Error('接触帧应在选段内，也可以留空。');
   if(!foot.every(Number.isInteger)||foot[0]<0||foot[0]>width||foot[1]<0||foot[1]>height)throw Error('脚底坐标超出画布。');
   if(!Number.isFinite(fps)||fps<1||fps>60)throw Error('请填写 1 到 60 的原始帧率。');
-  const frameCount=last-first+1;
+  const sourceFrames=selectedFrames(first,last,omit),frameCount=sourceFrames.length;
+  const hit=contact==null?null:sourceFrames.indexOf(contact);
+  if(hit===-1)throw Error('接触帧已排除，请先修改标记或排除区间。');
   return {action,name:name.trim()||motions[action][0],size:[width,height],anchor:foot,fps,frameCount,loop,
-    sourceRange:[first,last],contact:contact==null?null:contact-first};
+    sourceRange:[first,last],sourceFrames,contact:hit};
 }
 
 export function canAppend(scene){

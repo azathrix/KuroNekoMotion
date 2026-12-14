@@ -68,3 +68,13 @@ test('配方只取本地参数及图名，拒绝越界路径和循环参考',()=
   recipe.graph[20].inputs.image='../f18.png';assert.throws(()=>readRecipe(recipe),/配方/);
   recipe.graph[20].inputs.image='f18.png';recipe.graph[21].inputs.positive=['21',0];assert.throws(()=>readRecipe(recipe),/配方/);
 });
+
+test('选段排除原片区间，保留源帧顺序和重排后的接触点',()=>{
+  const clip=info({first:5,last:12,contact:11,omit:'F6，8–9,9'});
+  assert.deepEqual(clip.sourceFrames,[5,7,10,11,12]);
+  assert.equal(clip.contact,3);assert.equal(clip.frameCount,5);
+  assert.throws(()=>info({omit:'6'}),/已排除/);
+  assert.throws(()=>info({omit:'5-7'}),/至少一帧/);
+  assert.throws(()=>info({omit:'2-6'}),/选段内/);
+  assert.throws(()=>info({omit:'6 -'}),/排除帧/);
+});

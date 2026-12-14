@@ -1,5 +1,10 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.29.0',kind:'feature',title:'整身动画工坊 · 选段复查与本地任务取回',changes:[
+    '本机 H3 任务提交后自动查询结果。可随时停止等待，切换素材后仍可在生成记录中手动取回。',
+    '检查整段可查找空帧和触边帧，选择检查结果即可跳到对应原片帧。',
+    '支持按原片帧号排除单帧和区间。播放、入轨和导出使用同一组画面，接触事件跟随保留的帧重新编号。'
+  ],compatibility:'旧工程无需迁移。序列清单增加原片帧号列表 sourceFrames，读取跳帧选段时请按列表对应原片。'},
   {version:'0.28.0',kind:'feature',title:'整身动画工坊',changes:[
     '桌面版工具菜单加入整身动画工坊。可从透明原画、已有 PNG 序列或本机 ComfyUI 的 H3 动作开始。',
     '可选用本机 Codex CLI 编写分镜，或经单次确认将生成任务交给 GRSai 和 EVA。凭据用系统加密保存在本机。',

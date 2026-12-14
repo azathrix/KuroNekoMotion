@@ -21,7 +21,7 @@ export function review({root,get,num,note,bind,api,onPick}){
   const screen=get('screen'),ctx=screen.getContext('2d');
   const cache=new Map();
   const opts=()=>({key:get('key').checked,color:get('color').value,threshold:num('threshold')});
-  const buttons=['play','prev','next','pick','seek','mark','zip','append','create'];
+  const buttons=['play','prev','next','pick','seek','mark','zip','append','create','scan'];
   function controls(){
     for(const id of buttons)get(id).disabled=!source||busy;
     get('append').disabled||=!canAppend(api.captureContext().project);
@@ -59,6 +59,8 @@ export function review({root,get,num,note,bind,api,onPick}){
     if(!source||busy)return;
     const token=++serial;
     const i=Math.max(0,Math.min(source.frames-1,n));
+    const flags=get('flags');
+    if(flags.value&&Number(flags.value)!==i)flags.selectedIndex=0;
     index=i;get('seek').value=i;get('frame').textContent='F'+i+' / '+(source.frames-1);
     const {plane,meta}=await frame(i);
     const prev=get('onion').checked&&i>0?await frame(i-1):null;
@@ -78,7 +80,7 @@ export function review({root,get,num,note,bind,api,onPick}){
   }
   async function load(src){
     if(busy)return;
-    clear();source=src;screen.width=src.width;screen.height=src.height;
+    clear();resetFlags();get('skip').value='';source=src;screen.width=src.width;screen.height=src.height;
     screen.hidden=false;get('empty').hidden=true;
     get('badge').hidden=false;get('badge').textContent=src.width+' × '+src.height+'   /   '+src.frames+' F';
     get('fps').value=src.fps;get('fps').readOnly=!!src.locked;
@@ -90,9 +92,13 @@ export function review({root,get,num,note,bind,api,onPick}){
     }
     controls();await show(0);note('已载入 '+src.frames+' 帧。请核对脚底和色键，起止帧均包含。');
   }
+  function resetFlags(){
+    get('flags').disabled=true;get('flags').replaceChildren(new Option('定位触边与空帧',''));
+  }
+  for(const id of ['in','out','skip'])get(id).oninput=()=>{stop();resetFlags();};
   const redraw=()=>show(index).catch(e=>note(e.message,true));
   for(const id of ['key','color','threshold','cross','onion','x','y'])get(id).oninput=()=>{
-    if(['key','color','threshold'].includes(id))cache.clear();
+    if(['key','color','threshold'].includes(id)){cache.clear();resetFlags();}
     redraw();
   };
   screen.onclick=e=>{
@@ -104,19 +110,42 @@ export function review({root,get,num,note,bind,api,onPick}){
   get('seek').oninput=()=>{stop();index=num('seek');redraw();};
   bind('prev',()=>{stop();return show(index-1);});
   bind('next',()=>{stop();return show(index+1);});
+  get('flags').onchange=()=>{
+    const id=get('flags').value;
+    if(id==='')return;
+    stop();index=Number(id);redraw();
+  };
+  bind('scan',async()=>{
+    if(!source||busy)return;
+    stop();
+    const {sourceFrames}=settings(),options=opts(),flags=[];
+    busy=true;controls();root.inert=true;
+    try{
+      for(const n of sourceFrames){
+        if(!root.isConnected)return;
+        note('检查原片 F'+n+'…');
+        const {meta,plane}=await decode(source,n,options);
+        plane.width=1;
+        if(!meta.box||meta.touch)flags.push(new Option('F'+n+' · '+(!meta.box?'空画格':'触边'),String(n)));
+      }
+      const label=flags.length?'有 '+flags.length+' 帧需复查':'未发现触边或空帧';
+      get('flags').replaceChildren(new Option(label,''),...flags);get('flags').disabled=!flags.length;
+      note('检查了 '+sourceFrames.length+' 帧。'+label+'。'+(flags.length?'点击列表定位，注意区分角色与特效。':''),!!flags.length);
+    }finally{busy=false;controls();root.inert=false;}
+  });
   bind('mark',()=>{stop();get('hit').value=index;note('选段内的接触帧会写入 hit_frame 事件。');});
   bind('play',async()=>{
     if(playing)return stop();
-    const {sourceRange:[a,b],fps}=settings();
+    const {sourceFrames:sequence,fps}=settings();
     const id=++playId;
     playing=true;get('play').textContent='暂停';
-    let next=index>=a&&index<b?index:a,deadline=performance.now();
+    let step=sequence.findIndex(f=>f>=index),deadline=performance.now();
+    if(step<0||step===sequence.length-1)step=0;
     async function tick(){
       if(!playing||id!==playId||!root.isConnected)return;
-      try{await show(next);}catch(error){stop();throw error;}
+      try{await show(sequence[step]);}catch(error){stop();throw error;}
       if(!playing||id!==playId)return;
-      if(next===b&&!get('loop').checked)return stop();
-      next=next===b?a:next+1;
+      if(++step===sequence.length){if(!get('loop').checked)return stop();step=0;}
       deadline+=1000/fps/num('speed');
       timer=setTimeout(()=>tick().catch(e=>{stop();note(e.message,true);}),Math.max(0,deadline-performance.now()));
     }
@@ -141,24 +170,24 @@ export function review({root,get,num,note,bind,api,onPick}){
   };
   function settings(){
     return clipInfo({...source,action:get('motion').value,name:get('title').value,loop:get('loop').checked,
-      first:num('in'),last:num('out'),contact:get('hit').value===''?null:num('hit'),fps:num('fps'),foot:[num('x'),num('y')]});
+      first:num('in'),last:num('out'),omit:get('skip').value,contact:get('hit').value===''?null:num('hit'),fps:num('fps'),foot:[num('x'),num('y')]});
   }
   async function apply(mode){
     if(!source||busy)return;
     stop();
     const context=api.captureContext(),src=source,info=settings(),options=opts(),character=get('character').value.trim()||'整身角色';
-    const [a,b]=info.sourceRange,images=[],entries=[],frames=[];
+    const images=[],entries=[],frames=[];
     if(mode!=='zip'&&src.width*src.height*info.frameCount>160e6)throw Error('当前片段解码后过大，请缩短选段，或导出序列。');
     busy=true;controls();root.dataset.exporting='true';root.inert=true;
     try{
       let bytes=0;
-      for(let n=a;n<=b;n++){
+      for(const [i,n] of info.sourceFrames.entries()){
         if(!root.isConnected)return;
-        note('正在处理 '+(n-a+1)+' / '+info.frameCount+' 帧…');
+        note('正在处理 '+(i+1)+' / '+info.frameCount+' 帧…');
         const {plane,meta}=await decode(src,n,options);
         if(!meta.box)throw Error('F'+n+' 为空，请检查色键和选段。');
-        const name=String(n-a).padStart(4,'0')+'.png';
-        frames.push({i:n-a,source:n,...meta});
+        const name=String(i).padStart(4,'0')+'.png';
+        frames.push({i,source:n,...meta});
         if(mode==='zip'){
           const data=await png(plane);
           entries.push({name,data});bytes+=data.size;
