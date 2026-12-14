@@ -12,7 +12,7 @@ import {createProjectUI,PROJECT_ASSET_MIME,PROJECT_FOLDER_MIME} from './project-
 import {showProjectManager} from './project-manager.js';
 import {versionLabel,releaseHistoryHTML} from './releases.js';
 import {slashDemo,withAtmosphere,withSwordFx} from './fx-presets.js';
-import {computeBoneMatrices,sampleEffects} from './engine.js';
+import {computeBoneMatrices,sampleEffects,keyedFields} from './engine.js';
 import {layerDepth,inAppearance} from './mesh-motion.js';
 import {projectFileTypes,hasSpineFiles,readProjectDrop,openSpineImport,isSpineDrop} from './spine-import.js';
 import {openSkinStudio} from './skin-studio.js';
@@ -50,7 +50,7 @@ import {openContextMenu,closeContextMenu,isContextMenuOpen} from './context-menu
 import {selectionGeometry,drawSelectionOverlay,createSelectionGlow} from './selection-overlay.js';
 import {getGizmo,hitGizmo,drawGizmo,gizmoGesture} from './transform-gizmo.js';
 import {createNumericScrubber,resolveNumericField} from './numeric-scrub.js';
-import {getNodeLocalTransform,setNodeLocalTransform,sampleEditorPose,canvasDropPlacement} from './node-transform.js';
+import {getNodeLocalTransform,setNodeLocalTransform,sampleEditorPose,canvasDropPlacement,removeFieldKey,setOpacityKey} from './node-transform.js';
 import {assertCanTransformNodes,getNodeSetupTransform,setNodeSetupTransform,transformSceneNodes} from './scene-authoring.js';
 import {playbackStart,createPreviewPlayback} from './playback.js';
 import {createPlaybackMonitor} from './playback-monitor.js';
@@ -477,6 +477,39 @@ function changeAppearance(id){
 function sceneMoveError(id){
   try{assertCanTransformNodes(project,[id]);return '';}catch(error){return error.message;}
 }
+const nodeFields={nodeSceneX:'x',nodeSceneY:'y',nodeSceneRotation:'rotation',nodeSceneSx:'sx',nodeSceneSy:'sy',nodeSceneOpacity:'opacity'};
+let copiedNumber=null;
+function poseKeyState(input,id,field){
+  const keys=animation().tracks[id]||[],has=k=>k.channels?k.channels.includes(field):Object.hasOwn(k,field);
+  const now=keys.some(k=>Math.abs(k.time-state.time)<1e-5&&has(k));
+  const status=now?'current':keys.some(has)?'animated':'base';
+  if(input.dataset.keyState!==status){
+    input.dataset.keyState=status;
+    input.title=({current:'当前帧有键',animated:'属性已动画化',base:'无属性键'})[status]+' · 右键编辑属性';
+  }
+}
+function bindPoseMenu(input,id,field,blocked){
+  poseKeyState(input,id,field);
+  input.closest('.field').oncontextmenu=event=>{
+    if(event.target===input&&document.activeElement===input)return;
+    event.preventDefault();event.stopPropagation();stopForDialog();
+    const value=input.valueAsNumber,scale=['sx','sy','opacity'].includes(field)?100:1;
+    const disabled=blocked||state.stage==='rig'||!canEdit()||hasAutomaticContact(id);
+    const write=(n,key)=>{
+      if(key&&!requirePoseEdit([id]))return;
+      if(!key)prepareTransformEdit();
+      commit(key?'记录单项属性':'修改基础值',p=>field==='opacity'?setOpacityKey(p,id,state.animation,state.time,n/100):setNodeLocalTransform(p,id,{[field]:n/scale},{recording:key,animationId:state.animation,time:state.time}),key);
+    };
+    openContextMenu({x:event.clientX,y:event.clientY,label:input.closest('.field').textContent,items:[
+      {label:'复制数值',action:()=>{copiedNumber=value;}},
+      {label:'粘贴数值',disabled:input.disabled||copiedNumber===null,action:()=>write(copiedNumber,state.autoKey)},
+      {label:'重置',disabled:input.disabled,action:()=>write(scale===100?100:0,state.autoKey)},
+      {separator:true},{label:'记录此属性',disabled,action:()=>write(value,true)},
+      {label:'删除此属性的键',disabled:disabled||input.dataset.keyState!=='current',action:()=>commit('删除单项属性键',p=>removeFieldKey(p,id,state.animation,state.time,field),true)},
+      {label:'查看属性曲线',action:()=>{workspace.showPanel('animation');timeline.reveal(id,null,field);tabs('[data-timeline]','timeline','curves');}}
+    ]});
+  };
+}
 function renderSceneNodeProperties(){
   const area=$('rightContent'),b=bone(),kind=b.kind||'bone',preview=isAnimationPreview(),readonly=!!b.locked||!!b.instanceOwner;
   const linked=!!b.sceneInstance&&!b.instanceOwner;
@@ -523,9 +556,11 @@ function renderSceneNodeProperties(){
   base.insertAdjacentHTML('beforebegin',
     '<section class="panel-section node-transform-section" data-dcc-key="Node2D" data-recording="'+recording+'" data-preview="'+(preview&&!recording)+'"><h3 class="section-title">Node2D<span class="badge">'+(recording?'录制':preview?'预览':'基础值')+((preview||recording)?' <span id="transformTime">'+state.time.toFixed(2)+' s</span>':'')+'</span></h3><div class="property-grid setup-transform-grid">'+
       axisField('位置','X','nodeSceneX',setup.x)+axisField('位置','Y','nodeSceneY',setup.y)+field('旋转 °','nodeSceneRotation',setup.rotation,.1)+
-      axisField('缩放','X','nodeSceneSx',setup.sx*100,'%')+axisField('缩放','Y','nodeSceneSy',setup.sy*100,'%')+'</div>'+(positionHelp?'<p class="help-text">'+esc(positionHelp)+'</p>':'')+'</section>');
+      axisField('缩放','X','nodeSceneSx',setup.sx*100,'%')+axisField('缩放','Y','nodeSceneSy',setup.sy*100,'%')+field('动画透明度 %','nodeSceneOpacity',100,.1)+'</div>'+(positionHelp?'<p class="help-text">'+esc(positionHelp)+'</p>':'')+'</section>');
   $('editNodeBinding')?.addEventListener('click',()=>setStage('rig'));
   if(isLayered())imageDesk.mount(body,b,own,{hidden:b.hidden||inherited});
+  const alpha=$('nodeSceneOpacity');alpha.disabled=positionReadonly||!recording;
+  bindNumeric(alpha,{min:0,max:100,keysOnly:true,label:'记录动画透明度',prepare:prepareTransformEdit,apply:(p,v)=>setOpacityKey(p,b.id,state.animation,state.time,v/100)});
   for(const [id,key]of [['nodeSceneX','x'],['nodeSceneY','y'],['nodeSceneRotation','rotation'],['nodeSceneSx','sx'],['nodeSceneSy','sy']]){
     const input=$(id),scale=key==='sx'||key==='sy';input.disabled=positionReadonly;
     if(scale){const base=getNodeSetupTransform(project,b.id)[key];input.min=String(recording?Math.max(.1,base*.1):.1);input.max=String(recording?Math.min(10000,base*10000):10000);}
@@ -533,6 +568,7 @@ function renderSceneNodeProperties(){
       scrubStart:()=>!recording&&isAnimationPreview()?getNodeLocalTransform(project,b.id)[key]*(scale?100:1):undefined,
       apply:(doc,value)=>setNodeLocalTransform(doc,b.id,{[key]:scale?value/100:value},{...options,animationId:state.animation,time:state.time})});
   }
+  for(const [input,key]of Object.entries(nodeFields))bindPoseMenu($(input),b.id,key,positionReadonly||b.hidden||inherited);
   area.querySelectorAll('[data-open-attachment]').forEach(el=>el.onclick=()=>openImageAttachment(el.dataset.openAttachment));drawLayerThumbnails(area);
   if(b.parent&&b.preset?.appearances&&!scenes.owner(b)){
     const section=document.createElement('section');section.className='panel-section';
@@ -1271,8 +1307,10 @@ function updateTransformInputs(){
   const frame=displayedFrame,badge=$('transformTime');
   if(!badge||!isAnimationPreview()||frame?.project!==project||frame.animation!==animation()||frame.time!==state.time||numericScrubber?.active||!isSpatialNode(bone()))return;
   const value=getNodeLocalTransform(project,bone().id,{displayPose:frame.pose});
-  for(const [id,key]of [['nodeSceneX','x'],['nodeSceneY','y'],['nodeSceneRotation','rotation'],['nodeSceneSx','sx'],['nodeSceneSy','sy']]){
-    const input=$(id),text=String(num(value[key]*(key==='sx'||key==='sy'?100:1)));
+  value.opacity=frame.pose[bone().id]?.opacity??1;
+  for(const [id,key]of Object.entries(nodeFields)){
+    const input=$(id),text=String(num(value[key]*(['sx','sy','opacity'].includes(key)?100:1)));
+    if(input)poseKeyState(input,bone().id,key);
     if(input&&input!==document.activeElement&&input.value!==text)input.value=text;
   }
   const stamp=(frame.transition!=null?'过渡 '+Math.round(frame.transition*100)+'% · ':frame.overlay?'叠加 · ':'')+frame.time.toFixed(2)+' s';
@@ -1287,6 +1325,7 @@ function writePoseKey(id,time,values){
   const a=animation();a.tracks[id]??=[];
   let key=a.tracks[id].find(k=>k.time===time)||a.tracks[id].find(k=>Math.abs(k.time-time)<1e-5);
   if(!key){key={time,rotation:0,x:0,y:0,easing:'smooth'};a.tracks[id].push(key);}
+  if(key.channels)key.channels=[...new Set([...keyedFields(key),...keyedFields(values)])];
   Object.assign(key,values);a.tracks[id].sort((a,b)=>a.time-b.time);
 }
 function activeGizmo(current=pose(),matrices=null){

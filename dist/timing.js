@@ -1,4 +1,4 @@
-import {validateProject} from './engine.js';
+import {validateProject,poseFields,keyedFields} from './engine.js';
 import {copyScene} from './scene-copy.js';
 import {rebakeContacts} from './kinematics.js';
 import {assertEditableNode,assertEditableLayer,assertCanRetime} from './scene-guards.js';
@@ -108,6 +108,8 @@ function changeKeys(project,clip,cmd,bones,automated) {
         check(!additions.some(k=>sameTime(k.time,time)),'同一条轨道有重复的粘贴时间。');
         if(existing) selected.add(existing);
         const next={time,rotation,x,y,easing};
+        if(ref.channels)next.channels=[...ref.channels];
+        if(ref.fieldEasing)next.fieldEasing=copyScene(ref.fieldEasing);
         if(easing==='bezier')next.curve=[...ref.curve];
         for(const channel of nodeChannels) {
           if(ref[channel]!==undefined) next[channel]=ref[channel];
@@ -122,6 +124,13 @@ function changeKeys(project,clip,cmd,bones,automated) {
     }
     if(cmd.type==='ease') {
       for(const key of selected) {
+        if(cmd.field){
+          check(keyedFields(key).includes(cmd.field),'选中帧没有此属性。');
+          key.channels??=keyedFields(key);
+          (key.fieldEasing??={})[cmd.field]={easing:cmd.easing,...(cmd.curve?{curve:[...cmd.curve]}:{})};
+          continue;
+        }
+        delete key.fieldEasing;
         key.easing=cmd.easing;
         if(cmd.easing==='bezier')key.curve=[...cmd.curve];else delete key.curve;
       }
@@ -161,6 +170,22 @@ function changeKeys(project,clip,cmd,bones,automated) {
 // discontinuous; bezier spans are split with de Casteljau, never sampled away.
 export function guardCuts(track,clip,start,end) {
   if(track.length<2 || (start===0 && end===clip.duration)) return;
+  if(track.some(k=>k.channels)){
+    const merged=new Map();
+    for(const f of poseFields){
+      if(!track.some(k=>keyedFields(k).includes(f)))continue;
+      const lane=track.filter(k=>!k.channels||k.channels.includes(f)).map(k=>{
+        const e=k.fieldEasing?.[f]||k;
+        return {time:k.time,[f]:k[f]??(nodeChannels.includes(f)?1:0),easing:e.easing||'linear',...(e.curve?{curve:e.curve}:{})};
+      });
+      guardCuts(lane,clip,start,end);
+      for(const k of lane){
+        const time=clean(k.time),point=merged.get(time)||{time,channels:[],fieldEasing:{}};
+        point.channels.push(f);point[f]=k[f];point.fieldEasing[f]={easing:k.easing,...(k.curve?{curve:k.curve}:{})};merged.set(time,point);
+      }
+    }
+    track.length=0;for(const point of [...merged.values()].sort(byTime))track.push(point);return;
+  }
   const extra=[], D=clip.duration;
   for(let i=0;i<track.length;i++) {
     const left=track[i], wraps=i===track.length-1;

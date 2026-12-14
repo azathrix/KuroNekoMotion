@@ -6,6 +6,8 @@
   container:dcc-inspector / inline-size;
 }
 .dcc-inspector [hidden]{display:none!important}
+.dcc-inspector .node-transform-section input[data-key-state="animated"]{border-left:2px solid #76a7ba}
+.dcc-inspector .node-transform-section input[data-key-state="current"]{border-left:2px solid var(--accent);background-color:#3d3027}
 .dcc-inspector .panel-section{padding:8px 10px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;box-shadow:none}
 .dcc-inspector :is(.section-title,h3){font-size:var(--dcc-font,13px);line-height:1.4;font-weight:600;color:var(--text);margin:0 0 6px;gap:6px}
 .dcc-inspector .dcc-section-heading{display:flex;align-items:center;justify-content:flex-start;min-height:var(--dcc-control,26px);margin:-5px -6px 5px;padding:0 6px 0 0;cursor:pointer;user-select:none}

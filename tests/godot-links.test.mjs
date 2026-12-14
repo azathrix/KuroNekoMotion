@@ -34,6 +34,27 @@ function linked(nested=false){
   instantiateScene(p,key,{x:65,y:37,scale:1.1,clipTrack:{start:.1,offset:.05,speed:1.5,loop:true,duration:2.8,mode:'independent'}});
   return p;
 }
+test('independent transform fields keep their own time and easing in Godot and after a local stretch',async t=>{
+  const {editTiming,mapTime}=await import('../dist/timing.js');
+  const p=asset('Fields',2),a=p.animations[0];
+  a.tracks.root=[{time:0,x:1,y:4,channels:['x','y'],fieldEasing:{y:{easing:'bezier',curve:[.2,.6,.7,.8]}}},
+    {time:.45,x:40,channels:['x'],easing:'step'},{time:1,opacity:.4,channels:['opacity']},{time:2,x:50,y:100,channels:['x','y']}];
+  const result=editTiming(p,a.id,{type:'stretch',start:.25,end:1.25,duration:.5});
+  const samples=[0,.1,.25,.4,.6,1,1.25,1.7,2],times=samples.map(t=>mapTime(t,.25,1.25,.5));
+  const values=samples.map((t,i)=>{const before=samplePose(p,a,t).root;compare(samplePose(result,a.id,times[i]).root,before);return [before.x,before.y,before.opacity];});
+  await nativeCheck(t,{'movie.json':exportRuntime(result)},`
+func _initialize():
+ var p = Player.new()
+ root.add_child(p)
+ assert(p.load_asset("res://movie.json") == OK)
+ assert(p.play_animation("idle") == OK)
+ var report = []
+ for time in ${JSON.stringify(times)}:
+  var n = p._sample_node(p._tracks.root, time, 1.5, false)
+  report.append([n.offset.x,n.offset.y,n.opacity])
+ print('RESULT ',JSON.stringify(report))
+ quit()`,actual=>compare(actual,values));
+});
 test('hiding a linked branch mutes only its child clocks, layers, particles and events in the editor and Godot',async t=>{
   const p=linked(true),a=p.animations[0],before=structuredClone(p);
   const [off,on]=p.bones.filter(n=>n.sceneInstance&&!n.instanceOwner).map(n=>n.id);

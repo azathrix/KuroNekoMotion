@@ -174,6 +174,18 @@ test('referenced preset children remain read-only for base and key edits',()=>{
   assert.doesNotThrow(()=>setNodeLocalTransform(p,instance,{x:70}));assert.deepEqual(validateProject(p),[]);
 });
 
+test('an independent X key does not split a nonlinear Y curve and survives editing other fields',async()=>{
+  const {removeFieldKey,setOpacityKey}=await import('../dist/node-transform.js');
+  const {project:p,animation:a}=fixture();a.loop=false;
+  a.tracks.branch=[{time:0,y:0,easing:'bezier',curve:[.8,0,.9,.3]},{time:2,y:100}];
+  const samples=()=>Array.from({length:31},(_,i)=>samplePose(p,a,i/15).branch.y),before=samples();
+  setNodeLocalTransform(p,'branch',{x:55},recording(a,.7));
+  assert.deepEqual(samples(),before);assert.deepEqual(a.tracks.branch[1].channels,['x']);
+  setOpacityKey(p,'branch',a.id,.7,.25);removeFieldKey(p,'branch',a.id,.7,'x');
+  assert.deepEqual(samples(),before);close(samplePose(p,a,.7).branch.opacity,.25);
+  assert.deepEqual(validateProject(p),[]);removeFieldKey(p,'branch',a.id,.7,'opacity');assert.equal(a.tracks.branch.length,2);
+});
+
 test('invalid fields, nonfinite values, clips and out-of-range recording times never mutate the project',()=>{
   const {project:p,animation:a}=fixture();
   for(const patch of [{x:NaN},{rotation:Infinity},{sy:0},{sx:101},{opacity:.5}])

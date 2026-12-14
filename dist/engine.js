@@ -62,9 +62,29 @@ const skinMatrixContexts=new WeakMap();
 // Version 2 node channels are optional. Keep old authored poses sparse, so
 // editing a purely rigid clip never adds channels or implicit identity keys.
 const nodeChannels = ['sx','sy','opacity'];
+export const poseFields=['x','y','rotation',...nodeChannels];
+export function keyedFields(point){return point.channels??poseFields.filter(field=>Object.hasOwn(point,field));}
+// Older whole-pose keys also supply neutral values between authored keys.
+// A field key contributes only to its own curves, even when the key stores
+// a snapshot of other values for use in earlier editors.
+function splitFields(keys){
+  if(!keys.some(key=>key.channels))return null;
+  return poseFields.map(field=>[field,keys.filter(k=>!k.channels||k.channels.includes(field)).map(k=>k.fieldEasing?.[field]?{...k,...k.fieldEasing[field]}:k)]);
+}
+function sampleFields(split,time,duration,loop,mesh){
+  const pose={rotation:0,x:0,y:0};
+  for(const [field,points] of split){
+    if(!points.length)continue;
+    const value=sampleSortedTrack(points,time,duration,loop,mesh)[field];
+    if(value!==undefined)pose[field]=value;
+  }
+  return pose;
+}
 function sampleTrack(keys, time, duration, loop, ordered=false) {
   if (!keys?.length) return { rotation: 0, x: 0, y: 0 };
   const sorted = ordered ? keys : [...keys].sort((a, b) => a.time - b.time);
+  const split=splitFields(sorted);
+  if(split)return sampleFields(split,time,duration,loop,ordered);
   return sampleSortedTrack(sorted, time, duration, loop, ordered);
 }
 function sampleSortedTrack(sorted, time, duration, loop, meshMotion) {
@@ -115,7 +135,8 @@ export function createTrackSampler(project, animation, id) {
   const keys = [...(animation.tracks?.[id] || [])].sort((a,b) => a.time-b.time);
   if (!keys.length) return () => ({rotation:0, x:0, y:0});
   const duration = Math.max(EPS, finite(animation.duration, 1));
-  return time => sampleSortedTrack(keys, animation.loop ? mod(finite(time), duration) : clamp(finite(time), 0, duration),
+  const split=splitFields(keys);
+  return time => (split?sampleFields:sampleSortedTrack)(split||keys, animation.loop ? mod(finite(time), duration) : clamp(finite(time), 0, duration),
     duration, animation.loop, animation.meshMotion);
 }
 
@@ -658,6 +679,8 @@ export function applyEdit(project, edit) {
           if (k[property] !== undefined) next[property] = k[property];
           else if (old[property] !== undefined) next[property] = old[property];
         }
+        if(old.channels)next.channels=[...new Set([...old.channels,...poseFields.filter(field=>k[field]!==undefined)])];
+        if(old.fieldEasing&&(!k.easing||k.easing===old.easing))next.fieldEasing=old.fieldEasing;
         if (index >= 0) keys[index] = next; else keys.push(next);
         keys.sort((a, b) => a.time - b.time); break;
       }
@@ -882,6 +905,8 @@ export function validateProject(project) {
         if (invalidChannel(key.sx,.001,100)) errors.push(`Invalid sx: ${animation.id}/${id}`);
         if (invalidChannel(key.sy,.001,100)) errors.push(`Invalid sy: ${animation.id}/${id}`);
         if (invalidChannel(key.opacity,0,1)) errors.push(`Invalid opacity: ${animation.id}/${id}`);
+        if(key.channels!==undefined&&(!Array.isArray(key.channels)||!key.channels.length||new Set(key.channels).size!==key.channels.length||key.channels.some(field=>!poseFields.includes(field)||!Number.isFinite(key[field]))))errors.push(`Invalid keyed channels: ${animation.id}/${id}`);
+        if(key.fieldEasing!==undefined&&(!Array.isArray(key.channels)||!key.fieldEasing||typeof key.fieldEasing!=='object'||Array.isArray(key.fieldEasing)||Object.entries(key.fieldEasing).some(([f,v])=>!key.channels.includes(f)||!EASING_TYPES.includes(v?.easing)||Object.keys(v).some(k=>k!=='easing'&&k!=='curve')||(v.easing==='bezier'?!validCurve(v.curve):v.curve!==undefined))))errors.push(`Invalid field easing: ${id}`);
         if (key.easing !== undefined && !EASING_TYPES.includes(key.easing)) errors.push(`Invalid easing: ${animation.id}/${id}`);
         if ((key.easing==='bezier'&&!validCurve(key.curve))||(key.easing!=='bezier'&&key.curve!==undefined)) errors.push(`Invalid bezier curve: ${animation.id}/${id}`);
         previous = key.time;

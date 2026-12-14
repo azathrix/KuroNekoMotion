@@ -207,6 +207,19 @@ func _install_document(candidate: Dictionary, path: String) -> Error:
 		for bone_id: String in animation_tracks:
 			var keys: Array = animation_tracks[bone_id]
 			keys.sort_custom(_key_before)
+			if keys.any(func(k: Dictionary) -> bool: return k.has("channels")):
+				# Prepare independent curves once. Each entry is a shallow copy,
+				# so the index never references itself or the caller's document.
+				var fields: Array = []
+				for channel: String in ["x", "y", "rotation", "sx", "sy", "opacity"]:
+					var lane: Array = []
+					for point: Dictionary in keys:
+						if not point.has("channels") or channel in point.channels:
+							var entry := point.duplicate()
+							entry.merge(point.get("fieldEasing", {}).get(channel, {}), true)
+							lane.append(entry)
+					fields.append(lane)
+				keys[0]._field_lanes = fields
 		var events: Array = animation.get("events", [])
 		events.sort_custom(_key_before)
 	_appearances = _document.get("appearances", {})
@@ -245,7 +258,11 @@ func play_animation(animation_name: String, blend_seconds: float = 0.0, keep_par
 				for id: String in _tracks:
 					var authored: Dictionary = {}
 					for key: Dictionary in _tracks[id]:
-						authored.merge(key)
+						if key.has("channels"):
+							for field: String in key.channels:
+								authored[field] = true
+						else:
+							authored.merge(key)
 					_blend.authored[id] = authored
 			_playhead = 0.0
 			_playing = true
@@ -719,6 +736,9 @@ func _sample_track(keys: Array, time_seconds: float, duration: float, looping: b
 func _sample_node(keys: Array, time_seconds: float, duration: float, looping: bool) -> NodeSample:
 	if keys.is_empty():
 		return NodeSample.new()
+	if keys[0].has("_field_lanes"):
+		var values := _fx_pose(keys, time_seconds, duration, looping)
+		return NodeSample.new({"x": values[0], "y": values[1], "rotation": values[2], "sx": values[3], "sy": values[4], "opacity": values[5]})
 	if keys.size() == 1:
 		return NodeSample.new(keys[0])
 	var time: float = fposmod(time_seconds, duration) if looping else clampf(time_seconds, 0.0, duration)
@@ -1189,6 +1209,26 @@ func _validate_document(data: Dictionary) -> String:
 			for key: Variant in animation["tracks"][bone_id]:
 				if not key is Dictionary or not _valid_key_time(key, float(animation["duration"])):
 					return "Keyframe time must be inside the animation duration."
+				if key.has("_field_lanes") or (key.has("channels") and (not key.channels is Array or key.channels.is_empty())):
+					return "Invalid independent key channels."
+				for channel: Variant in key.get("channels", []):
+					if channel not in ["x", "y", "rotation", "sx", "sy", "opacity"] or not key.has(channel):
+						return "Invalid independent key channel."
+				if not key.get("fieldEasing", {}) is Dictionary:
+					return "Invalid independent interpolation."
+				for field in key.get("fieldEasing", {}):
+					var timing: Variant = key.fieldEasing[field]
+					if field not in key.get("channels", []) or not timing is Dictionary or timing.get("easing") not in ["linear", "smooth", "step", "bezier"]:
+						return "Invalid field easing."
+					for name in timing:
+						if name not in ["easing", "curve"]:
+							return "Invalid field metadata."
+					if timing.easing == "bezier":
+						if not timing.get("curve") is Array or timing.curve.size() != 4:
+							return "Invalid field curve."
+						for control in timing.curve:
+							if not _finite_number(control) or control < 0 or control > 1:
+								return "Invalid field control."
 				var easing: Variant = key.get("easing", "linear")
 				if not easing is String or not easing in ["linear", "smooth", "step", "bezier"]:
 					return "Unknown keyframe easing for %s." % bone_id
@@ -1628,6 +1668,11 @@ func _fx_interpolate(left: Dictionary, right: Dictionary, time: float, start: fl
 func _fx_pose(keys: Array, time_seconds: float, duration: float, looping: bool) -> Array:
 	if keys.is_empty():
 		return [0.0, 0.0, 0.0, 1.0, 1.0, 1.0]
+	if keys[0].has("_field_lanes"):
+		var result: Array = []
+		for i in range(6):
+			result.append(_fx_pose(keys[0]._field_lanes[i], time_seconds, duration, looping)[i])
+		return result
 	if keys.size() == 1:
 		return _fx_key(keys[0])
 	var time: float = fposmod(time_seconds, duration) if looping else clampf(time_seconds, 0.0, duration)

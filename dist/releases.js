@@ -1,5 +1,9 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.43.0',kind:'feature',title:'独立变换键与属性曲线',changes:[
+    '检查器按字段录制位置、旋转、缩放和动画透明度。蓝边表示有动画，橙边表示当前帧有键。右键可复制、粘贴、重置、打键、删键或查看曲线。',
+    '在曲线视图单独调整贝塞尔插值。局部变速按字段切分曲线，Godot 播放器分别采样。'
+  ],compatibility:'原整姿势键照常读取。独立键使用可选 channels 和 fieldEasing，需要本版及以上的编辑器与播放器。基础轴有旋转时移动会同时写入两个耦合的位置分量。'},
   {version:'0.42.0',kind:'feature',title:'帧定位与跨轨等距排键',changes:[
     '在时间轴按 G 输入帧号，用 [ 和 ] 跳到相邻关键帧，F 缩放到时间选区或已选关键帧。',
     '右键等距排列所选键，保留同一时间的跨轨对齐、首尾位置和插值。遇到未选键冲突可取消整批。'

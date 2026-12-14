@@ -89,7 +89,7 @@ export function dragCurveValue(key,channel,dy,scale,height){
 // Share regular pose samples across visible tracks, adding exact authored
 // boundaries per track so hold segments are vertical rather than slanted.
 export function curveTrackPoints(project,animation,id,channel,basePoses){
-  const duration=animation.duration,keys=[...(animation.tracks?.[id]||[])].sort((a,b)=>a.time-b.time);
+  const duration=animation.duration,keys=(animation.tracks?.[id]||[]).filter(k=>!k.channels||k.channels.includes(channel)).sort((a,b)=>a.time-b.time);
   const sample=createTrackSampler(project,animation,id);
   const authored=new Set(keys.map(k=>k.time));
   const regular=basePoses||Array.from({length:121},(_,i)=>({time:i*duration/120}));
@@ -99,7 +99,7 @@ export function curveTrackPoints(project,animation,id,channel,basePoses){
     // A duration key is authored at the end of the outgoing cycle. Runtime
     // playback wraps at duration, but its graph must meet that actual key.
     const value=animation.loop&&key.time===duration?curveValue(key,channel):curveValue(sample(key.time),channel);
-    if(key.time>0&&previous?.easing==='step')points.push({time:key.time,value:curveValue(previous,channel),order:-1});
+    if(key.time>0&&(previous?.fieldEasing?.[channel]?.easing??previous?.easing)==='step')points.push({time:key.time,value:curveValue(previous,channel),order:-1});
     points.push({time:key.time,value,order:0});
   }
   return points.sort((a,b)=>a.time-b.time||a.order-b.order).map(({time,value})=>({time,value}));
@@ -383,7 +383,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
       let path='',top=()=>50,domain='';
       const graph=lane=>{
         if(!curve||!keys.length)return;
-        const points=curveTrackPoints(doc,a,id,channel,poses),extrema=points.map(p=>p.value).concat(keys.map(k=>curveValue(k,channel)));
+        const points=curveTrackPoints(doc,a,id,channel,poses),extrema=points.map(p=>p.value).concat(keys.filter(k=>!k.channels||k.channels.includes(channel)).map(k=>curveValue(k,channel)));
         const {mid,scale}=curveDomain(extrema,channel);
         top=v=>50-(v-mid)*100/scale;
         if(lane)lane.dataset.scale=scale;
@@ -420,6 +420,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
       const keyButtons=lane=>{
         graph(lane);
         const buttons=keys.map((k,i)=>{
+          if(curve&&k.channels&&!k.channels.includes(channel))return '';
           const picked=selectionIndex.has(id,k.time);
           if(locked&&!curve&&keys.length>60&&i!==keys.length-1&&i%Math.max(1,Math.round(keys.length/(70*zoom))))return '';
           const value=curveValue(k,channel),label=formatCurveValue(value,channel);
@@ -429,7 +430,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
         return windowed&&!curve&&!locked?buttons:path+buttons.join('');
       };
       const count=b.instanceOwner?'只读':isSceneInstance(b)&&a.clipTracks?.[id]?.length?'Clip×'+a.clipTracks[id].length:locked&&!b.locked?'IK':String(keys.length||'·');
-      lanes.push({boneId:id,keys,locked,keyY:curve?k=>{if(!path)graph();return top(curveValue(k,channel))/100;}:null});
+      lanes.push({boneId:id,keys:curve?keys.filter(k=>!k.channels||k.channels.includes(channel)):keys,locked,keyY:curve?k=>{if(!path)graph();return top(curveValue(k,channel))/100;}:null});
       if(fixed)fixedCount++;
       if(windowed){draw.push(keyButtons);counts.push(count);}
       const dots=windowed?'<span data-track-keys></span>':keyButtons();
@@ -538,7 +539,8 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     // branch so returning from the temporary reveal restores its scope.
     if(trackView==='branch')branchSelection=id;
   }
-  function reveal(id,segId){
+  function reveal(id,segId,field){
+    if(field){channel=field;state.timeline='curves';}
     if(id){
       if(!findBlock(id))revealId=id;
       pinned=[id];selected=[];render();
@@ -651,12 +653,14 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
   function configureEasing(refs=selected){
     if(!requireEditing())return;
     const targets=refs.map(item=>({...item}));if(!targets.length||targets.some(item=>item.layerId||!keyValue(item)||guarded(item.boneId)))return;
-    halt();const document=project(),clipId=clip().id,revision=state.revision,first=keyValue(targets[0]);
+    halt();const document=project(),clipId=clip().id,revision=state.revision,point=keyValue(targets[0]);
+    const field=state.timeline==='curves'&&targets.every(k=>keyValue(k)[channel]!==undefined)?channel:null;
+    const first=point.fieldEasing?.[field]||point;
     const current=()=>editable()&&project()===document&&clip().id===clipId&&state.revision===revision&&targets.every(item=>keyValue(item)&&!guarded(item.boneId));
     const curve=first.easing==='bezier'?first.curve:first.easing==='smooth'?[1/3,0,2/3,1]:first.easing==='linear'||!first.easing?[1/3,1/3,2/3,2/3]:undefined;
     openEasingEditor({easing:'bezier',curve,modal,closeModal:closeDialog,toast,canEdit:current,
-      description:`调整 ${targets.length} 个关键帧各自到下一关键帧之间的变化。每个关键帧的所有变换通道共用插值。`,
-      onApply:values=>current()&&apply({type:'ease',keys:targets,...values},'修改关键帧插值',()=>{selected=targets;pinned=[];})});
+      description:`调整 ${targets.length} 个关键帧各自到下一关键帧之间的变化。`+(field?'仅修改 '+channelNames[field]:'每个关键帧的所有变换通道共用插值。'),
+      onApply:values=>current()&&apply({type:'ease',keys:targets,field,...values},'修改关键帧插值',()=>{selected=targets;pinned=[];})});
   }
   $('selCopy').onclick=()=>copy();$('selPaste').onclick=()=>paste();$('selDelete').onclick=remove;
   $('selEase').onchange=e=>{if(!e.target.value||!selected.length)return;if(e.target.value==='bezier')configureEasing();else apply({type:'ease',keys:selected,easing:e.target.value},'修改关键帧插值');};

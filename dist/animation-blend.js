@@ -102,7 +102,7 @@ export function getAuthoredChannelsMap(project, animation, mask = null) {
     for (const k of keys) {
       if (!isObj(k)) continue;
       for (const ch of POSE_CHANNELS) {
-        if (Object.hasOwn(k, ch) && typeof k[ch] === 'number' && Number.isFinite(k[ch])) {
+        if ((!k.channels||k.channels.includes(ch)) && Object.hasOwn(k, ch) && typeof k[ch] === 'number' && Number.isFinite(k[ch])) {
           if (!resolvedMask?.channels || resolvedMask.channels.has(ch)) {
             channels.add(ch);
           }
