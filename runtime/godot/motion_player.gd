@@ -26,6 +26,7 @@ var _appearances: Dictionary = {}
 var _appearance_name: String = "normal"
 var _root_id: String = ""
 var _preset_appearances: Dictionary = {}
+var _appearance_overrides: Dictionary = {}
 var _positions := PackedVector2Array()
 var _canvas_size := Vector2.ONE
 var _playhead: float = 0.0
@@ -185,6 +186,7 @@ func _mount_document(candidate: Dictionary, atlas_textures: Dictionary, path: St
 	_bones.clear()
 	_root_id = ""
 	_preset_appearances.clear()
+	_appearance_overrides.clear()
 	_bone_order.clear()
 	_world_transforms.clear()
 	_world_opacities.clear()
@@ -307,6 +309,7 @@ func set_appearance(appearance_name: String, preset_root_id: String = "") -> Err
 			_appearance_name = appearance_name
 		else:
 			_preset_appearances[id] = appearance_name
+			_appearance_overrides[id] = true
 		_apply_layer_pose()
 	return error
 
@@ -612,7 +615,8 @@ func _resolve_tracks(anim: Dictionary, time: float, frame: Dictionary, chain: Ar
 			var scope := _motion_scope(clip, local)
 			scope.layout = track.scope
 			for id: String in track.scope.nodes:
-				frame.nodes[id] = scope
+				if id != track.placement:
+					frame.nodes[id] = scope
 			for id: String in track.scope.depths:
 				frame.layers[id] = scope
 			frame.signature.append([track.id, clip.id, scope.order.get("time",-1), scope.wardrobe.get("time",-1)])
@@ -643,7 +647,10 @@ func _numeric_pose(id: String, time: float, frame: Dictionary) -> Array:
 	for i: int in range(6):
 		var value: float = pose[i]
 		var mask: Dictionary = _active_animation.get("blendMask", {})
-		if (not mask.is_empty() and (id not in mask.bones or channels[i] not in mask.channels)) or (not frame.poses.has(id) and not _blend.authored.get(id, {}).has(channels[i])):
+		var child_mask: Dictionary = frame.nodes.get(id, {}).get("clip", {}).get("blendMask", {})
+		if (not mask.is_empty() and (id not in mask.bones or channels[i] not in mask.channels)) \
+				or (not child_mask.is_empty() and (id not in child_mask.bones or channels[i] not in child_mask.channels)) \
+				or (not frame.poses.has(id) and not _blend.authored.get(id, {}).has(channels[i])):
 			value = old[i]
 		if i == 2:
 			value = old[i] + fposmod(value - old[i] + 180.0, 360.0) - 180.0
@@ -652,7 +659,7 @@ func _numeric_pose(id: String, time: float, frame: Dictionary) -> Array:
 
 
 func _freeze_pose(seconds: float) -> Dictionary:
-	var frozen := {"duration":seconds, "poses":{}, "images":{}, "authored":{}}
+	var frozen := {"duration":seconds, "poses":{}, "images":{}, "authored":{}, "layers":_linked.layers, "signature":_linked.signature}
 	for id: String in _bone_order:
 		if _bones[id].get("hidden", false):
 			continue
@@ -680,6 +687,11 @@ func _apply_pose() -> void:
 		return
 	_skin_world_transforms.clear()
 	_linked = _frame_at(get_current_time())
+	# Discrete attachment choices switch at the same midpoint as image keys.
+	# The target clock and events still start at the interruption, not halfway.
+	if not _blend.is_empty() and _playhead < _blend.duration * 0.5:
+		_linked.layers = _blend.layers
+		_linked.signature = _blend.signature
 	_main_scope = _motion_scope(_active_animation, get_current_time())
 	var duration: float = float(_active_animation.get("duration", 1.0))
 	var looping: bool = bool(_active_animation.get("loop", false))
@@ -994,19 +1006,30 @@ func _layer_before(left: Dictionary, right: Dictionary) -> bool:
 	return int(left["_source_order"]) < int(right["_source_order"]) if left_z == right_z else left_z < right_z
 
 
+func _layer_appearance(layer: Dictionary, base: String) -> String:
+	var owner: String = layer.get("appearanceRoot", _root_id)
+	if owner == _root_id:
+		return _effective_appearance(base)
+	var scope: Dictionary = _linked.get("layers", {}).get(layer.id, {})
+	if scope.is_empty() or _appearance_overrides.has(owner) or scope.layout.has("appearance"):
+		return base
+	return scope.wardrobe.appearance if not scope.wardrobe.get("appearance", "").is_empty() else scope.clip.get("appearance", base)
+
+
 func _layer_texture_id(layer: Dictionary, proposed_appearance: String, proposed_root_id: String = "") -> String:
 	var owner: String = str(layer.get("appearanceRoot", _root_id))
 	var target: String = _root_id if proposed_root_id.is_empty() else proposed_root_id
 	var appearance_name: String = proposed_appearance if owner == target else get_current_appearance(owner)
-	if owner == _root_id:
-		appearance_name = _effective_appearance(appearance_name)
+	if target != owner or proposed_root_id.is_empty() or owner == _root_id:
+		appearance_name = _layer_appearance(layer, appearance_name)
 	if layer.has("_image"):
 		var key: Dictionary = layer["_image"]
 		return key.get("textureOverrides", {}).get(appearance_name, key["texture"])
 	var overrides: Dictionary = layer.get("textureOverrides", {})
 	if overrides.has(appearance_name) and not str(overrides[appearance_name]).is_empty():
 		return str(overrides[appearance_name])
-	var swap: Dictionary = _active_animation.get("layerSwaps", {}).get(layer.id, {})
+	var clip: Dictionary = _linked.get("layers", {}).get(layer.id, {}).get("clip", _active_animation)
+	var swap: Dictionary = clip.get("layerSwaps", {}).get(layer.id, {})
 	if swap.has("texture"):
 		return swap.texture
 	var appearance: Dictionary = _appearance_palette(owner).get(appearance_name, {})
@@ -1230,10 +1253,10 @@ func _apply_layer_pose() -> void:
 		node.self_modulate.a = alpha
 		if layer.get("_texture_id") != _layer_texture_id(layer, _appearance_name):
 			_apply_layer_textures(_appearance_name, "", [layer])
-		var swap: Dictionary = _active_animation.get("layerSwaps", {}).get(layer_id, {})
 		var scope: Dictionary = _linked.layers.get(layer_id, _main_scope)
+		var swap: Dictionary = scope.clip.get("layerSwaps", {}).get(layer_id, {})
 		var exposure: Dictionary = scope.wardrobe.get("layers", {}).get(layer_id, {})
-		node.visible = swap.get("visible", layer.get("visible", true)) and alpha > 0 and exposure.get("show", true) and (not layer.has("appearanceIds") or (get_current_appearance(layer.appearanceRoot) if scope.has("layout") else _effective_appearance(_appearance_name)) in layer.appearanceIds)
+		node.visible = swap.get("visible", layer.get("visible", true)) and alpha > 0 and exposure.get("show", true) and (not layer.has("appearanceIds") or _layer_appearance(layer, get_current_appearance(layer.get("appearanceRoot", ""))) in layer.appearanceIds)
 		var depth: float = scope.layout.depths[layer_id] if scope.has("layout") else layer.get("z",0)
 		layer._depth = exposure.get("z",depth if exposure.get("show",false) else scope.slots.get(layer_id,depth))
 		_layer_material(layer,node,scope)
@@ -1444,8 +1467,13 @@ func _validate_document(data: Dictionary) -> String:
 				var layout: Variant = track.scope
 				if not layout is Dictionary or not layout.get("nodes") is Array or not layout.get("depths") is Dictionary or not _finite_number(layout.get("z")):
 					return "Malformed child drawing scope."
+				if layout.has("appearance") and not ids[track.id].get("preset", {}).get("appearances", {}).has(layout.appearance):
+					return "Unknown child appearance."
 				for id: Variant in layout.nodes:
-					if not ids.has(id):
+					var ancestor: Variant = id
+					while ids.has(ancestor) and ancestor != track.placement:
+						ancestor = ids[ancestor].get("parent")
+					if ancestor != track.placement:
 						return "Unknown child motion bone."
 				for id: Variant in layout.depths:
 					if not _finite_number(layout.depths[id]) or not layer_bones.has(id) or layer_bones[id] not in layout.nodes:
@@ -1536,6 +1564,39 @@ func _validate_document(data: Dictionary) -> String:
 	return ""
 
 
+func _valid_child_scope(clip: Dictionary, track: Dictionary) -> bool:
+	if not track.has("scope"):
+		return not clip.has("appearanceRoot") and not clip.has("meshMotion")
+	if clip.get("appearanceRoot", track.id) != track.id:
+		return false
+	var nodes: Array = track.scope.nodes
+	var layers: Dictionary = track.scope.depths
+	var motion: Dictionary = clip.get("meshMotion", {})
+	for lane: Dictionary in [clip.get("tracks",{}), motion.get("basis",{}), motion.get("tint",{})]:
+		for id: String in lane:
+			if id not in nodes:
+				return false
+	for id: Variant in clip.get("blendMask", {}).get("bones", []):
+		if id not in nodes:
+			return false
+	for shape: Dictionary in motion.get("masks", []):
+		if shape.bone not in nodes:
+			return false
+	for lane: Dictionary in [clip.get("materials",{}), clip.get("layerSwaps",{}), motion.get("deform",{})]:
+		for id: String in lane:
+			if not layers.has(id):
+				return false
+	for key: Dictionary in motion.get("order", []):
+		for id: String in key.ids:
+			if not layers.has(id):
+				return false
+	for key: Dictionary in clip.get("wardrobe", []):
+		for id: String in key.layers:
+			if not layers.has(id):
+				return false
+	return true
+
+
 func _valid_clip_path(clip: Dictionary, library: Dictionary, depth: int) -> bool:
 	if depth > 8:
 		return false
@@ -1544,6 +1605,8 @@ func _valid_clip_path(clip: Dictionary, library: Dictionary, depth: int) -> bool
 		var prior: Dictionary = {}
 		for seg: Dictionary in track.segments:
 			var child: Dictionary = library[seg.clip]
+			if not _valid_child_scope(child, track):
+				return false
 			if seg.offset >= child.duration or child.get("id") != seg.get("sourceClip") or not child.get("loop") is bool:
 				return false
 			if seg.get("continues", false):
@@ -1573,7 +1636,12 @@ func _validate_channels(clip: Dictionary, data: Dictionary, ids: Dictionary) -> 
 	var span: float = clip["duration"]
 	if not _valid_mesh_tracks(clip, data.layers, ids):
 		return "Invalid mesh animation or material keys."
-	if clip.has("appearance") and not data.get("appearances", {}).has(clip.appearance):
+	var palette: Dictionary = data.get("appearances", {})
+	if clip.has("appearanceRoot"):
+		if not ids.has(clip.appearanceRoot):
+			return "Unknown child appearance root."
+		palette = ids[clip.appearanceRoot].get("preset", {}).get("appearances", {})
+	if clip.has("appearance") and not palette.has(clip.appearance):
 		return "Unknown animation appearance."
 	if not clip.get("layerSwaps", {}) is Dictionary or not clip.get("wardrobe", []) is Array or not clip.get("rateSchedule", {}) is Dictionary:
 		return "Invalid animation overrides."
@@ -1586,6 +1654,8 @@ func _validate_channels(clip: Dictionary, data: Dictionary, ids: Dictionary) -> 
 	for entry: Variant in clip.get("wardrobe", []):
 		if not entry is Dictionary or not _valid_key_time(entry, span) or entry.time <= prior or not entry.get("layers") is Dictionary or not entry.get("appearance", "") is String:
 			return "Invalid wardrobe key."
+		if not entry.get("appearance", "").is_empty() and not palette.has(entry.appearance):
+			return "Unknown wardrobe appearance."
 		prior = entry.time
 		for item: Variant in entry.layers.values():
 			if not item is Dictionary or not _finite_number(item.get("z", 0)) or not item.get("show", true) is bool:

@@ -3,6 +3,7 @@ import {validateProject} from './engine.js';
 import {sealSceneCache,validateSceneCache} from './scene-cache.js';
 import {assertEditableNode} from './scene-guards.js';
 import {forEachImageTexture,retainImageTracks} from './image-tracks.js';
+import {needsLayerScope} from './mesh-motion.js';
 import {reconcileClipTracksWithLibrary,registerSubSceneCompiler,addClipTrackSegment,defaultSourceClip,resolveSourceClip} from './clip-track.js';
 
 const clone=value=>structuredClone(value),own=(o,k)=>Object.hasOwn(o||{},k);
@@ -148,7 +149,7 @@ function buildInstance(project,root,source,bindPose,sourceBindPose={}){
     const inserted=insertEffect(stage,renderSource,{parent:root.id,clipId,...options,x:root.x,y:root.y,scale:root.sceneInstance.scale??1,returnMapping:true});
     if(!result){
       result=stage;placementId=inserted.rootId;sourceNodeIds=inserted.nodeIds;generated=new Set(stage.bones.filter(n=>!baseNodes.has(n.id)).map(n=>n.id));
-      if(Object.values(project.sceneLibrary).some(entry=>entry.scene?.animations?.some(a=>a?.imageTracks||a?.meshMotion)||entry.scene?.layers?.some(l=>l.surface))){
+      if(Object.values(project.sceneLibrary).some(entry=>entry.scene?.animations?.some(a=>a?.imageTracks)||needsLayerScope(entry.scene))){
         images={layerMap:inserted.layerMap,textureMap:inserted.textureMap};
       }
       if(!bindings.length){
@@ -391,7 +392,7 @@ export function localClipLosses(project,instanceId){
     const segs=a.clipTracks?.[instanceId];if(!segs?.length)return false;
     const binding=localBinding(source,a,segs);
     const clip=source.animations.find(c=>c.id===binding?.sourceClip);
-    return !clip||clip.events?.length||Object.keys(clip.clipTracks||{}).length;
+    return !clip||needsLayerScope(source,clip)||clip.events?.length||Object.keys(clip.clipTracks||{}).length;
   }).map(a=>a.name||a.id);
 }
 export function makeSceneLocal(project,instanceId){

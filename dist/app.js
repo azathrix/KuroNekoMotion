@@ -939,10 +939,11 @@ function hitLayer(p,current){
   const view=swaps&&(clip.appearance||clip.layerSwaps)?applyLayerSwapsToProject(project,clip.appearance,clip.layerSwaps):project;
   const depth=layer=>layerDepth(layer,current,view.appearance);
   for(const item of view.layers.filter(l=>depth(l)!==null).reverse().sort((a,b)=>depth(b)-depth(a))){
-    if(item.visible===false||(item.opacity??1)*(opacity[item.bone]??1)<.03||(state.isolate&&item.id!==state.selectedLayer))continue;
+    const appearance=current[wardrobeFrame]?.appearance||view.appearance,frame=resolveImageLayer(view,item,current,appearance);
+    if(frame.visible===false||(frame.opacity??1)*(opacity[item.bone]??1)<.03||(state.isolate&&item.id!==state.selectedLayer))continue;
     const l=view===project?item:project.layers.find(l=>l.id===item.id);
     const uv=layerUV(project,current,l,p,matrices);if(!uv)continue;
-    const appearance=current[wardrobeFrame]?.appearance||view.appearance,frame=resolveImageLayer(view,item,current,appearance),textureId=getLayerTextureId(view,frame,appearance);
+    const textureId=getLayerTextureId(view,frame,appearance);
     const im=textureImages[textureId];if(!im)return l;
     try{
       if(!alphaCache.has(im)){const c=document.createElement('canvas');c.width=im.naturalWidth;c.height=im.naturalHeight;const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(im,0,0);alphaCache.set(im,g.getImageData(0,0,c.width,c.height).data);}

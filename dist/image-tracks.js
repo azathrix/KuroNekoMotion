@@ -1,6 +1,9 @@
+import {surfaceFrame} from './mesh-motion.js';
+
 // Discrete picture changes live on the sampled pose, never on the shared layer.
 // A symbol keeps them out of bone iteration and serialized animation data.
 export const imageFrame=Symbol('imageFrame');
+const linkedAppearance=Symbol("linked appearance");
 const resolved=Symbol('resolvedImageLayer');
 const EPS=1e-9,KEY_EPS=1e-7;
 const record=value=>!!value&&typeof value==='object'&&!Array.isArray(value);
@@ -107,14 +110,20 @@ export function compileInsertedImages(animation,layer,textureMap,base,targetDura
 export function getLayerAppearance(project, layer, appearance = project.appearance || 'normal') {
   const owner=layer.appearanceRoot?project.bones?.find(node=>node.id===layer.appearanceRoot):null;
   const scoped=owner?.parent ? owner.preset : null;
-  if(scoped)appearance=scoped.appearance||'normal';
+  if(scoped)appearance=layer[linkedAppearance]||scoped.appearance||'normal';
   const catalog=scoped?.appearances||project.appearances;
   return {id:appearance,catalog:catalog||{},rootId:owner?.id||project.bones?.find(node=>!node.parent)?.id};
 }
 
 export function resolveImageLayer(project,layer,pose,appearance){
   const key=pose?.[imageFrame]?.get(layer.id);
-  if(!key||layer[resolved])return layer;
+  if(layer[resolved])return layer;
+  const linked=pose?.[surfaceFrame]?.linked?.get(layer.id);
+  if(linked){
+    layer={...layer,[linkedAppearance]:linked.appearance,visible:linked.visible};
+    if(linked.texture){layer.texture=linked.texture;layer.appearanceLinked=false;}
+  }
+  if(!key)return layer;
   const state=key.textureOverrides&&getLayerAppearance(project,layer,appearance).id;
   const texture=state&&Object.hasOwn(key.textureOverrides,state)?key.textureOverrides[state]:key.texture;
   const meta=project.textures?.[texture];

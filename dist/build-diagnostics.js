@@ -1,3 +1,4 @@
+import {linkedVisualMappingIssue} from './mesh-motion.js';
 import {getPropertyDescriptor} from './property-registry.js';
 import {isSpatialNode} from './scene-guards.js';
 
@@ -15,7 +16,7 @@ export function godotExportDiagnostics(project){
       diagnostics.push({code:'unsupported-mask-size',path,message:`${path} (单个裁剪多边形最多 128 个点)`});
     }
     for(const animation of value.animations||[]){
-      if(value!==project&&(animation.mask||animation.appearance||animation.wardrobe||animation.materials)){
+      if(value!==project&&!mapped&&(animation.mask||animation.appearance||animation.wardrobe||animation.materials)){
         diagnostics.push({code:'unsupported-clip-override',path,animationId:animation.id,message:`${path} / ${animation.name||animation.id} (${animation.mask?'动作混合遮罩':'动作指定外观'})`});
       }
       for(const [layerId,keys] of Object.entries(animation.imageTracks||{}))if(Array.isArray(keys)&&keys.length){
@@ -34,16 +35,17 @@ export function godotExportDiagnostics(project){
         const node=value.bones?.find(item=>item.id===nodeId);
         if(!node?.sceneInstance)diagnostics.push({code:'unsupported-clip-track',path,animationId:animation.id,nodeId,message:`${path} / ${animation.name||animation.id} / ${node?.name||nodeId} (子场景 Clip 缺少引用根)`});
       }
-      if(value!==project&&animation.layerSwaps&&Object.keys(animation.layerSwaps).length){
+      if(value!==project&&!mapped&&animation.layerSwaps&&Object.keys(animation.layerSwaps).length){
         diagnostics.push({code:'unsupported-layer-swap',path,animationId:animation.id,message:`${path} / ${animation.name||animation.id} (动作部件切换)`});
       }
     }
     for(const [id,entry] of Object.entries(value.sceneLibrary||{})){
       const instances=value.bones?.filter(n=>n.sceneInstance?.resourceId===id);
-      const mapped=value===project&&instances?.length&&instances.every(n=>{
-        const cache=n.sceneInstance.cache;
-        return cache?.images&&entry.scene.layers.every(l=>l.carrier||cache.images.layerMap[l.id]);
-      });
+      const mapped=value===project&&instances?.length;
+      if(mapped)for(const node of instances){
+        const issue=linkedVisualMappingIssue(project,node,entry.scene);
+        if(issue)diagnostics.push({code:'invalid-instance-map',path,nodeId:node.id,message:path+' / '+node.name+' / '+issue+' (请重新同步实例)'});
+      }
       visit(entry.scene,path+' / '+(entry.name||entry.scene?.name||'引用预设'),mapped);
     }
   }
@@ -51,6 +53,7 @@ export function godotExportDiagnostics(project){
 }
 
 export function godotFeatureLabel({code}){
+  if(code==='invalid-instance-map')return '缺少映射的子场景';
   if(code==='unsupported-root')return '功能节点作为根';
   if(code==='unsupported-clip-override')return '动作遮罩或指定外观';
   if(code==='unsupported-image-track')return '图片关键帧';

@@ -1,3 +1,5 @@
+import {resolveBoneMask} from './animation-blend.js';
+import {needsLayerScope,linkedVisualMappingIssue} from './mesh-motion.js';
 import {instanceSource,playbackTracks,resolveSourceClip,normalizeClipSegment,continuousCut} from './clip-track.js';
 import {remapImageKey} from './image-tracks.js';
 import {bakeTargets} from './kinematics.js';
@@ -16,9 +18,11 @@ export function compileRuntimeClips(scene,runtime){
       if(!child||!placement||!node(placement.id))throw Error(`无法定位子场景的放置节点 · ${id}`);
       const mapNode=k=>node(cache.nodeMap[k]),mapLayer=k=>layer(cache.images?.layerMap[k]),mapTexture=k=>texture(cache.images?.textureMap[k]);
       const instance={id:node(id),localId:id,placement:node(placement.id),source:ref.resourceId,x:root.x-placement.x,y:root.y-placement.y,scale:ref.scale??1,segments:[]};
-      if(child.layers.some(l=>l.surface)||child.animations.some(a=>a.meshMotion)){
+      if(needsLayerScope(child)){
+        const issue=linkedVisualMappingIssue(source,root,child);
+        if(issue)throw Error('子场景映射失效，请重新同步实例 · '+id+' / '+issue);
         // A slot index and drawing depth are local to one linked scene.
-        instance.scope={z:ref.z,nodes:Object.values(cache.nodeMap).map(node),
+        instance.scope={z:ref.z,appearance:ref.appearance,nodes:Object.values(cache.nodeMap).map(node),
           depths:Object.fromEntries(child.layers.filter(l=>!l.carrier).map(l=>[mapLayer(l.id),l.z??0]))};
       }
       (output.childTracks??=[]).push(instance);
@@ -32,6 +36,21 @@ export function compileRuntimeClips(scene,runtime){
         instance.segments.push({...timing,clip:key});
         if(clips[key])continue;
         const target=clips[key]={id:clip.id,name:clip.name||clip.id,duration:clip.duration,loop:!!clip.loop,events:structuredClone(clip.events||[]),tracks:{}};
+        if(instance.scope){
+          target.appearanceRoot=instance.id;
+          const mapLayers=values=>Object.fromEntries(Object.entries(values).map(([k,v])=>[mapLayer(k),structuredClone(v)]));
+          if(clip.appearance)target.appearance=clip.appearance;
+          if(clip.wardrobe)target.wardrobe=clip.wardrobe.map(k=>({...k,layers:mapLayers(k.layers)}));
+          if(clip.materials)target.materials=mapLayers(clip.materials);
+          if(clip.layerSwaps){
+            target.layerSwaps=mapLayers(clip.layerSwaps);
+            for(const swap of Object.values(target.layerSwaps))if(swap.texture)swap.texture=mapTexture(swap.texture);
+          }
+          if(clip.mask){
+            const mask=resolveBoneMask(child,clip.mask);
+            target.blendMask={bones:[...mask.bones].map(mapNode),channels:[...(mask.channels||['x','y','rotation','sx','sy','opacity'])]};
+          }
+        }
         if(clip.meshMotion){
           const motion=target.meshMotion=structuredClone(clip.meshMotion);
           for(const field of ['basis','tint','deform'])if(motion[field]){

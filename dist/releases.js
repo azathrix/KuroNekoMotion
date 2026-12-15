@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.77.0',kind:'feature',title:'按实例应用子动作外观、材质与混合遮罩',changes:[
+    '显式实例外观优先，离散换装在过渡中点切换。保留独立时钟和事件来源，预览不派发游戏事件。'
+  ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},
   {version:'0.76.0',kind:'feature',title:'Godot 播放链接实例中的自由网格',changes:[
     '分别映射实例的骨骼、附件、顶点与裁剪顺序，导出前定位无效映射。'
   ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},

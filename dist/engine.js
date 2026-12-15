@@ -383,7 +383,7 @@ export function collectBounds(project, pose = null, padding = 0) {
   if (Array.isArray(project)) points = project;
   else if (project.renderMode === 'layers') {
     const opacity = Object.create(null), matrices = computeBoneMatrices(project, pose || {}, opacity);
-    points = (project.layers || []).filter(layer => layer.visible !== false && layerDepth(layer,pose,project.appearance)!==null && finite(layer.opacity,1) * (opacity[layer.bone] ?? 1) > 0)
+    points = (project.layers || []).filter(layer => (pose?.[surfaceFrame]?.linked?.get(layer.id)?.visible??layer.visible !== false) && layerDepth(layer,pose,project.appearance)!==null && finite(layer.opacity,1) * (opacity[layer.bone] ?? 1) > 0)
       .flatMap(layer => layerVertices(resolveImageLayer(project,layer,pose),matrices,project));
   } else throw new Error('只支持当前格式的预设。');
   if (!points.length) {
@@ -569,7 +569,7 @@ function drawRegion(ctx,image,grid,points,sx,sy,sw,sh){
 function renderLayers(ctx, project, pose, opts) {
   const opacity = Object.create(null), matrices = computeBoneMatrices(project, pose, opacity), layerMatrices = Object.create(null);
   const appearance = pose?.[wardrobeFrame]?.appearance || opts.appearance || project.appearance || 'normal';
-  const layers = (project.layers || []).filter(l=>l.visible!==false&&matrices[l.bone]!==hiddenMatrix).map((layer,index) => ({layer:resolveImageLayer(project,layer,pose,appearance),index,z:layerDepth(layer,pose,appearance),
+  const layers = (project.layers || []).filter(l=>(pose?.[surfaceFrame]?.linked?.get(l.id)?.visible??l.visible!==false)&&matrices[l.bone]!==hiddenMatrix).map((layer,index) => ({layer:resolveImageLayer(project,layer,pose,appearance),index,z:layerDepth(layer,pose,appearance),
       alpha:clamp(finite(layer.opacity,1) * (opacity[layer.bone] ?? 1),0,1)}))
     .filter(({alpha,z}) => z!==null && alpha > 0)
     .sort((a,b) => finite(a.z) - finite(b.z) || a.index - b.index);

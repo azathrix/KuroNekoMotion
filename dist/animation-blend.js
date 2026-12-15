@@ -126,7 +126,7 @@ export function getAuthoredChannelsMap(project, animation, mask = null) {
       for (const node of project.bones || []) {
         if (node.instanceOwner === instanceId && isSpatialNode(node) && !hidden.has(node.id)) {
           if (!resolvedMask || resolvedMask.bones.has(node.id)) {
-            map[node.id] = new Set(POSE_CHANNELS);
+            map[node.id] = new Set(resolvedMask?.channels||POSE_CHANNELS);
           }
         }
       }
@@ -146,6 +146,11 @@ export function sampleSparsePose(project, animationId, time = 0, options = null)
     : project?.animations?.find(a => a.id === animationId);
   const pose = samplePose(project, animation || animationId, time, options);
   const authored = getAuthoredChannelsMap(project, animation, options?.mask || animation?.mask || null);
+  for(const [id,channels] of pose[surfaceFrame]?.blendMasks||[]){
+    if(!channels||!authored[id])continue;
+    for(const channel of authored[id])if(!channels.has(channel))authored[id].delete(channel);
+    if(!authored[id].size)delete authored[id];
+  }
   const appearance = pose[wardrobeFrame]?.appearance || options?.appearance || animation?.appearance || project?.appearance || 'normal';
   const layerSwaps = options?.layerSwaps || animation?.layerSwaps || null;
   return {

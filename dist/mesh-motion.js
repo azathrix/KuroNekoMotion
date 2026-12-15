@@ -4,6 +4,38 @@ export const surfaceFrame=Symbol('indexed attachment frame');
 export const wardrobeFrame=Symbol('wardrobe frame');
 export const materialFrame=Symbol('layer material');
 export const neutralMaterial=[1,1,1,0,0,0];
+export function needsLayerScope(source,clip){
+  const scoped=a=>a.meshMotion||a.appearance||a.wardrobe||a.layerSwaps||a.mask||a.materials;
+  return source?.layers?.some(l=>l.surface||l.appearanceIds)||(clip?scoped(clip):source?.animations?.some(scoped));
+}
+
+// Check owner IDs as well as existence. Two instances can otherwise consume
+// each other's perfectly valid cache IDs after a stale or damaged import.
+export function linkedVisualMappingIssue(project,root,source){
+  if(!needsLayerScope(source))return null;
+  const cache=root.sceneInstance.cache;
+  const nodes=new Set(project.bones.filter(b=>b.instanceOwner===root.id).map(b=>b.id));
+  const layers=new Map(project.layers.filter(l=>l.instanceOwner===root.id).map(l=>[l.id,l]));
+  const seen=new Set();
+  for(const b of source.bones){
+    const id=cache?.nodeMap?.[b.id];
+    if(!nodes.has(id)||seen.has(id))return b.id;
+    seen.add(id);
+  }
+  seen.clear();
+  for(const l of source.layers){
+    if(l.carrier)continue;
+    const id=cache?.images?.layerMap?.[l.id];
+    if(layers.get(id)?.bone!==cache.nodeMap[l.bone]||seen.has(id))return l.id;
+    seen.add(id);
+  }
+  for(const id of Object.keys(source.textures||{})){
+    const key=cache?.images?.textureMap?.[id];
+    if(project.textures?.[key]?.instanceOwner!==root.id)return id;
+  }
+  return null;
+}
+
 export function materialAt(layer,clip,t){
   const keys=clip?.materials?.[layer.id];
   return keys&&sample(keys,t)||layer.material||neutralMaterial;
@@ -94,11 +126,11 @@ export function inAppearance(item,appearance='normal'){
   return !item.appearanceIds||item.appearanceIds.includes(appearance);
 }
 
-export function layerDepth(layer,pose,appearance){
+export function layerDepth(layer,pose,appearance,instanceAppearance=false){
   const linked=pose?.[surfaceFrame]?.linked?.get(layer.id);
   if(linked)return linked.depth;
   const costume=pose?.[wardrobeFrame],item=costume?.layers[layer.id];
-  appearance=costume?.appearance||appearance;
+  if(!instanceAppearance)appearance=costume?.appearance||appearance;
   if(!inAppearance(layer,appearance))return null;
   if(item?.show===false)return null;
   if(item?.show)return item.z??layer.z;
