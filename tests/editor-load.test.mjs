@@ -15,6 +15,8 @@ import {createProjectController} from '../dist/project-controller.js';
 import {createProject,updateDocument} from '../dist/project-model.js';
 import {saveProjectWorkspace,loadProjectWorkspace} from '../dist/project-store.js';
 import {prepareWorkspace} from '../dist/io.js';
+import {createMotionPath} from '../dist/motion-path.js';
+import {requiresContactBake} from '../dist/timing.js';
 import {imagePool} from '../dist/project-performance.js';
 
 const require = createRequire(import.meta.url);
@@ -132,7 +134,7 @@ function decoder() {
 // implementations; layout/transport widgets are outside this test's scope.
 function harness(initial, options = {}) {
   const decode = decoder();
-  const build = new Function('initial', 'Image', 'validateProject', 'createSourceLayerProject', 'applyEdit', 'rebakeContacts', 'isActiveSource', 'createPosePreview', 'clearLayerSelection', 'createProjectController', 'prepareWorkspace', 'newPreset', 'isSpatialNode', 'imagePool', 'options', `
+  const build = new Function('initial', 'Image', 'validateProject', 'createSourceLayerProject', 'applyEdit', 'rebakeContacts', 'isActiveSource', 'createPosePreview', 'clearLayerSelection', 'createProjectController', 'prepareWorkspace', 'newPreset', 'isSpatialNode', 'imagePool', 'motionPath', 'requiresContactBake', 'options', `
     let project=initial, image=null, appearances={}, textureImages={}, drag=null, trackDrag=null, numericTransaction=null, numericScrubber=null;
     let projectLoadToken=0,imageLoadToken=0,workspaceBusy=null,recoveryIssue=null,workspaceReady=false,pendingSaves=0,saveTimer=null;
     let projectController=null,selectionViewKey=null,motion=null;
@@ -178,7 +180,7 @@ function harness(initial, options = {}) {
       changeDrag:(kind,changed=true)=>{if(kind==='timeline')trackDrag={kind:'key',changed};else drag={kind:'layer',changed};}
     };
   `);
-  return { ...build(initial, decode.Image, validateProject, createSourceLayerProject, applyEdit, rebakeContacts, isActiveSource, createPosePreview, clearLayerSelection,createProjectController,prepareWorkspace,newPreset,isSpatialNode,imagePool,options), decode };
+  return { ...build(initial, decode.Image, validateProject, createSourceLayerProject, applyEdit, rebakeContacts, isActiveSource, createPosePreview, clearLayerSelection,createProjectController,prepareWorkspace,newPreset,isSpatialNode,imagePool,createMotionPath(),requiresContactBake,options), decode };
 }
 function assertResources(editor, expected, {sameObject=true}={}) {
   const current = editor.get();

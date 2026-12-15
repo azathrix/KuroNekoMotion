@@ -143,6 +143,7 @@ function appImport(app){
     let imageLoadToken=0,saveTimer=null,recoveryIssue=null,selectionViewKey=null;
     const state={revision:0},history=[],future=[],clone=structuredClone,posePreview=createPosePreview();
     const field={value:''},$=()=>field,poseContext=()=>({project,revision:state.revision,animationId:project.animations[0].id,time:state.time,stage:state.stage});
+    const workspaceReady=true;
     const closeDialog=()=>{effects.closed++;effects.dialog=null;},focus=id=>effects.focused.push(id),fit=()=>effects.fit++;
     const prepareImages=async()=>{if(decodeGate){decodeGate.started.resolve();await decodeGate.ready.promise;}return{};};
     const installImages=()=>effects.installed++,cancelCanvasDrag=()=>{drag=null;},timeline={reset(){},restoreGrid(grid){effects.grid=grid;}},scenes={restoreNavigation(){}},refresh=()=>effects.refreshes.push({sceneId:project.id,nodeIds:project.bones.map(node=>node.id),selected:state.selected,animation:state.animation});

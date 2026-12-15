@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { validateAIEditProposal } from '../dist/ai.js';
+import { requiresContactBake } from '../dist/timing.js';
 import { applyEdit, validateProject } from '../dist/engine.js';
 import { rebakeContacts, contactError } from '../dist/kinematics.js';
 
@@ -139,13 +140,13 @@ async function privateEntryPoints() {
   const start = appSource.indexOf('function editCommands('), end = appSource.indexOf('\nconst ai=', start);
   assert.ok(start >= 0 && end > start, 'Application edit entry point changed; update test observation hook');
   const actualApply = appSource.slice(start, end);
-  const application = new Function('initial', 'applyEdit', 'rebakeContacts', `
+  const application = new Function('initial', 'applyEdit', 'rebakeContacts', 'requiresContactBake', `
     let project=structuredClone(initial); const clone=structuredClone; const records=[],messages=[],canEdit=()=>true;
     const record=(label,before)=>records.push({label,before}); const toast=(text,error=false)=>messages.push({text,error});
     ${actualApply}
     return {apply:editCommands,project:()=>project,records,messages};
   `);
-  return { controller: instrumented.createAIController, application: initial => application(initial, applyEdit, rebakeContacts) };
+  return { controller: instrumented.createAIController, application: initial => application(initial, applyEdit, rebakeContacts, requiresContactBake) };
 }
 
 test('actual AI candidate and actual application produce identical rebaked tracks', async () => {
