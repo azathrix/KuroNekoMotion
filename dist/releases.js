@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.82.11',kind:'feature',title:'多层特效按挂点层级采样历史姿势',changes:[
+    '普通特效逐帧复用轨道排序，只计算发射器、拖尾和父级的历史姿势。保留完整 IK、网格、链接场景和外部姿势采样，并补齐曲线离线依赖。'
+  ],compatibility:'沿用现有工程格式，性能数据以同机实测为准。'},
   {version:'0.82.10',kind:'feature',title:'曲线对照复用未改变的采样',changes:[
     '移动播放头、修改活动通道时复用未改变的参考曲线采样，保留跳变、贝塞尔和接缝。'
   ],compatibility:'沿用现有工程格式，性能数据以同机实测为准。'},

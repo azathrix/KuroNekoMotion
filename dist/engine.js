@@ -254,6 +254,32 @@ export function nodeOpacity(project, pose, id) {
 
 // Effects are evaluated from authored time, never from elapsed browser frames.
 // A missing animation produces an empty frame so bind-pose tools stay clean.
+// One effect frame may request hundreds of past socket poses. A plain
+// transform hierarchy only needs emitter/trail ancestors. Keep IK, linked
+// clocks, mesh bases and external pose providers on the general evaluator.
+function effectHierarchy(project,animation,duration){
+  const nodes=new Map(project.bones.map(b=>[b.id,b])),required=new Set();
+  for(const id of Object.keys(animation.effects||{})){
+    for(let node=nodes.get(id);node&&!required.has(node);node=nodes.get(node.parent))required.add(node.id);
+  }
+  const bones=project.bones.filter(b=>required.has(b.id)),subset={bones};
+  const tracks=[];
+  for(const node of bones){
+    const keys=animation.tracks?.[node.id];
+    if(!keys?.length||!isSpatialNode(node))continue;
+    const sorted=[...keys].sort((a,b)=>a.time-b.time);
+    tracks.push({id:node.id,sorted,split:splitFields(sorted)});
+  }
+  const loop=!!animation.loop;
+  return at=>{
+    const pose=Object.create(null),opacity=Object.create(null);
+    const t=loop?mod(finite(at),duration):clamp(finite(at),0,duration);
+    for(const {id,sorted,split} of tracks)pose[id]=split?
+      sampleFields(split,t,duration,loop,false):sampleSortedTrack(sorted,t,duration,loop,false);
+    return {matrices:computeBoneMatrices(subset,pose,opacity),opacity};
+  };
+}
+
 export function sampleEffects(project,animationId,time=0,options=null){
   const animation=typeof animationId==='object'?animationId:project.animations?.find(a=>a.id===animationId);
   const duration=Math.max(EPS,finite(animation?.duration,1));
@@ -267,10 +293,19 @@ export function sampleEffects(project,animationId,time=0,options=null){
   const fromWorld=Math.abs(determinant)>1e-9?inverseMatrix(currentWorld):null;
   const projectWorld=fromWorld?matrix=>multiplyMatrices(fromWorld,matrix):null;
   if(playback?.stopped)return playback.finish({time:t,particles:[],ribbons:[],bounds:null,truncated:false},budget.hidden,projectWorld);
+  const simple=animation?.effects&&!animation.clipTracks&&!project.sceneLibrary&&!animation.ikTargets&&
+    !animation.meshMotion&&!options?.effectPoseAt;
+  let hierarchy;
   const evaluateAt=at=>{
     if(!poses.has(at)){
-      const pose=options?.effectPoseAt?.(at)??samplePose(project,animation,at,options);
-      const opacity=Object.create(null),matrices=computeBoneMatrices(project,pose,opacity);
+      let opacity,matrices;
+      if(simple){
+        hierarchy??=effectHierarchy(project,animation,duration);
+        ({opacity,matrices}=hierarchy(at));
+      }else{
+        const pose=options?.effectPoseAt?.(at)??samplePose(project,animation,at,options);
+        opacity=Object.create(null);matrices=computeBoneMatrices(project,pose,opacity);
+      }
       const transform=options?.effectTransformAt?.(at);
       if(transform)for(const id of Object.keys(matrices))if(matrices[id]!==hiddenMatrix)matrices[id]=multiplyMatrices(transform,matrices[id]);
       poses.set(at,{matrices,opacity,world:fromWorld?worldAt(at):null});
