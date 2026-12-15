@@ -102,6 +102,58 @@ function changeFields(track,refs,cmd,duration,spacing,id){
   return result.sort(byTime);
 }
 
+// Detailed lanes identify their owner and property/layer separately. Never
+// resolve an arbitrary user-provided path into the document.
+export function detailKeys(clip,{kind,boneId,target}){
+  switch(kind){
+    case 'ik':return clip.ikTargets?.[boneId]?.keys;
+    case 'property':return clip.propertyTracks?.[boneId]?.[target];
+    case 'material':return clip.materials?.[target];
+    case 'deform':return clip.meshMotion?.deform?.[target];
+    case 'wardrobe':return clip.wardrobe;
+    case 'order':return clip.meshMotion?.order;
+    case 'event':return clip.events;
+  }
+}
+
+function moveDetails(project,clip,refs,delta,bones){
+  const edits=new Map();
+  for(const ref of refs){
+    const {boneId,kind,target}=ref,keys=detailKeys(clip,ref);
+    check(Array.isArray(keys),'子轨道已改变，请重新选择。');
+    if(kind==='material'||kind==='deform'){
+      const layer=assertEditableLayer(project,target);
+      check(layer&&layer.bone===boneId&&!layer.locked,'图片已锁定或所属节点已改变。');
+    }
+    if(!['wardrobe','order','event'].includes(kind)){
+      const node=assertEditableNode(project,bones.get(boneId));
+      check(node&&!node.locked,'该节点已锁定或不存在。');
+      if(kind==='ik')check(!bones.get(clip.ikTargets[boneId].upper)?.locked,'IK 上级骨骼已锁定。');
+    }
+    if(!edits.has(keys))edits.set(keys,{kind,byTime:new Map(),moving:new Set()});
+    const edit=edits.get(keys);
+    if(!edit.byTime.size)for(const k of keys){
+      const timeKey=kind==='event'?JSON.stringify([k.time,k.name]):k.time;
+      edit.byTime.set(timeKey,edit.byTime.has(timeKey)?null:k);
+    }
+    const key=edit.byTime.get(kind==='event'?JSON.stringify([ref.time,target]):ref.time);
+    check(key,'键不存在或同名事件重叠，请重新选择。');
+    edit.moving.add(key);
+  }
+  for(const [keys,{kind,moving}] of edits){
+    const occupied=new Map();
+    for(const key of keys){
+      if(moving.has(key))key.time=boundedTime(key.time+delta,clip.duration);
+      const name=kind==='event'?key.name:'';
+      if(!occupied.has(name))occupied.set(name,new Map());
+      const times=occupied.get(name),at=clean(key.time),old=times.get(at);
+      check(!old||!moving.has(old)&&!moving.has(key),`目标 ${+at.toFixed(8)} s 已有关键帧，整组选区保留原位。`);
+      times.set(at,key);
+    }
+    keys.sort(byTime);
+  }
+}
+
 function changeKeys(project,clip,cmd,bones,automated) {
   check(Array.isArray(cmd.keys) && cmd.keys.length,'请先选择关键帧。');
   const spacing=cmd.type==='space'?evenTimes(cmd.keys):null;
@@ -110,8 +162,13 @@ function changeKeys(project,clip,cmd,bones,automated) {
     check(easingOK(cmd.easing),'请选择有效的关键帧插值。');
     check(cmd.easing==='bezier'?validCurve(cmd.curve):cmd.curve===undefined,'贝塞尔曲线需要四个 0 到 1 之间的控制点值。');
   }
-  const groups=new Map();
+  const groups=new Map(),details=cmd.keys.filter(ref=>ref?.kind&&ref.layerId===undefined);
+  if(details.length){
+    check(cmd.type==='move','所选子轨道只支持移帧。');
+    moveDetails(project,clip,details,cmd.delta,bones);
+  }
   for(const ref of cmd.keys) {
+    if(ref?.kind&&ref.layerId===undefined)continue;
     if(ref?.layerId!==undefined){
       const layer=typeof ref.layerId==='string'&&assertEditableLayer(project,ref.layerId);
       check(layer&&!layer.skin&&!layer.surface&&!layer.carrier,'请选择普通图片图层。');

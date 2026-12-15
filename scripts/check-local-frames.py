@@ -33,7 +33,7 @@ def check(p):
         const layer=scene.layers[0];
         layer.surface={version:1,active:true,hull:3,bind:[0,0,12,12],triangles:[[0,1,2]],
           uv:[{x:0,y:0},{x:1,y:0},{x:0,y:1}],weights:[[0,0],[12,0],[0,12]].map(([x,y])=>[{bone:'root',x,y,weight:1}])};
-        a.meshMotion={version:1,order:[{time:0,ids:[layer.id]}],basis:{},deform:{[layer.id]:[{time:.4,values:Array(6).fill(0)}]}};
+        a.meshMotion={version:1,order:[{time:0,ids:[layer.id]}],basis:{},deform:{[layer.id]:[{time:.4,values:Array(6).fill(0)},{time:t,values:Array(6).fill(1)}]}};
         addImageNode(scene,'root',{src:canvas.toDataURL(),name:'手',width:12,height:12},0,0);
         const hand=scene.layers[1];
         a.imageTracks={[hand.id]:[{time:t,texture:hand.texture}]};
@@ -63,6 +63,8 @@ def check(p):
     p.click('#trackKeyed')
     p.click('[data-detail-name=deform] + .t-lane [data-point]')
     assert p.inner_text('#timeDisplay').startswith('0.40')
+    p.keyboard.press('Escape')
+    p.focus('#timelineTracks')
     p.keyboard.press(']')
     assert p.inner_text('#timeDisplay').startswith('0.77')
     p.keyboard.press('[')
@@ -96,6 +98,43 @@ def check(p):
     assert 'rotation' not in first and second['rotation']==14 and second['x']==5
     assert first['time']==a['events'][1]['time']==next(iter(a['imageTracks'].values()))[0]['time']==23/30
     print('PASS F23 to F25, history, save and reload')
+    p.select_option('#gridFps','30')
+    # Select a transform and a deform by sweeping through both rows.
+    p.locator('[data-detail-name=deform]').scroll_into_view_if_needed()
+    arm=p.locator('[data-bid=arm]').first.bounding_box()
+    point=p.locator('[data-detail-name=deform] + .t-lane [data-point]').last.bounding_box()
+    x=point['x']+point['width']/2
+    p.mouse.move(x-17,arm['y']+5)
+    p.mouse.down()
+    p.mouse.move(x+10,point['y']+12,steps=6)
+    p.mouse.up()
+    assert '2 键' in p.text_content('#keyStats'),p.text_content('#keyStats')
+    p.locator('[data-image-key]').first.click(modifiers=['Control'])
+    assert '3 键' in p.text_content('#keyStats'),p.text_content('#keyStats')
+    p.locator('[data-marker="1"]').click(modifiers=['Control'])
+    assert '4 键' in p.text_content('#keyStats')
+    p.locator('[data-marker="1"]').click(modifiers=['Control'])
+    p.click('#selMove')
+    p.fill('#moveFrames','+2')
+    p.keyboard.press('Enter')
+    p.wait_for_selector('#movePreview.t-range-error')
+    assert stored()==a
+    p.fill('#moveFrames','+3')
+    p.keyboard.press('Enter')
+    p.wait_for_selector('#moveFrames',state='detached')
+    p.click('#saveBtn')
+    p.wait_for_function("saveState.textContent==='已保存到项目'")
+    b=stored()
+    for t in [b['tracks']['arm'][1]['time'],next(iter(b['meshMotion']['deform'].values()))[1]['time'],
+              next(iter(b['imageTracks'].values()))[0]['time']]:
+        assert abs(t-26/30)<1e-9,t
+    assert b['events']==a['events']
+    p.focus('#timelineTracks')
+    p.keyboard.press('Control+z')
+    p.click('#saveBtn')
+    p.wait_for_function("saveState.textContent==='已保存到项目'")
+    assert stored()==a
+    print('PASS marquee, explicit event selection, mixed move and one undo')
 
 
 if __name__=='__main__':

@@ -1,5 +1,5 @@
-import {automaticBones,editTiming,evenTimes,mapTime,TIMING_EPS} from './timing.js';
-import {timelineRows,trackPreferences,detailTracks,rangeKeys,boxKeys} from './timeline-tracks.js';
+import {detailKeys,automaticBones,editTiming,evenTimes,mapTime,TIMING_EPS} from './timing.js';
+import {timelineRows,trackPreferences,detailTracks,laneRef,rangeKeys,boxKeys} from './timeline-tracks.js';
 import {keyedFields,samplePose,createTrackSampler,getLayerTextureId} from './engine.js';
 import {inAppearance} from './mesh-motion.js';
 import {icon} from './icons.js';
@@ -18,9 +18,9 @@ const cap=(v,min,max)=>Math.max(min,Math.min(max,v));
 const exact=(v,w)=>Math.abs(v-w)<TIMING_EPS;
 const sec=t=>String(+t.toFixed(5));
 const ref=(boneId,time,layerId)=>layerId?{boneId,time,layerId}:{boneId,time};
-const match=(a,b)=>a.boneId===b.boneId&&a.field===b.field&&a.layerId===b.layerId&&a.time===b.time;
+const match=(a,b)=>a.boneId===b.boneId&&a.kind===b.kind&&a.target===b.target&&a.field===b.field&&a.layerId===b.layerId&&a.time===b.time;
 const imageSlot=layerId=>'image\0'+layerId;
-const keyTrack=item=>item.field?item.boneId+'\0'+item.field:item.layerId?imageSlot(item.layerId):item.boneId;
+const keyTrack=item=>item.kind&&!item.field?JSON.stringify([item.kind,item.boneId,item.target]):item.field?item.boneId+'\0'+item.field:item.layerId?imageSlot(item.layerId):item.boneId;
 const ordinaryImage=layer=>layer&&!layer.surface&&!layer.skin&&!layer.carrier;
 // Selection may include thousands of keys outside the current viewport.
 // Resolve to actual authored times before indexing. Some baked pairs are
@@ -200,9 +200,21 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     const node=project().bones.find(n=>n.id===layer?.bone);
     return !ordinaryImage(layer)||!node||node.locked||layer.locked||isInstanceChild(node)||isInstanceChild(layer);
   };
-  const keyLocked=k=>k.layerId?imageLocked(imageLayer(k.layerId)):guarded(k.boneId);
+  function detailLocked(row){
+    if(!row.boneId)return false;
+    const node=project().bones.find(n=>n.id===row.boneId);
+    if(!node||node.locked||isInstanceChild(node))return true;
+    if(row.kind==='ik')return !!project().bones.find(n=>n.id===clip().ikTargets?.[row.boneId]?.upper)?.locked;
+    if(row.kind==='material'||row.kind==='deform'){
+      const layer=imageLayer(row.target);
+      return !layer||layer.locked||layer.bone!==row.boneId||isInstanceChild(layer);
+    }
+    return false;
+  }
+  const keyLocked=k=>k.kind?detailLocked(k):k.layerId?imageLocked(imageLayer(k.layerId)):guarded(k.boneId);
   function keyValue(k){
-    const keys=k.layerId?getImageTrack(clip(),k.layerId):clip().tracks[k.boneId];
+    if(k.kind==='event')return clip().events.find(m=>m.name===k.target&&Math.abs(k.time-m.time)<1e-12);
+    const keys=k.kind?detailKeys(clip(),k):k.layerId?getImageTrack(clip(),k.layerId):clip().tracks[k.boneId];
     if(!keys?.length)return;
     let lo=0,hi=keys.length;
     while(lo<hi){const mid=(lo+hi)>>>1;if(keys[mid].time<k.time)lo=mid+1;else hi=mid;}
@@ -250,7 +262,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     $('gridFps').value=String(fps);showPhases=grid?.showPhases===true;
   }
   function selection(){
-    return {boneIds:compact([...pinned,...selected.map(k=>k.boneId)]),active:!!range,start:range?.start??0,end:range?.end??clip().duration};
+    return {boneIds:compact([...pinned,...selected.map(k=>k.boneId).filter(Boolean)]),active:!!range,start:range?.start??0,end:range?.end??clip().duration};
   }
   function stats(){
     const hasPhases=(clip().phases||[]).length>0;
@@ -264,6 +276,9 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     $('selCopy').disabled=!selected.length;
     for(const id of ['selDelete','selEase','selMove'])$(id).disabled=!editable()||!selected.length;
     if(selected.some(k=>k.layerId))$('selEase').disabled=true;
+    if(selected.some(k=>k.kind)){
+      for(const id of ['selCopy','selDelete','selEase'])$(id).disabled=true;
+    }
     $('selPaste').disabled=!editable()||!canPaste();
     for(const [id,title] of Object.entries({selDelete:'删除选中关键帧 · Delete',selEase:'批量修改插值',selPaste:'从播放头粘贴 · Ctrl V'}))$(id).title=editable()?title:editHint;
     if(selected.some(k=>k.layerId))$('selEase').title='图片在下一张关键帧处切换';
@@ -348,7 +363,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     const searching=!!filter.trim(),rows=timelineRows(doc,eligible,{...prefs,searching,revealId});
     const visible=new Set(rows.filter(r=>!r.contextOnly).map(r=>r.node.id));
     pinned=pinned.filter(id=>visible.has(id));
-    selected=selected.filter(k=>visible.has(k.boneId));
+    selected=selected.filter(k=>!k.boneId||visible.has(k.boneId));
     selectionIndex=selectedTimes(selected);
     $('trackCount').textContent=visible.size+' / '+total;
     let pictureCount=0,pointCount=0;
@@ -367,7 +382,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     const handles=['start','end'].map(edge=>`<button type="button" class="t-range-edge" data-range-edge="${edge}" ${span?'':'hidden'} style="left:${pct(span?.[edge]||0)}%" aria-label="拖动调整选区${edge==='start'?'起点':'终点'}" title="拖动调整选区${edge==='start'?'起点':'终点'}"></button>`).join('');
     const playhead=`<button type="button" class="t-playhead" data-playhead style="left:${cursor}%" aria-label="拖动播放头预览" title="拖动播放头 · 连续预览"></button>`;
     let content=`<div class="t-sheet${windowed?' windowed':''}" style="width:${zoom*100}%;--tick:${100/n}%"><div class="t-row t-ruler"><div class="t-name">${icon('search',14)}<input id="trackSearch" type="search" aria-label="搜索轨道" placeholder="搜索轨道" value="${esc(filter)}"></div><div class="t-lane" data-ruler title="拖动标尺或播放头预览 · Shift 拖动选区 · 右键更多操作">${ticks}${shade}${line}${handles}${playhead}</div></div>`;
-    content+=`<div class="t-row t-events"><button class="t-name" id="timelineEventBtn">${icon('plus',14)}游戏事件 <small>${a.events.length}</small></button><div class="t-lane" data-scrub>${shade}${a.events.map((m,i)=>`<button data-marker="${i}" title="${esc(m.name)} · ${sec(m.time)} s · 拖动调时 / 点击编辑" style="left:${pct(m.time)}%" class="t-marker ${pct(m.time)>86?'end':''}"><span>${esc(m.name)}</span></button>`).join('')}${line}</div></div>`;
+    content+=`<div class="t-row t-events"><button class="t-name" id="timelineEventBtn">${icon('plus',14)}游戏事件 <small>${a.events.length}</small></button><div class="t-lane" data-scrub>${shade}${a.events.map((m,i)=>`<button data-marker="${i}" title="${esc(m.name)} · ${sec(m.time)} s · 拖动调时 / 点击编辑 / Ctrl 点击加入选区" style="left:${pct(m.time)}%" class="t-marker ${selectionIndex.has(keyTrack({boneId:'',kind:'event',target:m.name}),m.time)?'picked':''} ${pct(m.time)>86?'end':''}"><span>${esc(m.name)}</span></button>`).join('')}${line}</div></div>`;
     const names=new Set(selection().boneIds);
     const draw=[],counts=[];lanes=[];
     const automated=automaticBones(doc,a);
@@ -375,9 +390,10 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     let fixedCount=0,inFixed=false;
     function addDetails(id,depth,fixed,items=details.groups.get(id)||[]){
       for(const item of items){
+        item.readonly??=detailLocked(item);
         const index=detailRows.push(item)-1,label=esc(item.label);
-        const drawKeys=()=>item.keys.map((k,i)=>`<button class="t-detail-key ${item.field&&selectionIndex.has(keyTrack(item),k.time)?'picked':''}" data-point="${i}" title="${label} · ${sec(k.time)} s" aria-label="${label} ${sec(k.time)} 秒" style="left:${pct(k.time)}%"></button>`).join('');
-        lanes.push({...item,locked:true});
+        const drawKeys=()=>item.keys.map((k,i)=>`<button class="t-detail-key ${selectionIndex.has(keyTrack(item),k.time)?'picked':''}" data-point="${i}" title="${label} · ${sec(k.time)} s" aria-label="${label} ${sec(k.time)} 秒" style="left:${pct(k.time)}%"></button>`).join('');
+        lanes.push({...item,locked:item.readonly});
         if(fixed)fixedCount++;
         if(windowed){draw.push(drawKeys);counts.push(String(item.keys.length));}
         content+=`<div class="t-row t-image-row" data-detail="${index}" data-row-id="detail:${index}" style="--depth:${Math.min(6,depth)}">
@@ -626,7 +642,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     const {min,max}=keyBounds(keys),count=new Set(keys.map(keyTrack)).size;
     modal('移动所选关键帧',`<div class="timing-summary"><b>${count} 轨 · ${keys.length} 键</b><span>${rate} fps</span></div>
       <label class="field">偏移帧数<input class="input" id="moveFrames" type="text" autocomplete="off" value="1" aria-describedby="movePreview" maxlength="12"></label>
-      <div id="movePreview" class="t-change" role="status"></div><p class="help-text">正数向后移，负数向前移。事件、阶段与 Clip 保留原时间。</p>`,
+      <div id="movePreview" class="t-change" role="status"></div><p class="help-text">正数向后移，负数向前移。仅移动明确选入的事件。阶段与 Clip 保留原时间。</p>`,
       '<button class="btn secondary" id="cancelMove">取消</button><button class="btn primary" id="applyMove">移动</button>');
     const field=$('moveFrames'),ok=$('applyMove'),preview=$('movePreview');
     field.closest('.modal')?.classList.add('t-preview-dialog');
@@ -662,6 +678,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
   }
   $('selMove').onclick=moveDialog;
   function copy(refs=selected){
+    if(refs.some(k=>k.kind))return toast('混合子轨选区只支持移帧。',true);
     const keys=refs.filter(k=>keyValue(k));if(!keys.length)return;
     clipboard=keys.map(k=>({...k,...structuredClone(keyValue(k))}));stats();toast('已复制 '+clipboard.length+' 个关键帧');
   }
@@ -679,7 +696,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     const keys=pasteKeys(targetId,time,layerId);
     apply({type:'paste',keys},'粘贴关键帧',()=>{selected=keys.map(k=>k.field?{boneId:k.boneId,time:k.time,field:k.field}:ref(k.boneId,k.time,k.layerId));pinned=[];});
   }
-  function remove(){if(selected.length)apply({type:'delete',keys:selected},'删除选中关键帧',clearKeys);}
+  function remove(){if(selected.some(k=>k.kind))return toast('混合子轨选区只支持移帧。',true);if(selected.length)apply({type:'delete',keys:selected},'删除选中关键帧',clearKeys);}
   function configureEasing(refs=selected){
     if(!requireEditing())return;
     const targets=refs.map(item=>({...item}));if(!targets.length||targets.some(item=>item.layerId||!keyValue(item)||guarded(item.boneId)))return;
@@ -976,16 +993,19 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     const toggleDetails=e.target.closest('[data-details]');
     if(toggleDetails){
       const id=toggleDetails.dataset.details;
-      if(!hiddenDetails.delete(id))hiddenDetails.add(id);
+      if(!hiddenDetails.delete(id)){
+        hiddenDetails.add(id);
+        selected=selected.filter(k=>k.boneId!==id||!k.kind);
+      }
       render();host.focus({preventScroll:true});return;
     }
     const detail=e.target.closest('[data-detail]');
     if(detail){
       const row=detailRows[+detail.dataset.detail],key=row.keys[+e.target.dataset.point];
       if(!key&&!e.target.closest('[data-detail-name]'))return;
-      if(key&&row.field&&!row.readonly){
+      if(key&&!row.readonly){
         if(e.detail)return;
-        selected=[{boneId:row.boneId,time:key.time,field:row.field}];pinned=[];halt();
+        selected=[laneRef(row,key.time)];pinned=[];halt();
       }else{clearKeys();halt();}
       if(row.boneId)selectBone(row.boneId);
       if(row.kind==='material'||row.kind==='deform')state.selectedLayer=row.target;
@@ -1228,15 +1248,17 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     const point=e.target.closest('[data-point]');
     if(point){
       const row=detailRows[+point.closest('[data-detail]').dataset.detail];
-      if(!row.field||row.readonly)return;
-      const k=row.keys[+point.dataset.point],item={boneId:id,time:k.time,field:row.field};
+      if(row.readonly)return;
+      const k=row.keys[+point.dataset.point],item=laneRef(row,k.time);
       const found=selected.some(a=>match(a,item));
       if(ctrl&&found){selected=selected.filter(a=>!match(a,item));refresh();return;}
       if(!found){
-        selected=ctrl?[...selected.filter(a=>a.boneId!==id||a.time!==k.time||a.field||a.layerId),item]:[item];
+        selected=ctrl?[...selected.filter(a=>!row.field||a.boneId!==id||a.time!==k.time||a.field||a.layerId||a.kind),item]:[item];
         pinned=[];
       }
-      selectBone(id);seek(k.time);paintSelection();stats();
+      if(id)selectBone(id);
+      if(row.kind==='material'||row.kind==='deform')state.selectedLayer=row.target;
+      seek(k.time);paintSelection();stats();
       if(editable())gesture({...g,kind:'key',id,k,key:point,channel:row.field,cells:[],...keyBounds(selected),
         targets:[...host.querySelectorAll('.picked')],scale:0});
       return;
@@ -1244,6 +1266,11 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     if(head){gesture({...g,kind:'scrub'});seek(at(e,r));return;}
     if(edge&&range){gesture({...g,kind:'edge',edge:edge.dataset.rangeEdge,previous:{...range},previousLoop:loopRange});return;}
     if(mark&&!editable()){seek(clip().events[+mark.dataset.marker]?.time||0);return;}
+    if(mark&&ctrl){
+      const event=clip().events[+mark.dataset.marker],item={kind:'event',boneId:'',target:event.name,time:event.time};
+      selected=selected.some(k=>match(k,item))?selected.filter(k=>!match(k,item)):[...selected,item];
+      refresh();host.focus({preventScroll:true});return;
+    }
     if(mark){gesture({...g,kind:'event',mark,index:+mark.dataset.marker});return;}
     if((clipResize||clipSeg)&&id&&!key){
       const segId=clipResize?.dataset.clipResize||clipSeg?.dataset.clipSeg;
@@ -1267,13 +1294,13 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
       const found=selected.some(a=>match(a,item));
       if(divider){selected=[item];pinned=[];}
       else if(ctrl&&found){selected=selected.filter(a=>!match(a,item));refresh();return;}
-      else if(!found){selected=ctrl?[...selected,item]:[item];if(!ctrl)pinned=[];}
+      else if(!found){
+        const previous=cell?selected:selected.filter(a=>!a.field||a.boneId!==id||a.time!==k.time);
+        selected=ctrl?[...previous,item]:[item];if(!ctrl)pinned=[];
+      }
       if(!editable()){refresh();if(cell)onImageSelect?.(cell.layerId,k.time);return;}
-      const picked=selectionIndex=selectedTimes(selected),tracks=clip().tracks;
-      host.querySelectorAll('.t-key').forEach(el=>{
-        const b=el.closest('[data-bid]').dataset.bid;
-        el.classList.toggle('picked',picked.has(b,tracks[b][+el.dataset.ki].time));
-      });
+      paintSelection();
+      const picked=selectionIndex;
       const cells=[];
       for(const el of host.querySelectorAll('[data-image-key]')){
         const c=imageCell(el);if(!c)continue;
@@ -1284,13 +1311,13 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
       }
       const limits=divider?{before:cell.keys[cell.index-1].time,after:cell.keys[cell.index+1]?.time}:null;
       gesture({...g,kind:'key',id,k,key:key||imageKey,channel,cell,cells,limits,...keyBounds(selected),
-        targets:[...host.querySelectorAll('.picked')].filter(el=>el.dataset.ki!==undefined),scale:+track.dataset.scale});stats();return;
+        targets:[...host.querySelectorAll('.picked')].filter(el=>el.dataset.ki!==undefined||el.dataset.point!==undefined||el.dataset.marker!==undefined),scale:+track.dataset.scale});stats();return;
     }
-    if(track.hasAttribute('data-ruler')||!id){
+    if(track.hasAttribute('data-ruler')||!id&&!track.closest('[data-detail]')){
       gesture({...g,kind:track.hasAttribute('data-ruler')&&e.shiftKey?'span':'scrub',start:at(e,r),previous:range&&{...range},previousLoop:loopRange});seek(at(e,r));return;
     }
     if(!ctrl)clearKeys();
-    selectBone(id);if(track.dataset.imageLayer)state.selectedLayer=track.dataset.imageLayer;
+    if(id)selectBone(id);if(track.dataset.imageLayer)state.selectedLayer=track.dataset.imageLayer;
     const inPins=!!pinPane?.contains(track);
     seek(at(e,r));
     const view=inPins?pinPane:host;
@@ -1312,7 +1339,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     selectionIndex=selectedTimes(selected);
     for(const el of host.querySelectorAll('[data-point]')){
       const row=detailRows[+el.closest('[data-detail]').dataset.detail];
-      if(row.field)el.classList.toggle('picked',selectionIndex.has(keyTrack(row),row.keys[+el.dataset.point].time));
+      el.classList.toggle('picked',selectionIndex.has(keyTrack(row),row.keys[+el.dataset.point].time));
     }
     for(const el of host.querySelectorAll('.t-key,[data-image-key]')){
       const lane=el.closest('[data-bid]'),id=lane.dataset.bid,layer=lane.dataset.imageLayer;
@@ -1346,7 +1373,9 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     Object.assign(g.box.style,{left:left+'px',top:top+'px',width:Math.max(0,Math.min(x1,baseX+area.right)-left)+'px',height:Math.max(0,Math.min(y1,baseY+area.bottom)-top)+'px'});
     selected=g.old.slice();const picked=selectedTimes(selected);
     boxKeys(g.rows,area,(lane,time)=>{
-      if(!picked.has(keyTrack(lane),time))selected.push(ref(lane.boneId,time,lane.layerId));
+      if(!picked.has(keyTrack(lane),time)&&!(lane.field&&picked.has(lane.boneId,time))){
+        selected.push(laneRef(lane,time));picked.add(keyTrack(lane),time);
+      }
     });
     if(released)return; // finish() paints the committed selection.
     paintSelection();
@@ -1515,7 +1544,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     }
     if(k==='delete'||k==='backspace'){
       if(selected.length){remove();return true;}
-      if(!lanes.some(row=>row.boneId===state.selected&&!row.layerId&&!row.locked))return true;
+      if(!lanes.some(row=>!row.kind&&row.boneId===state.selected&&!row.layerId&&!row.locked))return true;
     }
     return false;
   }

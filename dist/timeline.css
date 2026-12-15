@@ -217,3 +217,5 @@
 .t-detail-key:is(:focus,:hover){background:var(--accent);border-color:white}
 
 .t-detail-key.picked{background:var(--accent);border-color:#ffdbba;box-shadow:0 0 0 2px #dfa36a55}
+
+.t-marker.picked{outline:2px solid var(--accent);outline-offset:-1px}

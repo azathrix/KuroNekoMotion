@@ -63,3 +63,29 @@ test('exact subframe deletion, channel copy and collision rejection',()=>{
   const copy=paste(1.7).animations[0].tracks.arm.at(-1);
   assert.deepEqual(copy.channels,['rotation']);assert.equal(copy.rotation,30);
 });
+
+import {addImageNode} from '../dist/asset-model.js';
+test('mixed timing is atomic across transform, image, property, IK, material, wardrobe and explicit events',()=>{
+  const p=fixture(),a=p.animations[0],time=23/30;
+  addNode(p,'emitter','root','粒子','fx',0,0);
+  addNode(p,'bone','arm','腕','wrist',0,5);
+  addImageNode(p,'root',{src:'fixture.png',name:'手',width:16,height:16},0,0);
+  const {id,texture,bone}=p.layers[0];
+  a.propertyTracks={fx:{'emitter.rate':[{time,value:50}]}};
+  a.ikTargets={wrist:{upper:'arm',bend:1,limits:[-90,90,-90,90],keys:[{time,x:7,y:8,weight:1}]}};
+  a.imageTracks={[id]:[{time,texture}]};
+  a.materials={[id]:[{time,values:[1,1,1,0,0,0]}]};
+  a.wardrobe=[{time,layers:{}},{time:25/30,layers:{}}];
+  const refs=[arm(time),{time,boneId:bone,layerId:id},{time,boneId:'fx',kind:'property',target:'emitter.rate'},
+    {time,boneId:'wrist',kind:'ik'},{time,boneId:bone,kind:'material',target:id},{time,kind:'wardrobe'}];
+  const original=structuredClone(p);
+  assert.throws(()=>move(p,refs),/已有/);assert.deepEqual(p,original);
+  a.wardrobe.pop();
+  const out=move(p,refs).animations[0];
+  for(const k of [out.wardrobe[0],out.imageTracks[id][0],out.propertyTracks.fx['emitter.rate'][0],
+    out.materials[id][0],out.ikTargets.wrist.keys[0]])assert.ok(Math.abs(k.time-25/30)<1e-12);
+  assert.equal(out.events[0].time,time);
+  const explicit=move(p,[...refs,{time,kind:'event',target:'step'}]).animations[0];
+  assert.equal(explicit.events[0].time,explicit.wardrobe[0].time);
+  p.layers[0].locked=true;assert.throws(()=>move(p,[refs[4]]),/锁定/);
+});

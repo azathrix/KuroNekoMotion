@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.63.0',kind:'feature',title:'跨轨框选与整组移帧',changes:[
+    '框选或 Ctrl 多选变换、属性、图片、IK、材质、变形和换装键，输入帧数整组移动。Ctrl 点击事件可明确加入选区。冲突时整组停止，成功后一次撤销。'
+  ],compatibility:'场景和项目保持 v2，工程目录保持 v1。混选新增子轨时支持移帧，Clip 继续使用独立拖动与裁切。'},
   {version:'0.62.0',kind:'feature',title:'独立移动、复制和删除变换通道',changes:[
     '点击节点行右侧箭头展开位移、旋转、缩放和透明度。在子轨选键后移帧、复制或删除。目标同通道已有键时停止，异通道合并。'
   ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},

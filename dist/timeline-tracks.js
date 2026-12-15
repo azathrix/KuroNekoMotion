@@ -33,13 +33,20 @@ export function trackPreferences(grid){
 
 // The range is in seconds and includes the endpoints. Lanes are data rows,
 // including rows outside the window where there are no key buttons.
+export function laneRef(lane,time){
+  const {boneId,layerId,kind,target,field}=lane;
+  if(field)return {boneId,time,field};
+  if(kind)return {boneId,time,kind,target};
+  return layerId?{boneId,layerId,time}:{boneId,time};
+}
 export function rangeKeys(lanes,range){
   const result=[];
-  for(const {keys,locked,boneId,layerId} of lanes){
-    if(locked)continue;
+  for(const lane of lanes){
+    const {keys,locked,field}=lane;
+    if(locked||field)continue;
     for(const {time} of keys){
       if(range&&(time<range.start-1e-9||time>range.end+1e-9))continue;
-      result.push(layerId?{boneId,layerId,time}:{boneId,time});
+      result.push(laneRef(lane,time));
     }
   }
   return result;
