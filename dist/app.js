@@ -1,3 +1,4 @@
+import {openComparison} from './motion-compare.js';
 import {importReader} from './import-reader.js';
 import {searchActions} from './action-search.js';
 import {transparent,sealEffect} from './sigil.js';
@@ -2121,6 +2122,10 @@ const desktopShell=createDesktopShell({workspace,canEdit,toast,extraCommands:[
   {id:'editor.bind',label:'编辑骨骼绑定姿势',section:1,group:'工具',mutates:true,run:()=>runEditorTool('skeleton.bind')},
   {id:'editor.draw-bone',label:'连续画骨',section:1,group:'工具',mutates:true,run:toggleBoneDrawing},
   {id:'editor.ik',label:'双骨骼 IK…',section:1,group:'工具',mutates:true,run:openArmIK},
+  {id:'editor.compare-motion',label:'动作对照…',group:'工具',section:1,run:()=>{
+    stopForDialog();projectController.capture();
+    openComparison({workspace:projectController.getProject(),current:project,clip:animation(),time:state.time,fps:Math.round(1/timeline.step()),bone:state.selected,modal,esc,prepareImages,toast});
+  }},
   {id:'editor.mesh',label:'自由网格…',section:1,group:'工具',mutates:true,run:()=>{stopForDialog();openMeshEditor({project,layer:layer(),textureImages,modal,closeDialog,commit,toast});}},
   {id:'editor.deform',label:'顶点变形…',section:1,group:'工具',mutates:true,run:()=>{stopForDialog();openDeform({project,layer:layer(),clip:animation(),time:state.time,textureImages,modal,closeDialog,commit,toast,seek});}},
   {id:'editor.wardrobe',label:'外观与遮挡键…',section:1,group:'工具',mutates:true,run:wardrobeDialog},

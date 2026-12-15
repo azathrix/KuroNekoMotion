@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.68.0',kind:'feature',title:'并排对照动作与保存前的副本',changes:[
+    '按秒数、进度或同名事件对齐，可独立设定两侧帧率，逐帧检查关节与附件层序。'
+  ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},
   {version:'0.67.0',kind:'feature',title:'跨标签对照草稿与隔离冲突增量',changes:[
     '按标签查看已保存内容和草稿，恢复副本可另存。外部改动造成版本冲突时列出所需原版和受影响文件，支持单独保存增量片段。片段需要对应原版，不能直接作为完整场景打开。'
   ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},
