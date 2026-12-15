@@ -1,3 +1,4 @@
+import {bakePoseConstraints} from './chain-bake.js';
 import {applyPoseConstraints} from './pose-constraints.js';
 import {samplePose,computeBoneMatrices,getBoneWorld,renderCharacter,collectBounds} from './engine.js';
 import {getIKChain,solveChainIK} from './chain-ik.js';
@@ -6,7 +7,7 @@ import {isSpatialNode,hiddenNodeIds} from './scene-guards.js';
 const $=id=>document.getElementById(id);
 const number=id=>$(id).valueAsNumber;
 const signed=n=>Math.round(n*1000)/1000;
-export function openChainDesk({project:p,clip,time,id,modal,close,field,esc,resources,apply}){
+export function openChainDesk({project:p,clip,time,id,modal,close,field,esc,resources,apply,bake}){
   const source=samplePose(p,clip,time),hidden=hiddenNodeIds(p);
   const nodes=p.bones.filter(n=>isSpatialNode(n)&&!hidden.has(n.id));
   const options=nodes.map(n=>`<option value="${esc(n.id)}">${esc(n.name)} · ${esc(n.id)}</option>`).join('');
@@ -30,10 +31,17 @@ export function openChainDesk({project:p,clip,time,id,modal,close,field,esc,reso
       <h4>按顺序执行约束</h4><div id="chainRules"></div>
       <div class="chain-actions"><button class="btn secondary small" data-rule="follow">＋ 跟随</button>
         <button class="btn secondary small" data-rule="aim">＋ 朝向</button>
-        <button class="btn secondary small" data-rule="limit">＋ 限角</button></div></div></div>`,
+        <button class="btn secondary small" data-rule="limit">＋ 限角</button></div>
+      <details><summary>区间烘焙为新动作</summary>
+        <div class="property-grid">${field('起始秒','chainFrom',0,.001)}${field('结束秒','chainTo',clip.duration,.001)}
+          ${field('采样帧率','chainFps',60)}<label class="field"><span>新动作名</span><input class="input" id="chainName" maxlength="80" value="${esc(clip.name)} · 约束"></label></div>
+        <p class="help-text">按当前顺序逐帧计算，保留源动作。约束设置仅在本次窗口中有效。</p>
+        <button class="btn secondary" id="chainBake">烘焙副本</button>
+      </details></div></div>`,
     '<button id="chainApply" class="btn primary">写入当前帧</button>');
   const canvas=$('chainView'),ctx=canvas.getContext('2d'),root=canvas.closest('.modal');
   root.classList.add('chain-window');
+  $('chainTo').value=clip.duration;
   $('chainEnd').value=selected.id;
   let frame,chain=[],drag=null;
   const base=computeBoneMatrices(p,source);
@@ -155,6 +163,14 @@ export function openChainDesk({project:p,clip,time,id,modal,close,field,esc,reso
     $('chainX').value=drag.x;$('chainY').value=drag.y;$('chainTarget').value=drag.target;drag=null;update();
   };
   root.oninput=e=>update(['chainCount','chainEnd','useChain'].includes(e.target.id));
+  $('chainBake').onclick=()=>{
+    const config=update();if(!config)return;
+    try{
+      const {ik,constraints}=config;
+      const result=bakePoseConstraints(p,clip,{ik,constraints,start:number('chainFrom'),end:number('chainTo'),fps:number('chainFps')});
+      bake(result,$('chainName').value);
+    }catch(e){$('chainStatus').textContent=e.message;}
+  };
   $('chainApply').onclick=()=>{
     const result=update();if(!result||!result.channels.size)return;
     const edits=[...result.channels].map(([boneId,channels])=>({type:'set_key',animationId:clip.id,boneId,time,

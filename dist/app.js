@@ -1868,6 +1868,14 @@ function boneBatchTool(open){
   open({project,ids:selectedNodeIds(),modal,field,esc,close:closeDialog,toast,
     commit:(label,fn)=>current===project&&commit(label,fn)});
 }
+function installMotionCopy(source,result,name,label){
+  let id;
+  if(commit(label,p=>{id=addBakedClip(p,source,result.clip,name);})){
+    closeDialog();state.animation=id;timeline.reset();seek(0);refresh();
+    return true;
+  }
+  return false;
+}
 function chainDesk(){
   stopForDialog();
   const ctx=captureContext(),clip=animation(),time=state.time;
@@ -1875,6 +1883,10 @@ function chainDesk(){
   try{
     openChainDesk({project,clip,time,id:state.selected,modal,close:closeDialog,field,esc,
       resources:{image,textureImages,appearanceImages:appearances},
+      bake:(result,name)=>{
+        if(!valid())throw Error('动作已改变，请重新打开工具。');
+        if(installMotionCopy(clip,result,name,'烘焙关节约束'))toast('已采样 '+result.samples+' 帧 · IK 最大偏差 '+num(result.maxReachError)+' px');
+      },
       apply:edits=>{
         if(!valid()){toast('动作已改变，请重新打开工具。',true);return false;}
         ensureAnimationContext();

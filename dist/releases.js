@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.83.4',kind:'feature',title:'区间约束烘焙',changes:[
+    '选定区间和帧率后，生成带普通变换键的独立动作。保留源动作、事件、未编辑通道和实例绑定，报告最大末端偏差。'
+  ],compatibility:'沿用现有工程格式。'},
   {version:'0.83.3',kind:'feature',title:'有序姿势约束',changes:[
     '关节工具支持位置跟随、朝向、局部旋转限制。可独立使用，按列表顺序预览和写入所选通道。'
   ],compatibility:'沿用现有工程格式。'},
