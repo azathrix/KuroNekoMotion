@@ -82,6 +82,12 @@ const groups=[
     ["noiseSpeedX","流速 U"],
     ["noiseSpeedY","流速 V"],
     ["noiseWrap","边界",[["repeat","重复"],["clamp","钳制"]]]
+  ]],
+  ['扭曲',[
+    ["distort","强度",0,8],
+    ["dirX","方向 X",-8,8],
+    ["dirY","方向 Y",-8,8],
+    ["affect","影响",[["main","主图"],["mask","遮罩"],["both","两者"]]]
   ]]
 ];
 function control(esc,key,label,choices,params,doc){

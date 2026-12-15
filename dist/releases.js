@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.8',kind:'feature',title:'内部纹理扭曲',changes:[
+    '噪声可调方向、强度、缩放、流速和影响通道。主图、遮罩、噪声各选坐标与时间来源。仅扰动主图时轮廓稳定，置零恢复。'
+  ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},
   {version:'0.81.7',kind:'feature',title:'定向溶解',changes:[
     '噪声或方向渐变可驱动进度、软硬度和边缘宽度、颜色、强度。从 0 到 1 由完整到透明，尾部先退，无矩形底。'
   ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},
