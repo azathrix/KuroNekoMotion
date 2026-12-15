@@ -52,3 +52,22 @@ test('reimport appends explicit new clips only and rejects missing or changed bo
   source.bones.push({kind:'sprite',id:'slot_0',name:'手'});
   assert.deepEqual(compareSpine(doc,source).issues,['目标缺少骨骼 肩','目标缺少插槽 手']);
 });
+
+import {syncBranch,pairTracks} from '../dist/motion-transfer.js';
+test('sync one branch twice, retain target-only clips, hand, deform and original event payload',()=>{
+  const s=fixture(),t=fixture(),a=s.animations[0],b=t.animations[0];
+  b.events[0].data='edited';a.events.push({time:.7,name:'contact'});
+  addNode(t,'bone','arm','手','hand',12,12);b.tracks.hand=[{time:.1,x:90}];
+  t.animations.push({...structuredClone(b),id:'unique'});
+  b.tracks.arm=[];b.meshMotion={deform:{sleeve:[1,2]}};
+  const old=structuredClone(t);
+  for(let i=0;i<2;i++)syncBranch(s,a,t,b,['arm'],true);
+  assert.deepEqual(b.tracks.arm,a.tracks.arm);assert.notEqual(b.tracks.arm,a.tracks.arm);
+  assert.deepEqual(b.tracks.hand,old.animations[0].tracks.hand);
+  assert.deepEqual(b.meshMotion,old.animations[0].meshMotion);
+  assert.deepEqual(t.animations[1],old.animations[1]);
+  assert.deepEqual(b.events,[old.animations[0].events[0],a.events[1]]);
+  t.bones[0].x++;
+  assert.equal(pairTracks(s,a,t,b).tracks[0].message,'父级不兼容');
+  assert.throws(()=>syncBranch(s,a,t,b,['arm'],true));
+});

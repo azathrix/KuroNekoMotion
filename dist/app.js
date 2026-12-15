@@ -1,4 +1,4 @@
-import {openReimport,appendSpine} from './motion-transfer.js';
+import {openReimport,appendSpine,openBranchSync,syncBranch} from './motion-transfer.js';
 import {openReduction} from './motion-reduce.js';
 import {openComparison} from './motion-compare.js';
 import {importReader} from './import-reader.js';
@@ -2156,6 +2156,15 @@ const desktopShell=createDesktopShell({workspace,canEdit,toast,extraCommands:[
       }});
     }catch(e){modal('Spine 导入失败','<p>'+esc(e.message)+'</p>');}
   })},
+  {id:'editor.transfer',label:'同步骨骼分支…',section:1,group:'工具',mutates:true,run:()=>{
+    stopForDialog();
+    const workspace=projectController.getProject();
+    const sources=workspace.openTabIds.filter(id=>id!==workspace.activeDocumentId).map(id=>workspace.documents[id].scene);
+    if(!sources.length)return toast('请先在另一标签打开来源场景。',true);
+    openBranchSync({sources,target:project,clip:animation(),esc,modal,apply:(src,a,id,ids,events)=>{
+      if(commit('同步骨骼分支',doc=>syncBranch(src,a,doc,doc.animations.find(b=>b.id===id),ids,events)))closeDialog();
+    }});
+  }},
   {id:'editor.mesh',label:'自由网格…',section:1,group:'工具',mutates:true,run:()=>{stopForDialog();openMeshEditor({project,layer:layer(),textureImages,modal,closeDialog,commit,toast});}},
   {id:'editor.deform',label:'顶点变形…',section:1,group:'工具',mutates:true,run:()=>{stopForDialog();openDeform({project,layer:layer(),clip:animation(),time:state.time,textureImages,modal,closeDialog,commit,toast,seek});}},
   {id:'editor.wardrobe',label:'外观与遮挡键…',section:1,group:'工具',mutates:true,run:wardrobeDialog},
