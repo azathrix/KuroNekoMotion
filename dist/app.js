@@ -1320,6 +1320,7 @@ function draw(){
     overlay:live&&!plan&&trSession?.overlayEnabled&&trSession.overlayClipId}:null;
   updateTransformInputs();
   imageDesk.tick();
+  materialDesk.tick();
   fx.updateStats(result.effects);
   playbackMonitor.update(project,activeAnim,state.time,live?preview.renderOptions.clipRuntime:null,result);
   if(state.bones||state.stage==='rig'){
@@ -1854,7 +1855,7 @@ const desk=assetDesk({project:()=>project,state,modal,closeDialog,beginProjectLo
   onRevealSource:id=>{workspace.focusPanel('resources');projectUI.focusAsset(id);},onRelink:id=>projectController.relink(id),
   sceneAction:(action,id)=>{const node=project.bones.find(item=>item.id===id),root=node&&scenes.owner(node);if(!root)return;if(action==='settings')scenes.instanceDialog(root.sceneInstance.resourceId,root.id);else if(action==='source')scenes.openSource(root.sceneInstance.resourceId);},
   recordNew:(next,context,host,label)=>insertLayers(next,label,context,host,null,{preserveContext:true})});
-const materialDesk=createMaterialDesk({project:()=>project,esc,commit,modal,closeDialog,toast,stop:stopForDialog,captureContext,contextIsCurrent,canEdit,refresh});
+const materialDesk=createMaterialDesk({state,animation,seek,preview:isAnimationPreview,hidden:id=>hiddenNodeIds(project).has(id),project:()=>project,esc,commit,modal,closeDialog,toast,stop:stopForDialog,captureContext,contextIsCurrent,canEdit,refresh});
 const fx=createFxDesk({project:()=>project,state,animation,commit,refresh,modal,closeDialog,toast,onAnimateProperty:openPropertyAnimation,bindNumeric,
   stop:stopForDialog,focus:(id)=>desk.focus(id),openLegacy:()=>desk.effectDialog()});
 const legacyScenes=createSceneDesk({project:()=>project,state,animation,modal,closeDialog,commit,refresh,toast,

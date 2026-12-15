@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.12',kind:'feature',title:'实例材质参数轨',changes:[
+    '数值、颜色、二维偏移、溶解与扭曲支持打键、曲线、撤销、重置。两实例错时播放，改一项不改源或另一实例。'
+  ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},
   {version:'0.81.11',kind:'feature',title:'贴图粒子引用同一材质',changes:[
     '与弧面共用材质，保留粒子图集、寿命曲线及独立颜色。固定种子倒拖，单元格边界不串色。'
   ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},

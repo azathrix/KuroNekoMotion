@@ -1,3 +1,4 @@
+import {keyPanel} from './fx-keys.js';
 import {fxDefaults,sampleFxMaterial} from './fx-render.js';
 
 export function createMaterial(scene,name,copyId){
@@ -102,7 +103,7 @@ function control(esc,key,label,choices,params,doc){
 }
 export function createMaterialDesk(api){
   const {esc,commit,modal,closeDialog,toast}=api;
-  let editingSource=null,opened=new Set();
+  let panels=[],editingSource=null,opened=new Set();
   const choices=doc=>Object.entries(doc.fxMaterials||{}).map(([id,m])=>'<option value="'+esc(id)+'">'+esc(m.name)+'</option>').join('');
   function library(target=null,copyId=''){
     api.stop();
@@ -122,11 +123,13 @@ export function createMaterialDesk(api){
     };
   }
   function mount(body,node,layers,locked){
+    panels=[];
     const targets=layers.filter(l=>l.fxArc||!l.skin&&!l.surface&&!l.instanceOwner).map(l=>['layer',l]);
     if(node.kind==='trail'||node.kind==='emitter')targets.push(['node',node]);
     for(const [kind,item] of targets){
       const doc=api.project(),ref=item.fxMaterial,m=doc.fxMaterials?.[ref?.id];
-      const source=!!m&&editingSource===ref.id;
+      const recording=!!api.state.autoKey,source=!recording&&!!m&&editingSource===ref.id;
+      let keys;
       const section=document.createElement('section');
       const block=locked||item.locked||item.instanceOwner||!api.canEdit();
       const title='特效材质'+(targets.length>1?' · '+esc(item.name):'');
@@ -142,6 +145,8 @@ export function createMaterialDesk(api){
       const params=sampleFxMaterial(doc,source?{id:ref.id}:ref,null,'',0);
       host.insertAdjacentHTML('beforeend','<div class="row"><select class="input" data-fxm-mode aria-label="编辑范围"><option value="instance">实例覆盖</option><option value="shared">共享源 · 所有引用</option></select><button class="btn secondary small" data-fxm-reset>清除覆盖</button></div>');
       const mode=$('[data-fxm-mode]');
+      mode.disabled=recording;
+      if(recording)mode.options[0].textContent='录制 · 材质参数';
       mode.value=source?'shared':'instance';
       mode.onchange=()=>{editingSource=mode.value==='shared'?ref.id:null;api.refresh();};
       $('[data-fxm-reset]').disabled=source||!Object.keys(ref.overrides||{}).length;
@@ -156,11 +161,14 @@ export function createMaterialDesk(api){
         for(const [key,label,min,max] of fields){
           const input=box.querySelector('#fxm-'+key);
           if(!source&&Object.hasOwn(ref.overrides||{},key))input.style.borderLeft='2px solid var(--accent)';
+          const canKey=Number.isFinite(fxDefaults[key])||['color','edgeColor'].includes(key);
+          if(recording)input.disabled=!canKey||api.hidden(node.id);
           input.onchange=()=>{
             const value=input.type==='checkbox'?input.checked:input.type==='number'?input.valueAsNumber:input.value;
             if(typeof value==='number'&&(!Number.isFinite(value)||value<(min??-8192)||value>(max??8192))){
               toast(label+' 超出允许范围',true);input.value=params[key];return;
             }
+            if(recording)return keys.edit(key,value);
             commit(source?'修改共享特效材质':'修改材质实例',next=>{
               const link=targetOf(next,kind,item.id).fxMaterial;
               (source?next.fxMaterials[link.id]:(link.overrides??={}))[key]=value;
@@ -172,7 +180,11 @@ export function createMaterialDesk(api){
           };
         }
       }
+      if(!source){
+        keys=keyPanel(api,host,item,kind+':'+item.id,groups,block||api.hidden(node.id));
+        panels.push(keys);
+      }
     }
   }
-  return {mount,library};
+  return {mount,library,tick:()=>{for(const panel of panels)panel.tick();}};
 }
