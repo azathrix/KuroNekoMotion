@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.10',kind:'feature',title:'拖尾引用同一材质',changes:[
+    '复验路径、宽度、采样、寿命、滚动及停止发射。停发后已有余迹自然消退，新轨迹不跨段连接。'
+  ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},
   {version:'0.81.9',kind:'feature',title:'图片与序列帧引用材质',changes:[
     '复用现有图片轨。切换裁区、贴图与序列帧后材质引用、实例参数及时间连续，旧图片外观不变。'
   ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},
