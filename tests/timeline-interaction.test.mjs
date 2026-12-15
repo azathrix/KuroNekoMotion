@@ -17,7 +17,7 @@ function harness(t,options={}){
       tracks:{root:[{time:0,rotation:0,easing:'smooth'},{time:.5,rotation:30,easing:'smooth'},{time:2,rotation:0,easing:'smooth'}],locked:[{time:0,rotation:0}]}}]},'effect');
   const controls=new Map(),events=new Map(),windowEvents=new Map(),writes=[],seeks=[],menus=[],sources=[],messages=[],rigCalls=[];
   let keys=[],lanes=[],tracks=[],bands=[],edges=[],lines=[],head,ruler,eventLane,markers=[],activeDrag=null,timeline;
-  let imageLanes=[],cells=[];
+  let imageLanes=[],cells=[],pinPane=null;
   let modalTitle='',modalHtml='',closed=0;
   const state={playing:false,timeline:'keys',time:0,revision:0,selected:'root',stage:options.stage||'animate'};
   function element(id=''){
@@ -25,6 +25,7 @@ function harness(t,options={}){
     const listeners=new Map();
     return {id,dataset:{},style:{},value:'',isConnected:true,hidden:false,disabled:false,clientWidth:800,offsetWidth:160,scrollTop:0,scrollLeft:0,
       get valueAsNumber(){return this.value===''?NaN:Number(this.value);},
+      options:id==='gridFps'?[{value:'24'},{value:'30'}]:[],
       classList:{toggle(name,on){on?classes.add(name):classes.delete(name);},contains:name=>classes.has(name),add:name=>classes.add(name),remove:name=>classes.delete(name)},
       addEventListener(type,fn){if(type==='compositionend')listeners.set(type,fn);else this['on'+type]=fn;},
       dispatchEvent(event){listeners.get(event.type)?.({...event,target:this});},
@@ -44,7 +45,12 @@ function harness(t,options={}){
         if(selector==='.t-line,.t-playhead')return [...lines,head];
         return [];
       },
-      querySelector(selector){return selector==='.t-lane'?ruler:selector==='.t-name'?element('name'):null;},
+      querySelector(selector){
+        if(selector==='.t-lane'||selector==='[data-ruler]')return ruler;
+        if(selector==='.t-name')return element('name');
+        if(selector==='.t-pins')return pinPane;
+        return null;
+      },
       getBoundingClientRect(){return {left:100,top:0,right:900,bottom:30,width:800,height:30};},
       closest(){return null;}
     };
@@ -60,6 +66,7 @@ function harness(t,options={}){
     const el=element(selector);el.closest=query=>query===selector?el:query==='.t-lane'||query==='[data-bid]'&&parent.dataset.bid?parent:null;return el;
   }
   function parse(html){
+    pinPane=html.includes('class="t-pins"')?element('pinned'):null;
     imageLanes=[];cells=[];
     keys=[];tracks=[];lanes=[];bands=[];edges=[];lines=[];markers=[];
     ruler=lane('ruler');eventLane=lane('events');
@@ -119,6 +126,7 @@ function harness(t,options={}){
   function event(target,x,extra={}){return {target,clientX:x,clientY:10,button:0,preventDefault(){},stopPropagation(){},...extra};}
   return {state,timeline,control,writes,seeks,menus,sources,messages,rigCalls,refresh,
     project:()=>project,html:()=>control('timelineTracks').innerHTML,
+    load(next,grid){timeline.reset();timeline.restoreGrid(grid);project=next;state.revision++;refresh();},
     image:index=>cells[index],imageLane:()=>imageLanes[0],
     modal:()=>({title:modalTitle,html:modalHtml,closed}),
     ruler:()=>ruler,head:()=>head,edge:id=>edges.find(el=>el.dataset.rangeEdge===id),
@@ -458,4 +466,40 @@ test('marker dialogs, retiming dialogs, and contact tools cannot save after leav
   ui.control('setSpan').onclick();assert.deepEqual(ui.timeline.playRange(),{start:0,end:2});
   ui.refresh();assert.equal(ui.control('footEdit').disabled,true);ui.control('footEdit').onclick();assert.deepEqual(ui.rigCalls,[]);
   assert.deepEqual(ui.project(),before);assert.deepEqual(ui.writes,[]);
+});
+
+test('tab switches restore their own timeline viewport, while switching actions resets it',t=>{
+  const ui=harness(t),host=ui.control('timelineTracks');
+  const first=ui.project(),second={...structuredClone(first),id:'second-tab'};
+  const viewport=()=>ui.timeline.captureGrid().viewport;
+  ui.timeline.restoreGrid({fixed:['root'],fps:30});
+  ui.refresh();
+  ui.control('zoomMore').onclick();
+  ui.control('zoomMore').onclick();
+  host.scrollLeft=420;host.scrollTop=65;
+  host.querySelector('.t-pins').scrollTop=20;
+  const a=ui.timeline.captureGrid();
+  assert.deepEqual(a.viewport,{clipId:'pulse',zoom:3,scrollTop:65,scrollLeft:420,pinScroll:20});
+
+  ui.load(second,undefined);
+  assert.deepEqual(viewport(),{clipId:'pulse',zoom:1,scrollTop:0,scrollLeft:0,pinScroll:0});
+  ui.control('zoomMore').onclick();
+  host.scrollLeft=95;host.scrollTop=35;
+  const b=ui.timeline.captureGrid();
+  ui.load(first,a);
+  assert.deepEqual(viewport(),a.viewport);
+  assert.equal(host.querySelector('.t-pins').scrollLeft,420);
+  assert.equal(ui.control('zoomReset').textContent,'3×');
+  ui.load(second,b);
+  assert.deepEqual(viewport(),b.viewport);
+  ui.load(first,a);
+  first.animations.unshift({...first.animations[0],id:'different-action'});
+  ui.refresh();
+  assert.deepEqual(viewport(),{clipId:'different-action',zoom:1,scrollTop:0,scrollLeft:0,pinScroll:0});
+
+  ui.load(first,a);
+  assert.equal(viewport().zoom,1,'a saved viewport for another action is ignored');
+  ui.load(first,{fps:30,fixed:['root'],viewport:{clipId:'different-action',zoom:99,scrollTop:-5,scrollLeft:NaN,pinScroll:'21'}});
+  assert.deepEqual(viewport(),{clipId:'different-action',zoom:1,scrollTop:0,scrollLeft:0,pinScroll:0});
+  assert.equal(ui.timeline.captureGrid().fps,30,'legacy grid preferences remain readable');
 });

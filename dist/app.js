@@ -2341,21 +2341,34 @@ const desktopShell=createDesktopShell({workspace,canEdit,toast,modal,closeDialog
       finally{delete form.dataset.pending;}
     };
   }},
-  {id:'editor.fx-stage',label:'角色与特效联合预览…',group:'工具',section:1,run:()=>{
+  {id:'editor.fx-stage',label:'角色与特效联合预览…',group:'工具',section:1,run:async()=>{
     stopForDialog();
+    if(!await projectController.loadOpenTabs())return;
     const workspace=projectController.getProject(),active=projectController.getDocument(),id=active?.assetId||'current';
     const scenes=[{id,name:project.name+' · 当前',path:workspace.assets[id]?.path,scene:project}];
+    let pending=Promise.resolve();
+    function loadAsset(assetId){
+      const task=pending.then(async()=>{
+        if(projectController.getProject()?.id!==workspace.id)throw Error('项目已改变，请重新打开联合预览。');
+        const scene=await projectController.previewAsset(assetId);
+        if(!scene)throw Error('无法载入场景 · '+(workspace.assets[assetId]?.path||assetId));
+        return scene;
+      });
+      pending=task.catch(()=>{});
+      return task;
+    }
     for(const asset of Object.values(workspace.assets)){
       if(asset.id===id||asset.kind==='texture')continue;
       const tab=Object.values(workspace.documents).find(d=>d.assetId===asset.id);
-      scenes.push({id:asset.id,name:asset.name,path:asset.path,scene:tab?.scene||asset.scene,load:()=>projectController.previewAsset(asset.id)});
+      scenes.push({id:asset.id,name:asset.name,path:asset.path,type:typeOf(asset.scene),
+        scene:tab?.scene||(projectController.isAssetLoaded(asset.id)?asset.scene:null),load:()=>loadAsset(asset.id)});
     }
     const sample=newPreset('effect','月牙弧面 · 内置',512,512,null,{rootKind:'group'});
     addArc(sample);
     sample.animations[0].name='固定触点';
     scenes.push({id:'builtin:arc',name:sample.name,scene:sample});
     const effect=typeOf(project)==='effect';
-    const other=scenes.slice(1).find(entry=>entry.scene&&typeOf(entry.scene)===(effect?'character':'effect'));
+    const other=scenes.slice(1).find(entry=>entry.type===(effect?'character':'effect'));
     disposeScenePreview=openFxStage({level:23,modal,root:$('dialogRoot'),scenes,prepare:prepareImages,projectId:workspace.id,
       characterId:effect?other?.id||scenes[1].id:id,effectId:effect?id:other?.id||'builtin:arc',
       ...(effect?{effectClip:state.animation}:{characterClip:state.animation})});
@@ -2390,8 +2403,10 @@ const desktopShell=createDesktopShell({workspace,canEdit,toast,modal,closeDialog
   {id:'editor.bind',label:'编辑骨骼绑定姿势',section:1,group:'工具',mutates:true,run:()=>runEditorTool('skeleton.bind')},
   {id:'editor.draw-bone',label:'连续画骨',section:1,group:'工具',mutates:true,run:toggleBoneDrawing},
   {id:'editor.ik',label:'双骨骼 IK…',section:1,group:'工具',mutates:true,run:openArmIK},
-  {id:'editor.compare-motion',label:'动作对照…',group:'工具',section:1,run:()=>{
-    stopForDialog();projectController.capture();
+  {id:'editor.compare-motion',label:'动作对照…',group:'工具',section:1,run:async()=>{
+    stopForDialog();
+    if(!await projectController.loadOpenTabs())return;
+    projectController.capture();
     openComparison({workspace:projectController.getProject(),current:project,clip:animation(),time:state.time,fps:Math.round(1/timeline.step()),bone:state.selected,modal,esc,prepareImages,toast});
   }},
   {id:'editor.reduce',label:'精简变换键…',section:1,group:'工具',mutates:true,run:()=>{
@@ -2422,8 +2437,9 @@ const desktopShell=createDesktopShell({workspace,canEdit,toast,modal,closeDialog
       }});
     }catch(e){modal('Spine 导入失败','<p>'+esc(e.message)+'</p>');}
   })},
-  {id:'editor.transfer',label:'同步骨骼分支…',section:1,group:'工具',mutates:true,run:()=>{
+  {id:'editor.transfer',label:'同步骨骼分支…',section:1,group:'工具',mutates:true,run:async()=>{
     stopForDialog();
+    if(!await projectController.loadOpenTabs())return;
     const workspace=projectController.getProject();
     const sources=workspace.openTabIds.filter(id=>id!==workspace.activeDocumentId).map(id=>workspace.documents[id].scene);
     if(!sources.length)return toast('请先在另一标签打开来源场景。',true);
@@ -3267,6 +3283,7 @@ $('enterAnimateBtn').onclick=()=>setStage(isAnimationPreview()?'assets':'preview
 $('recordPreviewBtn').onclick=()=>setKey();$('discardPreviewBtn').onclick=()=>{discardPosePreview(false);refresh();};
 $('autoKeyBtn').onclick=()=>{if(state.stage==='rig')return;numericScrubber?.cancel('record-change');state.autoKey=!state.autoKey;state.stage=state.autoKey?'animate':'preview';state.playing=false;state.inspectLayer=false;refresh();toast(state.autoKey?'录制已开启，可动画字段将写入当前帧。':'录制已关闭，字段修改基础值。');};
 $('findAction').onclick=()=>searchActions({workspace:projectController.getProject(),current:project,modal,closeDialog,esc,
+  loadOpenTabs:async()=>await projectController.loadOpenTabs()?projectController.getProject():null,
   open:async hit=>{
     if(hit.documentId!==projectController.getActiveDocumentId()&&!await projectController.openDocument(hit.documentId))return;
     discardPosePreview(false);

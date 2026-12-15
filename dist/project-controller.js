@@ -154,8 +154,8 @@ export function createProjectController(api){
         for(const id of required==='all'?[...folder.deferred]:required){
           if(!folder.deferred.has(id))continue;
           await saveQueue.catch(()=>{});
-          const scene=await folder.hydrate(id);
-          project=installHydratedAsset(project,id,scene);
+          const {scene,signature}=await folder.hydrate(id,{details:true});
+          project=installHydratedAsset(project,id,scene,signature);
           previous=project;
         }
       }
@@ -800,8 +800,14 @@ export function createProjectController(api){
     }
     return textures;
   }
+  function loadOpenTabs(){
+    if(!folder?.deferred.size)return true;
+    const ids=project.openTabIds.map(id=>project.documents[id].assetId).filter(id=>folder.deferred.has(id));
+    return ids.length?perform(()=>true,ids):true;
+  }
   return{
     loadAll:()=>folder?.deferred.size?perform(()=>true,'all'):true,
+    loadOpenTabs,isAssetLoaded:id=>!folder?.deferred.has(id),
     addScenes(scenes,folderId,open,large=false,beforeInstall){
       if(scenes.length===1)return add(scenes[0],{folderId,open,large,beforeInstall});
       return perform(async()=>{

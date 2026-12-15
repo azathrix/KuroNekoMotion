@@ -17,13 +17,13 @@ export function actionMatches(workspace,current,query,all=false){
   return hits;
 }
 
-export function searchActions({workspace,current,modal,closeDialog,open,esc}){
+export function searchActions({workspace,current,modal,closeDialog,open,esc,loadOpenTabs}){
   modal('搜索动作与事件',`<input class="input" id="actionQuery" aria-label="动作名称、播放 ID 或事件" placeholder="动作名称、播放 ID 或事件" role="combobox" aria-expanded="true" aria-controls="actionHits">
     <label class="field checkbox"><input type="checkbox" id="allActions">搜索所有已打开的场景</label>
     <div id="actionHits" role="listbox" aria-label="搜索结果"></div>
     <p class="help-text">↑ ↓ 选择　Enter 定位　Esc 取消</p>`);
   const input=document.getElementById('actionQuery'),scope=document.getElementById('allActions'),list=document.getElementById('actionHits');
-  let hits=[],index=0;
+  let hits=[],index=0,expanded=false;
   function highlight(next){
     if(!hits.length)return;
     list.children[index].ariaSelected='false';
@@ -33,7 +33,7 @@ export function searchActions({workspace,current,modal,closeDialog,open,esc}){
     row.scrollIntoView({block:'nearest'});
   }
   function render(){
-    hits=actionMatches(workspace,current,input.value,scope.checked);
+    hits=actionMatches(workspace,current,input.value,scope.checked&&expanded);
     input.removeAttribute('aria-activedescendant');
     list.innerHTML=hits.map((h,i)=>`<div role="option" id="actionHit${i}" data-hit="${i}">
       <strong>${esc(h.name)}</strong> · ${esc(h.clipId)} ${h.event?'／ '+esc(h.event)+' · '+Number(h.time.toFixed(9))+' s':''}
@@ -43,7 +43,19 @@ export function searchActions({workspace,current,modal,closeDialog,open,esc}){
   function choose(hit){if(hit){closeDialog();open(hit);}}
   list.onclick=e=>choose(hits[e.target.closest('[data-hit]')?.dataset.hit]);
   input.oninput=render;
-  scope.onchange=()=>{render();input.focus();};
+  scope.onchange=async()=>{
+    if(scope.checked&&!expanded){
+      scope.disabled=true;
+      input.setAttribute('aria-busy','true');
+      const loaded=loadOpenTabs?await loadOpenTabs():workspace;
+      if(!scope.isConnected)return;
+      scope.disabled=false;
+      input.removeAttribute('aria-busy');
+      if(loaded){workspace=loaded;expanded=true;}
+      else scope.checked=false;
+    }
+    render();input.focus();
+  };
   input.onkeydown=e=>{
     if(e.isComposing)return;
     if(e.key==='Enter')choose(hits[index]);

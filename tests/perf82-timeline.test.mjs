@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createCurveCache,curveSignature} from '../dist/timeline-curves.js';
+import {replaceKeysAroundButton} from '../dist/timeline.js';
 import {propertyPoints} from '../dist/curve-comparison.js';
 import {boxKeys,keySlice,rangeKeys} from '../dist/timeline-tracks.js';
 
@@ -63,4 +64,31 @@ test('scalar comparison plots hold boundaries and the authored end of the outgoi
   assert.deepEqual(points.filter(p=>p.time===.25).map(p=>p.value),[1,5]);
   assert.deepEqual(points.filter(p=>p.time===1).map(p=>p.value),[3]);
   assert.ok(points.find(p=>p.time===.5).value<4);
+});
+
+test('windowed rows update around the focused or dragged key without replacing it',()=>{
+  const children=[];
+  const dom={childNodes:children,ownerDocument:{createDocumentFragment(){
+    return {children:[],appendChild(node){this.children.push(node);}};
+  }}};
+  const key=(name,index)=>({dataset:index===undefined?{}:{[name]:String(index)},
+    remove(){children.splice(children.indexOf(this),1);},
+    before(fragment){children.splice(children.indexOf(this),0,...fragment.children);},
+    after(fragment){children.splice(children.indexOf(this)+1,0,...fragment.children);}
+  });
+  for(const name of ['ki','point','imageKey']){
+    const retained=key(name,10),older=key(name,9),prefix=key(name),next=key(name,100);
+    children.splice(0,children.length,older,retained);
+    replaceKeysAroundButton(dom,[prefix,next],retained);
+    assert.equal(children.length,3);
+    assert.equal(children[0],prefix);
+    assert.equal(children[1],retained);
+    assert.equal(children[2],next);
+
+    const matching=key(name,10),earlier=key(name,1);
+    replaceKeysAroundButton(dom,[earlier,matching],retained);
+    assert.equal(children.length,2);
+    assert.equal(children[0],earlier);
+    assert.equal(children[1],retained);
+  }
 });

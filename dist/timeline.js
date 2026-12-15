@@ -155,6 +155,25 @@ export function curveTrackPoints(project,animation,id,channel,basePoses){
   }
   return points.sort((a,b)=>a.time-b.time||a.order-b.order).map(({time,value})=>({time,value}));
 }
+// Reconcile the window around the live button. Moving it into a fragment
+// would blur the focused key or detach the button used by a curve gesture.
+export function replaceKeysAroundButton(holder,newChildren,button){
+  const indexOf=element=>{
+    const {ki,point,imageKey}=element.dataset||{};
+    return Number(ki??point??imageKey);
+  };
+  const index=indexOf(button),doc=holder.ownerDocument;
+  const before=doc.createDocumentFragment(),after=doc.createDocumentFragment();
+  for(const child of [...newChildren]){
+    const value=indexOf(child);
+    if(value===index)continue;
+    (value>index?after:before).appendChild(child);
+  }
+  for(const child of [...holder.childNodes])if(child!==button)child.remove();
+  button.before(before);
+  button.after(after);
+}
+
 const btn=(id,desc,ic,label='')=>`<button id="${id}" title="${desc}" aria-label="${desc}" type="button">${icon(ic,15)}${label?`<span>${label}</span>`:''}</button>`;
 export function createTimeline({state,project,clip,seek,refresh,updateTransport,edit,commit,commands,toast,modal,closeDialog,rig,onDrag,insert,editSource,onViewChange,
   onImageSelect,onImageDrop,onImageBlank,isImageDrag,getTextureImages,editable=()=>true,contextMenu=openContextMenu}){
@@ -175,10 +194,31 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
   }
   // Keep the track buttons and lanes in the DOM for keyboard selection,
   // search and drop targets. Dense clips only need key buttons near the view.
-  let keyWindow=null,resetScroll=false,trackWidth=0;
+  const initialScroll={scrollTop:0,scrollLeft:0,pinScroll:0};
+  let keyWindow=null,pendingScroll=null,restoredViewport=null,trackWidth=0;
+  let lastGridScroll=initialScroll;
+  const gridVisible=()=>host.clientWidth>0&&host.clientHeight!==0;
+  const liveGridScroll=()=>({scrollTop:host.scrollTop,scrollLeft:host.scrollLeft,pinScroll:pinPane?.scrollTop??0});
+  function readGridScroll(){
+    if(gridVisible())lastGridScroll=liveGridScroll();
+    return lastGridScroll;
+  }
+  function restoreGridScroll({scrollTop,scrollLeft,pinScroll}){
+    if(!gridVisible())return false;
+    host.scrollTop=scrollTop;host.scrollLeft=scrollLeft;
+    if(pinPane){pinPane.scrollTop=pinScroll;pinPane.scrollLeft=host.scrollLeft;}
+    lastGridScroll=liveGridScroll();
+    return true;
+  }
+  function applyPendingScroll(){
+    if(pendingScroll&&restoreGridScroll(pendingScroll)){
+      pendingScroll=null;
+      updateKeyWindow();
+    }
+  }
   function updateKeyWindow(repaint=false){
     if(!keyWindow)return;
-    const {holders,draw,painted,fixedCount}=keyWindow;
+    const {holders,draw,painted,protectedKeys,fixedCount}=keyWindow;
     const ruler=host.querySelector('[data-ruler]'),lane=ruler?.getBoundingClientRect();
     const frame=host.getBoundingClientRect(),heading=ruler?.previousElementSibling?.offsetWidth||0;
     const unit=96; // Overscan in CSS pixels. Small scroll increments keep the same mounted keys.
@@ -209,19 +249,31 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
       if(holders[i].contains(document.activeElement)||holders[i].contains(drag?.key||null)){
         if(repaint===true)needed.add(i);continue;
       }
-      holders[i].replaceChildren();painted.delete(i);
+      holders[i].replaceChildren();painted.delete(i);protectedKeys.delete(i);
     }
-    for(const i of needed)if(repaint===true||scrolled||!painted.has(i)){
+    const focused=document.activeElement;
+    for(const i of needed){
       const holder=holders[i];
-      // A live drag or keyboard focus still owns its element. Keep the
-      // row mounted until the gesture finishes or focus moves away.
-      if(scrolled&&!repaint&&(holder.contains(document.activeElement)||holder.contains(drag?.value!=null?drag.key:null)))continue;
+      let held=null;
+      if(drag?.value!=null&&drag.key?.parentElement===holder)held=drag.key;
+      else if(focused?.parentElement===holder&&focused.matches('[data-ki],[data-point],[data-image-key]'))held=focused;
+      const previousHeld=protectedKeys.get(i);
+      if(!repaint&&!scrolled&&painted.has(i)&&(!previousHeld||previousHeld===held))continue;
       const next=draw[i](holder.parentElement,view),previous=painted.get(i);
       if(!painted.has(i))holder.nextElementSibling.style.left=100*state.time/clip().duration+'%';
-      if(next===previous)continue;
+      if(next===previous&&!previousHeld)continue;
+      if(!repaint&&held){
+        const template=holder.ownerDocument.createElement('template');
+        template.innerHTML=Array.isArray(next)?next.join(''):next;
+        replaceKeysAroundButton(holder,template.content.childNodes,held);
+        painted.set(i,next);protectedKeys.set(i,held);
+        if(holder.parentElement.dataset.imageLayer)paintThumbnails(holder);
+        continue;
+      }
+      protectedKeys.delete(i);
       // A beat often changes just one button per visible row. Keep adjacent
       // keys mounted. Rebuild the whole row for structural or broad changes.
-      if(Array.isArray(next)&&Array.isArray(previous)&&next.length===previous.length){
+      if(!previousHeld&&Array.isArray(next)&&Array.isArray(previous)&&next.length===previous.length){
         const changed=[];
         for(let j=0;j<next.length;j++)if(next[j]!==previous[j])changed.push(j);
         if(changed.length<=next.length/4){
@@ -236,14 +288,23 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
   function syncScroll(){
     if(pinPane&&pinPane.scrollLeft!==host.scrollLeft)pinPane.scrollLeft=host.scrollLeft;
     updateKeyWindow();
+    readGridScroll();
     if(drag?.kind==='key'&&drag.changed){
       collectKeyPreview(drag);
       paintKeyPreview(drag);
     }
   }
   host.addEventListener('scroll',syncScroll,{passive:true});
+  host.addEventListener('focusout',e=>{
+    const current=keyWindow;
+    if(current&&e.target.parentElement?.hasAttribute('data-track-keys'))queueMicrotask(()=>{
+      if(keyWindow===current)updateKeyWindow();
+    });
+  });
   if(typeof ResizeObserver!=='undefined')new ResizeObserver(()=>{
-    trackWidth=host.clientWidth;updateKeyWindow();
+    trackWidth=host.clientWidth;
+    if(pendingScroll)applyPendingScroll();
+    else updateKeyWindow();
   }).observe(host);
   host.setAttribute('tabindex','-1');host.setAttribute('aria-label','动画时间轴');
   const tools=document.createElement('div');tools.className='time-tools';
@@ -318,9 +379,10 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
   }
   let details,detailRows=[];
   const hiddenDetails=new Set(),expandedFields=new Set();
+  const documentKey=doc=>[doc.id,doc.sceneLibraryId,doc.editorSceneResource].join('\u0000');
   function prepare(){
     const doc=project(),a=clip();
-    const docKey=[doc.id,doc.sceneLibraryId,doc.editorSceneResource].join('\u0000');
+    const docKey=documentKey(doc);
     if(drag&&!currentGesture(drag)){
       drag.box?.remove();if(drag.frame)cancelAnimationFrame(drag.frame);gesture(null);
     }
@@ -329,8 +391,10 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
         if(!restoring)prefs=trackPreferences();
         clipboard=[];trackView='editable';branchRoot=null;branchSelection=null;lastTap=null;
       }
+      const viewport=restoring&&restoredViewport?.clipId===a.id?restoredViewport:null;
       comparing=false;references.clear();curveCache.clear();activeCurve=null;expandedFields.clear();hiddenDetails.clear();restoring=false;revealId=null;lastMode=null;
-      lastDoc=docKey;lastId=a.id;reset();filter='';zoom=1;anchor=null;resetScroll=true;
+      lastDoc=docKey;lastId=a.id;reset();filter='';zoom=viewport?.zoom??1;anchor=null;
+      pendingScroll=viewport?.scroll??initialScroll;restoredViewport=null;
     }else if(oldDuration!==a.duration){
       if(range&&range.end>a.duration+1e-6)range=null;
       if(!range)loopRange=false;
@@ -348,9 +412,19 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     pinned=pinned.filter(id=>ids.has(id));
   }
   function reset(){clearKeys();range=null;loopRange=false;}
-  function captureGrid(){return {fps,showPhases,fixed:[...prefs.fixed],folded:[...prefs.folded],keyed:prefs.keyed};}
+  function captureGrid(){
+    const clipId=clip().id,shown=!restoring&&clipId===lastId&&documentKey(project())===lastDoc;
+    return {fps,showPhases,fixed:[...prefs.fixed],folded:[...prefs.folded],keyed:prefs.keyed,
+      viewport:{clipId,zoom:shown?zoom:1,...(shown?pendingScroll??readGridScroll():initialScroll)}};
+  }
   function restoreGrid(grid){
     restoring=true;prefs=trackPreferences(grid);
+    const view=grid?.viewport;
+    const offset=value=>Number.isFinite(value)&&value>=0?value:0;
+    restoredViewport=typeof view?.clipId==='string'?{
+      clipId:view.clipId,zoom:Number.isInteger(view.zoom)&&view.zoom>=1&&view.zoom<=12?view.zoom:1,
+      scroll:{scrollTop:offset(view.scrollTop),scrollLeft:offset(view.scrollLeft),pinScroll:offset(view.pinScroll)}
+    }:null;
     fps=[...$('gridFps').options].some(option=>Number(option.value)===grid?.fps)?grid.fps:24;
     $('gridFps').value=String(fps);showPhases=grid?.showPhases===true;
   }
@@ -438,7 +512,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     $('trackCount').title=trackView==='editable'&&inherited?`已隐藏 ${inherited} 条引用子轨道；切换“全部轨道”可只读查看`:trackView==='branch'?`分支：${doc.bones.find(n=>n.id===branchRoot)?.name||'未选择'} · 当前显示 / 全部轨道`:'当前显示 / 全部轨道';
     // Read scroll positions together, before writing the headings. On a tab
     // change do not force the outgoing document to lay out one final time.
-    const startScroll=resetScroll?0:host.scrollTop,leftScroll=resetScroll?0:host.scrollLeft,pinScroll=resetScroll?0:pinPane?.scrollTop||0;
+    const scroll=pendingScroll??readGridScroll();
     const desired=d*82/(Math.max(380,(trackWidth||host.clientWidth)-220)*zoom);
     const unit=10**Math.floor(Math.log10(desired));
     const step=unit*[1,1.5,2,2.5,3,4,5,6,8,10].find(m=>m*unit>=desired);
@@ -641,7 +715,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
       if(pinPane){
         pinPane.addEventListener('scroll',syncScroll,{passive:true});
       }
-      keyWindow=windowed?{content,fixedCount,holders:host.querySelectorAll('[data-track-keys]'),counts:host.querySelectorAll('[data-track] small,[data-image-track] small,[data-detail-name] small'),draw,painted:new Map()}:null;
+      keyWindow=windowed?{content,fixedCount,holders:host.querySelectorAll('[data-track-keys]'),counts:host.querySelectorAll('[data-track] small,[data-image-track] small,[data-detail-name] small'),draw,painted:new Map(),protectedKeys:new Map()}:null;
       if(keyWindow)keyWindow.cursors=host.querySelectorAll('.t-ruler .t-line,.t-events .t-line,.t-compare .t-line,.t-guide .t-line,.t-fx-row .t-line,.t-playhead');
       if(!windowed&&pictures.size)paintThumbnails(host);
     }
@@ -663,10 +737,13 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
       position();
       if(keyWindow.range!==range||keyWindow.duration!==d)paintBands();
     }
-    if(!reuse||resetScroll){
-      if(pinPane){pinPane.scrollTop=pinScroll;pinPane.scrollLeft=leftScroll;}
-      host.scrollTop=startScroll;host.scrollLeft=leftScroll;resetScroll=false;
-      if(before){
+    if(!reuse||pendingScroll){
+      if(restoreGridScroll(scroll))pendingScroll=null;
+      else{
+        pendingScroll=scroll;
+        if(typeof requestAnimationFrame==='function')requestAnimationFrame(applyPendingScroll);
+      }
+      if(before&&!pendingScroll){
         const row=Array.from(host.querySelectorAll('.t-sheet > [data-row-id]')).find(r=>r.dataset.rowId===before.id);
         if(row)host.scrollTop=row.offsetTop+row.offsetHeight*before.offset-stickyHeight();
       }
@@ -927,7 +1004,12 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
   $('zoomMore').onclick=()=>changeZoom(Math.min(12,zoom+1));
   $('zoomLess').onclick=()=>changeZoom(Math.max(1,zoom-1));
   $('zoomReset').onclick=()=>changeZoom(1);
-  function changeZoom(z){zoom=z;render();const lane=host.querySelector('.t-lane');host.scrollLeft=lane.clientWidth*state.time/clip().duration-(host.clientWidth-host.querySelector('.t-name').clientWidth)/2;}
+  function changeZoom(z){
+    zoom=z;render();
+    const lane=host.querySelector('[data-ruler]');
+    host.scrollLeft=lane.clientWidth*state.time/clip().duration-(host.clientWidth-host.querySelector('.t-name').clientWidth)/2;
+    onViewChange?.();
+  }
   $('channel').onchange=e=>{const next=e.target.value;if(drag)finish(true);channel=Object.hasOwn(channelNames,next)?next:'rotation';render();};
   $('trackView').onchange=e=>{if(drag)finish(true);revealId=null;trackView=['editable','branch','all'].includes(e.target.value)?e.target.value:'editable';branchRoot=branchSelection=state.selected;clearKeys();host.scrollTop=0;refresh();};
   $('trackReturn').onclick=()=>{revealId=null;render();host.focus({preventScroll:true});};
@@ -1301,6 +1383,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     zoom=cap(Math.floor(clip().duration/(end-start)*.88),1,12);render();
     const lane=host.querySelector('[data-ruler]');
     host.scrollLeft=lane.clientWidth*(start+end)/2/clip().duration-(host.clientWidth-host.querySelector('.t-name').offsetWidth)/2;
+    onViewChange?.();
   }
   function spaceKeys(){
     apply({type:'space',keys:selected},'等距排列关键帧',()=>{

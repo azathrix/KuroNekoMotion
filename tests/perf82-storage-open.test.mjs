@@ -8,6 +8,7 @@ import {folderDelta} from '../dist/folder-project.js';
 import {newAsset} from '../dist/asset-model.js';
 import {createProject,addPreset,activateDocument,instantiateProjectAsset,saveDocument,updateDocument} from '../dist/project-model.js';
 import {createProjectController} from '../dist/project-controller.js';
+import {actionMatches} from '../dist/action-search.js';
 
 function scene(name,angle=0){
   const value=newAsset('generic',name,100,100,undefined,{rootKind:'group'});
@@ -30,7 +31,7 @@ function controller(store){
   const api=createProjectController({
     folders:{
       async open(){return {token:'t',...structuredClone(await store.load())};},
-      async hydrate(token,id){hydrations.push(id);return structuredClone(await store.hydrate(id));},
+      async hydrate(token,id,details){hydrations.push(id);return structuredClone(await store.hydrate(id,{details}));},
       save:(token,packet)=>store.save(structuredClone(packet)),
       close:async()=>{}
     },
@@ -84,6 +85,30 @@ test('closing the active tab hydrates its replacement and backup loads unopened 
   assert.equal(await c.api.backup(),true);
   assert.equal(angle(c.backup().assets.closed.scene),63);
   assert.deepEqual(c.hydrations,['second','closed']);
+});
+
+test('cross-tab actions load only the open scenes and retain saved events and the active draft',async t=>{
+  const second=scene('Second',29);
+  second.animations[0].events.push({name:'second-hit',time:.25});
+  let p=addPreset(createProject(scene('First',11),{assetId:'first'}),second,{assetId:'second'});
+  p=addPreset(p,scene('Closed',63),{assetId:'closed',open:false});
+  const clip=structuredClone(p.documents.first.scene.animations[0]);
+  clip.tracks.root[0].rotation=17;
+  p=activateDocument(updateDocument(p,'first',{recordedAnimation:clip}),'first');
+  const f=await fixture(t,p),c=controller(await f.open());
+  await rename(f.file(idleFile('Closed')),f.file(idleFile('Closed')+'.hidden'));
+  assert.equal(await c.api.openFolder(),true);
+  assert.equal(c.api.isAssetLoaded('second'),false);
+  assert.equal(await c.api.loadOpenTabs(),true);
+  assert.deepEqual(c.hydrations,['second']);
+  assert.equal(c.api.isAssetLoaded('second'),true);
+  assert.equal(c.api.isAssetLoaded('closed'),false);
+  const [hit]=actionMatches(c.api.getProject(),c.scene(),'second-hit',true);
+  assert.equal(hit.documentId,'second');
+  assert.equal(hit.time,.25);
+  assert.equal(c.api.getActiveDocumentId(),'first');
+  assert.equal(c.api.getDocument().dirty,true);
+  assert.equal(angle(c.scene()),17);
 });
 
 test('the directory loader still eagerly restores dirty tabs and linked action sources',async t=>{

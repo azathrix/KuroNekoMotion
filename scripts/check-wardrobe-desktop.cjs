@@ -92,7 +92,14 @@ async function run(width,height,index){
           assert.deepEqual(actual,old);changed++;
         }
         assert.equal(changed,1);
-      }else assert.equal(Number(await field.inputValue()),21);
+      }else{
+        assert.equal(Number(await field.inputValue()),21);
+        // No intervening edit or user think time before the first tab click.
+        const start=await count(),other=start===16?1:0;
+        await timed('immediateSwitch',async()=>{
+          await tabs.nth(other).click();await ready(p);assert.equal(await count(),16+other);
+        });
+      }
       assert.equal(errors.length,0);
     }catch(error){
       await app.evaluate(({BrowserWindow})=>{

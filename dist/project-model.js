@@ -125,12 +125,12 @@ export function authoredProjectScene(scene) {
 export function documentSignature(scene, animationCache) {
   return fingerprint(scene, animationCache);
 }
-export function installHydratedAsset(project, id, scene) {
+export function installHydratedAsset(project, id, scene, signature) {
   const asset=project.assets[id],next=shallowProject(project);
   next.assets[id]={...asset,scene};
   for(const [key,doc] of Object.entries(project.documents)){
     if(doc.assetId!==id||doc.dirty)continue;
-    const signature=documentSignature(scene);
+    signature??=documentSignature(scene);
     next.documents[key]={...doc,scene,signature,savedSignature:signature};
   }
   return next;

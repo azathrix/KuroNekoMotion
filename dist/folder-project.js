@@ -65,11 +65,12 @@ export function folderSession(host, opened, publishedCopies) {
   let previous = opened.project;
   return {
     key, path, deferred,
-    async hydrate(id) {
-      const scene=await host.hydrate(token,id);
-      previous=installHydratedAsset(previous,id,scene);
+    async hydrate(id,{details=false}={}) {
+      const reply=await host.hydrate(token,id,true);
+      const {scene,signature}=reply?.scene?reply:{scene:reply};
+      previous=installHydratedAsset(previous,id,scene,signature);
       deferred.delete(id);
-      return scene;
+      return details?{scene,signature}:scene;
     },
     async write(project) {
       const packet = folderDelta(project,previous,publishedCopies);

@@ -83,7 +83,8 @@ function createCodec() {
     scenes.set(scene,parts);
     return parts;
   }
-  return {split,encode,encodeManifest:value=>encodeText(JSON.stringify(value,null,2)),get serializedBytes(){return serializedBytes;}};
+  return {split,encode,warmAction:clip=>cached(clips,clip,clip),
+    encodeManifest:value=>encodeText(JSON.stringify(value,null,2)),get serializedBytes(){return serializedBytes;}};
 }
 
 function createOwnedSignatureCache() {
@@ -192,17 +193,31 @@ export async function openFolderStore(directory,options={}) {
     // compares the current bytes, so changed or missing files are reported
     // only when they are needed.
     let budget=8*1024*1024;
-    for(const {file} of item.descriptor.actions){
-      if(!budget||!deferred.has(item.id))return;
+    const warm=()=>deferred.get(item.id)===item&&!item.hydrating;
+    const actions=[];
+    for(const {id,file} of item.descriptor.actions){
+      if(!budget||!warm())return;
       const name=partPath(item.file,file);
       try{
         const bytes=await readFile(await disk.locate(name));
-        if(!deferred.has(item.id))return;
+        if(!warm())return;
         if(bytes.byteLength>budget)return;
         const text=bytes.toString('utf8');
-        prefetchedActions.set(name,{text,...parseJson(text,name)});budget-=bytes.byteLength;
+        const parsed=parseJson(text,name);
+        prefetchedActions.set(name,{text,...parsed});budget-=bytes.byteLength;
+        if(parsed.value?.id!==id||parsed.references.length)return;
+        codec.warmAction(parsed.value);
+        actions.push(parsed.value);
       }catch{return;}
       await new Promise(resolve=>setImmediate(resolve));
+    }
+    if(warm()&&actions.length){
+      try{
+        const scene={...item.scene,animations:actions};
+        // Other parts were read with the outline. A foreground hydration must
+        // still verify the disk hashes and the identity of every cached action.
+        item.prepared={actions,signature:signature(scene)};
+      }catch{ /* Foreground loading reports invalid scene data. */ }
     }
   }
   async function expand(file,value,references,draft=false){
@@ -263,8 +278,9 @@ export async function openFolderStore(directory,options={}) {
     }
     return scene;
   }
-  function validate(project) {
-    const errors=validateProjectWorkspace(project,verified,signature);
+  function validate(project,preparedScene,preparedSignature) {
+    const errors=validateProjectWorkspace(project,verified,
+      scene=>scene===preparedScene&&preparedSignature!==undefined?preparedSignature:signature(scene));
     if (errors.length) throw Error('文件夹工程校验失败 · '+errors[0]);
   }
   async function load() {
@@ -404,14 +420,30 @@ export async function openFolderStore(directory,options={}) {
     if(nearby)setImmediate(()=>{void prefetchActions(nearby);});
     return {project,deferred:[...deferred.keys()]};
   }
-  async function hydrate(id) {
+  async function hydrate(id,{details=false}={}) {
     const item=deferred.get(id);
-    if (!item) return current.assets[id].scene;
-    const scene=await readScene(item.file,await json(item.file));
-    const project=installHydratedAsset(current,id,scene);
-    validate(project);
-    deferred.delete(id);current=project;committed=layout(project,codec,deferred);textures.clear();
-    return scene;
+    if(!item){
+      const scene=current.assets[id].scene;
+      return details?{scene,signature:verified.get(scene)?.signature}:scene;
+    }
+    item.hydrating=true;
+    try{
+      const scene=await readScene(item.file,await json(item.file));
+      const warm=item.prepared?.actions;
+      const prepared=warm&&warm.length===scene.animations.length&&warm.every((clip,i)=>clip===scene.animations[i]);
+      const value=prepared?item.prepared.signature:signature(scene);
+      const project=installHydratedAsset(current,id,scene,value);
+      validate(project,scene,value);
+      deferred.delete(id);
+      let next;
+      try{next=layout(project,codec,deferred);}
+      catch(error){deferred.set(id,item);throw error;}
+      current=project;committed=next;
+      return details?{scene,signature:value}:scene;
+    }finally{
+      item.hydrating=false;
+      textures.clear();
+    }
   }
   async function save(packet) {
     check(!writing,'请等待上一次工程写入完成。');writing=true;
@@ -422,10 +454,10 @@ export async function openFolderStore(directory,options={}) {
       validate(project);
       const serializeStart=performance.now(),bytesBefore=codec.serializedBytes;
       const next=layout(project,codec,deferred);
-      const writeStart=performance.now();
+      const writeStart=performance.now(),serializedBytes=codec.serializedBytes-bytesBefore;
       const changed=await disk.commit(committed.files,next.files,next.directories,committed.directories);
       saveStats={validationMs:serializeStart-validateStart,serializationMs:writeStart-serializeStart,
-        writeMs:performance.now()-writeStart,serializedBytes:codec.serializedBytes-bytesBefore,
+        writeMs:performance.now()-writeStart,serializedBytes,
         writtenBytes:changed.reduce((bytes,name)=>bytes+(next.files.get(name)?.data?.length||0),0),changedFiles:changed.length};
       current=project;committed=next;
       return changed;

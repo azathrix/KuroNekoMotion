@@ -102,7 +102,7 @@ export function registerFolderHost({app,dialog,ipcMain,shell},getWindow) {
       await remember(entry).catch(()=>{});
       return changed;
     },
-    hydrate:(token,id)=>session(token).store.hydrate(id),
+    hydrate:(token,id,details)=>session(token).store.hydrate(id,{details:details===true}),
     close:token=>stores.delete(token),
     async path(token,item) {return session(token).store.resolveItem(item);},
     async reveal(token,item) {
