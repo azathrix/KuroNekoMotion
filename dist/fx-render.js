@@ -217,7 +217,7 @@ export function drawFxMesh(ctx,mesh,points,shade,tint){
   for(const p of vertices){minX=Math.min(minX,p.x);minY=Math.min(minY,p.y);maxX=Math.max(maxX,p.x);maxY=Math.max(maxY,p.y);}
   const left=Math.max(0,Math.floor(minX)),top=Math.max(0,Math.floor(minY));
   const w=Math.min(ctx.canvas.width,Math.ceil(maxX))-left,h=Math.min(ctx.canvas.height,Math.ceil(maxY))-top;
-  if(w<=0||h<=0)return;
+  if(w<=0||h<=0)return 0;
   const tw=Math.ceil(w/64)*64,th=Math.ceil(h/64)*64;
   if(!tile||tile.surface.width<tw||tile.surface.height<th||tile.surface.width*tile.surface.height>Math.max(4194304,tw*th*16)){
     const surface=fxSurface(ctx,tw,th),g=surface.getContext('2d');
@@ -226,12 +226,15 @@ export function drawFxMesh(ctx,mesh,points,shade,tint){
   const {surface,g,frame}=tile,stride=surface.width,out=frame.data;
   out.fill(0,0,stride*h*4);
   const uv=mesh.uv, colors=mesh.colors;
+  let triangles=0;
   for(const [i,j,k] of mesh.triangles){
     const p=vertices[i],q=vertices[j],r=vertices[k];
     const dx=q.x-p.x,dy=q.y-p.y,ex=r.x-p.x,ey=r.y-p.y,det=dx*ey-dy*ex;
     if(Math.abs(det)<EPS)continue;
     const x0=Math.max(left,Math.ceil(Math.min(p.x,q.x,r.x)-.5-EPS)),x1=Math.min(left+w-1,Math.floor(Math.max(p.x,q.x,r.x)-.5+EPS));
     const y0=Math.max(top,Math.ceil(Math.min(p.y,q.y,r.y)-.5-EPS)),y1=Math.min(top+h-1,Math.floor(Math.max(p.y,q.y,r.y)-.5+EPS));
+    if(x0>x1||y0>y1)continue;
+    triangles++;
     const a=uv[i],b=uv[j],c=uv[k],db=ey/det,dc=-dy/det;
     const ca=colors?.[i]??tint,cb=colors?.[j]??tint,cc=colors?.[k]??tint;
     const du1=b.x-a.x,du2=c.x-a.x,dv1=b.y-a.y,dv2=c.y-a.y;
@@ -247,6 +250,7 @@ export function drawFxMesh(ctx,mesh,points,shade,tint){
   }
   g.putImageData(frame,0,0,0,0,w,h);
   ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(surface,0,0,w,h,left,top,w,h);ctx.restore();
+  return triangles;
 }
 
 export function drawFxArc(ctx,arc,mesh,points,mode,shader=null){
@@ -259,18 +263,17 @@ export function drawFxArc(ctx,arc,mesh,points,mode,shader=null){
       for(const index of path.slice(1))ctx.lineTo(points[index].x,points[index].y);
       ctx.closePath();
     }
-    ctx.stroke();return;
+    ctx.stroke();return 0;
   }
   if(mode==='uv'){
-    drawFxMesh(ctx,mesh,points,(out,i,u,v,lengthU)=>{
+    return drawFxMesh(ctx,mesh,points,(out,i,u,v,lengthU)=>{
       const bright=(Math.floor(lengthU*8)+Math.floor(v*4))%2===0;
       out[i]=bright?231:53;out[i+1]=bright?221:88;out[i+2]=bright?188:114;out[i+3]=255;
     });
-    return;
   }
-  if(shader){drawFxMesh(ctx,mesh,points,shader);return;}
+  if(shader)return drawFxMesh(ctx,mesh,points,shader);
   const color=rgb(arc.color??arcDefaults.color);
-  drawFxMesh(ctx,mesh,points,(out,i,u,v)=>{
+  return drawFxMesh(ctx,mesh,points,(out,i,u,v)=>{
     const core=.7*(1-smoothstep(0,.18,v));
     for(let ch=0;ch<3;ch++)out[i+ch]=lerp(color[ch],255,core);
     out[i+3]=255*Math.pow(clamp(1-v,0,1),1.3);

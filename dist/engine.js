@@ -594,7 +594,8 @@ function renderLayers(ctx, project, pose, opts) {
   let layersDrawn=0,trianglesDrawn=0,particlesDrawn=0,ribbonsDrawn=0;
   const effectShaders=new Map();
   const drawItem=item=>{
-    drawEffect(ctx,item,opts.textureImages,effectShaders,missingTextures);
+    const triangles=drawEffect(ctx,item,opts.textureImages,effectShaders,missingTextures);
+    opts.fxUsage?.(item.node,Number(!item.quads),triangles,Number(Boolean(item.fx)&&triangles>0),false);
     if(item.quads)ribbonsDrawn++;else particlesDrawn++;
   };
   ctx.save(); ctx.globalAlpha *= clamp(finite(opts.opacity,1),0,1); ctx.imageSmoothingEnabled = opts.smoothing !== false;
@@ -610,7 +611,8 @@ function renderLayers(ctx, project, pose, opts) {
       ctx.save();ctx.globalAlpha*=alpha;
       if(fx&&ctx.globalCompositeOperation==='source-over')ctx.globalCompositeOperation=fxComposite(fx.blend);
       const shader=fx&&!mode?fxShader(ctx,opts.textureImages,fx,time,{arc:true,missing:missingTextures}):null;
-      if(!fx||mode||shader)drawFxArc(ctx,layer.fxArc,mesh,points,mode,shader);
+      const triangles=!fx||mode||shader?drawFxArc(ctx,layer.fxArc,mesh,points,mode,shader):0;
+      opts.fxUsage?.(layer.id,0,triangles,Number(Boolean(shader)&&triangles>0),true);
       ctx.restore();layersDrawn++;trianglesDrawn+=mesh.triangles.length;
       continue;
     }
@@ -633,9 +635,10 @@ function renderLayers(ctx, project, pose, opts) {
     const material=pose[materialFrame]?.get(layer.id)??layer.material;
     const grid = layer.surface || (layer.skin && gridFor(layer.skin)) || ((material||fx)&&quad);
     // Preserve exact source pixels in bind pose, including during layer splits.
+    let submitted;
     if(fx){
       const shade=fxShader(ctx,opts.textureImages,fx,time,{texture:textureId,rect:[sx,sy,sw,sh],missing:missingTextures});
-      if(shade)drawFxMesh(ctx,grid,points,shade);
+      submitted=shade?drawFxMesh(ctx,grid,points,shade):0;
       trianglesDrawn+=grid.triangles.length;
     }else if (!grid || !material&&!layer.surface&&points.every((p,i)=>{
       const uv=grid.uv[i], bind=transformPoint(matrix,{x:uv.x*layer.width,y:uv.y*layer.height});
@@ -643,12 +646,15 @@ function renderLayers(ctx, project, pose, opts) {
     })) {
       ctx.transform(...matrix);
       ctx.drawImage(image,sx,sy,sw,sh,0,0,layer.width,layer.height);
+      submitted=2;
     } else {
       let tint=pose[surfaceFrame]?.tint?.get(layer.bone);
       if(grid.tint)tint=(tint||[1,1,1,0,0,0]).map((v,i)=>v*grid.tint[i%3]);
       if(material||tint||!drawRegion(ctx,image,grid,points,sx,sy,sw,sh))drawSkin(ctx,grid,points,skinPixels(ctx,image,sx,sy,sw,sh),tint,material);
       trianglesDrawn+=grid.triangles.length;
+      submitted=grid.triangles.length;
     }
+    opts.fxUsage?.(layer.id,0,submitted,Number(Boolean(fx)&&submitted>0),true);
     ctx.restore(); layersDrawn++;
     if (opts.wireframe) {
       ctx.save();ctx.strokeStyle=opts.wireColor || 'rgba(172,146,255,.4)';ctx.lineWidth=opts.wireWidth || .8;

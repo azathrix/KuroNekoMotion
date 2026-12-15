@@ -337,8 +337,9 @@ function drawMaterialEffect(ctx,item,images,cache,missing){
   if(!shaders&&cache)cache.set(fx,shaders=new Map());
   if(shaders&&!shaders.has(key))shaders.set(key,fxShader(ctx,images,fx.params,fx.time,{texture,rect,shape,missing}));
   const shade=shaders?shaders.get(key):fxShader(ctx,images,fx.params,fx.time,{texture,rect,shape,missing});
-  if(!shade)return;
+  if(!shade)return 0;
   ctx.save();ctx.globalCompositeOperation=fxComposite(fx.params.blend);
+  let submitted;
   if(item.quads){
     const uv=[],triangles=[],colors=[];
     for(const [index,p] of item.points.entries()){
@@ -346,19 +347,22 @@ function drawMaterialEffect(ctx,item,images,cache,missing){
       colors.push(p.color,p.color);
       if(index+1<item.points.length){const i=2*index;triangles.push([i,i+1,i+2],[i+1,i+3,i+2]);}
     }
-    drawFxMesh(ctx,{uv,triangles,colors},item.sides.flat(),shade);
+    submitted=drawFxMesh(ctx,{uv,triangles,colors},item.sides.flat(),shade);
   }else{
     const r=item.size/2;
     ctx.transform(item.a,item.b,item.c,item.d,item.x,item.y);
-    drawFxMesh(ctx,fxQuad,[{x:-r,y:-r},{x:r,y:-r},{x:r,y:r},{x:-r,y:r}],shade,item.color);
+    submitted=drawFxMesh(ctx,fxQuad,[{x:-r,y:-r},{x:r,y:-r},{x:r,y:r},{x:-r,y:r}],shade,item.color);
   }
   ctx.restore();
+  return submitted;
 }
 
 export function drawEffect(ctx,item,images,cache,missing){
-  if(item.fx){drawMaterialEffect(ctx,item,images,cache,missing);return;}
+  if(item.fx)return drawMaterialEffect(ctx,item,images,cache,missing);
+  let triangles=0;
   ctx.save();ctx.globalCompositeOperation=item.blend==='add'?'lighter':'source-over';
   if(item.quads){
+    triangles=item.quads.length*2;
     const img=images?.[item.texture],pattern=item.texture&&img?.width&&ctx.createPattern(img,'repeat');
     for(let i=0;i<item.quads.length;i++){
       const q=item.quads[i],a=item.points[i],b=item.points[i+1];
@@ -377,6 +381,7 @@ export function drawEffect(ctx,item,images,cache,missing){
     const r=item.size/2;
     const image=images?.[item.texture];
     if(item.texture&&image?.width){
+      triangles=2;
       const w=(image.naturalWidth||image.width)/item.columns,h=(image.naturalHeight||image.height)/item.rows;
       ctx.globalAlpha*=item.color[3];ctx.drawImage(image,(item.frame%item.columns)*w,Math.floor(item.frame/item.columns)*h,w,h,-r,-r,item.size,item.size);
     }else if(item.shape==='glow'){
@@ -384,10 +389,12 @@ export function drawEffect(ctx,item,images,cache,missing){
       for(const [at,a] of [[0,1],[.2,.82],[.55,.26],[1,0]])g.addColorStop(at,css(item.color,item.color[3]*a));
       ctx.fillStyle=g;ctx.beginPath();ctx.arc(0,0,r,0,TAU);ctx.fill();
     }else if(item.shape==='spark'){
+      triangles=2;
       ctx.fillStyle=css(item.color);ctx.beginPath();ctx.moveTo(-r,0);ctx.lineTo(0,-item.size*.12);ctx.lineTo(r,0);ctx.lineTo(0,item.size*.12);ctx.closePath();ctx.fill();
     }else{
       ctx.fillStyle=css(item.color);ctx.beginPath();ctx.arc(0,0,r,0,TAU);ctx.fill();
     }
   }
   ctx.restore();
+  return triangles;
 }

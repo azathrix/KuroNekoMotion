@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.38',kind:'feature',title:'联合预览分层用量与峰值',changes:[
+    '可在联合预览中独显并对照各层存活粒子、材质实例和提交三角形的当前数、峰值及回收状态。'
+  ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},
   {version:'0.81.37',kind:'feature',title:'固定取景与联合预览配置',changes:[
     '固定 1920 × 1080 取景，切换深浅底或导入实景，按项目保存机位、触点、种子和预览时间。'
   ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},

@@ -112,6 +112,9 @@ const stageCSS=`
   .fx-stage .input{min-width:0;width:100%;padding:4px 6px}
   .fx-stage-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
   .fx-stage-row output{margin-inline-start:auto;color:#d8bcab;font-variant-numeric:tabular-nums}
+  .fx-stage table{width:100%;border-collapse:collapse;text-align:right;font-variant-numeric:tabular-nums}
+  .fx-stage :is(th,td){padding:2px 6px;border-bottom:1px solid #494340}
+  .fx-stage :is(th,td):first-child{text-align:left}
   .fx-stage input[type=range]{width:100%;accent-color:#df9b76}
   .fx-stage-row .input{width:auto}
   .fx-stage [data-role=status]{min-height:1.3em;color:#c7b8ad}
@@ -130,7 +133,7 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
       ${select('point','画布拖动目标')}${level>=19?input('seed','粒子种子',0,2147483647,1,51):''}
     </div>
     <div class="fx-stage-grid">
-      ${select('comparisonSample','对照样例')}${select('comparison','效果对照')}
+      ${select('comparisonSample','对照样例')}${select('comparison','效果对照')}${select('solo','独显')}
     </div>
     <div class="fx-stage-grid">
       ${select('background','背景')}${input('cameraX','机位 X',-32768,32768,1,0)}${input('cameraY','机位 Y',-32768,32768,1,0)}
@@ -147,6 +150,10 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
     ${level>=18?`<div class="fx-stage-row">${button('start','起播')}${button('contact','接触')}${button('stop','停发')}${button('clear','强制清空')}</div>`:''}
     ${level>=23?`<div class="fx-stage-row"><select class="input" data-role="scenario" aria-label="事件回放样例"></select>${button('simulate','回放事件样例')}</div>`:''}
     <div data-role="status" role="status"></div>
+    <details data-role="usage"><summary>特效用量</summary><table>
+      <thead><tr><th scope="col">图层／节点</th><th scope="col">存活粒子</th><th scope="col">三角形</th><th scope="col">材质实例</th></tr></thead>
+      <tbody data-role="usageRows"></tbody>
+    </table><small>当前 / 峰值 · 记录已绘制帧，重开时清零。</small></details>
   </div>`);
   const panel=root?.querySelector('.fx-stage');
   if(!panel)return ()=>{};
@@ -180,7 +187,59 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
   let role,fx,bounds,view,time=0,duration=1,frame=0,last=0,playing=false,disposed=false,revision=0;
   let clips=[],cues=[],manual=false,scenario=null,drag=null,point=null,offset=origin,start=0,peak=0;
   let contacts=0,lastStatus='',offsetEdited=false,comparison=null,comparisonRevision=0,comparisonPending=false;
-  const sampleAssets=new Map();
+  const sampleAssets=new Map(),usageNames=new WeakMap(),usagePeaks=new Map();
+  let usageRows=[];
+  const usageSum=(count,[particles,triangles,materials])=>{
+    count[0]+=particles;count[1]+=triangles;count[2]+=materials;return count;
+  };
+
+  function usageCounter(rows,asset,label){
+    let names=usageNames.get(asset.scene);
+    if(!names){
+      names=new Map([...asset.scene.layers.map(layer=>['layer:'+layer.id,layer.name||layer.id]),
+        ...asset.scene.bones.map(node=>['node:'+node.id,node.name||node.id])]);
+      usageNames.set(asset.scene,names);
+    }
+    const instances=new Set();
+    return (id,particles,triangles,material,isLayer)=>{
+      const subject=(isLayer?'layer:':'node:')+id;
+      const key=label+'/'+subject;
+      let row=rows.get(key);
+      if(!row)rows.set(key,row={label:label+' · '+names.get(subject),current:[0,0,0]});
+      usageSum(row.current,[particles,triangles,material&&!instances.has(subject)?1:0]);
+      if(material)instances.add(subject);
+    };
+  }
+
+  function updateUsage(rows){
+    rows.set('',{label:'合计',current:[...rows.values()].map(row=>row.current).reduce(usageSum,[0,0,0])});
+    for(const [key,row] of rows){
+      const peak=usagePeaks.get(key)?.peak??[0,0,0];
+      usagePeaks.set(key,{label:row.label,peak:peak.map((value,index)=>Math.max(value,row.current[index]))});
+    }
+    usageRows=[...usagePeaks].map(([key,peak])=>({...peak,current:rows.get(key)?.current??[0,0,0]}));
+    renderUsage();
+  }
+
+  function renderUsage(){
+    if(!fields.usage.open)return;
+    fields.usageRows.replaceChildren(...[...usageRows].reverse().map(row=>{
+      const tr=document.createElement('tr'),label=document.createElement('th');
+      label.scope='row';label.textContent=row.label;tr.append(label);
+      for(let i=0;i<row.current.length;i++){
+        const td=document.createElement('td');td.textContent=row.current[i]+' / '+row.peak[i];tr.append(td);
+      }
+      return tr;
+    }));
+  }
+
+  function configureSolo(){
+    const scene=(comparison?.gold??fx)?.scene;
+    if(!scene)return;
+    const nodes=new Set([...scene.layers.map(layer=>layer.bone),...scene.bones.filter(node=>node.emitter||node.trail).map(node=>node.id)]);
+    setOptions('solo',[['','全部效果'],...scene.bones.filter(node=>nodes.has(node.id)).map(node=>[node.id,node.name||node.id])],fields.solo.value);
+  }
+
   let background=null,backgroundFile=null,backgroundRevision=0;
   function restoreField(name,value){
     const field=fields[name];
@@ -248,7 +307,7 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
     if(!sample){
       comparison=null;comparisonPending=false;
       fields.material.disabled=false;fields.comparison.disabled=true;
-      draw();return;
+      configureSolo();draw();return;
     }
     fields.comparison.disabled=true;
     comparisonPending=true;fields.status.textContent='正在读取对照样例…';
@@ -258,7 +317,7 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
       comparison={sample,gold,azure,body:{...gold,scene:fxStageBody(gold.scene)}};
       fields.material.disabled=true;fields.comparison.disabled=false;
       comparisonPending=false;
-      fitDuration();draw();
+      configureSolo();fitDuration();draw();
     }catch(error){
       if(disposed||request!==comparisonRevision)return;
       comparisonPending=false;
@@ -320,7 +379,7 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
       setOptions('material',[['','场景原材质'],...Object.entries(fx.scene.fxMaterials||{}).filter(([id])=>!fx.scene.fxEmbedded?.[id]).map(([id,m])=>[id,m.name??id])],config?.values.material??fields.material.value);
       fields.play.disabled=false;
       bounds=collectBounds(role.scene,sampleEditorPose(role.scene,role.clip,0));
-      point=config?.point??null;offset=config?.offset??origin;
+      configureSolo();point=config?.point??null;offset=config?.offset??origin;
       restart(config?.values.event);
     }catch(error){
       if(!disposed&&request===revision)fields.status.textContent=error.message;
@@ -361,7 +420,7 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
   }
   function restart(event){
     if(!role)return;
-    stop();time=0;peak=0;lastStatus='';manual=false;scenario=null;contacts=0;cues=[];
+    stop();time=0;peak=0;lastStatus='';manual=false;scenario=null;contacts=0;cues=[];usagePeaks.clear();
     clips=[{clip:role.clip,start:0}];useEvents();restoreField('event',event);buildAuto();draw();
   }
   function getEffectView(asset,cue,at,compared=false){
@@ -381,9 +440,9 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
     });
     return {project,clip,local,matrix,pose,fxFrame};
   }
-  function render(asset,project,clip,pose,at,fxFrame){
+  function render(asset,project,clip,pose,at,fxFrame,fxUsage,fxSolo){
     return renderCharacter(ctx,project,pose,asset.resources.image,{
-      time:at,animationId:clip.id,textureImages:asset.resources.textures,appearanceImages:asset.resources.appearances,fxFrame
+      time:at,animationId:clip.id,textureImages:asset.resources.textures,appearanceImages:asset.resources.appearances,fxFrame,fxUsage,fxSolo
     });
   }
   function screen(p){return transformPoint(view,p);}
@@ -411,7 +470,9 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
     }
     ctx.save();ctx.transform(...view);
     const lane=clips.findLast(item=>item.start<=time+epsilon)??clips[0],actorTime=clipAt(lane.clip,time-lane.start);
-    const roleResult=render(role,role.scene,lane.clip,sampleEditorPose(role.scene,lane.clip,actorTime),actorTime);
+    const usage=new Map();
+    const roleResult=render(role,role.scene,lane.clip,sampleEditorPose(role.scene,lane.clip,actorTime),actorTime,undefined,usageCounter(usage,role,'角色'));
+    const solo=fields.solo.value?new Set([fields.solo.value]):undefined;
     let particles=0,ribbons=0,missing=roleResult.missingTextures.length;
     const variant=comparison?fields.comparison.value:'';
     const asset=comparison?.[variant]??fx;
@@ -419,10 +480,11 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
     for(const cue of alive){
       const {project,clip,local,matrix,pose,fxFrame}=getEffectView(asset,cue,time,Boolean(comparison));
       ctx.save();ctx.transform(...matrix);
-      const result=render(asset,project,clip,pose,local,fxFrame);ctx.restore();
+      const result=render(asset,project,clip,pose,local,fxFrame,usageCounter(usage,asset,'特效'),solo);ctx.restore();
       particles+=result.particlesDrawn;ribbons+=result.ribbonsDrawn;missing+=result.missingTextures.length;
     }
     ctx.restore();
+    updateUsage(usage);
     const positions=handles();
     if(!scenario){mark(positions.anchor,'挂点','#96cfcd');mark(positions.contact,'触点','#f7a67e');}
     else for(const cue of cues)if(time+epsilon>=cue.contact&&cue.contact<(cue.clear??Infinity))mark(cue.point,cue.label,'#f7a67e');
@@ -454,7 +516,7 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
   function play(){
     if(!role)return;
     if(playing){stop();draw();return;}
-    if(time>=duration){time=0;peak=0;}
+    if(time>=duration){time=0;peak=0;usagePeaks.clear();}
     playing=true;last=performance.now();draw();frame=requestAnimationFrame(tick);
   }
   function record(command){
@@ -541,7 +603,8 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
     };
   }
   fields.comparisonSample.onchange=chooseComparison;
-  fields.comparison.onchange=draw;
+  fields.comparison.onchange=fields.solo.onchange=draw;
+  fields.usage.ontoggle=renderUsage;
   fields.background.onchange=fields.cameraX.oninput=fields.cameraY.oninput=draw;
   fields.backgroundFile.onchange=e=>{importBackground(e.target.files[0]);e.target.value='';};
   fields.saveConfig.onclick=saveConfig;
