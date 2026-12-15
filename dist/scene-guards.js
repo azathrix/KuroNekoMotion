@@ -115,6 +115,12 @@ export function validateSceneStructure(project){
     if(!record(instance)||node.kind!=='group'){errors.push(`Invalid scene instance root: ${node.id}.`);continue;}
     if(typeof instance.resourceId!=='string'||!own(resources,instance.resourceId))errors.push(`Missing source scene: ${node.id}.`);
     if(!record(instance.bindings))errors.push(`Invalid scene action bindings: ${node.id}.`);
+    const fx=instance.fxOverride;
+    if(fx!==undefined&&(!record(fx)||Object.keys(fx).some(key=>!['color','intensity'].includes(key))||
+      fx.color!==undefined&&(typeof fx.color!=='string'||!/^#[0-9a-f]{6}$/i.test(fx.color))||
+      fx.intensity!==undefined&&(!Number.isFinite(fx.intensity)||fx.intensity<0||fx.intensity>16))){
+      errors.push(`实例特效覆盖无效：${node.name||node.id}。`);
+    }
     if(instance.appearance!==undefined){
       const source=resources[instance.resourceId]?.scene,catalog=source?.appearances||{normal:{name:'常态'}};
       if(typeof instance.appearance!=='string'||!instance.appearance||!own(catalog,instance.appearance))

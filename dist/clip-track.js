@@ -8,6 +8,7 @@ import {isSpatialNode,hiddenNodeIds} from './scene-guards.js';
 import {resolveBoneMask} from './animation-blend.js';
 import {needsLayerScope,surfaceFrame,layerDepth,wardrobeFrame,materialFrame} from './mesh-motion.js';
 import {imageFrame,remapImageKey} from './image-tracks.js';
+import {hasLinkedFx} from './fx-render.js';
 
 const EPS = 1e-9;
 const MAX_SEGMENTS_PER_TRACK = 128;
@@ -628,7 +629,7 @@ function resolveInstanceMapping(project, root, compiledSource) {
   return {placementId: placement.id, nodeMap};
 }
 
-function mergeLinkedVisuals(source,root,mapping,child,childPose,basePose,images){
+function mergeLinkedVisuals(source,root,mapping,child,childPose,basePose,images,time){
   const frame=childPose[surfaceFrame];
   if(!frame&&!needsLayerScope(source,child))return;
   const parent=basePose[surfaceFrame]??={basis:new Map(),deform:new Map(),tint:new Map(),masks:new Map()};
@@ -654,7 +655,9 @@ function mergeLinkedVisuals(source,root,mapping,child,childPose,basePose,images)
     const swap=child.layerSwaps?.[layer.id],visible=swap?.visible??(layer.visible!==false);
     const depth=visible?layerDepth(layer,childPose,appearance,true):null;
     const texture=swap?.texture&&images.textureMap[swap.texture];
-    linked.set(id,{ordered:!!frame?.order,depth:null,appearance,texture,visible});
+    const keys=child.fxKeys?.['layer:'+layer.id];
+    const fx=layer.fxArc||layer.fxMaterial||keys?{time,keys}:null;
+    linked.set(id,{ordered:!!frame?.order,depth:null,appearance,texture,visible,...(fx?{fx}:{})});
     if(depth!==null)ordered.push({id,depth});
   }
   ordered.sort((a,b)=>a.depth-b.depth);
@@ -698,7 +701,7 @@ export function applyClipTracksToPose(project, animation, parentTime, basePose, 
     const sample = child.loop && resolved.childTime === child.duration ? {...child,loop:false} : child;
     const childPose = samplePoseFn(compiledSource, sample, resolved.childTime, {clipRuntime: runtime?.child(instanceId)});
     const images=root.sceneInstance.cache?.images;
-    if(images)mergeLinkedVisuals(compiledSource,root,mapping,child,childPose,basePose,images);
+    if(images)mergeLinkedVisuals(compiledSource,root,mapping,child,childPose,basePose,images,resolved.childTime);
     if(images&&childPose[imageFrame])for(const [id,key] of childPose[imageFrame]){
       const derived=images.layerMap[id];
       if(derived)(basePose[imageFrame]??=new Map()).set(derived,remapImageKey(key,images.textureMap));
@@ -757,7 +760,7 @@ export function evaluateClipTrackEffects(project, animation, parentTime, {
       const independent = segment.mode === 'independent';
       const childTiming = {emissionEnd:Infinity,owner:JSON.stringify(owner),independent:independent || timing.independent,
         rate:(independent ? 1 : timing.rate) * (segment.speed || 1)};
-      if (childClip.effects && !segment.fixed) {
+      if (childClip.effects && (!segment.fixed||hasLinkedFx(child))) {
         // Emission stops on the presentation clock. Invert the existing
         // history mapping so retimed and nested births retain their own times.
         if (emissionEnd<=parentTime+EPS) {
@@ -769,14 +772,15 @@ export function evaluateClipTrackEffects(project, animation, parentTime, {
           }
           childTiming.emissionEnd=high;
         }
-        const effects = Object.create(null), propertyTracks = Object.create(null);
+        const effects = Object.create(null), propertyTracks = Object.create(null), fxKeys = Object.create(null);
         for (const [id, windows] of Object.entries(childClip.effects)) {
           const node = mapped(id);
           if (!node) continue;
           effects[node] = windows;
           if (childClip.propertyTracks?.[id]) propertyTracks[node] = childClip.propertyTracks[id];
+          if (childClip.fxKeys?.['node:'+id]) fxKeys['node:'+node] = childClip.fxKeys['node:'+id];
         }
-        frames.push(evaluateEffectsFn(project, {...childClip,effects,propertyTracks}, childTime,
+        frames.push(evaluateEffectsFn(project, {...childClip,effects,propertyTracks,fxKeys}, childTime,
           t=>evaluateAt(childToRoot(t)), playback, childTiming));
       }
       if (childClip.clipTracks || child.sceneLibrary) collect(child, childClip, childTime, scope?.child(instanceId), mapped, childToRoot, owner, childTiming);

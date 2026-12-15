@@ -182,7 +182,7 @@ function mountGradient(host,params,write,opened){
 export function createMaterialDesk(api){
   const {esc,commit,modal,closeDialog,toast}=api;
   let panels=[],editingSource=null,opened=new Set(),receivers=[];
-  const choices=doc=>Object.entries(doc.fxMaterials||{}).filter(([id])=>!embedded(doc,id)&&!doc.fxMaterialLinks?.[id]).map(([id,m])=>'<option value="'+esc(id)+'">'+esc(m.name)+'</option>').join('');
+  const choices=doc=>Object.entries(doc.fxMaterials||{}).filter(([id])=>!embedded(doc,id)&&!doc.fxMaterialLinks?.[id]&&!doc.fxMaterialOwners?.[id]).map(([id,m])=>'<option value="'+esc(id)+'">'+esc(m.name)+'</option>').join('');
   function library(target=null,copyId=''){
     api.stop();
     const doc=api.project(),context=api.captureContext();

@@ -1,9 +1,10 @@
+import {hasLinkedFx} from './fx-render.js';
 import {icon} from './icons.js';
 import {getNodeSetupTransform,setNodeSetupTransform} from './scene-authoring.js';
 import {nodeOf,newAsset,sceneOrigin} from './asset-model.js';
 import {transparent} from './sigil.js';
 import {importProjectFile,loadSceneNavigation,saveSourceDraft,loadSourceDraft,deleteSourceDraft,prepareWorkspace} from './io.js';
-import {addSceneResource,instantiateScene,updateSceneResource,setSceneBinding,setSceneAppearance,localClipLosses,makeSceneLocal,deleteSceneInstance,duplicateSceneInstance,openSceneResource,refreshSceneInstances} from './scene-model.js';
+import {addSceneResource,instantiateScene,updateSceneResource,setSceneBinding,setSceneAppearance,setSceneFxOverride,localClipLosses,makeSceneLocal,deleteSceneInstance,duplicateSceneInstance,openSceneResource,refreshSceneInstances} from './scene-model.js';
 import {sceneEditSignature,isActiveSource,sourceEditStatus,validateSourceDraft} from './scene-session.js';
 import {getClipTrackSegments,resolveSourceClip,removeClipTrackSegment,upgradeBindingToClipTrack,defaultSourceClip} from './clip-track.js';
 const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -118,6 +119,13 @@ export function createSceneDesk(api){
     const sourceLink=`<button type="button" id="sc-open-source" class="sc-source-link" title="编辑${sourceLabel} · ${path||esc(r.name)}">${icon('scene',16)}<span class="sc-source-name">${esc(r.name)}</span><small>编辑${sourceLabel}</small></button>`;
     if(b.instanceOwner)return `<section class="panel-section sc-inherited-note">${sourceLink}<p>修改${sourceLabel}会更新所有引用实例。</p><button id="sc-select-owner" class="btn ghost small" title="选择 ${esc(root.name)}">${icon('link',14)}选择实例根节点</button></section>`;
     const a=animation(),binding=b.sceneInstance.bindings?.[a.id],sourceClip=r.scene.animations.find(c=>c.id===binding?.sourceClip);
+    const fx=hasLinkedFx(r.scene),fxOverride=b.sceneInstance.fxOverride;
+    const fxSection=fx?`<div class="sc-clip-section"><fieldset ${b.locked?'disabled':''}>
+      <legend>特效实例覆盖</legend>
+      <label class="field"><span>乘色</span><input id="sc-fx-color" class="input" type="color" value="${esc(fxOverride?.color??'#ffffff')}"></label>
+      ${num('fx-intensity','强度倍率',fxOverride?.intensity??1)}
+      <button type="button" class="btn secondary small" id="sc-fx-clear" ${fxOverride?'':'disabled'}>还原特效覆盖</button>
+    </fieldset></div>`:'';
     const clipSegments=getClipTrackSegments(a,b.id);
     const appearance=b.preset?.appearance||b.sceneInstance.appearance||r.scene.appearance||'normal',appearanceName=b.preset?.appearances?.[appearance]?.name||r.scene.appearances?.[appearance]?.name||appearance;
     const overrides=[];
@@ -152,7 +160,8 @@ export function createSceneDesk(api){
       ${resetRows?`<details open><summary>实例覆盖 · 当前值 → 初始值</summary>${resetRows}</details>`:''}
       <div class="sc-appearance-row"><span title="${b.sceneInstance.appearance?'实例外观':'跟随'+sourceLabel} · ${esc(appearanceName)}">${appearanceName==='默认外观'?'':'外观 '}${esc(appearanceName)}</span>${btn('binding',binding?'设置外观与动作':'设置外观','image')}</div>
       ${clipBlock}
-      <div class="sc-instance-buttons">${(api.openProjectSource?'':btn('replace-source','从文件更新源预设','upload'))+btn('duplicate','复制实例','copy')+btn('local','转为本地','layers')}<button type="button" id="sc-delete" class="icon-btn" title="删除实例" aria-label="删除实例">${icon('trash',14)}</button></div>
+      ${fxSection}
+      <div class="sc-instance-buttons">${(api.openProjectSource?'':btn('replace-source','从文件更新源预设','upload'))+btn('duplicate','复制实例','copy')+(fx?'':btn('local','转为本地','layers'))}<button type="button" id="sc-delete" class="icon-btn" title="删除实例" aria-label="删除实例">${icon('trash',14)}</button></div>
       <p class="help-text">当前场景有 ${instances(b.sceneInstance.resourceId).length} 个实例共享${sourceLabel}。${r.projectAssetId?'保存源场景后，引用自动更新并保留实例覆盖。':''}转为本地后可单独编辑子节点。</p></section>`;
   }
   function bindPanel(host,b){
@@ -187,12 +196,19 @@ export function createSceneDesk(api){
       try{const nid=duplicateSceneInstance(next,id);if(api.openProjectSource){if(!await recordNew(next,op,host,'复制预设实例'))return;}else await replaceProject(next,'复制预设实例',op);state.animation=clip;state.time=time;focus(nid);}
       catch(error){toast(error.message,true);}
     };
-    field('local').onclick=()=>{
+    function updateFx(key,value){
+      stop();
+      if(!commit(value===null?'还原实例特效':'修改实例特效',p=>setSceneFxOverride(p,id,key,value)))refresh();
+    }
+    field('fx-color')?.addEventListener('change',e=>updateFx('color',e.target.value));
+    field('fx-intensity')?.addEventListener('change',e=>updateFx('intensity',e.target.valueAsNumber));
+    field('fx-clear')?.addEventListener('click',()=>updateFx(null,null));
+    field('local')?.addEventListener('click',()=>{
       const convert=()=>{if(commit('预设实例转为本地节点',p=>makeSceneLocal(p,id))){closeDialog();focus(id);toast('引用已解除，节点现在可独立编辑。');}};
       const affected=localClipLosses(project(),id);
       if(!affected.length)return convert();
       show('转为本地节点',`<p>解除关联后，以下动作中的子场景事件、嵌套 Clip 或自定义片段编排将无法保留。</p><p class="help-text">${affected.map(esc).join('、')}</p>`,convert,'解除关联');
-    };
+    });
     field('delete').onclick=()=>{const parent=root.parent;if(commit('删除预设实例',p=>deleteSceneInstance(p,id)))focus(parent);};
   }
   function replaceSource(rid){

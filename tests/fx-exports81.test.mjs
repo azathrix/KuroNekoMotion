@@ -6,7 +6,7 @@ import {join,basename} from 'node:path';
 import {createCanvas} from '@napi-rs/canvas';
 import {addNode,deleteBranches,duplicateBranches,insertEffect,newAsset} from '../dist/asset-model.js';
 import {assertGodotExportSupported,godotExportDiagnostics} from '../dist/build-diagnostics.js';
-import {applyEdit,exportRuntime,validateProject} from '../dist/engine.js';
+import {applyEdit,exportRuntime,samplePose,validateProject} from '../dist/engine.js';
 import {addArc} from '../dist/fx-arc.js';
 import {linkFxMaterial} from '../dist/fx-material-links.js';
 import {copyMaterialSource,materialItems} from '../dist/fx-resource-field.js';
@@ -14,9 +14,11 @@ import {sampleFxMaterial} from '../dist/fx-render.js';
 import {buildMotionBank,bankEntries} from '../dist/motion-bank.js';
 import {folderDelta} from '../dist/folder-project.js';
 import {addPreset,createProject,extractBranchPreset,projectAssetLocations,projectTextureLocations,removeProjectAsset,refreshProjectReferences,saveDocument,updateDocument} from '../dist/project-model.js';
-import {addSceneResource,instantiateScene} from '../dist/scene-model.js';
+import {addSceneResource,instantiateScene,refreshSceneInstances,setSceneFxOverride} from '../dist/scene-model.js';
 import {removeUnusedResource,renameResource,resourceUsage} from '../dist/resource-model.js';
 import {openFolderStore} from '../desktop/electron/folder-store.mjs';
+import {surfaceFrame} from '../dist/mesh-motion.js';
+import {nativeCheck,compare} from './helpers/godot-run.mjs';
 
 function texture(color){
   const image=createCanvas(2,2),g=image.getContext('2d');
@@ -64,24 +66,89 @@ test('FX resources retain stable IDs through rename, branch extraction, duplicat
   assert.equal(changed.animations[0].fxKeys['layer:'+layer.id].progress[1].time,1.5);
 });
 
-test('unsupported linked or keyed nested inserts identify action and target before mutating the parent',()=>{
-  const {scene,layer,clip}=fixture(),parent=newAsset('effect','宿主',320,240,null,{rootKind:'group'}),target=parent.animations[0];
+test('linked effects reject deeper nesting and editable copies of keyed materials atomically',()=>{
+  const {scene,clip}=fixture(),parent=newAsset('effect','宿主',320,240,null,{rootKind:'group'}),target=parent.animations[0];
   target.name='连击';
   const id=addSceneResource(parent,scene,{id:'arc'}),before=structuredClone(parent);
-  assert.throws(()=>instantiateScene(parent,id,{clipId:target.id,useClipTrack:true}),/连击.*横扫.*月牙弧面.*独立/);
-  assert.deepEqual(parent,before);
   assert.throws(()=>insertEffect(parent,scene,{parent:'root',clipId:target.id,sourceClip:clip.id,x:30,y:40}),/连击.*横扫.*月牙弧面.*参数轨道/);
   assert.deepEqual(parent,before);
-  // A pre-existing or manually imported link must fail in the export entry
-  // points as well, before stale cache validation hides the feature diagnosis.
-  const instance=addNode(parent,'group','root','特效实例','instance',0,0);
-  instance.sceneInstance={resourceId:id,bindings:{[target.id]:{sourceClip:clip.id,at:0,repeat:false}}};
-  const [issue]=godotExportDiagnostics(parent);
-  assert.equal(issue.code,'unsupported-nested-fx');
-  assert.equal(issue.nodeId,layer.bone);
-  assert.equal(issue.animationId,clip.id);
-  assert.throws(()=>assertGodotExportSupported(parent),/特效实例.*横扫.*月牙弧面/);
-  assert.throws(()=>exportRuntime(parent),/特效实例.*横扫.*月牙弧面/);
+  instantiateScene(parent,id,{clipId:target.id,useClipTrack:true});
+  assert.doesNotThrow(()=>assertGodotExportSupported(parent));
+  const outer=newAsset('effect','外层',320,240,null,{rootKind:'group'});
+  const empty=structuredClone(outer);
+  assert.throws(()=>addSceneResource(outer,parent),/只?支持一层链接/);
+  assert.deepEqual(outer,empty);
+});
+
+test('two linked arcs retain independent clocks, tint, texture and keys through folder reopen and native export',async t=>{
+  const {scene:source,layer,clip}=fixture();
+  source.fxMaterials.gold.mainTexture='iris';
+  source.fxMaterials.gold.color='#ffffff';
+  source.fxMaterials.gold.mainSpeedX=.4;
+  clip.fxKeys['layer:'+layer.id].intensity=[{time:0,value:1},{time:1,value:3}];
+  const scene=newAsset('effect','复用',620,300,null,{rootKind:'group'});
+  scene.animations[0].duration=2;
+  const leftSocket=addNode(scene,'group','root','左挂点','left',120,150);
+  const rightSocket=addNode(scene,'group','root','右挂点','right',480,150);
+  let project=createProject(source,{assetId:'source'});
+  project=addPreset(project,scene,{assetId:'stage'});
+  let draft=structuredClone(project.documents.stage.scene);
+  const id=addSceneResource(draft,source,{id:'source_fade'});
+  draft.sceneLibrary[id].projectAssetId='source';
+  refreshSceneInstances(draft);
+  const left=instantiateScene(draft,id,{parent:leftSocket.id,clipTrack:{start:.1,speed:.5}});
+  const right=instantiateScene(draft,id,{parent:rightSocket.id,clipTrack:{start:.35,offset:.15,speed:1.5,mode:'independent'}});
+  setSceneFxOverride(draft,left,'color','#00ffff');
+  setSceneFxOverride(draft,left,'intensity',.5);
+  setSceneFxOverride(draft,right,'color','#ff8888');
+  setSceneFxOverride(draft,right,'intensity',2);
+  project=saveDocument(updateDocument(project,'stage',{scene:draft}),'stage');
+  const changed=structuredClone(project.documents.source.scene);
+  changed.fxMaterials.gold.color='#eebbff';
+  changed.textures.iris=texture('purple');
+  project=saveDocument(updateDocument(project,'source',{scene:changed}),'source');
+  assert.equal(project.documents.stage.dirty,false);
+
+  const root=await realpath(await mkdtemp(join(tmpdir(),'kuro-child-fx-')));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  await (await openFolderStore(root,{create:true})).save(folderDelta(project));
+  draft=(await (await openFolderStore(root)).load()).project.assets.stage.scene;
+  const rootClip=draft.animations[0];
+  const derived=[left,right].map(id=>draft.layers.find(item=>item.instanceOwner===id));
+  assert.deepEqual(derived.map(item=>item.fxInstance),[{color:'#00ffff',intensity:.5},{color:'#ff8888',intensity:2}]);
+  const frame=samplePose(draft,rootClip,.6)[surfaceFrame].linked;
+  compare(derived.map(item=>frame.get(item.id).fx.time),[.25,.525]);
+  assert.equal(draft.animations[0].fxKeys,undefined);
+  for(const item of derived){
+    const material=draft.fxMaterials[item.fxMaterial.id];
+    assert.equal(material.color,'#eebbff');
+    assert.equal(draft.textures[material.mainTexture].src,changed.textures.iris.src);
+  }
+  assert.deepEqual(godotExportDiagnostics(draft),[]);
+  const runtime=exportRuntime(draft);
+  for(const [i,sub] of Object.values(runtime.subClips).entries())assert.ok(sub.fxKeys['layer:'+derived[i].id].intensity);
+  const runtimeFile=await readFile(new URL('../runtime/godot/motion_player.gd',import.meta.url));
+  await nativeCheck(t,{'motion_player.gd':runtimeFile,'motion.json':runtime},`
+func _initialize():
+ var p = Player.new()
+ root.add_child(p)
+ assert(p.load_asset("res://motion.json") == OK)
+ assert(p.play_animation(${JSON.stringify(rootClip.id)}) == OK)
+ p.seek_time(0.6)
+ var samples = []
+ for id in ${JSON.stringify(derived.map(item=>item.id))}:
+  var node = p._layer_nodes[id]
+  var mat = node.material
+  var tint = mat.get_shader_parameter("tint")
+  samples.append({"intensity":mat.get_shader_parameter("intensity"),"tint":[tint.x,tint.y,tint.z],"geometry":mat.get_shader_parameter("geometry"),
+   "uv":mat.get_shader_parameter("main_uv_transform").z,"texture":mat.get_shader_parameter("has_main"),"triangles":node.polygons.size()})
+ print("RESULT ",JSON.stringify(samples))
+ p.free()
+ quit()
+`,result=>compare(result,[
+    {intensity:.75,tint:[0,187/255,1],geometry:1,uv:.1,texture:true,triangles:2*layer.fxArc.segments-2},
+    {intensity:4.1,tint:[238/255,100/255,136/255],geometry:1,uv:.21,texture:true,triangles:2*layer.fxArc.segments-2}
+  ]));
 });
 
 test('local static copy remaps shared material and source/override texture IDs without altering the source',()=>{

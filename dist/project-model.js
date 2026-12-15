@@ -87,6 +87,11 @@ function definition(scene, readOnly = false) {
     delete node.preset;
   }
   result.layers = result.layers.filter(layer => !layer.instanceOwner);
+  if(result.fxMaterialOwners){
+    result.fxMaterials=Object.fromEntries(Object.entries(result.fxMaterials||{}).filter(([id])=>!Object.hasOwn(result.fxMaterialOwners,id)));
+    delete result.fxMaterialOwners;
+    if(!Object.keys(result.fxMaterials).length)delete result.fxMaterials;
+  }
   retainImageTracks(result.animations,result.layers);
   retainFxKeys(result.animations,result.bones,result.layers);
   result.textures = Object.fromEntries(Object.entries(result.textures).filter(([, texture]) => !texture.instanceOwner));

@@ -1,12 +1,13 @@
 // Indexed attachments are independent of the rectangular weight-paint grid.
 // Pose metadata travels through shallow preview copies, never into a bone key.
+import {hasLinkedFx} from './fx-render.js';
 export const surfaceFrame=Symbol('indexed attachment frame');
 export const wardrobeFrame=Symbol('wardrobe frame');
 export const materialFrame=Symbol('layer material');
 export const neutralMaterial=[1,1,1,0,0,0];
 export function needsLayerScope(source,clip){
   const scoped=a=>a.meshMotion||a.appearance||a.wardrobe||a.layerSwaps||a.mask||a.materials;
-  return source?.layers?.some(l=>l.surface||l.appearanceIds)||(clip?scoped(clip):source?.animations?.some(scoped));
+  return source?.layers?.some(l=>l.surface||l.appearanceIds)||(clip?scoped(clip):source?.animations?.some(scoped))||hasLinkedFx(source,clip);
 }
 
 // Check owner IDs as well as existence. Two instances can otherwise consume

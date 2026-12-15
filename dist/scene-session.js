@@ -52,9 +52,14 @@ function editableScene(project){
   });
   result.layers=(project.layers||[]).filter(l=>!l.instanceOwner).map(layer=>({...layer,locked:layer.locked??false,visible:layer.visible??true,appearanceLinked:layer.appearanceLinked??true}));
   result.textures=Object.fromEntries(Object.entries(project.textures||{}).filter(([,texture])=>!texture.instanceOwner));
+  if(project.fxMaterialOwners){
+    result.fxMaterials=Object.fromEntries(Object.entries(project.fxMaterials||{}).filter(([id])=>!Object.hasOwn(project.fxMaterialOwners,id)));
+    delete result.fxMaterialOwners;
+    if(!Object.keys(result.fxMaterials).length)delete result.fxMaterials;
+  }
   if(project.fxMaterialLinks){
     result.fxMaterialLinks=Object.fromEntries(Object.entries(project.fxMaterialLinks).map(([id,{sourceAssetId,materialId}])=>[id,{sourceAssetId,materialId}]));
-    result.fxMaterials=Object.fromEntries(Object.entries(project.fxMaterials||{}).filter(([id])=>!Object.hasOwn(project.fxMaterialLinks,id)));
+    result.fxMaterials=Object.fromEntries(Object.entries(result.fxMaterials||{}).filter(([id])=>!Object.hasOwn(project.fxMaterialLinks,id)));
     result.textures=Object.fromEntries(Object.entries(result.textures).filter(([,texture])=>!texture.fxLinkTexture));
   }
   result.animations=(project.animations||[]).map(clip=>({...clip,

@@ -608,12 +608,16 @@ function renderLayers(ctx, project, pose, opts) {
     const points = layerVertices(layer,matrices,project);
     vertices.push(...points);
     const target='layer:'+layer.id;
-    const fx=layer.fxMaterial||clip?.fxKeys?.[target]?sampleFxMaterial(project,layer.fxMaterial??{overrides:{color:layer.fxArc?.color}},clip,target,time):null;
+    const childFx=pose?.[surfaceFrame]?.linked?.get(layer.id)?.fx;
+    const fxTime=childFx?.time??time;
+    const fxClip=childFx?{fxKeys:{[target]:childFx.keys}}:clip;
+    const fx=layer.fxMaterial||layer.fxInstance||fxClip?.fxKeys?.[target]?
+      sampleFxMaterial(project,layer.fxMaterial??{overrides:{color:layer.fxArc?.color}},fxClip,target,fxTime,layer.fxInstance):null;
     if(layer.fxArc){
       const mesh=arcMesh(layer.fxArc),mode=opts.fxDebug?.layerId===layer.id?opts.fxDebug.mode:null;
       ctx.save();ctx.globalAlpha*=alpha;
       if(fx&&ctx.globalCompositeOperation==='source-over')ctx.globalCompositeOperation=fxComposite(fx.blend);
-      const shader=fx&&!mode?fxShader(ctx,opts.textureImages,fx,time,{arc:true,missing:missingTextures}):null;
+      const shader=fx&&!mode?fxShader(ctx,opts.textureImages,fx,fxTime,{arc:true,missing:missingTextures}):null;
       const triangles=!fx||mode||shader?drawFxArc(ctx,layer.fxArc,mesh,points,mode,shader):0;
       opts.fxUsage?.(layer.id,0,triangles,Number(Boolean(shader)&&triangles>0),true);
       ctx.restore();layersDrawn++;trianglesDrawn+=mesh.triangles.length;
@@ -640,7 +644,7 @@ function renderLayers(ctx, project, pose, opts) {
     // Preserve exact source pixels in bind pose, including during layer splits.
     let submitted;
     if(fx){
-      const shade=fxShader(ctx,opts.textureImages,fx,time,{texture:textureId,rect:[sx,sy,sw,sh],missing:missingTextures});
+      const shade=fxShader(ctx,opts.textureImages,fx,fxTime,{texture:textureId,rect:[sx,sy,sw,sh],missing:missingTextures});
       submitted=shade?drawFxMesh(ctx,grid,points,shade):0;
       trianglesDrawn+=grid.triangles.length;
     }else if (!grid || !material&&!layer.surface&&points.every((p,i)=>{
@@ -1080,6 +1084,7 @@ export function exportRuntime(project) {
   delete out.sceneLibrary;
   delete out.sceneLibraryId;
   delete out.fxMaterialLinks;
+  delete out.fxMaterialOwners;
   out.bones = out.bones.map(({ locked, visible, instanceOwner, sceneInstance, sceneSourceLocked, editorPlacement, ...bone }) => bone);
   delete out.bones.find(node=>!node.parent).preset.placementOrigin;
   if (out.layers) out.layers = out.layers.map(({locked,instanceOwner,sceneSourceLocked,...layer}) => layer);

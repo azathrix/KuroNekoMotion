@@ -3,6 +3,7 @@ import {needsLayerScope,linkedVisualMappingIssue} from './mesh-motion.js';
 import {instanceSource,playbackTracks,resolveSourceClip,normalizeClipSegment,continuousCut} from './clip-track.js';
 import {remapImageKey} from './image-tracks.js';
 import {bakeTargets} from './kinematics.js';
+import {hasLinkedFx} from './fx-render.js';
 
 // Keep references at segment granularity. The player looks up the mapped clip
 // for each instance, including repeats, without baking sampled parent keys.
@@ -60,7 +61,13 @@ export function compileRuntimeClips(scene,runtime){
           for(const key of motion.order)key.ids=key.ids.map(mapLayer);
           for(const mask of motion.masks||[])mask.bone=mapNode(mask.bone);
         }
-        if(!seg.fixed||clip.meshMotion){
+        if(clip.fxKeys)target.fxKeys=Object.fromEntries(Object.entries(clip.fxKeys).map(([key,lanes])=>{
+          const separator=key.indexOf(':'),kind=key.slice(0,separator),id=key.slice(separator+1);
+          const mapped=kind==='layer'?mapLayer(id):mapNode(id);
+          if(!mapped)throw Error(`子场景材质轨缺少映射 · ${instance.id} / ${key}`);
+          return [kind+':'+mapped,structuredClone(lanes)];
+        }));
+        if(!seg.fixed||clip.meshMotion||hasLinkedFx(child)){
           for(const field of ['tracks','effects','propertyTracks'])if(clip[field]){
             target[field]=Object.fromEntries(Object.entries(clip[field]).filter(([k])=>mapNode(k)&&mapNode(k)!==instance.placement)
               .map(([k,v])=>[mapNode(k),structuredClone(v)]));

@@ -4,6 +4,7 @@ import {sealSceneCache,validateSceneCache} from './scene-cache.js';
 import {assertEditableNode} from './scene-guards.js';
 import {forEachImageTexture,retainImageTracks} from './image-tracks.js';
 import {forEachFxTexture,retainFxKeys} from './fx-diagnostics.js';
+import {hasLinkedFx} from './fx-render.js';
 import {needsLayerScope} from './mesh-motion.js';
 import {reconcileClipTracksWithLibrary,registerSubSceneCompiler,addClipTrackSegment,defaultSourceClip,resolveSourceClip} from './clip-track.js';
 
@@ -42,7 +43,15 @@ function cleanupTextures(project,{clearingDerived=false}={}){
     }
   }
 }
+function clearDerivedMaterials(project){
+  if(!project.fxMaterialOwners)return;
+  const local=new Set([...project.bones,...project.layers].filter(item=>!item.instanceOwner).map(item=>item.fxMaterial?.id));
+  for(const id of Object.keys(project.fxMaterialOwners))if(!local.has(id))delete project.fxMaterials[id];
+  delete project.fxMaterialOwners;
+  if(!Object.keys(project.fxMaterials||{}).length)delete project.fxMaterials;
+}
 function clearDerived(project){
+  clearDerivedMaterials(project);
   const removed=new Set((project.bones||[]).filter(n=>n.instanceOwner).map(n=>n.id));
   check(!(project.bones||[]).some(n=>!n.instanceOwner&&removed.has(n.parent)),'普通节点不能挂在引用预设的只读子节点下，请先解除引用。');
   project.bones=(project.bones||[]).filter(n=>!n.instanceOwner);
@@ -75,7 +84,7 @@ function definition(source){
   return scene;
 }
 function plain(project){
-  const out=clone(project);delete out.sceneLibrary;delete out.sceneLibraryId;delete out.editorSceneResource;
+  const out=clone(project);delete out.fxMaterialOwners;delete out.sceneLibrary;delete out.sceneLibraryId;delete out.editorSceneResource;
   for(const node of out.bones||[]){
     if(node.instanceOwner&&typeof node.sceneSourceLocked==='boolean')node.locked=node.sceneSourceLocked;
     delete node.sceneInstance;delete node.instanceOwner;delete node.sceneSourceLocked;
@@ -138,6 +147,8 @@ function buildInstance(project,root,source,bindPose,sourceBindPose={}){
   const work=bindings.length?bindings:[[fallback.id,{sourceClip:source.animations[0].id,at:0,repeat:false}]];
   const base=clone(project),baseNodes=new Set(base.bones.map(n=>n.id)),baseLayers=new Set(base.layers.map(l=>l.id)),baseTextures=new Set(Object.keys(base.textures));
   const renderSource=plain(source);renderSource.appearance=appearance;
+  const childFx=hasLinkedFx(source);
+  const fxOverride=root.sceneInstance.fxOverride;
   // insertEffect only needs the expanded geometry and ordinary tracks. This
   // temporary copy no longer has instance roots. Linked tracks stay on the
   // library definition and are evaluated recursively at playback time.
@@ -185,6 +196,13 @@ function buildInstance(project,root,source,bindPose,sourceBindPose={}){
   }
   // Keep an instance in its original depth band when its source gains layers.
   // New hand-authored foreground layers must stay in front after a source edit.
+  const derived=[...result.layers.filter(l=>!baseLayers.has(l.id)),...result.bones.filter(n=>generated.has(n.id))];
+  for(const item of derived){
+    if(item.fxMaterial)(result.fxMaterialOwners??={})[item.fxMaterial.id]=root.id;
+    if(fxOverride&&(item.fxArc||item.fxMaterial))item.fxInstance=clone(fxOverride);
+  }
+  // Material keys, texture flow and effect windows use the actual child clock.
+  if(childFx)for(const animation of result.animations)for(const id of generated)delete animation.effects?.[id];
   const drawItems=[...result.layers.filter(l=>!baseLayers.has(l.id)).map(item=>({item,key:'z',z:item.z})),
     ...result.bones.filter(n=>generated.has(n.id)&&(n.emitter||n.trail)).map(n=>({item:n.emitter??n.trail,key:'z',z:(n.emitter??n.trail).z}))].sort((a,b)=>a.z-b.z);
   drawItems.forEach(({item,key},i)=>item[key]=root.sceneInstance.z+(i+1)/(drawItems.length+1));
@@ -229,6 +247,7 @@ function rebuild(project){
     const ids=refs(doc).map(n=>n.id),rest={},innerMeta=new Map();
     for(const root of refs(doc)){
       const next=resource(project,root.sceneInstance.resourceId).scene;
+      check(!hasLinkedFx(next),'带弧面或特效材质的引用预设仅支持一层链接，请把特效直接放入主场景。');
       check(!next.layers?.some(l=>l.surface)&&!next.animations?.some(a=>a.meshMotion),'带网格的链接场景仅支持一层引用，请将网格源场景直接放入主场景。');
     }
     for(const rootId of ids){const root=nodeOf(doc,rootId),resourceId=root.sceneInstance.resourceId,source=expand(resourceId,[...stack,id]);innerMeta.set(rootId,buildInstance(doc,root,source,rest,sourceBindPoses.get(resourceId)));}
@@ -312,7 +331,7 @@ export function instantiateScene(project,resourceId,{parent,clipId,sourceClip,at
     check(Number.isFinite(px)&&Number.isFinite(py),'实例位置需要是有限坐标。');
     const root=addNode(p,'group',rootParent.id,item.name+' · 实例','',px,py);
     const targetId=clipId||p.animations[0]?.id;
-    if(useClipTrack||clipTrack){
+    if(useClipTrack||clipTrack||hasLinkedFx(item.scene)){
       const target=p.animations.find(a=>a.id===targetId);
       const selected=clipTrack?.sourceClip??sourceClip??defaultSourceClip(item.scene,target)?.id;
       const from=clipTrack?.start??at,loop=clipTrack?.loop??repeat??!!item.scene.animations.find(c=>c.id===selected)?.loop;
@@ -352,6 +371,7 @@ export function relinkSceneInstance(project,instanceId,newResourceId){
     }
     for(const binding of Object.values(ref.bindings))match(binding);
     for(const a of p.animations)for(const seg of a.clipTracks?.[instanceId]||[])match(seg);
+    if(!hasLinkedFx(source))delete ref.fxOverride;
     ref.resourceId=newResourceId;
     return root.id;
   });
@@ -375,6 +395,16 @@ export function setSceneAppearance(project,instanceId,appearance){
     const root=editableInstance(p,instanceId);
     if(appearance===null)delete root.sceneInstance.appearance;
     else root.sceneInstance.appearance=appearance;
+  });
+}
+export function setSceneFxOverride(project,instanceId,key,value){
+  return atomic(project,p=>{
+    const root=editableInstance(p,instanceId),ref=root.sceneInstance;
+    check(hasLinkedFx(resource(p,ref.resourceId).scene),'源场景没有可覆盖的特效材质或弧面。');
+    check(value===null||(key==='color'?typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value):
+      key==='intensity'&&Number.isFinite(value)&&value>=0&&value<=16),'输入有效的颜色或 0 至 16 的强度倍数。');
+    if(value===null)delete ref.fxOverride;
+    else (ref.fxOverride??={})[key]=value;
   });
 }
 // The default single sync Clip has the same timing as a legacy placement.
@@ -401,6 +431,8 @@ export function localClipLosses(project,instanceId){
 export function makeSceneLocal(project,instanceId){
   return atomic(project,p=>{
     const ref=editableInstance(p,instanceId).sceneInstance;
+    const source=resource(p,ref.resourceId).scene;
+    check(!hasLinkedFx(source),'带特效材质或弧面的链接实例需要保留子场景时钟，请打开源场景编辑。');
     check(!p.layers.some(l=>l.instanceOwner===instanceId&&l.surface),'网格实例依赖源场景的变形和层序，无法无损解除引用。');
     let compile=false;
     for(const a of p.animations){

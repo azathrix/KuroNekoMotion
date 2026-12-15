@@ -57,7 +57,13 @@ export function mixFxValue(from,toValue,t){
   return from;
 }
 
-export function sampleFxMaterial(project,ref,clip,targetId,time=0){
+export function hasLinkedFx(scene,clip){
+  return (Array.isArray(scene?.layers)&&scene.layers.some(l=>l?.fxArc||l?.fxMaterial))||
+    (Array.isArray(scene?.bones)&&scene.bones.some(n=>n?.fxMaterial))||
+    (clip?!!clip.fxKeys:Array.isArray(scene?.animations)&&scene.animations.some(a=>a?.fxKeys));
+}
+
+export function sampleFxMaterial(project,ref,clip,targetId,time=0,instance){
   const source=ref?.id&&Object.hasOwn(project.fxMaterials||{},ref.id)?project.fxMaterials[ref.id]:null;
   const resolved={...fxDefaults};
   for(const values of [source,ref?.overrides])for(const [key,value] of Object.entries(values||{})){
@@ -69,6 +75,15 @@ export function sampleFxMaterial(project,ref,clip,targetId,time=0){
     if(!Number.isFinite(fxDefaults[key])&&!['color','edgeColor'].includes(key))continue;
     const value=fxKeyValue(list,time);
     if(Number.isFinite(fxDefaults[key])?Number.isFinite(value):hexColor(value))resolved[key]=value;
+  }
+  if(instance){
+    if(instance.color){
+      const filter=rgb(instance.color);
+      for(const field of ['color','edgeColor'])resolved[field]='#'+rgb(resolved[field]).map((channel,i)=>
+        Math.round(channel*filter[i]/255).toString(16).padStart(2,'0')).join('');
+    }
+    resolved.intensity*=instance.intensity??1;
+    resolved.edgeIntensity*=instance.intensity??1;
   }
   return resolved;
 }

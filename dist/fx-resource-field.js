@@ -50,7 +50,7 @@ export function materialItems(workspace,current){
     if(!scene)return;
     const folder=asset?asset.path.split('/').slice(0,-1).join('/'):doc?.suggestedFolder;
     for(const [materialId,material] of Object.entries(scene.fxMaterials||{})){
-      if(embedded(scene,materialId)||scene.fxMaterialLinks?.[materialId])continue;
+      if(embedded(scene,materialId)||scene.fxMaterialLinks?.[materialId]||scene.fxMaterialOwners?.[materialId])continue;
       const owner=asset?.id||doc?.id,name=material.name||materialId;
       items.push({id:'material:'+owner+':'+materialId,name,kind:'material',materialId,sourceAssetId:asset?.id,
         sourceDocumentId:active?doc?.id:undefined,active,color:material.color||'#ffffff',ownerName:scene.name,

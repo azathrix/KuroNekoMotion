@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.46',kind:'feature',title:'单层链接子特效独立播放',changes:[
+    '通过 Clip 引用含弧面与材质键的子场景，可分别调整时钟、乘色与强度。多层特效链接仍会在导出前提示。'
+  ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},
   {version:'0.81.45',kind:'feature',title:'跨场景链接材质或创建独立副本',changes:[
     '跨场景选择材质时可链接已保存的共享源，或创建独立副本。链接更新保留实例覆盖，缺失来源可定位。'
   ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},

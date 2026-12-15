@@ -26,11 +26,11 @@ const canonical=value=>{
 };
 const hash=value=>hashText(JSON.stringify(canonical(value)));
 export function sceneSourceHash(project,root){
-  const {resourceId,bindings,scale=1,z,appearance}=root.sceneInstance;
+  const {resourceId,bindings,scale=1,z,appearance,fxOverride}=root.sceneInstance;
   const clipTrackFlags=(project.animations||[]).some(a=>Boolean(a.clipTracks?.[root.id]))
     ?Object.fromEntries((project.animations||[]).filter(a=>a.clipTracks?.[root.id]).map(a=>[a.id,true]))
     :undefined;
-  return hash({resourceId,bindings,scale,z,appearance,x:root.x,y:root.y,library:project.sceneLibrary||{},
+  return hash({resourceId,bindings,scale,z,appearance,fxOverride,x:root.x,y:root.y,library:project.sceneLibrary||{},
     ...(clipTrackFlags?{clipTrackFlags}:{}),
     clips:(project.animations||[]).map(({id,duration,loop})=>({id,duration,loop:!!loop}))});
 }
@@ -49,7 +49,8 @@ export function sceneContentHash(project,root){
       ...(Object.keys(imageTracks).length?{imageTracks}:{}),
       ...(Object.keys(propertyTracks).length?{propertyTracks}:{})};
   });
-  return hash({preset:root.preset,nodes,layers,textures:Object.fromEntries([...textureIds].sort().map(id=>[id,project.textures?.[id]])),animations});
+  const materials=Object.fromEntries(Object.entries(project.fxMaterialOwners||{}).filter(([,owner])=>owner===root.id).map(([id])=>[id,project.fxMaterials?.[id]]));
+  return hash({preset:root.preset,nodes,layers,...(Object.keys(materials).length?{materials}:{}),textures:Object.fromEntries([...textureIds].sort().map(id=>[id,project.textures?.[id]])),animations});
 }
 export function sealSceneCache(project,root,extra=null){
   root.sceneInstance.cache={sourceHash:sceneSourceHash(project,root),contentHash:sceneContentHash(project,root),...(extra||{})};

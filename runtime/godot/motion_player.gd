@@ -1489,7 +1489,7 @@ void fragment() {
 }"""
 
 
-func _fx_parameters(reference: Dictionary, target: String, clip: Dictionary, time: float, color: String = "#ffffff") -> Dictionary:
+func _fx_parameters(reference: Dictionary, target: String, clip: Dictionary, time: float, color: String = "#ffffff", instance: Dictionary = {}) -> Dictionary:
 	var params := FX_DEFAULTS.duplicate()
 	if reference.is_empty():
 		params.color = color
@@ -1511,6 +1511,14 @@ func _fx_parameters(reference: Dictionary, target: String, clip: Dictionary, tim
 			params[name] = Color8(roundi(tint.r * 255.0), roundi(tint.g * 255.0), roundi(tint.b * 255.0))
 		else:
 			params[name] = lerpf(left.value, right.value, amount)
+	if instance.has("color"):
+		var filter := Color.html(instance.color)
+		for field: String in ["color", "edgeColor"]:
+			var shade: Color = Color.html(params[field]) if params[field] is String else params[field]
+			params[field] = Color8(roundi(shade.r * filter.r * 255.0), roundi(shade.g * filter.g * 255.0), roundi(shade.b * filter.b * 255.0))
+	if instance.has("intensity"):
+		params.intensity *= instance.intensity
+		params.edgeIntensity *= instance.intensity
 	return params
 
 
@@ -1585,7 +1593,7 @@ func _layer_material(layer: Dictionary, node: Polygon2D, scope: Dictionary) -> v
 	var target: String = "layer:" + layer.id
 	if layer.has("fxArc") or _has_fx_material(layer, scope.clip, target):
 		var arc: Dictionary = layer.get("fxArc", {})
-		var params := _fx_parameters(layer.get("fxMaterial", {}), target, scope.clip, scope.time, arc.get("color", "#ffffff"))
+		var params := _fx_parameters(layer.get("fxMaterial", {}), target, scope.clip, scope.time, arc.get("color", "#ffffff"), layer.get("fxInstance", {}))
 		var mat := _fx_canvas_material(node, params, scope.time, node.texture if arc.is_empty() else null)
 		mat.set_shader_parameter("geometry", FX_SPRITE if arc.is_empty() else FX_ARC)
 		mat.set_shader_parameter("region", layer.get("_fx_region", Vector4(0, 0, 1, 1)))
@@ -1978,7 +1986,7 @@ func _validate_document(data: Dictionary) -> String:
 
 func _valid_child_scope(clip: Dictionary, track: Dictionary) -> bool:
 	if not track.has("scope"):
-		return not clip.has("appearanceRoot") and not clip.has("meshMotion")
+		return not clip.has("appearanceRoot") and not clip.has("meshMotion") and not clip.has("fxKeys")
 	if clip.get("appearanceRoot", track.id) != track.id:
 		return false
 	var nodes: Array = track.scope.nodes
@@ -1998,6 +2006,10 @@ func _valid_child_scope(clip: Dictionary, track: Dictionary) -> bool:
 		for id: String in lane:
 			if not layers.has(id):
 				return false
+	for target: String in clip.get("fxKeys", {}):
+		var id := target.substr(target.find(":") + 1)
+		if (target.begins_with("layer:") and not layers.has(id)) or (target.begins_with("node:") and id not in nodes):
+			return false
 	for key: Dictionary in motion.get("order", []):
 		for id: String in key.ids:
 			if not layers.has(id):
@@ -2323,6 +2335,13 @@ func _validate_fx_materials(data: Dictionary, ids: Dictionary) -> String:
 		var supported: bool = not item.has("skin") and not item.has("surface") if layer else item.kind in ["emitter", "trail"]
 		if supported:
 			targets[target] = true
+		if item.has("fxInstance"):
+			var override: Variant = item.fxInstance
+			if not supported or not override is Dictionary or not (item.has("fxMaterial") or item.has("fxArc")):
+				return "Invalid FX instance target: " + target
+			for name: Variant in override:
+				if name not in ["color", "intensity"] or not _valid_fx_value(name, override[name], textures) or (name == "intensity" and override[name] > 16.0):
+					return "Invalid FX instance override for " + target
 		if not item.has("fxMaterial"):
 			continue
 		if not supported:
@@ -2709,7 +2728,7 @@ func _update_fx_effect(id: String, node: EffectCanvas) -> void:
 		return
 	node.uv_texel = _fx_white_texel()
 	var time: float = scope.time
-	var params := _fx_parameters(bone.get("fxMaterial", {}), target_id, scope.clip, time)
+	var params := _fx_parameters(bone.get("fxMaterial", {}), target_id, scope.clip, time, "#ffffff", bone.get("fxInstance", {}))
 	# A window's length multiplier depends on its own samples. Reuse one child
 	# item per additional visible window to keep that multiplier independent.
 	var ribbons := node.ribbons
@@ -3278,7 +3297,7 @@ func _sample_effects() -> Dictionary:
 			continue
 		var target_id: String = "node:" + node.id
 		if kind == "emitter" and _has_fx_material(node, clip, target_id):
-			_fx_scope.material_style = {"params":_fx_parameters(node.get("fxMaterial", {}), target_id, clip, time), "time":time}
+			_fx_scope.material_style = {"params":_fx_parameters(node.get("fxMaterial", {}), target_id, clip, time, "#ffffff", node.get("fxInstance", {})), "time":time}
 		var node_particles: int = 0
 		var node_points: int = 0
 		for wi: int in range(windows.size()):

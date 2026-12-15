@@ -1,5 +1,5 @@
 import {EASING_TYPES,validCurve} from './easing.js';
-import {fxDefaults,validGradientStops} from './fx-render.js';
+import {fxDefaults,hasLinkedFx,validGradientStops} from './fx-render.js';
 import {neutralMaterial} from './mesh-motion.js';
 
 const record=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
@@ -15,9 +15,9 @@ const colorFields=new Set(['color','edgeColor']);
 const arcNumbers=['radius','thickness','angle','direction','cx','cy','bias','tail','tip','tile'];
 const scopedTarget=(kind,item)=>kind+':'+item.id;
 const named=item=>item?.name||item?.id;
-const fxNodes=project=>Array.isArray(project.bones)?project.bones.filter(record):[];
-const fxLayers=project=>Array.isArray(project.layers)?project.layers.filter(record):[];
-const fxClips=project=>Array.isArray(project.animations)?project.animations.filter(record):[];
+const fxNodes=project=>Array.isArray(project?.bones)?project.bones.filter(record):[];
+const fxLayers=project=>Array.isArray(project?.layers)?project.layers.filter(record):[];
+const fxClips=project=>Array.isArray(project?.animations)?project.animations.filter(record):[];
 
 export function forEachFxTexture(project,visit){
   function fields(value,location){
@@ -105,6 +105,10 @@ export function fxDataDiagnostics(project,path=project.name||'预设'){
         Math.abs(item.width-a.radius*2)>1e-5||Math.abs(item.height-a.radius*2)>1e-5)
         add('invalid-fx-arc',at,`${label} · 弧面形状或半径与图层尺寸无效`);
     }
+    const instance=item.fxInstance;
+    if(instance!==undefined&&(!record(instance)||!(item.fxMaterial||item.fxArc)||
+      Object.entries(instance).some(([key,value])=>!['color','intensity'].includes(key)||valueIssue(key,value,textures)||(key==='intensity'&&value>16))))
+      add('invalid-fx-instance',at,`${label} · 实例颜色或强度无效`);
     if(item.fxMaterial===undefined)return;
     const ref=item.fxMaterial;
     if(kind==='node'?!['emitter','trail'].includes(item.kind):item.skin||item.surface||item.carrier){
@@ -173,7 +177,8 @@ export function fxDataDiagnostics(project,path=project.name||'预设'){
 }
 
 export function fxCopyIssue(scene,clip,{linked=false}={}){
-  const clips=linked?fxClips(scene):[clip].filter(Boolean);
+  if(linked)return null;
+  const clips=[clip].filter(Boolean);
   for(const action of clips){
     const target=Object.keys(action.fxKeys||{})[0];
     if(!target)continue;
@@ -181,11 +186,6 @@ export function fxCopyIssue(scene,clip,{linked=false}={}){
     const item=items.find(row=>row.id===target.slice(target.indexOf(':')+1));
     return {animationId:action.id,nodeId:item?.bone??item?.id,message:`${named(action)} · ${named(item)||target} · 材质参数轨道需要独立播放`};
   }
-  if(!linked)return null;
-  const layer=fxLayers(scene).find(item=>item.fxArc||item.fxMaterial),node=fxNodes(scene).find(item=>item.fxMaterial);
-  const item=layer||node,action=clip||clips[0];
-  if(item)return {animationId:action?.id,nodeId:item.bone??item.id,...(layer?{layerId:layer.id}:{}),
-    message:`${named(action)||'静态'} · ${named(item)} · ${item.fxArc?'月牙弧面':'特效材质'}需要独立播放`};
   return null;
 }
 
@@ -200,17 +200,19 @@ export function fxMaterialLinkDiagnostics(scene,path=scene.name||'预设'){
 
 export function nestedFxDiagnostics(project){
   const results=[];
-  function walk(scene,library,path,seen){
+  function walk(scene,library,path,seen,depth=0){
     for(const node of fxNodes(scene)){
       const resource=node.sceneInstance?.resourceId;
       if(!resource||node.instanceOwner)continue;
       const entry=own(library,resource)?library[resource]:null,source=entry?.scene;
       if(!source||seen.has(source))continue;
       const childPath=`${path} / ${named(node)} / ${entry.name||source.name||resource}`;
-      const sourceClip=Object.values(node.sceneInstance.bindings||{})[0]?.sourceClip;
-      const issue=fxCopyIssue(source,fxClips(source).find(clip=>clip.id===sourceClip),{linked:true});
-      if(issue)results.push({code:'unsupported-nested-fx',path:childPath,...issue,message:`${childPath} / ${issue.message}`});
-      walk(source,source.sceneLibrary||library,childPath,new Set([...seen,source]));
+      results.push(...fxMaterialLinkDiagnostics(source,childPath));
+      if(depth&&hasLinkedFx(source)){
+        results.push({code:'unsupported-nested-fx',path:childPath,nodeId:node.id,
+          message:`${childPath} / 弧面和特效材质仅支持一层链接子场景`});
+      }
+      walk(source,source.sceneLibrary||library,childPath,new Set([...seen,source]),depth+1);
     }
   }
   walk(project,project.sceneLibrary||{},project.name||'预设',new Set([project]));

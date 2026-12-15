@@ -161,7 +161,7 @@ export function evaluateEffects(project,animation,time,evaluate,playback=null,so
     const cfg=properties?properties.apply(baseConfig,time,'current'):baseConfig;
     if(cfg.opacity<=0)continue;
     const target='node:'+node.id;
-    const fx=node.fxMaterial||animation.fxKeys?.[target]?{params:sampleFxMaterial(project,node.fxMaterial,animation,target,time),time}:null;
+    const fx=node.fxMaterial||animation.fxKeys?.[target]?{params:sampleFxMaterial(project,node.fxMaterial,animation,target,time,node.fxInstance),time}:null;
     const from=colorValue(cfg.color),to=colorValue(cfg.endColor);
     let nodeParticles=0,nodePoints=0;
     for(let wi=0;wi<windows.length;wi++){

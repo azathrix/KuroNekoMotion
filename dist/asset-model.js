@@ -674,7 +674,9 @@ export function insertEffect(p,fx,{parent,clipId,sourceClip,at=0,x,y,scale=1,rep
   target.tracks[place.id]=track;
   const ids=new Map(),textures=new Map(),sourceRoot=presetRoot(fx);
   for(const [id,texture] of Object.entries(fx.textures)){
-    const key=fresh(Object.keys(p.textures),'fx_'+id);p.textures[key]=copy(texture);textures.set(id,key);
+    const key=fresh(Object.keys(p.textures),'fx_'+id);
+    const local=copy(texture);delete local.fxLinkTexture;
+    p.textures[key]=local;textures.set(id,key);
   }
   const materialIds=new Map();
   function remapMaterial(ref){
