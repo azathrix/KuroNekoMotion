@@ -1,3 +1,4 @@
+import {openMeshAudit} from './mesh-audit.js';
 import {createStageMesh} from './mesh-stage.js';
 import {openReimport,appendSpine,openBranchSync,syncBranch} from './motion-transfer.js';
 import {openReduction} from './motion-reduce.js';
@@ -2172,6 +2173,13 @@ const desktopShell=createDesktopShell({workspace,canEdit,toast,extraCommands:[
   }},
   {id:'editor.mesh-stage',label:'画布网格编辑',section:1,group:'工具',mutates:true,run:()=>{
     stopForDialog();if(!['preview','animate'].includes(state.stage))setStage('animate');stageMesh.open();
+  }},
+  {id:'editor.mesh-audit',label:'网格检查…',section:1,group:'工具',run:()=>{
+    stopForDialog();
+    openMeshAudit({project,modal,closeDialog,locate:hit=>{
+      if(!['preview','animate'].includes(state.stage))setStage('animate');
+      revealLocation(hit);stageMesh.open(hit);
+    }});
   }},
   {id:'editor.mesh',label:'自由网格…',section:1,group:'工具',mutates:true,run:()=>{stopForDialog();openMeshEditor({project,layer:layer(),textureImages,modal,closeDialog,commit,toast});}},
   {id:'editor.deform',label:'顶点变形…',section:1,group:'工具',mutates:true,run:()=>{stopForDialog();openDeform({project,layer:layer(),clip:animation(),time:state.time,textureImages,modal,closeDialog,commit,toast,seek});}},

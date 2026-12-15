@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.73.0',kind:'feature',title:'跨动作检查网格并跳到异常顶点',changes:[
+    '检查可见的本地自由网格，定位退化、局部翻面和异常权重，区分整身镜像。'
+  ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},
   {version:'0.72.0',kind:'feature',title:'在主画布按当前姿势编辑网格',changes:[
     '对照完整角色或隔离附件，分别涂抹绑定权重和记录当前帧变形。Esc 放弃未提交的笔画。'
   ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},
