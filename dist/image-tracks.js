@@ -8,7 +8,7 @@ const resolved=Symbol('resolvedImageLayer');
 const EPS=1e-9,KEY_EPS=1e-7;
 const record=value=>!!value&&typeof value==='object'&&!Array.isArray(value);
 const id=value=>typeof value==='string'&&value.trim().length>0;
-const allowed=new Set(['time','texture','textureOverrides','rect','width','height','x','y']);
+const allowed=new Set(['time','texture','textureOverrides','rect','width','height','x','y','empty']);
 
 export function getImageTrack(animation,layerId){
   const track=animation?.imageTracks?.[layerId];
@@ -30,6 +30,7 @@ function keyError(key,duration){
   if(!record(key)||Object.keys(key).some(name=>!allowed.has(name)))return '图片关键帧格式无效';
   if(!Number.isFinite(key.time)||key.time<0||key.time>duration+EPS)return '图片关键帧超出动作范围';
   if(!id(key.texture))return '图片关键帧需要纹理';
+  if(key.empty!==undefined&&typeof key.empty!=='boolean')return '透明空帧标记无效';
   if(['x','y'].some(k=>key[k]!==undefined&&!Number.isFinite(key[k])))return '图片偏移无效';
   if(['width','height'].some(k=>key[k]!==undefined&&(!Number.isFinite(key[k])||key[k]<=0)))return '图片显示宽高应大于零';
   const r=key.rect;

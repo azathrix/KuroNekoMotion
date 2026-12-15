@@ -155,7 +155,7 @@ export function curveTrackPoints(project,animation,id,channel,basePoses){
 }
 const btn=(id,desc,ic,label='')=>`<button id="${id}" title="${desc}" aria-label="${desc}" type="button">${icon(ic,15)}${label?`<span>${label}</span>`:''}</button>`;
 export function createTimeline({state,project,clip,seek,refresh,updateTransport,edit,commit,commands,toast,modal,closeDialog,rig,onDrag,insert,editSource,onViewChange,
-  onImageSelect,onImageDrop,isImageDrag,getTextureImages,editable=()=>true,contextMenu=openContextMenu}){
+  onImageSelect,onImageDrop,onImageBlank,isImageDrag,getTextureImages,editable=()=>true,contextMenu=openContextMenu}){
   let selected=[],pinned=[],range=null,clipboard=[],drag=null,zoom=1,fps=24,snap=false,filter='',loopRange=false,channel='rotation',trackView='editable',showPhases=false;
   let lastId='',lastDoc='',oldDuration=0,anchor=null,branchRoot=null,branchSelection=null;
   let prefs=trackPreferences(),restoring=false,revealId=null,lanes=[],pinPane=null,lastMode=null,selectionIndex=selectedTimes([]);
@@ -383,11 +383,11 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
       `<span class="t-image-base" style="width:${until/duration*100}%" title="${esc(layer.name)} · 基础图"><canvas width="64" height="48" data-image-thumb="${esc(texture)}" data-image-layer-id="${esc(layer.id)}"></canvas><span>基础图</span></span>`;
     return base+keys.map((key,index)=>{
       const texture=key.textureOverrides?.[stateId]||key.texture;
-      const name=esc(doc.textures[texture]?.name||texture);
+      const name=key.empty?'透明空帧':esc(doc.textures[texture]?.name||texture);
       const length=(keys[index+1]?.time??duration)-key.time,picked=selectionIndex.has(imageSlot(layer.id),key.time);
       const info=name+' · '+sec(key.time)+' s · 停留 '+sec(length)+' s';
       const handle=index&&!locked?'<i data-image-edge title="拖动分界线调整上一张图片的停留时间"></i>':'';
-      return `<button type="button" class="t-image-cell${picked?' picked':''}${locked?' frozen':''}${!length?' end':''}" data-image-key="${index}" style="left:${key.time/duration*100}%;width:${length/duration*100}%" aria-pressed="${picked}" aria-label="${info}" title="${info}${locked?' · 只读':'&#10;拖动移帧 · Ctrl 多选 · 右键操作'}" ${locked?'disabled':''}>
+      return `<button type="button" class="t-image-cell${picked?' picked':''}${locked?' frozen':''}${!length?' end':''}" data-image-key="${index}"${key.empty?' data-image-empty':''} style="left:${key.time/duration*100}%;width:${length/duration*100}%" aria-pressed="${picked}" aria-label="${info}" title="${info}${locked?' · 只读':'&#10;拖动移帧 · Ctrl 多选 · 右键操作'}" ${locked?'disabled':''}>
         <canvas width="56" height="44" data-image-thumb="${esc(texture)}" data-image-index="${index}" data-image-layer-id="${esc(layer.id)}" aria-hidden="true"></canvas>
         <span>${name}</span><small>${sec(length)} s</small>${handle}</button>`;
     }).join('');
@@ -1364,6 +1364,8 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
       label=cell?'图片关键帧':'图片 · '+(layer.name||layer.id);
       const reason=locked?'图片或节点已锁定，请先解锁或编辑源场景':!editable()?editHint:undefined;
       items=[
+        ...(onImageBlank?[{label:'在此插入透明空帧',disabled:!!reason||pointerTime>=clip().duration,reason,
+          action:()=>onImageBlank(layerId,pointerTime)}]:[]),
         {label:'选择本轨道关键帧',disabled:locked||!all.length,reason,action:()=>{selected=all;pinned=[];refresh();}},
         {label:cell?'复制关键帧':'复制本轨道关键帧',shortcut:cell?'Ctrl C':undefined,disabled:locked||!refs.length,reason,action:()=>copy(refs)},
         {label:'粘贴到此轨道',disabled:!!reason||!canPaste(layer.bone,pointerTime,layerId),reason:reason||'请先复制一条图片轨上的关键帧，并留出足够时间',action:()=>paste(layer.bone,pointerTime,layerId)},

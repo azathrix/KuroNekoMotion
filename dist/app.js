@@ -1868,10 +1868,11 @@ function openContacts(){
 const timeline=createTimeline({state,project:()=>project,clip:animation,seek,refresh,updateTransport,editable:()=>canEdit()&&state.stage!=='rig',
   onViewChange:persistTimelineView,
   onImageDrop:(...args)=>imageDesk.drop(...args),onImageSelect:(...args)=>imageDesk.select(...args),
+  onImageBlank:(...args)=>imageDesk.blank(...args),
   isImageDrag:()=>projectUI?.getDrag()?.kind==='texture',getTextureImages:()=>textureImages,
   edit:(next,label,previousTime,keysOnly)=>{if(!canEdit())return;ensureAnimationContext();const before=project;project=next;record(label,before,previousTime,undefined,keysOnly);},
   editSource:(id,location)=>scenes.openSource(id,location),commit:(label,fn)=>{ensureAnimationContext();return commit(label,fn);},commands:(edits,label,time)=>{ensureAnimationContext();return editCommands(edits,label,time);},toast,modal,closeDialog,rig:openContacts,onDrag:d=>trackDrag=d,insert:setKey});
-const imageDesk=createImageDesk({project:()=>project,animation,state,step:timeline.step,canEdit,commit,stop:stopForDialog,seek,ensureAnimationContext,refresh,bindNumeric,
+const imageDesk=createImageDesk({modal,closeDialog,project:()=>project,animation,state,step:timeline.step,canEdit,commit,stop:stopForDialog,seek,ensureAnimationContext,refresh,bindNumeric,
   prepareEdit:()=>{stopForDialog();if(!state.autoKey&&isAnimationPreview()){posePreview.clear();state.stage='assets';}},
   displayedFrame:()=>displayedFrame?.project===project&&displayedFrame.animation===animation()&&displayedFrame.time===state.time?displayedFrame:null,
   captureContext,contextIsCurrent,imageFile,fileData,loadImage,install:installResourceChange,selectNodes,showInspector:()=>workspace.showPanel('inspector'),

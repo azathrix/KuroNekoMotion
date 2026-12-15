@@ -13,6 +13,9 @@ import {addTextureResource,decodeResourceDragMany,RESOURCE_MIME} from './resourc
 const collator=new Intl.Collator('zh-CN',{numeric:true,sensitivity:'base'});
 const ordinary=layer=>!layer.carrier&&!layer.skin&&!layer.surface;
 const full=t=>({x:0,y:0,width:t.width,height:t.height});
+const blankName='透明空帧';
+const blankImage='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=';
+
 const round=v=>Math.round(v*1e9)/1e9;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const option=(id,name)=>`<option value="${esc(id)}">${esc(name)}</option>`;
@@ -85,6 +88,7 @@ export function editImageField(doc,{nodeId,layerId,animationId,time,recording},c
   };
   const original=key.texture;
   change(key,layer,node);
+  if(key.texture!==original||key.textureOverrides&&Object.keys(key.textureOverrides).length)delete key.empty;
   const texture=doc.textures[key.texture];
   if(!texture||texture.placeholder)throw Error('请先为节点指定图片。');
   if(doc.textures[original]?.placeholder){
@@ -101,6 +105,35 @@ export function editImageField(doc,{nodeId,layerId,animationId,time,recording},c
   layer.width=key.width??layer.width;layer.height=key.height??layer.height;
 }
 
+export function insertBlankExposure(project,{nodeId,layerId,animationId,time,interval}){
+  const next=copyScene(project),{layer}=target(next,nodeId,layerId);
+  const clip=next.animations.find(action=>action.id===animationId);
+  if(!layer||!clip||!Number.isFinite(time)||!Number.isFinite(interval)||time<0||time>=clip.duration||interval<=0)
+    throw Error('请在图片轨的动作终点前插入透明空帧。');
+  const old=sampleImageKey(clip,layerId,time);
+  if(old?.empty)return null;
+  const restore=round(time+interval);
+  const nextKey=getImageTrack(clip,layerId).find(key=>key.time>time+1e-7);
+  if(restore<clip.duration&&(!nextKey||nextKey.time>restore+1e-7)){
+    upsertImageKey(clip,layerId,{...(old??baseKey(next,layer)),time:restore});
+  }
+  const texture=Object.keys(next.fxEmbedded||{}).find(id=>next.textures[id]?.src===blankImage)??
+    addEmbeddedTexture(next,{name:blankName,src:blankImage,width:1,height:1});
+  upsertImageKey(clip,layerId,{time,texture,empty:true});
+  return next;
+}
+
+export function imageAtlasCells(id,texture,columns,rows,start,count){
+  if(!texture?.src||![columns,rows,start,count].every(Number.isSafeInteger)||columns<1||rows<1||
+    texture.width%columns||texture.height%rows||start<0||count<1||count>1200||start+count>columns*rows)
+    throw Error('请用整像素划分图集，选择有效的起始格和 1 至 1200 张图片。');
+  const width=texture.width/columns,height=texture.height/rows;
+  return Array.from({length:count},(_,i)=>{
+    const index=start+i;
+    return {id,name:String(index),rect:{x:index%columns*width,y:Math.floor(index/columns)*height,width,height}};
+  });
+}
+
 // A sequence is a single undo step, including its new textures and any
 // duration extension. Extend without stretching unrelated authored keys.
 export function insertImageSequence(project,{nodeId,layerId,animationId,time,interval,images,attachment=false,actualSize=false}){
@@ -113,28 +146,36 @@ export function insertImageSequence(project,{nodeId,layerId,animationId,time,int
   const next=end>clip.duration+1e-9?applyEdit(project,{type:'set_duration',animationId,duration:end,scaleKeys:false}):copyScene(project);
   const animation=next.animations.find(a=>a.id===animationId);
   let {node,layer}=target(next,nodeId,layerId);
-  const ids=[...images].sort((a,b)=>collator.compare(a.name,b.name)).map(image=>{
+  const ordered=[...images].sort((a,b)=>collator.compare(a.name,b.name));
+  const ids=ordered.map(image=>{
     const id=image.embedded?addEmbeddedTexture(next,image):image.src?addTextureResource(next,image):image.id,t=next.textures[id];
     if(!t?.src||t.instanceOwner||t.placeholder)throw Error('请使用当前项目中可编辑的图片纹理。');
     return id;
   });
   if(!layer){
-    const t=next.textures[ids[0]],scale=Math.min(1,next.canvas.width/t.width,next.canvas.height/t.height);
-    const width=t.width*scale,height=t.height*scale;
+    const t=next.textures[ids[0]],rect=ordered[0].rect??full(t);
+    const scale=Math.min(1,next.canvas.width/rect.width,next.canvas.height/rect.height);
+    const width=rect.width*scale,height=rect.height*scale;
     layer={id:fresh(next.layers,node.id+'_image'),name:t.name||node.name,bone:node.id,texture:ids[0],
       z:Math.max(0,...next.layers.map(l=>l.z),...next.bones.map(n=>n.emitter?.z??n.trail?.z??0))+1,
       appearanceLinked:false,visible:true,locked:false,opacity:1,rotation:0,
-      x:node.x-width/2,y:node.y-height/2,width,height,rect:full(t)};
+      x:node.x-width/2,y:node.y-height/2,width,height,rect:{...rect}};
     next.layers.push(layer);
   }
   if(!attachment){
     const placeholder=next.textures[layer.texture].placeholder;
     const keys=ids.map((texture,index)=>{
       const key={time:index?round(time+index*interval):time,texture};
-      const t=next.textures[texture];
+      const t=next.textures[texture],rect=ordered[index].rect;
+      if(rect){
+        if(rect.x<0||rect.y<0||rect.width<=0||rect.height<=0||rect.x+rect.width>t.width||rect.y+rect.height>t.height)
+          throw Error('图集裁区超出纹理范围。');
+        key.rect={...rect};
+      }
       if(actualSize||placeholder){
-        const scale=actualSize?1:Math.min(1,next.canvas.width/t.width,next.canvas.height/t.height);
-        key.width=t.width*scale;key.height=t.height*scale;
+        const {width,height}=rect??t;
+        const scale=actualSize?1:Math.min(1,next.canvas.width/width,next.canvas.height/height);
+        key.width=width*scale;key.height=height*scale;
         key.x=(layer.width-key.width)/2;key.y=(layer.height-key.height)/2;
       }
       return key;
@@ -152,7 +193,7 @@ export function insertImageSequence(project,{nodeId,layerId,animationId,time,int
 }
 
 export function createImageDesk({project,animation,state,step,canEdit,commit,stop,seek,ensureAnimationContext,refresh,bindNumeric,prepareEdit,displayedFrame,
-  captureContext,contextIsCurrent,imageFile,fileData,loadImage,install,selectNodes,showInspector,getProjectTexture,projectTextures,droppedAssetId,toast,getTextureImage,menu,saveTexture}){
+  captureContext,contextIsCurrent,imageFile,fileData,loadImage,install,selectNodes,showInspector,getProjectTexture,projectTextures,droppedAssetId,toast,getTextureImage,menu,saveTexture,modal,closeDialog}){
   let hold=1,actualSize=false,panel=null;
   const view=document.defaultView;
   let previewPreferences={height:defaultPreviewHeight,collapsed:false},resize=null;
@@ -291,6 +332,43 @@ export function createImageDesk({project,animation,state,step,canEdit,commit,sto
     }catch(error){toast(error.message,true);}
   }
 
+  async function blank(layerId,time){
+    try{
+      if(!canEdit())throw Error('当前工作区正在保存或只读，请稍后再修改。');
+      stop();
+      const doc=project(),context=captureContext(),animationId=animation().id,nodeId=doc.layers.find(layer=>layer.id===layerId)?.bone;
+      const next=insertBlankExposure(doc,{nodeId,layerId,animationId,time,interval:step()});
+      if(!next)return;
+      await install(next,'插入透明空帧',context,null,[],{animationId,onInstall:()=>{
+        ensureAnimationContext();state.time=time;
+      }});
+      select(layerId,time);
+    }catch(error){toast(error.message,true);}
+  }
+
+  function atlas(nodeId,layerId,textureId){
+    try{
+      const add=request(nodeId,layerId,state.time),doc=project();
+      const textures=Object.entries(doc.textures).filter(([,texture])=>texture.src&&!texture.placeholder&&!texture.instanceOwner);
+      if(!textures.length)throw Error('请先导入图集纹理。');
+      modal('导入图集序列',`<label class="field">图集<select class="input" id="imageAtlasTexture">${textures.map(([id,t])=>option(id,t.name||id)).join('')}</select></label>
+        ${numberField('imageAtlasColumns','列数',1)}${numberField('imageAtlasRows','行数',1)}
+        ${numberField('imageAtlasStart','起始格（从 0 开始）',0)}${numberField('imageAtlasCount','图片数量',1)}`,
+        '<button class="btn primary" id="imageAtlasApply" type="button">导入</button>');
+      const get=id=>document.getElementById('imageAtlas'+id);
+      if(textures.some(([id])=>id===textureId))get('Texture').value=textureId;
+      const values=[['Columns',1],['Rows',1],['Start',0],['Count',1]];
+      for(const [field,value] of values){get(field).value=value;get(field).step=1;}
+      get('Apply').onclick=()=>{
+        try{
+          const id=get('Texture').value,args=values.map(([field])=>get(field).valueAsNumber);
+          const cells=imageAtlasCells(id,doc.textures[id],...args);
+          closeDialog();add(cells).catch(error=>toast(error.message,true));
+        }catch(error){toast(error.message,true);}
+      };
+    }catch(error){toast(error.message,true);}
+  }
+
   function mount(host,node,layers,{attachment=false,hidden=false}={}){
     cancelPreviewResize();
     if(state.stage==='rig')return;
@@ -363,6 +441,7 @@ export function createImageDesk({project,animation,state,step,canEdit,commit,sto
       <details class="image-import"><summary>图片序列与附件</summary>
       <div class="image-import-options"><label class="field"><span>每张停留</span><input type="number" min="1" step="1" id="imageHoldFrames" class="input" value="${hold}"><span>帧</span></label><label><input type="checkbox" id="imageImportOriginal" ${actualSize?'checked':''}>原尺寸</label></div>
       <button class="btn secondary small" id="imageSequence">${layer?'导入图片序列':'导入序列'}</button>
+      <button class="btn secondary small" id="imageAtlas">导入图集序列…</button>
       <small class="image-key-hint" id="imageImportHint"></small>
       <div class="image-key-pair">${!attachment?'<button class="btn secondary small" id="imageAttach">添加附件</button>':''}${layer?'<button class="btn ghost small" id="imageDetach" title="仅解除该图片，保留节点和纹理资源，可撤销">解除附件</button>':''}</div></details></fieldset>`;
     if(attachment)host.firstElementChild.after(root);
@@ -449,6 +528,7 @@ export function createImageDesk({project,animation,state,step,canEdit,commit,sto
       assign([{id}]).catch(report);
     };
     el('imageSequence').onclick=()=>pick(node.id,layer?.id,false);
+    el('imageAtlas').onclick=()=>atlas(node.id,layer?.id,layer?.texture);
     function hint(){
       el('imageImportHint').textContent=hidden&&state.autoKey?'显示节点后可录制。':disabled?'节点或图层已锁定，或工作区只读。':`按文件名自然排序 · ${Math.round(1/step())} FPS · 每张 ${+(hold*step()).toFixed(3)} 秒`;
     }
@@ -567,5 +647,5 @@ export function createImageDesk({project,animation,state,step,canEdit,commit,sto
     panel={root,preview,layerId:layer.id,update,hint};update();
   }
   document.getElementById('gridFps')?.addEventListener('change',()=>panel?.hint?.());
-  return {mount,drop,select,tick,getPreviewPreferences:()=>({...previewPreferences}),setPreviewPreferences,cancelPreviewResize};
+  return {mount,drop,select,blank,tick,getPreviewPreferences:()=>({...previewPreferences}),setPreviewPreferences,cancelPreviewResize};
 }

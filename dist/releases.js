@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.40',kind:'feature',title:'手绘图集曝光与透明空帧',changes:[
+    '图片轨可按图集格顺序排帧、调整曝光并插入透明空帧。空帧结束后恢复原图和裁剪区域。'
+  ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},
   {version:'0.81.39',kind:'feature',title:'联合预览耗时和长连击记录',changes:[
     '可下载设备、调度采样、绘制提交、帧间隔与回收记录。浏览器无法测得的 GPU 时间明确标注未测。'
   ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},
