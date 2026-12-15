@@ -21,7 +21,7 @@ export function createProjectController(api){
   const folders=api.folders;
   let folder=null;
   const projectKey=()=>folder?.key??project?.id;
-  const displayPath=asset=>folder&&asset?.path&&asset.kind!=='texture'?folderScenePath(asset.path):asset?.path||'';
+  const displayPath=asset=>folder&&asset?.path&&!['texture','material'].includes(asset.kind)?folderScenePath(asset.path):asset?.path||'';
   async function texturePath({kind,sourceAssetId,textureId}){
     const destination=folder;
     const file=await destination.itemPath({kind,sourceAssetId,textureId});
@@ -728,7 +728,7 @@ export function createProjectController(api){
     for(const asset of Object.values(project.assets)){
       const scene=asset.scene;
       for(const [id,texture]of Object.entries(scene.textures||{})){
-        if(texture.placeholder||texture.instanceOwner||!texture.src||seen.has(texture.src))continue;seen.add(texture.src);
+        if(scene.fxEmbedded?.[id]||texture.placeholder||texture.instanceOwner||!texture.src||seen.has(texture.src))continue;seen.add(texture.src);
         textures.push({id:'texture:'+asset.id+':'+id,kind:'texture',name:texture.name||id,path:asset.path.split('/').slice(0,-1).concat(texture.name||id).join('/'),src:texture.src,width:texture.width,height:texture.height,sourceAssetId:asset.id,textureId:id});
       }
     }return textures;
@@ -736,13 +736,17 @@ export function createProjectController(api){
   // A dropped image is immediately usable in the receiving document. Only
   // published textures belong to the project and can appear in other tabs.
   function browserTextures(){
-    const textures=assetItems(),doc=current(),imports=doc?.view?.importedTextureIds;
+    const textures=assetItems(),doc=current(),imports=[...(doc?.view?.importedTextureIds||[])];
+    // Field-local images become project resources only on explicit publication.
+    if(doc?.dirty)for(const id of Object.keys(doc.scene.textures||{})){
+      if(id.startsWith('fxtex_')&&!doc.scene.fxEmbedded?.[id])imports.push(id);
+    }
     if(!doc?.dirty||!Array.isArray(imports)||!imports.length)return textures;
     const seen=new Set(textures.map(item=>item.src)),asset=project.assets[doc.assetId];
     const folder=asset?asset.path.split('/').slice(0,-1).join('/'):doc.suggestedFolder;
     for(const id of imports){
       const image=doc.scene.textures?.[id];
-      if(typeof id!=='string'||!image?.src||image.instanceOwner||image.placeholder||seen.has(image.src))continue;
+      if(doc.scene.fxEmbedded?.[id]||typeof id!=='string'||!image?.src||image.instanceOwner||image.placeholder||seen.has(image.src))continue;
       seen.add(image.src);
       textures.push({id:'texture:draft:'+doc.id+':'+id,kind:'texture',name:image.name||id,
         path:[folder,image.name||id].filter(Boolean).join('/'),src:image.src,width:image.width,height:image.height,

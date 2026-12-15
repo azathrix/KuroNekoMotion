@@ -32,10 +32,11 @@ export function writeFxKey(clip,target,key,time,value,options={}){
 export function keyPanel(api,host,item,target,groups,blocked){
   const {state,animation,commit,seek,stop}=api,ref=item.fxMaterial;
   const controls=new Map();
-  const panel=document.createElement('div');panel.className='stack';
-  panel.innerHTML='<div class="row"><select class="input" data-fx-track aria-label="材质参数轨"></select><button class="btn small secondary" data-key-now>打键</button><button class="btn small secondary" data-key-remove>删键</button></div>'+
-    '<div class="row"><select class="input" data-fx-ease aria-label="出段缓动"><option value="linear">线性</option><option value="smooth">平滑</option><option value="step">保持</option><option value="bezier">贝塞尔</option></select><input type="text" class="input" aria-label="贝塞尔控制点" data-fx-curve></div>'+
-    '<div class="row" data-fx-stops style="overflow:auto"></div>';
+  const panel=document.createElement('details');panel.className='fxm-group';
+  panel.open=state.autoKey||!!animation().fxKeys?.[target];
+  panel.innerHTML='<summary>材质动画</summary><div class="field"><span>参数</span><div class="fx-key-controls"><select class="input" data-fx-track aria-label="材质参数轨"></select><button data-key-now title="打键" aria-label="打键">◇</button><button data-key-remove title="删键" aria-label="删键">−</button></div></div>'+
+    '<label class="field"><span>出段缓动</span><select class="input" data-fx-ease aria-label="出段缓动"><option value="linear">线性</option><option value="smooth">平滑</option><option value="step">保持</option><option value="bezier">贝塞尔</option></select></label>'+
+    '<input type="text" class="input" aria-label="贝塞尔控制点" data-fx-curve><div data-fx-stops></div>';
   host.append(panel);
   const el=name=>panel.querySelector('[data-'+name+']'),track=el('fx-track'),ease=el('fx-ease'),curve=el('fx-curve');
   const lane=()=>animation().fxKeys?.[target]?.[track.value]||[];
@@ -80,10 +81,10 @@ export function keyPanel(api,host,item,target,groups,blocked){
   return {edit,tick(){
     if(!host.isConnected)return;
     refreshTime();
-    if(!api.preview()&&!state.autoKey)return;
+    if(!state.autoKey)return;
     const values=getValues();
     for(const [key,input] of controls){
-      if(input===document.activeElement)continue;
+      if(input===document.activeElement||input.classList.contains('numeric-scrubbing'))continue;
       const v=values[key],shown=typeof v==='number'?String(+v.toFixed(5)):v;
       if(input.value!==shown)input.value=shown;
     }

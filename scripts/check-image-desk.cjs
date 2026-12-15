@@ -47,6 +47,17 @@ async function run(){
     await p.click('#pmNewToggle');await p.click('#pmCreateConfirm');await ready();
     await p.waitForSelector('#imageBrowse:enabled');
     assert.match(await p.innerText('#rightContent'),/Node2D/);
+    await upload('#imageLocal',picture('local','orange'));
+    await p.waitForSelector('#imageKeyTexture');
+    assert.match(await p.innerText('#imageKeyTexture option:checked'),/内嵌/);
+    const localId=await p.inputValue('#imageKeyTexture');
+    assert.equal(await p.locator('[data-pu-item^="texture:"]').filter({hasText:'local'}).count(),0);
+    await p.click('#imageKeyTexture',{button:'right'});await menu('保存到资源库…');
+    await p.fill('#fxm-name','橙色示例');await p.press('#fxm-name','Enter');
+    await p.locator('[data-pu-item^="texture:"]').filter({hasText:'橙色示例'}).waitFor();
+    assert.equal(await p.inputValue('#imageKeyTexture'),localId);
+    await p.click('#undoBtn');await p.waitForSelector('#imageKeyTexture option[data-embedded]',{state:'attached'});
+    await p.click('#undoBtn');await p.waitForSelector('#imageAttachTexture');
     await upload('#imageBrowse',picture('idle','magenta'));await p.waitForSelector('#imageKeyTexture');
     assert.equal(await p.locator('#treeList [data-bone]').count(),1);
     assert.equal(await count(),0);

@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.24',kind:'feature',title:'内嵌资源和检查器引用字段',changes:[
+    '材质、图片和特效纹理在字段旁点加号即内嵌，随场景重开。右键保存到资源库后可拖入其他字段。独显移至节点标题栏。'
+  ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},
   {version:'0.81.23',kind:'feature',title:'连击与攻防事件回放样例',changes:[
     '用可重放事件序列模拟 T04、T05，复测 T06 至 T08。记录接触点、事件数和实例回收结果，交付双方可复查的对照包。'
   ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},

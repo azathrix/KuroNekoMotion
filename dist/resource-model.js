@@ -5,7 +5,7 @@ import {forEachFxTexture} from './fx-diagnostics.js';
 
 export const RESOURCE_MIME = 'application/x-atelier-resource';
 export const MAX_RESOURCE_PLACEMENT = 40;
-export const resourceKinds = {texture:'纹理', scene:'预设', reference:'参考图'};
+export const resourceKinds = {texture:'纹理', material:'特效材质', scene:'预设', reference:'参考图'};
 const own = (value, key) => Object.hasOwn(value || {}, key);
 const cleanName = value => {
   const name = String(value ?? '').trim();
@@ -115,7 +115,7 @@ export function listResources(project, {kind='all', query=''}={}) {
   if(kind==='material')descriptors.push(...Object.keys(project.fxMaterials||{}).map(id=>({kind,id})));
   const text = String(query).trim().toLocaleLowerCase();
   const images=kind==='all'||kind==='texture'?imageUsages(project):null;
-  return descriptors.filter(item=>kind === 'all' || item.kind === kind).map(item=>findResource(project, item, images)).filter(Boolean)
+  return descriptors.filter(item=>!project.fxEmbedded?.[item.id]&&(kind === 'all' || item.kind === kind)).map(item=>findResource(project, item, images)).filter(Boolean)
     .filter(item=>!text || `${item.name} ${item.id} ${resourceKinds[item.kind]} ${item.category || ''}`.toLocaleLowerCase().includes(text));
 }
 
@@ -216,7 +216,7 @@ export function addTextureResource(project, image) {
   if (project.renderMode !== 'layers' || project.version !== 2) throw Error('请先打开当前格式的预设，再导入纹理资源。');
   const {src, width, height} = image || {};
   if (typeof src !== 'string' || !src || ![width,height].every(n=>Number.isFinite(n) && n>0)) throw Error('图片需要有效内容与尺寸。');
-  const match = Object.entries(project.textures || {}).find(([id,texture])=>!texture.instanceOwner && !isCarrierTexture(project,id) && texture.src===src && texture.width===width && texture.height===height);
+  const match = Object.entries(project.textures || {}).find(([id,texture])=>!project.fxEmbedded?.[id] && !texture.instanceOwner && !isCarrierTexture(project,id) && texture.src===src && texture.width===width && texture.height===height);
   if (match) return match[0];
   const name = cleanName(image.name || '图片'), id = fresh(Object.keys(project.textures || {}), 'texture');
   (project.textures ??= {})[id] = {src, width, height, name};

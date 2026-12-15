@@ -387,6 +387,15 @@ export function changeNodeType(p,id,toKind,{allowDestructive=false}={}){
     return preview;
   });
 }
+// An embedded material belongs to its field. A published material stays shared.
+function duplicateEmbeddedMaterial(scene,item){
+  const link=item.fxMaterial;
+  if(!link||!Object.hasOwn(scene.fxEmbedded||{},link.id)||!scene.fxEmbedded[link.id])return;
+  const id='mat_'+crypto.randomUUID().replaceAll('-','');
+  scene.fxMaterials[id]=copy(scene.fxMaterials[link.id]);
+  scene.fxEmbedded[id]=true;
+  link.id=id;
+}
 export function duplicateBranches(p,ids){
   editableBranches(p,ids,'copy');
   return atomicAssetChange(p,next=>{
@@ -403,6 +412,7 @@ export function duplicateBranches(p,ids){
     const depths=new Map(drawOrder.map((item,index)=>[item.kind+':'+item.id,top+index]));
     for(const [from,to] of mapping){
       const node=nodeOf(next,to);node.parent=mapping.get(node.parent)??node.parent;
+      duplicateEmbeddedMaterial(next,node);
       if(node.emitter||node.trail)(node.emitter??node.trail).z=depths.get('fx:'+from);
       for(const animation of next.animations){
         if(animation.tracks?.[from])animation.tracks[to]=copy(animation.tracks[from]);
@@ -415,6 +425,7 @@ export function duplicateBranches(p,ids){
       const duplicate=copy(layer);duplicate.id=fresh(next.layers,layer.id+'_copy');duplicate.name+=' 副本';duplicate.bone=mapping.get(layer.bone);duplicate.z=depths.get('layer:'+layer.id);
       if(duplicate.skin)for(const row of duplicate.skin.weights)for(const weight of row)weight.bone=mapping.get(weight.bone)??weight.bone;
       if(duplicate.appearanceRoot)duplicate.appearanceRoot=mapping.get(duplicate.appearanceRoot)??duplicate.appearanceRoot;
+      duplicateEmbeddedMaterial(next,duplicate);
       next.layers.push(duplicate);
       for(const animation of next.animations){
         if(animation.imageTracks?.[layer.id])animation.imageTracks[duplicate.id]=copy(animation.imageTracks[layer.id]);
@@ -537,6 +548,7 @@ export function duplicateBranch(p,id){
   }
   for(const [from,to] of ids){
     const b=nodeOf(p,to);b.parent=ids.get(b.parent)??b.parent;
+    duplicateEmbeddedMaterial(p,b);
     for(const a of p.animations){
       if(a.tracks?.[from])a.tracks[to]=copy(a.tracks[from]);
       if(a.effects?.[from])a.effects[to]=copy(a.effects[from]);
@@ -557,6 +569,7 @@ export function duplicateBranch(p,id){
     const item=copy(l);item.id=fresh(p.layers,l.id+'_copy');item.z=layerZ.get(l.id);item.bone=ids.get(l.bone);item.name+=' 副本';
     if(item.skin)for(const row of item.skin.weights)for(const w of row)w.bone=ids.get(w.bone)??w.bone;
     if(item.appearanceRoot)item.appearanceRoot=ids.get(item.appearanceRoot)??item.appearanceRoot;
+    duplicateEmbeddedMaterial(p,item);
     p.layers.push(item);
     for(const animation of p.animations){
       if(animation.imageTracks?.[l.id])animation.imageTracks[item.id]=copy(animation.imageTracks[l.id]);

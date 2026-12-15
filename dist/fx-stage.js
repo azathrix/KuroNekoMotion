@@ -161,7 +161,7 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
       if(!offsetEdited)resetStartOffset();
       anchors('anchor',role,initial?undefined:fields.anchor.value);
       anchors('effectAnchor',fx,initial?undefined:fields.effectAnchor.value);
-      setOptions('material',[['','场景原材质'],...Object.entries(fx.scene.fxMaterials||{}).map(([id,m])=>[id,m.name??id])],fields.material.value);
+      setOptions('material',[['','场景原材质'],...Object.entries(fx.scene.fxMaterials||{}).filter(([id])=>!fx.scene.fxEmbedded?.[id]).map(([id,m])=>[id,m.name??id])],fields.material.value);
       fields.play.disabled=false;
       bounds=collectBounds(role.scene,sampleEditorPose(role.scene,role.clip,0));
       point=null;offset=origin;

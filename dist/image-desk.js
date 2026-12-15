@@ -5,6 +5,7 @@ import {copyScene} from './scene-copy.js';
 import {getImageTrack,getLayerAppearance,sampleImageKey,upsertImageKey,paintImageCrop,imageFrame,resolveImageLayer} from './image-tracks.js';
 import {applyLayerSwapsToProject} from './animation-blend.js';
 import {costumeAt,wardrobeFrame} from './mesh-motion.js';
+import {embedded,addEmbeddedTexture,releaseEmbedded} from './fx-resource-field.js';
 import {icon} from './icons.js';
 import {addTextureResource,decodeResourceDragMany,RESOURCE_MIME} from './resource-model.js';
 
@@ -112,7 +113,7 @@ export function insertImageSequence(project,{nodeId,layerId,animationId,time,int
   const animation=next.animations.find(a=>a.id===animationId);
   let {node,layer}=target(next,nodeId,layerId);
   const ids=[...images].sort((a,b)=>collator.compare(a.name,b.name)).map(image=>{
-    const id=image.src?addTextureResource(next,image):image.id,t=next.textures[id];
+    const id=image.embedded?addEmbeddedTexture(next,image):image.src?addTextureResource(next,image):image.id,t=next.textures[id];
     if(!t?.src||t.instanceOwner||t.placeholder)throw Error('请使用当前项目中可编辑的图片纹理。');
     return id;
   });
@@ -150,7 +151,7 @@ export function insertImageSequence(project,{nodeId,layerId,animationId,time,int
 }
 
 export function createImageDesk({project,animation,state,step,canEdit,commit,stop,seek,ensureAnimationContext,refresh,bindNumeric,prepareEdit,displayedFrame,
-  captureContext,contextIsCurrent,imageFile,fileData,loadImage,install,selectNodes,showInspector,getProjectTexture,droppedAssetId,toast,getTextureImage}){
+  captureContext,contextIsCurrent,imageFile,fileData,loadImage,install,selectNodes,showInspector,getProjectTexture,droppedAssetId,toast,getTextureImage,menu,saveTexture}){
   let hold=1,actualSize=false,panel=null;
   const view=document.defaultView;
   let previewPreferences={height:defaultPreviewHeight,collapsed:false},resize=null;
@@ -251,7 +252,7 @@ export function createImageDesk({project,animation,state,step,canEdit,commit,sto
       if(!contextIsCurrent(context)||animation().id!==animationId)throw Error('工程或动作已改变，请重新导入图片。');
       const result=insertImageSequence(project(),{nodeId,layerId,animationId,time,interval,images,attachment,actualSize});
       const label=attachment?'添加图片附件':images.length===1?'插入图片关键帧':'导入图片序列';
-      await install(result.next,label,context,null,result.ids,{animationId,onInstall:()=>{
+      await install(result.next,label,context,null,result.ids.filter(id=>!embedded(result.next,id)),{animationId,onInstall:()=>{
         selectNodes([nodeId],{layerId:result.layerId,refresh:false});
         if(!attachment){ensureAnimationContext();state.time=time;}
       }});
@@ -338,7 +339,7 @@ export function createImageDesk({project,animation,state,step,canEdit,commit,sto
     }
     const root=document.createElement('section');
     root.className='panel-section image-desk';root.dataset.dccKey='image-desk';
-    const textures=Object.entries(doc.textures).filter(([,t])=>!t.instanceOwner&&!t.placeholder);
+    const textures=Object.entries(doc.textures).filter(([id,t])=>!doc.fxEmbedded?.[id]&&!t.instanceOwner&&!t.placeholder);
     const options=textures.map(([id,t])=>option(id,t.name||id)).join('');
     const placeholder=layer&&doc.textures[layer.texture]?.placeholder;
     const title=node.kind==='sprite'?'Sprite2D':'图片附件';
@@ -349,8 +350,9 @@ export function createImageDesk({project,animation,state,step,canEdit,commit,sto
       <div class="field image-object-row"><span>图片</span><div class="image-object" title="可拖入一张图片或项目纹理">
       ${layer&&!attachment?`<button type="button" data-open-attachment="${esc(layer.id)}" aria-label="编辑图片附件" title="编辑图片附件"><canvas width="48" height="48"></canvas></button>`:'<canvas width="48" height="48"></canvas>'}
       <select class="input" aria-label="图片资源" id="${layer?'imageKeyTexture':'imageAttachTexture'}">${!layer||placeholder?option('','未指定 (Texture2D)'):''}${options}</select>
-      <button id="imageBrowse" type="button" aria-label="从文件选择图片" title="从文件选择图片">${icon('folder',14)}</button></div></div>
-      ${layer?`<label class="field" id="imageOverrideField"><span></span><select class="input" id="imageKeyOverride">${option('','跟随图片')}${options}</select></label>
+      <button id="imageBrowse" type="button" aria-label="从文件选择图片" title="从文件选择图片">${icon('folder',14)}</button>
+      <button id="imageLocal" type="button" aria-label="新建内嵌纹理" title="新建内嵌纹理">${icon('plus',14)}</button></div></div>
+      ${layer?`<div class="field" id="imageOverrideField"><span></span><div class="fx-resource-field"><select class="input" aria-label="外观纹理" id="imageKeyOverride">${option('','跟随图片')}${options}</select><button type="button" class="fx-ref-add" id="imageOverrideLocal" aria-label="新建内嵌外观纹理" title="新建内嵌纹理">${icon('plus',14)}</button></div></div>
       <div class="image-key-pair image-metrics">${numberField('imageKeyX','偏移 X')}${numberField('imageKeyY','偏移 Y')}${numberField('imageKeyWidth','宽度',.001)}${numberField('imageKeyHeight','高度',.001)}</div>
       <label class="field"><span>锚点</span><select class="input" id="imageKeyAnchor">${option('','自定义')}${anchors.map((name,i)=>option(i,name)).join('')}</select></label>
       <details class="image-key-geometry"><summary>裁区与尺寸</summary>
@@ -368,15 +370,58 @@ export function createImageDesk({project,animation,state,step,canEdit,commit,sto
     const el=id=>root.querySelector('#'+id);
     const report=error=>{toast(error.message,true);refresh();};
     const object=root.querySelector('.image-object');
-    async function assign(input){
+    const primary=el(layer?'imageKeyTexture':'imageAttachTexture'),override=el('imageKeyOverride');
+    function localOptions(select,value){
+      const current=select.querySelector('[data-embedded]');
+      if(current?.value===value)return;
+      current?.remove();
+      if(embedded(doc,value)){
+        const entry=new Option('内嵌 · '+doc.textures[value].name,value);
+        entry.dataset.embedded='';select.add(entry);
+      }
+    }
+    function fieldActions(host,select,button,isOverride=false){
+      const create=()=>{
+        stop();
+        const input=document.createElement('input');
+        input.type='file';input.accept='image/png,image/jpeg,image/webp';
+        const context=captureContext(),at=state.time,clip=animation().id;
+        input.onchange=()=>{
+          if(!input.files.length)return;
+          if(!contextIsCurrent(context)||at!==state.time||animation().id!==clip)return toast('当前画面已改变，请重新选择。',true);
+          assign(readFiles([...input.files]),true,isOverride).catch(report);
+        };
+        input.click();
+      };
+      button.onclick=create;
+      host.oncontextmenu=e=>{
+        if(disabled)return;
+        e.preventDefault();e.stopPropagation();
+        const id=select.value,items=[{label:'新建内嵌纹理',action:create}];
+        if(embedded(doc,id))items.push({label:'保存到资源库…',action:()=>saveTexture(id)});
+        menu({x:e.clientX,y:e.clientY,label:'纹理引用',items});
+      };
+      if(isOverride&&!disabled){
+        host.ondragover=e=>{e.preventDefault();e.stopPropagation();e.dataTransfer.dropEffect='copy';host.classList.add('accept');};
+        host.ondragleave=()=>host.classList.remove('accept');
+        host.ondrop=e=>{
+          e.preventDefault();e.stopPropagation();host.classList.remove('accept');
+          try{assign(droppedImages(e.dataTransfer,e),false,true).catch(report);}catch(error){report(error);}
+        };
+      }
+    }
+    fieldActions(object,primary,el('imageLocal'));
+    if(override)fieldActions(override.parentElement,override,el('imageOverrideLocal'),true);
+    async function assign(input,local=false,isOverride=false){
       stop();
       const context=captureContext(),options=writeOptions(),images=await input;
       if(images.length!==1)throw Error('图片字段一次接收一张图片。多张图片请拖入时间轴。');
       if(!contextIsCurrent(context)||options.animationId!==animation().id)throw Error('工程或动作已改变，请重新选择图片。');
-      if(!layer)return request(node.id,null,options.time,!options.recording)(images);
-      const next=copyScene(project()),item=images[0],texture=item.src?addTextureResource(next,item):item.id;
-      editImageField(next,options,replace(texture));
-      await install(next,'指定图片',context,null,[texture],{animationId:options.animationId,onInstall:prepareEdit});
+      if(!layer)return request(node.id,null,options.time,!options.recording)(local?[{...images[0],embedded:true}]:images);
+      const next=copyScene(project()),item=images[0],texture=local?addEmbeddedTexture(next,item):item.src?addTextureResource(next,item):item.id;
+      editImageField(next,options,isOverride?key=>{(key.textureOverrides??={})[variant().id]=texture;}:replace(texture));
+      releaseEmbedded(next);
+      await install(next,local?'新建内嵌纹理':'指定图片',context,null,local?[]:[texture],{animationId:options.animationId,onInstall:prepareEdit});
     }
     if(!disabled){
       object.ondragover=e=>{e.preventDefault();e.stopPropagation();e.dataTransfer.dropEffect='copy';object.classList.add('drag-over');};
@@ -426,7 +471,7 @@ export function createImageDesk({project,animation,state,step,canEdit,commit,sto
     function writeOptions(){return {nodeId:node.id,layerId:layer?.id,animationId:animation().id,time:state.time,recording:state.autoKey};}
     function write(label,change){
       prepareEdit();
-      if(!commit(label,next=>editImageField(next,writeOptions(),change)))refresh();
+      if(!commit(label,next=>{editImageField(next,writeOptions(),change);releaseEmbedded(next);}))refresh();
     }
     function replace(texture){return key=>{
       key.texture=texture;delete key.rect;
@@ -492,6 +537,8 @@ export function createImageDesk({project,animation,state,step,canEdit,commit,sto
       if(!changed&&key===lastKey&&context.id===lastAppearance&&overrides===lastOverrides)return;
       lastKey=key;lastAppearance=context.id;lastOverrides=overrides;
       object.title=name+' · 可拖入图片或纹理';
+      localOptions(primary,key?.texture||frame.texture);
+      localOptions(override,overrides?.[context.id]);
       setValue(el('imageKeyTexture'),!t||t.placeholder?'':key?.texture||frame.texture);
       el('imageOverrideField').hidden=Object.keys(context.catalog).length<2&&!overrides;
       setText(fieldLabel,context.catalog[context.id]?.name||context.id);

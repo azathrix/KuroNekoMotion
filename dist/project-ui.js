@@ -13,8 +13,8 @@ const order=new Intl.Collator('zh-CN',{numeric:true,sensitivity:'base'});
 const pathOf=value=>String(value||'').replace(/\\/g,'/').replace(/^\/+|\/+$/g,'');
 const parentPath=value=>pathOf(value).split('/').slice(0,-1).join('/');
 const sceneType=scene=>scene?.bones?.find(node=>!node.parent)?.preset?.type || 'generic';
-const typeNames={character:'场景',effect:'场景',scene:'场景',generic:'场景',texture:'纹理',reference:'参考图',folder:'文件夹'};
-const typeIcon=kind=>({preset:'scene',scene:'scene',texture:'image',reference:'image',folder:'folder'}[kind]||'file');
+const typeNames={character:'场景',effect:'场景',scene:'场景',generic:'场景',texture:'纹理',material:'特效材质',reference:'参考图',folder:'文件夹'};
+const typeIcon=kind=>({preset:'scene',scene:'scene',texture:'image',material:'layers',reference:'image',folder:'folder'}[kind]||'file');
 const rootFolder=project=>Object.values(project?.folders||{}).find(folder=>!pathOf(folder.path))?.id || 'root';
 const parentId=(project,folder)=>folder.parentId??(folder.id===rootFolder(project)?null:Object.values(project?.folders||{}).find(value=>pathOf(value.path)===parentPath(folder.path))?.id??rootFolder(project));
 const itemKey=item=>`${item.kind}:${item.id}`;
@@ -129,7 +129,7 @@ export function createProjectUI(api={}){
   // Store a small image stamp instead of serializing the embedded texture.
   function resourceFields(item){
     return [item.key,item.name,item.path,item.folderId,item.type,item.rootKind,item.nodeCount,item.animationCount,
-      item.width,item.height,item.draft,item.projectAsset,item.sourceDocumentId,item.sourceAssetId,item.textureId,
+      item.width,item.height,item.color,item.active,item.draft,item.projectAsset,item.sourceDocumentId,item.sourceAssetId,item.textureId,
       item.kind==='folder'?0:imageStamp(item),item.cover,item.revision];
   }
   function selectElement(host,attribute,value){return [...(host?.querySelectorAll(`[${attribute}]`)||[])].find(element=>element.getAttribute(attribute)===value);}
@@ -177,7 +177,11 @@ export function createProjectUI(api={}){
         const reason=!activeDocument||!getActiveScene()?'先新建或打开需要接收资源的场景。':item.kind==='preset'&&item.id===activeDocument.assetId?'当前场景不能引用自身。':!writable()?'当前场景暂不可编辑。':'';
         items.push({label:item.kind==='preset'?'实例化到当前场景':'放入当前场景',disabled:!!reason,reason,action:()=>run(api.onInstantiate,item.id)});
       }
-      if(!['preset','texture'].includes(item.kind)&&api.onSelectResource)items.push({label:'查看资源',action:()=>api.onSelectResource(item)});
+      if(item.kind==='material'){
+        items.push({label:'引用到选中节点',disabled:!writable(),action:()=>api.onBindMaterial(item)});
+        if(item.active)items.push({label:'复制材质…',disabled:!writable(),action:()=>api.onCopyMaterial(item)});
+      }
+      if(!['preset','texture','material'].includes(item.kind)&&api.onSelectResource)items.push({label:'查看资源',action:()=>api.onSelectResource(item)});
       if(!item.draft&&(item.projectAsset||item.kind==='texture')&&api.onLocations)items.push({separator:true},...diskItems(item),
         ...(api.folderPath?.()?[]:[{label:'复制资源路径',action:()=>copyPath(item.path)}]),{separator:true},
         ...(item.projectAsset?[{label:'查看依赖',action:()=>api.onLocations(item.id,'dependencies')}]:[]),
@@ -262,6 +266,7 @@ export function createProjectUI(api={}){
   function thumb(item){
     const source=item.thumbnail||item.src;
     if(item.kind==='preset'&&item.cover)return '<span class="pu-resource-icon pu-type-preset" data-cover>'+icon('scene',17)+'</span>';
+    if(item.kind==='material')return '<span class="pu-resource-icon pu-type-material" style="--swatch:'+(/^#[0-9a-f]{6}$/i.test(item.color)?item.color:'#ffffff')+'"></span>';
     const glyph=typeIcon(item.kind),hasImage=typeof source==='string'&&source;
     return `<span class="pu-resource-icon pu-type-${esc(item.kind)}">${hasImage?`<img src="${esc(source)}" alt="" loading="lazy" draggable="false">`:icon(glyph,view==='grid'?28:17)}</span>`;
   }
@@ -277,9 +282,10 @@ export function createProjectUI(api={}){
     if(item.kind==='preset')title.push(nodeClassName(item.rootKind)+' · '+detail,'双击打开 · 拖入文件夹移动 · 拖入其他场景创建引用');
     else if(item.kind==='folder')title.push('双击打开 · 拖到其他目录移动');
     else if(detail)title.push(detail);
+    if(item.kind==='material')title.push('拖到特效材质字段引用 · '+item.ownerName);
     if(item.draft)title.push('可拖入当前场景 · Ctrl S 保存后可在其他场景使用');
     const location=item.kind==='folder'?item.path:parentPath(item.path)||'根目录';
-    const draggable=item.kind==='folder'?!!api.onMove:!!placeable(item)&&!!api.onInstantiate;
+    const draggable=item.kind==='folder'?!!api.onMove:item.kind==='material'||!!placeable(item)&&!!api.onInstantiate;
     return `<div class="pu-file-row ${selection===item.key?'is-selected':''}" role="${view==='list'?'row':'option'}" data-pu-item="${esc(item.key)}" tabindex="-1" aria-selected="${selection===item.key}" aria-label="${esc(type+' · '+path)}" draggable="${draggable}" title="${esc(title.join('\n'))}">
       <span class="pu-file-name" ${cell}>${thumb(item)}<span><strong>${esc(name)}</strong>${query?`<small>${esc(location)}</small>`:''}</span>${item.draft?'<i class="pu-dirty-dot" aria-hidden="true"></i>':''}</span>
       <span class="pu-file-type" ${cell}>${esc(type)}</span><span class="pu-file-content" ${cell}>${esc(detail)}</span></div>`;
@@ -314,7 +320,7 @@ export function createProjectUI(api={}){
     const kinds=[...new Set(all.map(item=>item.kind))];
     if(kind!=='all'&&!kinds.includes(kind))kind='all';
     filter.hidden=kinds.length<2&&kind==='all';
-    filter.innerHTML='<option value="all">全部</option>'+kinds.map(value=>`<option value="${esc(value)}" ${kind===value?'selected':''}>${esc(({preset:'场景',texture:'纹理',reference:'参考图',scene:'场景引用'})[value]||value)}</option>`).join('');
+    filter.innerHTML='<option value="all">全部</option>'+kinds.map(value=>`<option value="${esc(value)}" ${kind===value?'selected':''}>${esc(({preset:'场景',texture:'纹理',material:'特效材质',reference:'参考图',scene:'场景引用'})[value]||value)}</option>`).join('');
     filter.title='筛选资源类型 · '+filter.selectedOptions[0].textContent;
     visible=projectFolderItems(project,folderId,{query,kind,items:all,sort,direction});
     if(!visible.some(item=>item.key===selection))selection='';
@@ -380,7 +386,7 @@ export function createProjectUI(api={}){
     if(inspect&&item&&item.kind!=='folder')api.onSelectResource?.(item);
     if(focus){const row=selectElement(fileList,'data-pu-item',selection);row?.focus({preventScroll:true});row?.scrollIntoView({block:'nearest',inline:'nearest'});}
   }
-  function openItem(item){if(item?.kind==='folder'){showFolder(item.id);fileList.focus({preventScroll:true});}else if(item&&['preset','texture'].includes(item.kind)&&api.onOpen)run(api.onOpen,item.id);else if(item)api.onSelectResource?.(item);}
+  function openItem(item){if(item?.kind==='folder'){showFolder(item.id);fileList.focus({preventScroll:true});}else if(item?.kind==='material')api.onBindMaterial(item);else if(item&&['preset','texture'].includes(item.kind)&&api.onOpen)run(api.onOpen,item.id);else if(item)api.onSelectResource?.(item);}
   function eventItem(event){return findItem(event.target.closest('[data-pu-item]')?.dataset.puItem);}
   listen(tabsHost,'click',event=>{
     const list=event.target.closest('[data-pu-action="list-tabs"]');
@@ -531,7 +537,7 @@ export function createProjectUI(api={}){
     const project=readProject(),folder=project?.folders[row.dataset.puFolder];
     const item=folder?{...folder,kind:'folder'}:eventItem(event),transfer=event.dataTransfer;
     const movable=item?.kind==='folder'&&item.id!==rootFolder(project)&&api.onMove;
-    if(!transfer||!writable()||(!movable&&!(placeable(item)&&api.onInstantiate))){event.preventDefault();return;}
+    if(!transfer||!writable()||(!movable&&item?.kind!=='material'&&!(placeable(item)&&api.onInstantiate))){event.preventDefault();return;}
     // Do not open the texture inspector during dragstart. Docking can remove
     // the dragged element before Chromium has started the native gesture.
     if(!folder){selection=item.key;updateSelection();}

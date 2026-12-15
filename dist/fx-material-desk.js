@@ -1,3 +1,6 @@
+import {icon} from './icons.js';
+import {copyScene} from './scene-copy.js';
+import {embedded,markEmbedded,releaseEmbedded,copyMaterialSource,resourceField,textureField,saveDialog} from './fx-resource-field.js';
 import {keyPanel} from './fx-keys.js';
 import {fxDefaults,sampleFxMaterial} from './fx-render.js';
 
@@ -103,8 +106,8 @@ function control(esc,key,label,choices,params,doc){
 }
 export function createMaterialDesk(api){
   const {esc,commit,modal,closeDialog,toast}=api;
-  let panels=[],editingSource=null,opened=new Set();
-  const choices=doc=>Object.entries(doc.fxMaterials||{}).map(([id,m])=>'<option value="'+esc(id)+'">'+esc(m.name)+'</option>').join('');
+  let panels=[],editingSource=null,opened=new Set(),receivers=[];
+  const choices=doc=>Object.entries(doc.fxMaterials||{}).filter(([id])=>!embedded(doc,id)).map(([id,m])=>'<option value="'+esc(id)+'">'+esc(m.name)+'</option>').join('');
   function library(target=null,copyId=''){
     api.stop();
     const doc=api.project(),context=api.captureContext();
@@ -123,34 +126,92 @@ export function createMaterialDesk(api){
     };
   }
   function mount(body,node,layers,locked){
-    panels=[];
+    panels=[];receivers=[];
     const targets=layers.filter(l=>l.fxArc||!l.skin&&!l.surface&&!l.instanceOwner).map(l=>['layer',l]);
-    if(node.kind==='trail'||node.kind==='emitter')targets.push(['node',node]);
+    const doc=api.project(),transform=body.querySelector('.node-transform-section');
+    if(node.kind==='trail'||node.kind==='emitter'){
+      targets.push(['node',node]);
+      const texture=body.querySelector('#fx-param-texture');
+      if(texture)textureField(api,texture,(next,key)=>{
+        const owner=targetOf(next,'node',node.id);
+        owner[node.kind]={...owner[node.kind],texture:key};
+      },locked);
+    }
+    const resources=targets.length?api.materials():[];
     for(const [kind,item] of targets){
-      const doc=api.project(),ref=item.fxMaterial,m=doc.fxMaterials?.[ref?.id];
-      const recording=!!api.state.autoKey,source=!recording&&!!m&&editingSource===ref.id;
+      const ref=item.fxMaterial,m=doc.fxMaterials?.[ref?.id],local=embedded(doc,ref?.id);
+      const recording=!!api.state.autoKey,source=!recording&&!local&&!!m&&editingSource===ref.id;
       let keys;
       const section=document.createElement('section');
-      const block=locked||item.locked||item.instanceOwner||!api.canEdit();
+      const block=!!(locked||item.locked||item.instanceOwner||!api.canEdit());
       const title='特效材质'+(targets.length>1?' · '+esc(item.name):'');
-      section.className='panel-section';section.dataset.dccKey='fx-material-'+item.id;
-      section.innerHTML='<h3 class="section-title">'+title+'</h3><fieldset class="stack" style="min-width:0;margin:0;border:0;padding:0" '+(block?'disabled':'')+'>'+
-        '<div class="row"><select class="input" data-fxm-ref aria-label="引用特效材质"><option value="">无</option>'+choices(doc)+'</select><button class="btn secondary small" data-fxm-add>'+(m?'复制':'新建')+'</button></div></fieldset>';
-      body.append(section);
+      section.className='panel-section fx-material-slot';
+      section.innerHTML='<fieldset '+(block?'disabled':'')+'><div class="field"><span title="'+title+'">'+title+'</span>'+
+        '<select class="input" data-fxm-ref aria-label="引用特效材质"><option value="">无</option>'+
+        (local?'<option value="'+esc(ref.id)+'">内嵌 · '+esc(m.name)+'</option>':'')+choices(doc)+'</select></div></fieldset>';
+      body.insertBefore(section,transform);
       const $=s=>section.querySelector(s),host=$('fieldset'),select=$('[data-fxm-ref]');
+      const others=resources.filter(r=>!r.active);
+      if(others.length){
+        const group=document.createElement('optgroup');group.label='从其他场景复制';
+        for(const resource of others)group.append(new Option(resource.ownerName+' / '+resource.name,resource.id));
+        select.append(group);
+      }
       select.value=ref?.id||'';
-      select.onchange=()=>{editingSource=null;if(!commit('引用特效材质',next=>bindMaterial(next,kind,item.id,select.value)))api.refresh();};
-      $('[data-fxm-add]').onclick=()=>library([kind,item.id],m?ref.id:'');
+      function assign(next,id){
+        bindMaterial(next,kind,item.id,id);
+        releaseEmbedded(next);
+      }
+      async function choose(value,drag){
+        editingSource=null;
+        const asset=resources.find(r=>r.id===value);
+        if(asset&&!asset.active){
+          const context=api.captureContext();
+          try{
+            const next=copyScene(doc),from=api.workspace()?.assets[asset.sourceAssetId]?.scene;
+            assign(next,copyMaterialSource(next,from,asset.materialId));
+            await api.install(next,'复制并引用项目材质',context);
+            api.toast('已复制到当前场景，引用本场景内的共享材质');
+          }catch(error){api.toast(error.message,true);api.refresh();}
+          return;
+        }
+        if(drag&&!asset)return;
+        const id=asset?.materialId??value;
+        if(id!==ref?.id&&!commit('引用特效材质',next=>assign(next,id)))api.refresh();
+      }
+      function create(copy=false){
+        editingSource=null;
+        if(!commit(copy?'创建内嵌副本':'新建内嵌材质',next=>{
+          const initial=copy?{...m,...ref.overrides}:item.fxArc?{color:item.fxArc.color}:{};
+          const id='mat_'+crypto.randomUUID().replaceAll('-','');
+          (next.fxMaterials??={})[id]={...initial,name:copy?m.name.slice(0,76)+' 副本':'新材质'};
+          assign(next,markEmbedded(next,id));
+        }))api.refresh();
+      }
+      if(!block)receivers.push({select,choose});
+      resourceField(api,select,{kind:'material',id:ref?.id,locked:block,choose,create:()=>create(),clear:()=>choose(''),
+        save:()=>saveDialog(api,'material',ref.id),extra:m?[
+          {label:'创建内嵌副本',action:()=>create(true)},
+          ...(!local?[{label:'在资源库中定位',action:()=>api.reveal('material',ref.id)}]:[])
+        ]:[]});
       if(!m)continue;
       const params=sampleFxMaterial(doc,source?{id:ref.id}:ref,null,'',0);
-      host.insertAdjacentHTML('beforeend','<div class="row"><select class="input" data-fxm-mode aria-label="编辑范围"><option value="instance">实例覆盖</option><option value="shared">共享源 · 所有引用</option></select><button class="btn secondary small" data-fxm-reset>清除覆盖</button></div>');
-      const mode=$('[data-fxm-mode]');
-      mode.disabled=recording;
-      if(recording)mode.options[0].textContent='录制 · 材质参数';
-      mode.value=source?'shared':'instance';
-      mode.onchange=()=>{editingSource=mode.value==='shared'?ref.id:null;api.refresh();};
-      $('[data-fxm-reset]').disabled=source||!Object.keys(ref.overrides||{}).length;
-      $('[data-fxm-reset]').onclick=()=>commit('清除实例材质覆盖',p=>{targetOf(p,kind,item.id).fxMaterial.overrides={};});
+      if(!local){
+        host.insertAdjacentHTML('beforeend','<div class="field fxm-scope"><span>编辑范围</span><div><select class="input" data-fxm-mode aria-label="编辑范围"><option value="instance">实例覆盖</option><option value="shared">共享源</option></select><button type="button" data-fxm-reset title="清除实例覆盖，恢复共享参数" aria-label="清除覆盖">'+icon('undo',14)+'</button></div></div>');
+        const mode=$('[data-fxm-mode]');
+        mode.disabled=recording;
+        if(recording)mode.options[0].textContent='录制 · 实例';
+        mode.value=source?'shared':'instance';
+        mode.onchange=()=>{editingSource=mode.value==='shared'?ref.id:null;api.refresh();};
+        $('[data-fxm-reset]').disabled=source||!Object.keys(ref.overrides||{}).length;
+        $('[data-fxm-reset]').onclick=()=>commit('清除实例材质覆盖',p=>{
+          targetOf(p,kind,item.id).fxMaterial.overrides={};releaseEmbedded(p);
+        });
+      }
+      const write=(next,key,value)=>{
+        const link=targetOf(next,kind,item.id).fxMaterial;
+        (source||local?next.fxMaterials[link.id]:(link.overrides??={}))[key]=value;
+      };
       for(const [name,fields] of groups){
         const html=fields.map(([key,label,choices])=>control(esc,key,label,choices,params,doc)).join('');
         const box=document.createElement('details');box.className='fxm-group';
@@ -162,17 +223,19 @@ export function createMaterialDesk(api){
           const input=box.querySelector('#fxm-'+key);
           if(!source&&Object.hasOwn(ref.overrides||{},key))input.style.borderLeft='2px solid var(--accent)';
           const canKey=Number.isFinite(fxDefaults[key])||['color','edgeColor'].includes(key);
-          if(recording)input.disabled=!canKey||api.hidden(node.id);
+          if(key.endsWith('Texture')){
+            textureField(api,input,(next,id)=>write(next,key,id),block);
+            continue;
+          }
+          if(recording&&canKey)input.disabled=api.hidden(node.id);
+          input.title=label+' · '+(recording&&canKey?'录制关键帧':source?'编辑共享源':local?'内嵌材质':'实例基础值');
           input.onchange=()=>{
             const value=input.type==='checkbox'?input.checked:input.type==='number'?input.valueAsNumber:input.value;
             if(typeof value==='number'&&(!Number.isFinite(value)||value<(min??-8192)||value>(max??8192))){
               toast(label+' 超出允许范围',true);input.value=params[key];return;
             }
-            if(recording)return keys.edit(key,value);
-            commit(source?'修改共享特效材质':'修改材质实例',next=>{
-              const link=targetOf(next,kind,item.id).fxMaterial;
-              (source?next.fxMaterials[link.id]:(link.overrides??={}))[key]=value;
-            });
+            if(recording&&canKey)return keys.edit(key,value);
+            if(!commit(source?'修改共享特效材质':'修改材质实例',next=>write(next,key,value)))api.refresh();
           };
           if(input.type==='number')input.onkeydown=e=>{
             if(e.key==='Escape')input.value=params[key];
@@ -186,5 +249,10 @@ export function createMaterialDesk(api){
       }
     }
   }
-  return {mount,library,tick:()=>{for(const panel of panels)panel.tick();}};
+  function assignSelected(item){
+    const live=receivers.filter(r=>r.select.isConnected);
+    if(live.length!==1)return api.toast('请将材质拖到目标节点的特效材质字段。');
+    live[0].choose(item.id,item);
+  }
+  return {mount,library,assignSelected,tick:()=>{for(const panel of panels)panel.tick();}};
 }

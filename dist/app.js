@@ -8,6 +8,7 @@ import {importReader} from './import-reader.js';
 import {searchActions} from './action-search.js';
 import {transparent,sealEffect} from './sigil.js';
 import {assetDesk} from './asset-desk.js';
+import {materialItems,saveDialog} from './fx-resource-field.js';
 import {createMaterialDesk} from './fx-material-desk.js';
 import {openFxStage} from './fx-stage.js';
 import {addArc,mountArc} from './fx-arc.js';
@@ -619,14 +620,13 @@ function renderSceneNodeProperties(){
   if(arcLayer)mountArc(body,arcLayer,b,{commit,canEdit,refresh,debug:arcDebug,inspect:value=>{arcDebug=value;draw();}});
   else if(isLayered())imageDesk.mount(body,b,own,{hidden:b.hidden||inherited});
   if(arcLayer||fx.isFx(b)||own.some(l=>l.fxMaterial)||soloFx){
-    const bar=document.createElement('div');
-    bar.className='row';bar.style.padding='4px 8px';
-    bar.innerHTML='<button class="btn secondary small" data-fx-solo aria-pressed="'+(soloFx===b.id)+'">'+(soloFx===b.id?'退出独显':'独显节点')+'</button>';
-    bar.firstElementChild.onclick=()=>{soloFx=soloFx===b.id?null:b.id;refresh();};
-    if(soloFx&&soloFx!==b.id){
-      const exit=document.createElement('button');exit.className='btn secondary small';exit.textContent='退出独显';
-      exit.onclick=()=>{soloFx=null;refresh();};bar.append(exit);
-    }
+    const solo=document.createElement('button');
+    solo.type='button';solo.dataset.fxSolo='';solo.className='node-eye';
+    solo.title=soloFx?'退出独显 (Esc)':'独显当前节点';
+    solo.setAttribute('aria-label',solo.title);solo.setAttribute('aria-pressed',String(!!soloFx));
+    solo.innerHTML=icon('node',16);
+    solo.onclick=()=>{soloFx=soloFx?null:b.id;refresh();};
+    body.querySelector('.selected-heading .node-eye').before(solo);
     if(arcLayer){
       const depth=document.createElement('label');depth.className='field';depth.innerHTML='<span>层级</span><input class="input" type="number" step="1" id="arc-depth">';
       const z=depth.lastElementChild;z.disabled=!!(readonly||arcLayer.locked);z.value=arcLayer.z;
@@ -635,9 +635,8 @@ function renderSceneNodeProperties(){
         if(!Number.isInteger(value)||Math.abs(value)>100000){z.value=arcLayer.z;return toast('层级应为 ±100000 内的整数。',true);}
         commit('调整弧面层级',doc=>{doc.layers.find(l=>l.id===arcLayer.id).z=value;});
       };
-      bar.append(depth);
+      body.querySelector('[data-dcc-key=fxArc] fieldset').append(depth);
     }
-    body.firstElementChild.after(bar);
   }
   materialDesk.mount(body,b,own,readonly);
   const alpha=$('nodeSceneOpacity');alpha.disabled=positionReadonly||!recording;
@@ -1869,7 +1868,8 @@ const imageDesk=createImageDesk({project:()=>project,animation,state,step:timeli
   prepareEdit:()=>{stopForDialog();if(!state.autoKey&&isAnimationPreview()){posePreview.clear();state.stage='assets';}},
   displayedFrame:()=>displayedFrame?.project===project&&displayedFrame.animation===animation()&&displayedFrame.time===state.time?displayedFrame:null,
   captureContext,contextIsCurrent,imageFile,fileData,loadImage,install:installResourceChange,selectNodes,showInspector:()=>workspace.showPanel('inspector'),
-  getProjectTexture,droppedAssetId,toast,getTextureImage:id=>textureImages[id]});
+  getProjectTexture,droppedAssetId,toast,getTextureImage:id=>textureImages[id],menu:openContextMenu,
+  saveTexture:id=>saveDialog({project:()=>project,stop:stopForDialog,modal,closeDialog,captureContext,contextIsCurrent,commit,toast,reveal:revealFxResource},'texture',id)});
 const desk=assetDesk({project:()=>project,state,modal,closeDialog,beginProjectLoad,replaceProject,prepareImages,
   commit,refresh,fit,toast,fileData,loadImage,animation,stop:stopForDialog,creationDialog,captureContext,getSelectedIds:selectedNodeIds,selectNodes,
   onNewPreset:next=>next?.format?projectController.add(next,{untitled:true}):projectController.newPresetDialog(next||{}),
@@ -1877,7 +1877,18 @@ const desk=assetDesk({project:()=>project,state,modal,closeDialog,beginProjectLo
   onRevealSource:id=>{workspace.focusPanel('resources');projectUI.focusAsset(id);},onRelink:id=>projectController.relink(id),
   sceneAction:(action,id)=>{const node=project.bones.find(item=>item.id===id),root=node&&scenes.owner(node);if(!root)return;if(action==='settings')scenes.instanceDialog(root.sceneInstance.resourceId,root.id);else if(action==='source')scenes.openSource(root.sceneInstance.resourceId);},
   recordNew:(next,context,host,label)=>insertLayers(next,label,context,host,null,{preserveContext:true})});
-const materialDesk=createMaterialDesk({state,animation,seek,preview:isAnimationPreview,hidden:id=>hiddenNodeIds(project).has(id),project:()=>project,esc,commit,modal,closeDialog,toast,stop:stopForDialog,captureContext,contextIsCurrent,canEdit,refresh});
+function fxMaterialItems(){return materialItems(projectController?.getProject(),project);}
+function revealFxResource(kind,id){
+  const item=kind==='material'?fxMaterialItems().find(m=>m.active&&m.materialId===id):
+    projectController.getBrowserTextures().find(t=>t.src===project.textures[id]?.src);
+  if(item){
+    workspace.focusPanel('resources');projectUI.focusAsset(item.id,{inspect:false});
+  }
+}
+const materialDesk=createMaterialDesk({state,animation,seek,preview:isAnimationPreview,hidden:id=>hiddenNodeIds(project).has(id),
+  project:()=>project,esc,commit,modal,closeDialog,toast,stop:stopForDialog,captureContext,contextIsCurrent,canEdit,refresh,
+  menu:openContextMenu,drag:()=>projectUI?.getDrag(),materials:fxMaterialItems,workspace:()=>projectController.getProject(),
+  textures:()=>projectController?.getBrowserTextures()||[],install:installResourceChange,fileData,loadImage,reveal:revealFxResource});
 const fx=createFxDesk({project:()=>project,state,animation,commit,refresh,modal,closeDialog,toast,onAnimateProperty:openPropertyAnimation,bindNumeric,
   stop:stopForDialog,focus:(id)=>desk.focus(id),openLegacy:()=>desk.effectDialog()});
 const legacyScenes=createSceneDesk({project:()=>project,state,animation,modal,closeDialog,commit,refresh,toast,
@@ -2504,7 +2515,8 @@ projectController=createProjectController({folders:folderHost,getScene:()=>motio
   onDocumentClosed:docId=>toolSessionStore.deleteDocument(docId),
   newPreset:(name,rootKind,opts={})=>newPreset(opts.type||'generic',name,opts.width||1024,opts.height||1024,transparent(),{rootKind,rootName:opts.rootName,rootOrigin:opts.rootOrigin??{x:0,y:0}}),getAnimation:animation,getSelectedIds:selectedNodeIds,
   getSelectedNode:placementParent,hasPoseDraft:()=>posePreview.has(poseContext()),download});
-projectUI=createProjectUI({onMaterial:()=>materialDesk.library(),tabsHost:$('documentTabs'),resourcesHost:$('projectAssets'),getProject:projectController.getProject,getActiveScene:()=>project,getAssetItems:projectController.getBrowserTextures,
+projectUI=createProjectUI({onMaterial:()=>materialDesk.library(),tabsHost:$('documentTabs'),resourcesHost:$('projectAssets'),getProject:projectController.getProject,getActiveScene:()=>project,getAssetItems:()=>[...projectController.getBrowserTextures(),...fxMaterialItems()],
+  onBindMaterial:item=>materialDesk.assignSelected(item),onCopyMaterial:item=>materialDesk.library(null,item.materialId),
   cover:idleCovers(item=>sceneCover(item.scene,item.cover,prepareImages)),
   async onPreview(id){
     stopForDialog();const scene=await projectController.previewAsset(id);if(!scene)return;
@@ -3288,6 +3300,7 @@ function placementError(event,parent){
   if(!canEdit())return '当前工作区暂不可编辑';
   if(event.dataTransfer.types.includes(PROJECT_ASSET_MIME)){
     const source=projectUI.getDrag();
+    if(source?.kind==='material')return '请拖到检查器的特效材质字段';
     if(source?.kind==='preset'&&source.id===projectController.getActiveAssetId())return '场景不能引用自身，请切到另一场景后再拖入';
   }
   return isLayered()?nodeCreationSupport(project,'sprite',parent).reason:'';
@@ -3327,6 +3340,7 @@ function droppedAssetId(event){
 async function dropProjectAsset(event,placement={}){
   try{
     const id=droppedAssetId(event);
+    if(id.startsWith('material:'))return toast('请将材质拖到检查器的特效材质字段。');
     if(id.startsWith('texture:'))await placeProjectTexture(id,placement);
     else await projectController.instantiate(id,placement);
   }catch(error){toast(error.message,true);}
