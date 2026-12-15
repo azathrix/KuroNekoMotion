@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.9',kind:'feature',title:'图片与序列帧引用材质',changes:[
+    '复用现有图片轨。切换裁区、贴图与序列帧后材质引用、实例参数及时间连续，旧图片外观不变。'
+  ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},
   {version:'0.81.8',kind:'feature',title:'内部纹理扭曲',changes:[
     '噪声可调方向、强度、缩放、流速和影响通道。主图、遮罩、噪声各选坐标与时间来源。仅扰动主图时轮廓稳定，置零恢复。'
   ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},

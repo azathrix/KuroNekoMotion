@@ -122,7 +122,7 @@ export function createMaterialDesk(api){
     };
   }
   function mount(body,node,layers,locked){
-    const targets=layers.filter(l=>l.fxArc).map(l=>['layer',l]);
+    const targets=layers.filter(l=>l.fxArc||!l.skin&&!l.surface&&!l.instanceOwner).map(l=>['layer',l]);
     for(const [kind,item] of targets){
       const doc=api.project(),ref=item.fxMaterial,m=doc.fxMaterials?.[ref?.id];
       const source=!!m&&editingSource===ref.id;
