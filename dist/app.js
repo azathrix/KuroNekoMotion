@@ -278,7 +278,10 @@ async function undo(redo=false){
     try{await replaceProject(clone(item.project),(redo?'重做：':'撤销：')+item.label,operation);toast((redo?'重做：':'撤销：')+item.label);}catch(e){toast(e.message,true);}return;
   }
   let next;
-  try{next=projectController?.normalizeScene(item.project)||item.project;}
+  try{
+    const restored=counterpart.keysOnly&&projectController?.restoreRecording?.(item.project,snapshot,item.clipId);
+    next=restored||projectController?.normalizeScene(item.project)||item.project;
+  }
   catch(error){toast('无法恢复此步骤 · '+error.message,true);return;}
   source.pop();target.push(counterpart);
   if(follow)state.time=item.previousTime;

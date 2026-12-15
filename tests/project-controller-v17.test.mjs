@@ -694,3 +694,26 @@ test('numeric recording validates before publish and consumes exactly one detach
     assert.deepEqual(validateProjectWorkspace(c.getProject()),[]);
   }
 });
+
+test('fast undo donates only unchanged live clips and refuses stale or unknown snapshots',async()=>{
+  const app=harness(),c=app.controller,initial=scene('History');
+  initial.animations[0].tracks.root=[{time:0,rotation:5}];
+  initial.animations.push({...copy(initial.animations[0]),id:'other'});
+  await c.initialize(initial);
+  const before=c.historySnapshot(),clip=before.animations[0].id;
+  app.edit(p=>p.animations[0].tracks.root[0].rotation=15);
+  c.capture({recordedAnimation:clip});
+  const after=c.historySnapshot(),live=app.scene();
+  const restored=c.restoreRecording(before,after,clip);
+  assert.equal(restored.animations[1],live.animations[1]);
+  assert.notEqual(restored.animations[1],after.animations[1]);
+  assert.equal(restored.animations[0].tracks.root[0].rotation,5);
+  restored.animations[0].tracks.root[0].rotation=21;
+  assert.equal(before.animations[0].tracks.root[0].rotation,5);
+  assert.equal(after.animations[0].tracks.root[0].rotation,15);
+  assert.equal(c.restoreRecording(copy(before),after,clip),null);
+  assert.equal(c.restoreRecording(before,before,clip),null);
+  assert.equal(c.restoreRecording(before,after,'other'),null);
+  app.edit(p=>p.bones[0].name='branch');c.capture();
+  assert.equal(c.restoreRecording(before,c.historySnapshot(),clip),null);
+});

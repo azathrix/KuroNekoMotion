@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.82.7',kind:'feature',title:'密集动作撤销只复制变化的片段',changes:[
+    '同一文档连续录制后，撤销和重做只复制变更动作。跨文档、结构变化和链接资源仍完整解析。'
+  ],compatibility:'沿用现有工程格式，性能数据以同机实测为准。'},
   {version:'0.82.6',kind:'feature',title:'录制单个动作时复用已校验的快照',changes:[
     '首次录制和连续改值时先校验独立动作，再把同一份工程快照交给撤销与保存，省去重复全量校验。'
   ],compatibility:'沿用现有工程格式，性能数据以同机实测为准。'},

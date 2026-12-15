@@ -51,6 +51,20 @@ export function createProjectController(api){
     recordings.set(scene,{base,clip,doc});
     return true;
   }
+  function restoreRecording(snapshot,previous,clipId){
+    const live=api.getScene(),known=historySignatures.get(snapshot);
+    if(!previous||previous!==historySnapshot()||known?.projectId!==project.id||known.documentId!==active()||
+       snapshot.bones!==previous.bones||snapshot.layers!==previous.layers||snapshot.fxMaterialLinks||
+       snapshot.animations.length!==previous.animations.length||live.animations.length!==previous.animations.length)return null;
+    const index=snapshot.animations.findIndex(a=>a.id===clipId);
+    if(index<0||!snapshot.animations.every((clip,i)=>live.animations[i].id===clip.id&&
+        (i===index||clip===previous.animations[i])))return null;
+    // Only the live scene can donate mutable tracks. Never hand the editor
+    // a reference owned by a saved snapshot or a different document.
+    const animations=live.animations.slice();
+    animations[index]=copyScene(snapshot.animations[index]);
+    return {...live,animations};
+  }
   function capture({recordedAnimation,restoredScene}={}){
     if(!ready||!active()||!api.getScene())return;
     const scene=api.getScene(),revision=api.getRevision?.();
@@ -790,7 +804,7 @@ export function createProjectController(api){
         await persist();return true;
       });
     },
-    prepareRecording,projectKey,openFolder,displayPath,texturePath,folderPath:()=>folder?.path,
+    restoreRecording,prepareRecording,projectKey,openFolder,displayPath,texturePath,folderPath:()=>folder?.path,
     reveal:item=>folder?.reveal(item),itemPath:item=>folder?.itemPath(item),
     get ready(){return ready;},get busy(){return busy;},getProject:()=>project,getActiveId:active,getActiveDocumentId:active,getActiveAssetId:()=>current()?.assetId||null,getDocument:current,
     getAssetList:options=>project?getAssetList(project,options):[],getAssetItems:assetItems,getBrowserTextures:browserTextures,
