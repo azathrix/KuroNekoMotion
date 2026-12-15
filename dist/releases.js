@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.65.0',kind:'feature',title:'分步读取大工程与延迟加载',changes:[
+    '大文件和批量 JSON 在后台解析，写入前可取消。未打开的独立场景按需读入贴图和动作，项目菜单可载入全部资源，备份和导出前自动补齐。'
+  ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},
   {version:'0.64.0',kind:'feature',title:'多曲线对照与独立刻度',changes:[
     '切到曲线并打开「对照」。选择变换或特效属性，锁定参考曲线后切换到另一条，点击键调整数值与缓动。相同单位共用刻度，切回关键帧保留选择。'
   ],compatibility:'场景和项目保持 v2，工程目录保持 v1。参考锁定仅用于当前动作的曲线对照，不随工程保存。'},

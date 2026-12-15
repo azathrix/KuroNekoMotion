@@ -127,7 +127,7 @@ export async function openFolderStore(directory,options={}) {
   // Reuse the already decoded base files of a dirty tab during this load only.
   // Hydration later must still go to disk and detect external edits.
   let loading;
-  async function json(file,{draft=false,optional=false}={}) {
+  async function json(file,{draft=false,optional=false,index=false}={}) {
     if (loading?.has(file)) return loading.get(file);
     const bytes=await disk.read(file,optional);
     if (!bytes) return null;
@@ -140,6 +140,10 @@ export async function openFolderStore(directory,options={}) {
         return item;
       });
     } catch { throw Error('无法解析工程文件 · '+file); }
+    if(index)return {value,references};
+    return expand(file,value,references,draft);
+  }
+  async function expand(file,value,references,draft=false){
     for (const [owner,key,{$kuroImage:name,type}] of references) {
       check(textureName.test(name) && /^(png|jpe?g|webp)$/i.test(type),'贴图引用无效 · '+file);
       if (!textures.has(name)) {
@@ -197,7 +201,7 @@ export async function openFolderStore(directory,options={}) {
     check(meta?.format==='kuro-project' && meta.version===1 && meta.workspaceVersion===PROJECT_VERSION,'不支持的 project.kuro 版本。');
     const editor=await json(workspace,{optional:true,draft:true});
     check(!editor || (editor.version===1 && editor.project===meta.id),'本地恢复记录与工程不匹配，请检查 .kuro 目录。');
-    const headers=new Map(),required=new Set(),drafts=new Map();
+    const indexed=new Map(),headers=new Map(),required=new Set(),drafts=new Map();
     for(const id of Object.keys(editor?.session?.covers||{}))required.add(id);
     function references(descriptor) {
       for (const entry of Object.values(descriptor?.data?.sceneLibrary||{})) if (entry.projectAssetId) required.add(entry.projectAssetId);
@@ -209,7 +213,8 @@ export async function openFolderStore(directory,options={}) {
     for (const id of prioritized) {
       const item=meta.assets[id];
       check(item.id===id && item.file===scenePath(item),'场景路径与工程索引不符 · '+item.name);
-      const descriptor=await json(item.file);
+      const header=await json(item.file,{index:true}),descriptor=header.value;
+      indexed.set(id,header.references);
       headers.set(id,descriptor);references(descriptor);
       if (Object.keys(descriptor?.data?.sceneLibrary || {}).length) required.add(id);
     }
@@ -227,15 +232,27 @@ export async function openFolderStore(directory,options={}) {
     for (const [id,descriptor] of headers) {
       const {file,...item}=meta.assets[id],lazy=!required.has(id);
       check(!['__proto__','constructor','prototype'].includes(id),'场景 ID 无效。');
+      const refs=indexed.get(id),defer=lazy&&options.deferTextures&&refs.length>0;
+      if(!defer)await expand(file,descriptor,refs);
       const scene=await readScene(file,descriptor,{lazy});
+      if(defer){
+        // Keep the serialized descriptor and its texture ownership on disk.
+        // The renderer only receives the outline until the scene is requested.
+        scene.textures={};delete scene.asset;
+      }
       project.assets[id]={...item,revision:editor?.revisions?.[id]??1,scene};
       if (lazy) {
         // Unopened standalone assets still supply the tree and texture index,
         // but their animation files are read only when a consumer requests them.
         const parts=new Map(codec.split({...scene,animations:[]}));
-        parts.set('scene',codec.encode(descriptor));
+        const header=codec.encode(descriptor);
+        if(defer)for(const [,,{$kuroImage:name}] of refs){
+          check(textureName.test(name),'贴图路径无效。');
+          header.textures.set(name,{hash:name.slice(0,64)});
+        }
+        parts.set('scene',header);
         for (const clip of descriptor.actions) parts.set(clip.file,null);
-        deferred.set(id,{scene,file,descriptor,parts});verified.set(scene,{});
+        deferred.set(id,{scene,file,descriptor,parts,defer});verified.set(scene,{});
       }
     }
     for (const [id,{overrides,base,...doc}] of Object.entries(editor?.documents||{})) {
@@ -265,7 +282,7 @@ export async function openFolderStore(directory,options={}) {
   async function hydrate(id) {
     const item=deferred.get(id);
     if (!item) return current.assets[id].scene;
-    const scene=await readScene(item.file,item.descriptor);
+    const scene=await readScene(item.file,item.defer?await json(item.file):item.descriptor);
     const project={...current,assets:{...current.assets,[id]:{...current.assets[id],scene}}};
     validate(project);
     deferred.delete(id);current=project;committed=layout(project,codec,deferred);textures.clear();

@@ -1,3 +1,4 @@
+import {importReader} from './import-reader.js';
 import {searchActions} from './action-search.js';
 import {transparent,sealEffect} from './sigil.js';
 import {assetDesk} from './asset-desk.js';
@@ -50,7 +51,7 @@ import {icon} from './icons.js';
 import {createSourceLayerProject,splitLayerByPolygon} from './source-layers.js';
 import {rebakeContacts,sampleTarget,solveTwoBoneDetailed} from './kinematics.js';
 import {createDocumentLock} from './document-lock.js';
-import {checkpointProject,checkpointStoredCurrent,downloadStoredProject,importWorkspaceFile,prepareWorkspace,downloadRecoveryData} from './io.js';
+import {checkpointProject,checkpointStoredCurrent,downloadStoredProject,importWorkspaceFile,importWorkspaceData,prepareWorkspace,downloadRecoveryData} from './io.js';
 import {openContextMenu,closeContextMenu,isContextMenuOpen} from './context-menu.js';
 import {selectionGeometry,drawSelectionOverlay,createSelectionGlow} from './selection-overlay.js';
 import {getGizmo,hitGizmo,drawGizmo,gizmoGesture} from './transform-gizmo.js';
@@ -2066,6 +2067,7 @@ function compareRecovery(){
   $('draftCopy').onclick=()=>{closeDialog();projectController.saveAs(doc.id);};
 }
 const desktopShell=createDesktopShell({workspace,canEdit,toast,extraCommands:[
+  {id:'project.textures',label:'载入全部场景资源',group:'项目',section:1,run:async()=>{if(await projectController.loadAll())toast('已载入全部场景与贴图');}},
   {id:'project.compare',label:'对照恢复副本…',group:'项目',section:1,run:compareRecovery},
   ...(motion?[motion.command]:[]),
   ...(globalThis.atelierHost?.cel?[{id:'cel.workshop',label:'整身动画工坊…',group:'工具',section:2,mutates:true,
@@ -2146,7 +2148,10 @@ async function activateProjectDocument(next,document={},options={}){
   // A desktop launcher can still cover the editor. Lay out the canvas before
   // fitting a new document so its first persisted viewport has real dimensions.
   if($('app').hidden){$('app').hidden=false;workspace.layoutSizes();}
+  const start=performance.now();
   refresh({treeView:document.view?.treeView??null});
+  performance.measure('kuro.layout',{start});
+  requestAnimationFrame(()=>performance.measure('kuro.frame',{start}));
   const view=document.view;
   if(!view||![view.zoom,view.panX,view.panY].every(Number.isFinite)||view.zoom<.06||view.zoom>3)fit({automatic:true});
 }
@@ -2282,6 +2287,7 @@ async function importSpineScene(files,folderId){
   toast(`已导入 ${scene.name} · ${scene.animations.length} 个动作 · ${scene.layers.length} 个附件${loose}`);
 }
 async function importProjectFiles(files,folderId){
+  let reader;
   try{
     const original=projectController.getProject()?.id;
     files=await files;
@@ -2290,27 +2296,29 @@ async function importProjectFiles(files,folderId){
     if(!files.length)throw Error('请拖入图片、场景 JSON 或 Spine 角色文件夹。');
     if(hasSpineFiles(files))return await importSpineScene(files,folderId);
     const context=captureContext(),images=[],scenes=[];
+    reader=importReader(files);
     for(const file of files){
       if(!/\.json$/i.test(file.name)){images.push(imageFile(file));continue;}
-      const data=JSON.parse(await file.text());
-      if(data.skeleton?.spine)return await importSpineScene(files,folderId);
+      const data=await reader.read(file);
+      if(data.skeleton?.spine){reader.finish();return await importSpineScene(files,folderId);}
       if(data.format==='atelier-motion-project'){
         if(files.length!==1)throw Error('请单独打开完整项目备份。');
         if(!contextIsCurrent(context))throw Error('项目已改变，请重新导入。');
-        await projectController.importBundle(data,folderId);return;
+        reader.finish();await projectController.importBundle(data,folderId);return;
       }
-      scenes.push((await importWorkspaceFile(file)).project);
+      const start=performance.now();
+      scenes.push((await importWorkspaceData(data)).project);
+      performance.measure('kuro.decode',{start});
+      await reader.checkpoint();
     }
+    reader.finish();
     if(!contextIsCurrent(context))throw Error('项目已改变，请重新导入。');
     if(images.length)await importResourceFiles(images,'texture',{fromProject:true});
-    const target=captureContext();
-    for(const scene of scenes){
-      if(!contextIsCurrent(target))throw Error('项目已改变，已停止后续导入。');
-      if(!await projectController.add(scene,{open:scenes.length===1&&!images.length,folderId}))return;
-    }
+    if(scenes.length&&!await projectController.addScenes(scenes,folderId,!images.length))return;
     if(scenes.length){workspace.showPanel('resources');toast('已导入当前工程 · '+(scenes.length===1?scenes[0].name:scenes.length+' 个场景'));}
     projectController.render();
-  }catch(error){toast(error.message,true);}
+  }catch(error){toast(error.message,error.name!=='AbortError');}
+  finally{reader?.dispose();}
 }
 function getProjectTexture(id){return projectController.getBrowserTextures().find(item=>item.id===id);}
 async function placeProjectTexture(id,placement={}){
@@ -2511,8 +2519,9 @@ function creationDialog(){
 function chooseImage(mode){
   state.importMode=mode;$('fileInput').multiple=mode!=='character';$('fileInput').click();
 }
-function exportDialog(initial){
+async function exportDialog(initial){
   stopForDialog();
+  if(!await projectController.loadAll())return;
   showExportDialog({scene:project,workspace:projectController.getProject(),clip:animation(),time:state.time,range:timeline.selection(),hasDraft:posePreview.has(poseContext()),
     blending:displayedFrame?.transition!=null||!!displayedFrame?.overlay,modal,closeDialog,toast,initial});
 }

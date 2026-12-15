@@ -151,7 +151,29 @@ async function bankUpdate(p,app,dir){
   console.log('PASS desktop Bank ZIP, reuse, one modified action and rollback entry');
 }
 
+async function benchmark(width,height){
+  const report={width,height};
+  for(let i=0;i<10;i++){
+    const dir=path.join(root,width+'-'+i);
+    fs.mkdirSync(dir);
+    await session(dir,width,height,async(p,app)=>{
+      await p.click('#pmNewToggle');await p.fill('#pmNewName','百轨验证');await p.click('#pmChooseParent');await p.click('#pmCreateConfirm');await ready(p);
+      await measure(p,report,'import',()=>drop(p));
+      await p.locator('[data-pu-open-tab]').first().click();await ready(p);
+      await measure(p,report,'back',async()=>{await p.locator('[data-pu-open-tab]').nth(1).click();await ready(p);});
+      report.import[i].processKB=await app.evaluate(({app})=>app.getAppMetrics().map(m=>m.memory.workingSetSize));
+      report.import[i].stages=await p.evaluate(()=>performance.getEntriesByType('measure').filter(e=>e.name.startsWith('kuro.')).map(e=>[e.name,e.duration]));
+    });
+    await session(dir,width,height,async p=>{
+      await measure(p,report,'restore',async()=>{await p.click('.pm-open');await ready(p);});
+      assert(report.restore[i].buttons>=120);
+    });
+    fs.writeFileSync(path.join(root,width+'.json'),JSON.stringify(report,null,2));
+  }
+}
+
 async function run(width,height){
+  if(process.argv.includes('--benchmark'))return benchmark(width,height);
   const dir=path.join(root,String(width)),project=path.join(dir,'百轨验证'),report={width,height};
   fs.mkdirSync(dir);const timed=(p,name,work)=>measure(p,report,name,work);
   let modern;

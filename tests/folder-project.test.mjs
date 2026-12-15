@@ -218,3 +218,14 @@ test('managed paths refuse traversal, junctions, reserved names, ambiguous direc
   const ambiguous=createFolder(createProject(actor(),{assetId:'hero'}),'hero');
   await assert.rejects(store.save(folderDelta(ambiguous)),/名称冲突/);
 });
+
+test('deferred texture ownership survives an unrelated save and hydrates unchanged',async t=>{
+  const dir=await temp(t),store=await openFolderStore(dir,{create:true});
+  const p=addPreset(createProject(makeScene('Room'),{assetId:'room'}),actor(),{assetId:'hero',open:false});
+  await store.save(folderDelta(p));
+  const next=await openFolderStore(dir,{deferTextures:true}),{project}=await next.load();
+  assert.deepEqual(project.assets.hero.scene.textures,{});
+  await next.save(folderDelta(createFolder(project,'Test'),project));
+  const scene=await next.hydrate('hero');
+  assert.equal(documentSignature(scene),documentSignature(p.assets.hero.scene));
+});

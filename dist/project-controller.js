@@ -743,6 +743,18 @@ export function createProjectController(api){
     return textures;
   }
   return{
+    loadAll:()=>folder?.deferred.size?perform(()=>true,'all'):true,
+    addScenes(scenes,folderId,open){
+      if(scenes.length===1)return add(scenes[0],{folderId,open});
+      return perform(async()=>{
+        const folder=folderPath(folderId);
+        for(const scene of scenes){
+          project=addPreset(project,scene,{path:uniquePath(folder,scene.name),open:false});
+          await new Promise(resolve=>setTimeout(resolve,0));
+        }
+        await persist();return true;
+      });
+    },
     projectKey,openFolder,displayPath,texturePath,folderPath:()=>folder?.path,
     reveal:item=>folder?.reveal(item),itemPath:item=>folder?.itemPath(item),
     get ready(){return ready;},get busy(){return busy;},getProject:()=>project,getActiveId:active,getActiveDocumentId:active,getActiveAssetId:()=>current()?.assetId||null,getDocument:current,

@@ -572,6 +572,9 @@ export async function loadSceneNavigation() {
 export async function importWorkspaceFile(file){
   if(!file||typeof file.text!=='function')throw new Error('请选择工程或恢复 JSON 文件。');
   let parsed;try{parsed=JSON.parse(await file.text());}catch(_){throw new Error('无法解析这个 JSON 文件。');}
+  return importWorkspaceData(parsed);
+}
+export async function importWorkspaceData(parsed){
   if(parsed?.format==='atelier-motion-recovery'&&parsed.version===1){
     const project=await portableProject(parsed.project,true,{keepEditorState:true});
     const navigation=await portableNavigation(checkedSceneNavigation(parsed.navigation||[]));
