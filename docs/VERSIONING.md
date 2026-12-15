@@ -17,8 +17,8 @@
 1. 实现后在 `dist/releases.js` 顶部添加本版的 `version`、`kind`、`title`、`changes` 和 `compatibility`。`kind` 描述内容，功能和优化用 `feature`，纯修复用 `fix`，正式发布用 `release`。阶段内的功能和修复都只递增末位。列出用户可验证的变化、工程读取方式和已知限制。规划中的功能写入开发路线。
 2. 运行 `npm run version:sync`。检查 `CHANGELOG.md`、包清单与锁文件、网页标题、离线缓存和验收文档。此命令也会将 `runtime/godot/motion_player.gd` 同步到月铃和风铃独立示例。更新本版说明与操作指南。
 3. 开发期间运行相关模块的专项测试，验证受影响的真实工作流。整批集成和最终交付时运行 `npm run check`、`npm test`。`npm run version:check` 单独核对版本递增、更新说明、界面版本、播放器分发副本和打包配置。
-4. 在核对过的源码上运行 `npm run desktop:build` 和 `npm run package:source`。在 `release/` 保留同一版本的 `KuroNekoMotion-<版本>-Portable.exe`、`-Changes.md` 与 `-Source.zip`。源码包包含完整更新记录。自定义目录时保留版本文件名。
-5. 对便携版运行 `--smoke-launcher` 与 `--smoke-test`，核对 Windows 文件属性、工程管理、帮助菜单、工程读回、离线可用性和 SHA-256。记录实测范围、尚未覆盖的情况和对应提交，保留之前的交付。打包只在本地执行。
+4. 小版本逐版验证并本地提交，不逐版打包。整批统一验收，需要交付时只为本批最新版本打包。在核对过的源码上运行 `npm run desktop:build` 和 `npm run package:source`。在 `release/` 保留同一版本的 `KuroNekoMotion-<版本>-Portable.exe`、`-Changes.md` 与 `-Source.zip`。源码包包含完整更新记录。自定义目录时保留版本文件名。
+5. 对便携版运行 `--smoke-launcher` 与 `--smoke-test`，核对 Windows 文件属性、工程管理、帮助菜单、工程读回、离线可用性和 SHA-256。记录实测范围、尚未覆盖的情况和对应提交。新包验证通过前保留上一份可用包，验证通过后交付目录只保留最新一版的便携版、源码包和配套文件。历史版本通过 Git 和更新记录追溯。独立素材包和历史索引不属于编辑器版本包。打包只在本地执行。
 
 ## 后续计划
 
