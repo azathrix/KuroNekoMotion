@@ -1,4 +1,5 @@
-import {curveId,curveOptions,compareMarkup} from './curve-comparison.js';
+import {curveId,curveOptions,compareMarkup,propertyPoints} from './curve-comparison.js';
+import {curveSignature,createCurveCache} from './timeline-curves.js';
 import {detailKeys,automaticBones,editTiming,evenTimes,mapTime,TIMING_EPS} from './timing.js';
 import {timelineRows,trackPreferences,detailTracks,laneRef,rangeKeys,boxKeys,keySlice} from './timeline-tracks.js';
 import {keyedFields,samplePose,createTrackSampler,getLayerTextureId} from './engine.js';
@@ -117,8 +118,9 @@ export function curveValue(key,channel){
   return Number.isFinite(value)?value:nodeChannels.has(channel)?1:0;
 }
 export function curveDomain(values,channel){
-  const valid=values.filter(Number.isFinite),fallback=curveValue(null,channel);
-  const lo=valid.length?Math.min(...valid):fallback,hi=valid.length?Math.max(...valid):fallback;
+  let lo=Infinity,hi=-Infinity;
+  for(const v of values)if(Number.isFinite(v)){lo=Math.min(lo,v);hi=Math.max(hi,v);}
+  if(lo===Infinity)lo=hi=curveValue(null,channel);
   const mid=(lo+hi)/2,span=hi-lo;
   // Fractional channels auto-fit small changes. A flat curve keeps useful drag sensitivity.
   const minimum=nodeChannels.has(channel)?(span>1e-8?.01:channel==='opacity'?1:Math.max(.1,Math.abs(mid)*.4)):channel==='rotation'?10:20;
@@ -261,7 +263,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
   function requireEditing(){if(editable())return true;toast(editHint,true);return false;}
   function commitEditing(label,change){if(!requireEditing())return false;return commit(label,change);}
   let comparing=false,activeCurve=null,comparison=null;
-  const references=new Set();
+  const references=new Set(),curveCache=createCurveCache();
   const referenceLocked=(id,field)=>comparing&&state.timeline==='curves'&&references.has(curveId(id,field));
   $('compareCurves').onclick=()=>{
     halt();comparing=!comparing;
@@ -327,7 +329,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
         if(!restoring)prefs=trackPreferences();
         clipboard=[];trackView='editable';branchRoot=null;branchSelection=null;lastTap=null;
       }
-      comparing=false;references.clear();activeCurve=null;expandedFields.clear();hiddenDetails.clear();restoring=false;revealId=null;lastMode=null;
+      comparing=false;references.clear();curveCache.clear();activeCurve=null;expandedFields.clear();hiddenDetails.clear();restoring=false;revealId=null;lastMode=null;
       lastDoc=docKey;lastId=a.id;reset();filter='';zoom=1;anchor=null;resetScroll=true;
     }else if(oldDuration!==a.duration){
       if(range&&range.end>a.duration+1e-6)range=null;
@@ -486,16 +488,27 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     const names=new Set(selection().boneIds);
     const draw=[],counts=[];lanes=[];
     const automated=automaticBones(doc,a);
-    const poses=curve&&(Object.keys(doc.sceneLibrary||{}).length||Object.keys(a.clipTracks||{}).length)?Array.from({length:121},(_,i)=>{const time=i*d/120;return {time,pose:samplePose(doc,a,time)};}):null;
+    const context=curve?curveCache.begin(doc,a,state.revision):null;
+    const dependsOnPose=curve&&(a.ikTargets||Object.keys(doc.sceneLibrary||{}).length||Object.keys(a.clipTracks||{}).length);
+    function trackCurve(id,field,keys){
+      return curveCache.get(curveId(id,field),dependsOnPose,()=>curveSignature(a,keys,field,'transform'),()=>{
+        const poses=dependsOnPose?(context.poses??=Array.from({length:121},(_,i)=>{
+          const time=i*d/120;
+          return {time,pose:samplePose(doc,a,time)};
+        })):null;
+        return curveTrackPoints(doc,a,id,field,poses);
+      });
+    }
     comparison=null;
     if(curve&&comparing){
-      const options=curveOptions(doc,a,channelNames);
+      const options=context.options??=curveOptions(doc,a,channelNames,details);
       const active=options.find(c=>c.id===activeCurve)||options.find(c=>c.id===curveId(state.selected,channel))||options[0];
       activeCurve=active?.id;
       const readonly=!active||!editable()||active.node.locked||isInstanceChild(active.node)||(active.fx?detailLocked(active.fx):automated.has(active.node.id));
       comparison={options,active,readonly,doc,a,revision:state.revision};
       content+=compareMarkup({options,active,refs:references,clip:a,time:state.time,esc,readonly,
-        pointsFor:c=>curveTrackPoints(doc,a,c.node.id,c.field,poses)});
+        pointsFor:c=>trackCurve(c.node.id,c.field,a.tracks[c.node.id]).points,
+        propertyPointsFor:c=>curveCache.get(c.id,false,()=>curveSignature(a,c.keys,c.field,c.fx?'fx':c.node.kind),()=>propertyPoints(a,c)).points});
     }
     let fixedCount=0,inFixed=false;
     function addDetails(id,depth,fixed,items=details.groups.get(id)||[]){
@@ -527,12 +540,15 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
       let path='',top=()=>50,domain='';
       const graph=lane=>{
         if(!curve||!keys.length)return;
-        const points=curveTrackPoints(doc,a,id,channel,poses),extrema=points.map(p=>p.value).concat(keys.filter(k=>!k.channels||k.channels.includes(channel)).map(k=>curveValue(k,channel)));
-        const {mid,scale}=curveDomain(extrema,channel);
-        top=v=>50-(v-mid)*100/scale;
-        if(lane)lane.dataset.scale=scale;
-        else domain=` data-scale="${scale}"`;
-        path=`<svg class="t-curve" viewBox="0 0 120 100" preserveAspectRatio="none"><polyline points="${points.map(p=>p.time/d*120+','+top(p.value)).join(' ')}" fill="none" stroke="currentColor" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>`;
+        const cached=trackCurve(id,channel,keys);
+        if(!cached.graph){
+          const extrema=cached.points.map(p=>p.value).concat(keys.filter(k=>!k.channels||k.channels.includes(channel)).map(k=>curveValue(k,channel)));
+          const {mid,scale}=curveDomain(extrema,channel),y=v=>50-(v-mid)*100/scale;
+          cached.graph={top:y,scale,path:`<svg class="t-curve" viewBox="0 0 120 100" preserveAspectRatio="none"><polyline points="${cached.points.map(p=>p.time/d*120+','+y(p.value)).join(' ')}" fill="none" stroke="currentColor" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>`};
+        }
+        ({top,path}=cached.graph);
+        if(lane)lane.dataset.scale=cached.graph.scale;
+        else domain=` data-scale="${cached.graph.scale}"`;
       };
       let clipBars='';
       if(isSceneInstance(b)){

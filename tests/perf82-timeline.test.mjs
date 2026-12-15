@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createCurveCache,curveSignature} from '../dist/timeline-curves.js';
+import {propertyPoints} from '../dist/curve-comparison.js';
 import {boxKeys,keySlice,rangeKeys} from '../dist/timeline-tracks.js';
 
 test('dense detail lanes render a slice with authored indices while range and box selection use all keys',()=>{
@@ -28,4 +30,37 @@ test('a key moving across a zoomed viewport draws only the current and translate
   assert.deepEqual(indices(-7,false),[8,9,10,15,16,17]);
   assert.deepEqual(indices(1,false),[7,8,9,10]);
   assert.deepEqual(indices(7,true),[0,1,2,3,7,8,9,10]);
+});
+
+test('an edit to the active rotation preserves a locked X curve but refreshes dependent poses',()=>{
+  const cache=createCurveCache();
+  const a={duration:1,loop:true,tracks:{root:[{time:0,x:0,rotation:30,easing:'step'},
+    {time:.4,x:12,rotation:10,easing:'bezier',curve:[.25,.1,.25,1]},{time:1,x:2,rotation:0}]}};
+  const sample=(clip,field,dependent=false)=>cache.get(field,dependent,
+    ()=>curveSignature(clip,clip.tracks.root,field,'transform'),
+    ()=>clip.tracks.root.map(key=>({time:key.time,value:key[field]})));
+  const doc={};cache.begin(doc,a,0);
+  const locked=sample(a,'x'),active=sample(a,'rotation'),ik=sample(a,'y',true);
+  const edit=structuredClone(a);
+  edit.tracks.root[1].rotation=44;
+  cache.begin({},edit,1);
+  assert.equal(sample(edit,'x'),locked);
+  assert.notEqual(sample(edit,'rotation'),active);
+  assert.notEqual(sample(edit,'y',true),ik);
+  edit.tracks.root[1].curve[1]=.6;
+  cache.begin({},edit,2);
+  assert.notEqual(sample(edit,'x'),locked,'same values with a new easing curve invalidate the samples');
+  cache.clear();cache.begin(doc,a,0);
+  assert.notEqual(sample(a,'x'),locked);
+});
+
+test('scalar comparison plots hold boundaries and the authored end of the outgoing cycle',()=>{
+  const field='emitter.rate',node={id:'dust',kind:'emitter'};
+  const keys=[{time:0,value:1,easing:'step'},{time:.25,value:5,easing:'bezier',curve:[.25,.1,.25,1]},
+    {time:1,value:3}];
+  const clip={duration:1,loop:true,propertyTracks:{dust:{[field]:keys}}};
+  const points=propertyPoints(clip,{node,field,keys});
+  assert.deepEqual(points.filter(p=>p.time===.25).map(p=>p.value),[1,5]);
+  assert.deepEqual(points.filter(p=>p.time===1).map(p=>p.value),[3]);
+  assert.ok(points.find(p=>p.time===.5).value<4);
 });

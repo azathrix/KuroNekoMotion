@@ -9,16 +9,19 @@ const colors=['#ffad69','#64cfca','#be9afe','#e2cf72','#ef91b7','#87b6fa'];
 const units={rotation:'°',x:'px',y:'px',opacity:'%',sx:'×',sy:'×'};
 export const curveId=(id,field)=>JSON.stringify([id,field]);
 
-export function curveOptions(doc,clip,labels){
-  const options=[],details=detailTracks(doc,clip);
+export function curveOptions(doc,clip,labels,details=detailTracks(doc,clip)){
+  const options=[];
   for(const node of doc.bones){
-    const id=node.id,keys=clip.tracks[id]||[],fields=new Set();
-    for(const key of keys)for(const name of keyedFields(key))fields.add(name);
+    const id=node.id,keys=clip.tracks[id]||[],fields=new Map();
+    for(const key of keys)for(const name of keyedFields(key)){
+      if(!fields.has(name))fields.set(name,[]);
+      fields.get(name).push(key);
+    }
     function add(field,label,unit,points,property=false){
       options.push({id:curveId(id,field),node,field,unit,keys:points,property,label:(node.name||id)+' · '+label});
     }
     for(const field of Object.keys(labels))if(fields.has(field)){
-      add(field,labels[field],units[field],keys.filter(key=>keyedFields(key).includes(field)));
+      add(field,labels[field],units[field],fields.get(field));
     }
     for(const [field,points] of Object.entries(clip.propertyTracks?.[id]||{})){
       const spec=getPropertyDescriptor(field,node);
@@ -53,24 +56,34 @@ export function comparisonScale(series){
   return bounds;
 }
 
-function propertyPoints(clip,{node,field,keys,fx}){
+export function propertyPoints(clip,{node,field,keys,fx}){
   const sampler=fx?null:createPropertySampler(clip,node);
-  const points=Array.from({length:121},(_,i)=>{
+  const authored=new Set(keys.map(key=>key.time)),points=[];
+  for(let i=0;i<=120;i++){
     const time=i*clip.duration/120;
-    return {time,value:fx?fxKeyValue(keys,time):sampler.sample(field,time)};
-  });
+    if(!authored.has(time))points.push({time,value:fx?fxKeyValue(keys,time):sampler.sample(field,time)});
+  }
   for(const [i,key] of keys.entries()){
     const prev=keys[i-1]||(!fx&&clip.loop?keys.at(-1):null);
     if(prev?.easing==='step'&&key.time>0)points.push({time:key.time,value:prev.value,edge:-1});
-    points.push(key);
+    points.push({time:key.time,value:key.value});
   }
   return points.sort((a,b)=>a.time-b.time||(a.edge||0)-(b.edge||0));
 }
 
-export function compareMarkup({options,active,refs,clip,pointsFor,time,esc,readonly}){
+const paths=new WeakMap();
+function comparisonPath(points,duration,scale){
+  const previous=paths.get(points);
+  if(previous?.duration===duration&&previous.high===scale.high&&previous.low===scale.low)return previous.path;
+  const path=points.map(p=>100*p.time/duration+','+scale.y(p.value)).join(' ');
+  paths.set(points,{duration,high:scale.high,low:scale.low,path});
+  return path;
+}
+
+export function compareMarkup({options,active,refs,clip,pointsFor,propertyPointsFor=c=>propertyPoints(clip,c),time,esc,readonly}){
   if(!active)return '<div class="t-empty">当前动作没有可对照的数值曲线</div>';
   const series=[active,...options.filter(c=>refs.has(c.id)&&c!==active)].map((c,i)=>({
-    ...c,color:colors[i%colors.length],points:c.property?propertyPoints(clip,c):pointsFor(c)
+    ...c,color:colors[i%colors.length],points:c.property?propertyPointsFor(c):pointsFor(c)
   }));
   const scales=comparisonScale(series);
   const factor=active.unit==='%'?100:1;
@@ -78,8 +91,7 @@ export function compareMarkup({options,active,refs,clip,pointsFor,time,esc,reado
   const locked=refs.has(active.id),disabled=readonly||locked||!current?'disabled':'';
   const x=t=>100*t/clip.duration,fmt=(v,u)=>+(v*(u==='%'?100:1)).toFixed(3)+u;
   const grid=series.map(({label,id,color,unit,points},i)=>{
-    const {y}=scales.get(unit);
-    return `<polyline data-series="${esc(id)}" stroke="${color}" stroke-width="${i?1.5:2}" ${i||locked?'stroke-dasharray="5 3"':''} vector-effect="non-scaling-stroke" points="${points.map(p=>x(p.time)+','+y(p.value)).join(' ')}"/>`;
+    return `<polyline data-series="${esc(id)}" stroke="${color}" stroke-width="${i?1.5:2}" ${i||locked?'stroke-dasharray="5 3"':''} vector-effect="non-scaling-stroke" points="${comparisonPath(points,clip.duration,scales.get(unit))}"/>`;
   }).reverse().join('');
   const legend=series.map(({color,label,unit,id})=>{
     const {high,low}=scales.get(unit);

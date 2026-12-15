@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.82.10',kind:'feature',title:'曲线对照复用未改变的采样',changes:[
+    '移动播放头、修改活动通道时复用未改变的参考曲线采样，保留跳变、贝塞尔和接缝。'
+  ],compatibility:'沿用现有工程格式，性能数据以同机实测为准。'},
   {version:'0.82.9',kind:'feature',title:'混合关键帧跨视口拖动与取消',changes:[
     '混合键组拖至视口边缘可连续滚动，整组按同一偏移吸附。冲突、Esc 和丢失指针捕获时不写入。'
   ],compatibility:'沿用现有工程格式，性能数据以同机实测为准。'},
