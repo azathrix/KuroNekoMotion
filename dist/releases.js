@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.82.18',kind:'feature',title:'首帧与工程切换',changes:[
+    '避免启动页遮挡时重复绘制及同尺寸重复刷帧，纯骨骼与贴图场景取景跳过空特效采样。'
+  ],compatibility:'沿用现有工程格式。'},
   {version:'0.82.17',kind:'feature',title:'长期编辑内存定位',changes:[
     '长期回收检查分开记录各进程工作集与私有内存，支持独立对照离屏帧复制的影响。'
   ],compatibility:'沿用现有工程格式。'},

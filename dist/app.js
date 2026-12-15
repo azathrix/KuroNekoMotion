@@ -1250,6 +1250,7 @@ function motionBounds(automatic=false){
   const hasArtwork=!isLayered()||project.layers.some(l=>l.visible!==false&&!l.carrier);
   const hasFxNodes=project.bones.some(fx.isFx);
   const onlyEffects=!hasArtwork&&hasFxNodes&&count;
+  const fitEffects=count&&(hasFxNodes||animation().clipTracks||project.sceneLibrary);
   if(!hasArtwork&&!onlyEffects){
     const bindPose=getSceneBindPose(project),matrices=computeBoneMatrices(project,bindPose);
     const pivots=project.bones.filter(isSpatialNode).map(b=>getBoneWorld(project,bindPose,b.id,matrices)).filter(Boolean);
@@ -1266,24 +1267,24 @@ function motionBounds(automatic=false){
   for(let i=0;i<=count;i++){
     const b=collectBounds(framing,count?samplePose(project,animation().id,animation().duration*i/count):getSceneBindPose(project));
     if(!onlyEffects)points.push({x:b.minX,y:b.minY},{x:b.maxX,y:b.maxY});
-    if(count){const e=sampleEffects(project,animation().id,animation().duration*i/count).bounds;if(e)points.push({x:e.minX??e.x,y:e.minY??e.y},{x:e.maxX,y:e.maxY});}
+    if(fitEffects){const e=sampleEffects(project,animation().id,animation().duration*i/count).bounds;if(e)points.push({x:e.minX??e.x,y:e.minY??e.y},{x:e.maxX,y:e.maxY});}
   }
   if(!points.length){const b=collectBounds(project,getSceneBindPose(project));points=[{x:b.minX,y:b.minY},{x:b.maxX,y:b.maxY}];}
   const bounds=collectBounds(points,null,18);motionBoundsCache={key,bounds};return bounds;
 }
-function fit({automatic=false}={}){
+function fit({automatic=false,paint=true}={}){
   const v=viewport();
   state.manualView=false;
   // The transparent corners of rotating spell textures extend beyond the shot.
   // Frame the authored canvas on open and resize. Home still fits every layer.
   if(automatic&&['moonbell','windbell'].includes(project.id)&&state.stage==='preview'){
     state.zoom=clamp(Math.min((v.w-40)/project.canvas.width,(v.h-40)/project.canvas.height),.06,1);
-    state.panX=state.panY=0;draw();return;
+    state.panX=state.panY=0;if(paint)draw();return;
   }
   const b=motionBounds(automatic);
   state.zoom=clamp(Math.min((v.w-85)/Math.max(1,b.width),(v.h-72)/Math.max(1,b.height)),.06,1);
   state.panX=(project.canvas.width/2-(b.minX+b.maxX)/2)*state.zoom;
-  state.panY=(project.canvas.height/2-(b.minY+b.maxY)/2)*state.zoom;draw();
+  state.panY=(project.canvas.height/2-(b.minY+b.maxY)/2)*state.zoom;if(paint)draw();
 }
 function frameSelection(){
   const current=pose(),frame=poseGeometry(current,state.stage==='assets'&&state.layerSelectionSource==='layers'?selectedLayerIds():null);
@@ -1298,10 +1299,12 @@ function frameSelection(){
 function screenPoint(x,y){
   const r=canvas.getBoundingClientRect(),v=viewport();return {x:(x-r.left-v.ox)/state.zoom,y:(y-r.top-v.oy)/state.zoom};
 }
+let paintedViewport=null;
 function draw(){
   if(!canvas.isConnected)return;
   const canvasStart=globalThis.kuroBenchmark&&performance.now();
   const v=viewport(),dpr=Math.min(window.devicePixelRatio||1,2);
+  paintedViewport={w:v.w,h:v.h,dpr};
   if(canvas.width!==Math.round(v.w*dpr)||canvas.height!==Math.round(v.h*dpr)){canvas.width=Math.round(v.w*dpr);canvas.height=Math.round(v.h*dpr);}
   ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,v.w,v.h);
   ctx.fillStyle='#29292c';ctx.fillRect(0,0,v.w,v.h);
@@ -2504,7 +2507,7 @@ async function activateProjectDocument(next,document={},options={}){
   const start=performance.now(),view=document.view;
   const needFit=!view||![view.zoom,view.panX,view.panY].every(Number.isFinite)||view.zoom<.06||view.zoom>3;
   refresh({treeView:view?.treeView??null,deferDraw:needFit});
-  if(needFit)fit({automatic:true});
+  if(needFit)fit({automatic:true,paint:workspaceReady});
   if(globalThis.kuroBenchmark){
     performance.measure('kuro.layout',{start});
     requestAnimationFrame(()=>performance.measure('kuro.frame',{start}));
@@ -3558,7 +3561,12 @@ document.addEventListener('drop',event=>{
 document.addEventListener('dragover',event=>{
   if(!event.defaultPrevented&&event.dataTransfer.types.includes('Files')){event.preventDefault();event.dataTransfer.dropEffect='none';}
 });
-new ResizeObserver(()=>draw()).observe($('canvasWrap'));
+new ResizeObserver(()=>{
+  if(!workspaceReady)return;
+  // A synchronous refresh may already have painted this size during a tab switch.
+  const {w,h}=viewport(),dpr=Math.min(window.devicePixelRatio||1,2);
+  if(paintedViewport?.w!==w||paintedViewport.h!==h||paintedViewport.dpr!==dpr)draw();
+}).observe($('canvasWrap'));
 function tick(now){
   const dt=lastFrame?Math.min((now-lastFrame)/1000,.08):0;lastFrame=now;
   if(state.playing){
