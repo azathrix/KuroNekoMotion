@@ -10,7 +10,7 @@ import {applyEdit,exportRuntime,validateProject} from '../dist/engine.js';
 import {addArc} from '../dist/fx-arc.js';
 import {buildMotionBank,bankEntries} from '../dist/motion-bank.js';
 import {folderDelta} from '../dist/folder-project.js';
-import {createProject,extractBranchPreset,projectTextureLocations} from '../dist/project-model.js';
+import {createProject,extractBranchPreset,projectTextureLocations,updateDocument} from '../dist/project-model.js';
 import {addSceneResource,instantiateScene} from '../dist/scene-model.js';
 import {removeUnusedResource,renameResource,resourceUsage} from '../dist/resource-model.js';
 import {openFolderStore} from '../desktop/electron/folder-store.mjs';
@@ -111,6 +111,56 @@ test('runtime and Bank reject a missing material texture and identify bad FX par
   await assert.rejects(buildMotionBank(data),/月牙弧面.*maskTexture.*iris/);
   clip.fxKeys['layer:'+layer.id].progress[0].curve=[2,0,1,1];
   assert.throws(()=>exportRuntime(scene),/横扫.*月牙弧面.*progress/);
+});
+
+test('a new FX binding rejects visible legacy base material even with neutral FX defaults',()=>{
+  const {scene,layer,node,clip}=fixture();
+  delete layer.fxArc;delete layer.fxMaterial;delete clip.fxKeys;
+  layer.name='横切贴图';node.name='武器图片';
+  scene.fxMaterials.gold={name:'中性材质'};
+  layer.material=[1,.7,1,0,0,0];
+  assert.deepEqual(validateProject(scene),[]);
+  assert.deepEqual(exportRuntime(scene).layers[0].material,layer.material);
+
+  layer.fxMaterial={id:'gold',overrides:{alpha:1,color:'#FFFFFF'}};
+  const [issue]=godotExportDiagnostics(scene);
+  assert.equal(issue.code,'invalid-fx-material-conflict');
+  assert.equal(issue.nodeId,node.id);
+  assert.equal(issue.layerId,layer.id);
+  const message=/武器图片.*横切贴图.*基础材质.*所有动作.*清除旧图片材质.*解除引用/;
+  assert.throws(()=>createProject(scene),message);
+  assert.throws(()=>exportRuntime(scene),message);
+
+  layer.material=[1,1,1,0,0,0];
+  clip.materials={[layer.id]:[{time:0,values:[1,1,1,0,0,0],step:true}]};
+  assert.deepEqual(validateProject(scene),[]);
+  assert.deepEqual(exportRuntime(scene).animations[0].materials,clip.materials);
+});
+
+test('recording a non-neutral legacy key on an FX image rejects the named action atomically',async()=>{
+  const {scene,layer,node,clip}=fixture();
+  delete layer.fxArc;
+  const p=createProject(scene,{assetId:'slash'}),change=structuredClone(clip);
+  change.materials={[layer.id]:[{time:0,values:[1,1,1,0,0,0]},{time:.5,values:[1,1,1,.2,0,0]}]};
+  const diagnostic=/月牙弧面.*动作「横扫」.*旧图片材质与特效材质.*参数键/;
+  assert.throws(()=>updateDocument(p,'slash',{recordedAnimation:change}),diagnostic);
+  assert.equal(p.documents.slash.scene.animations[0].materials,undefined);
+
+  const runtime=exportRuntime(scene);
+  runtime.animations[0].materials=change.materials;
+  const [issue]=godotExportDiagnostics(runtime);
+  assert.equal(issue.nodeId,node.id);
+  assert.equal(issue.animationId,clip.id);
+  await assert.rejects(buildMotionBank(runtime),diagnostic);
+});
+
+test('a procedural arc rejects a legacy image key even without a shared material reference',()=>{
+  const {scene,layer,clip}=fixture();
+  delete layer.fxMaterial;delete clip.fxKeys;
+  clip.materials={[layer.id]:[{time:0,values:[1,.5,1,0,0,0]}]};
+  assert.throws(()=>exportRuntime(scene),/月牙弧面.*动作「横扫」.*清除弧面图层的旧图片材质/);
+  clip.materials[layer.id][0].values=[1,1,1,0,0,0];
+  assert.deepEqual(validateProject(scene),[]);
 });
 
 test('folder save/reopen and Bank retain the FX layout, curves, and relocatable texture objects',async t=>{

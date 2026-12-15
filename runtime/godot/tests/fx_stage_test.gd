@@ -20,6 +20,8 @@ func run() -> void:
 	stage.set_process(false)
 	stage.visual_contact.connect(func(_id: int, _label: String, at: float, world: Transform2D) -> void:
 		contacts.append([at, world.origin.x, world.origin.y]))
+	var asset_errors: Array[String] = []
+	stage.asset_failed.connect(func(_path: String, message: String) -> void: asset_errors.append(message))
 
 	var actor := Player.new()
 	root.add_child(actor)
@@ -86,18 +88,50 @@ func run() -> void:
 	check(stage.get_instances()[recycled].effects.particles.size() > stopped.particles.size(), "pooled player did not inherit stop")
 	check(stage.get_instances()[recycled].effects.particles[0].x != stopped.particles[0].x, "pooled player did not inherit seed")
 
+	stage.reset()
+	var colored := stage.start_fx(ASSET, "strike", {"appearance":"blue"})
+	check(colored > 0 and stage.get_instances()[colored].appearance == "blue", "requested appearance applied")
+	stage.clear_instance(colored)
+	var invalid := stage.start_fx(ASSET, "strike", {"appearance":"missing"})
+	check(invalid == -1 and asset_errors.size() == 1 and stage.get_instances().is_empty(), "unknown appearance failed without displaying pooled colors")
+	var normal := stage.start_fx(ASSET, "strike")
+	check(normal > 0 and stage.get_instances()[normal].appearance == "normal", "pooled appearance returned to authored default")
+
+	stage.reset()
+	var sampled_times: Array[float] = []
+	var sample_anchor := func(at: float) -> Transform2D:
+		sampled_times.append(at)
+		return Transform2D.IDENTITY
+	for mode: String in ["locked", "detach"]:
+		var pending_contact := stage.start_fx(ASSET, "strike", {"mode":mode,"start_time":0.4,
+			"anchor_at":sample_anchor,"contact_time":0.6})
+		stage.clear_instance(pending_contact)
+	stage.seek_time(0.71)
+	var canceled_cues := stage.get_cues()
+	check(sampled_times.is_empty() and stage.get_instances().is_empty(), "canceled future contact never sampled anchor")
+	check(canceled_cues.size() == 2 and canceled_cues.all(func(cue: Dictionary) -> bool:
+		return cue.canceled and cue.world == null), "cue diagnostics never evaluate canceled callbacks")
+
 	var reports: Array[Dictionary] = []
 	for name: String in ["combo1", "combo2", "combo3", "combo5", "combo8", "interrupt", "counter", "clash"]:
 		contacts.clear()
 		stage.speed = 1.0
 		stage.play_fixture(name, ASSET, "strike")
+		var max_step_us: int = 0
+		var run_start: int = Time.get_ticks_usec()
 		for i: int in 120:
+			var step_start: int = Time.get_ticks_usec()
 			stage.advance(0.024)
+			max_step_us = maxi(max_step_us, Time.get_ticks_usec() - step_start)
+		var mean_step_us: float = float(Time.get_ticks_usec() - run_start) / 120.0
 		var number := contacts.size()
 		stage.seek_time(0)
 		stage.advance(2.88)
 		check(contacts.size() == number, "replaying from seek did not redeliver " + name)
-		reports.append({"name":name,"contacts":contacts.duplicate(),"peak":stage.peak_instances,"live":stage.get_instances().size()})
+		reports.append({"name":name,"contacts":contacts.duplicate(),"peak":stage.peak_instances,
+			"live":stage.get_instances().size(),"mean_step_us":mean_step_us,"max_step_us":max_step_us})
 	stage.reset()
-	print("RESULT " + JSON.stringify({"failures":failures,"cases":reports,"resetLive":stage.get_instances().size()}))
+	print("RESULT " + JSON.stringify({"failures":failures,"cases":reports,
+		"engine":Engine.get_version_info().string,"display":DisplayServer.get_name(),"os":OS.get_name(),
+		"resetLive":stage.get_instances().size()}))
 	quit()

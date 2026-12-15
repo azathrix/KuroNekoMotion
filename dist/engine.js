@@ -266,7 +266,8 @@ export function sampleEffects(project,animationId,time=0,options=null){
   const evaluateEffectsFn=(...args)=>evaluateEffects(...args,budget);
   const frame=evaluateEffectsFn(project,animation,t,evaluateAt,playback,null);
   if(animation?.clipTracks||project.sceneLibrary){
-    const children=evaluateClipTrackEffects(project,animation,t,{evaluateAt,evaluateEffectsFn,playback,runtime:options?.clipRuntime});
+    const children=evaluateClipTrackEffects(project,animation,t,{evaluateAt,evaluateEffectsFn,playback,runtime:options?.clipRuntime,
+      emissionEnd:options?.effectEmissionEnd});
     for(const child of children){
       frame.particles.push(...child.particles);frame.ribbons.push(...child.ribbons);
       frame.truncated||=child.truncated;

@@ -148,6 +148,7 @@ export function evaluateEffects(project,animation,time,evaluate,playback=null,so
   let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
   const bound=(x,y)=>{minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);};
   const hidden=budget.hidden??hiddenNodeIds(project);
+  const stop=source?.emissionEnd??budget.emissionEnd??Infinity;
   for(const node of project.bones){
     if(!['emitter','trail'].includes(node.kind)||hidden.has(node.id))continue;
     const windows=animation.effects?.[node.id];
@@ -165,8 +166,7 @@ export function evaluateEffects(project,animation,time,evaluate,playback=null,so
     let nodeParticles=0,nodePoints=0;
     for(let wi=0;wi<windows.length;wi++){
       const window=windows[wi],cutoff=window.cutoff??animation.duration;
-      const stop=Number.isFinite(budget.emissionEnd)?budget.emissionEnd:Infinity;
-      if(time<window.start-EPS||time>=cutoff-EPS||window.start>=stop)continue;
+      if(time<window.start-EPS||time>=cutoff-EPS||window.start>=stop-EPS)continue;
       const w=window.end>stop?{...window,end:stop}:window;
       if(node.kind==='emitter'){
         const capacity=()=>Math.max(0,Math.min(effectLimits.particlesPerNode-nodeParticles,effectLimits.particles-budget.particles));

@@ -75,7 +75,7 @@ for(const type of types)test(type+' uses the same mixed-content runtime, package
   assert.ok(!files.has('character.motion.json'));assert.equal(runtime.layers.length,1);assert.equal(runtime.layers[0].skin.weights.length,9);
   assert.deepEqual(new Set(runtime.bones.map(n=>n.kind)),new Set(['group','bone','sprite','anchor','emitter','trail']));
   const manifest=JSON.parse(await readFile(new URL('../dist/runtime/godot/files.json',import.meta.url)));
-  assert.deepEqual(manifest.supportedFormatVersions,[2]);assert.equal(manifest.files.length,8);assert.equal(files.size,9);
+  assert.deepEqual(manifest.supportedFormatVersions,[2]);assert.ok(manifest.files.includes('fx_stage.gd'));assert.equal(manifest.files.length,9);assert.equal(files.size,10);
   for(const name of manifest.files)assert.deepEqual(Buffer.from(files.get(name)),await readFile(new URL('../dist/runtime/godot/'+name,import.meta.url)),name);
   const restored=await importProjectFile({text:async()=>JSON.stringify(runtime)});
   assert.equal(restored.bones.find(n=>!n.parent).preset.type,type);assert.deepEqual(restored.animations,p.animations);

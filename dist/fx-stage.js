@@ -88,11 +88,11 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
       ${select('event','接触／脱离事件')}${input('offset','起播偏移（帧，60 fps）',-600,600,1,0)}
       ${select('point','画布拖动目标')}${level>=19?input('seed','粒子种子',0,2147483647,1,51):''}
     </div>
-    <canvas width="960" height="408" aria-label="联合预览画布"></canvas>
+    <canvas width="960" height="408" tabindex="0" aria-label="联合预览画布"></canvas>
     <input type="range" data-role="seek" min="0" max="1" step="any" value="0" aria-label="联合预览时间">
     <div class="fx-stage-row">
       ${button('play','播放')}${button('reset','重开')}${level>=19?`${button('back','−1 帧')}${button('frame','+1 帧')}
-      <select class="input" data-role="speed" aria-label="播放速度"><option value=".25">0.25×</option><option value=".5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select>`:''}
+      <select class="input" data-role="speed" aria-label="播放速度"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select>`:''}
       <output data-role="time"></output>
     </div>
     ${level>=18?`<div class="fx-stage-row">${button('start','起播')}${button('contact','接触')}${button('stop','停发')}${button('clear','强制清空')}</div>`:''}
@@ -381,6 +381,7 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
     const distance=target=>{const a=screen(target);return Math.hypot(a.x-p.x,a.y-p.y);};
     const type=fields.point.value==='auto'?(distance(anchor)<distance(contact)?'anchor':'contact'):fields.point.value;
     drag={id:e.pointerId,type,start:p,point,offset,frames:fields.offset.value};
+    canvas.focus({preventScroll:true});
     if(canvas.setPointerCapture)canvas.setPointerCapture(e.pointerId);
     e.preventDefault();
   };

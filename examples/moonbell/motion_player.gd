@@ -2629,10 +2629,13 @@ func _apply_effect_pose() -> void:
 
 func _update_fx_effect(id: String, node: EffectCanvas) -> void:
 	var bone: Dictionary = _bones[id]
-	var scope: Dictionary = _linked.effects.get(id, _main_scope)
-	var target_id := "node:" + id
 	for extra: EffectCanvas in node.fx_windows:
 		extra.visible = false
+	if bone.kind == "emitter":
+		_apply_particle_fx(node)
+		return
+	var scope: Dictionary = _linked.effects.get(id, _main_scope)
+	var target_id := "node:" + id
 	if not _has_fx_material(bone, scope.clip, target_id):
 		if node.fx:
 			node.fx = false
@@ -2644,34 +2647,62 @@ func _update_fx_effect(id: String, node: EffectCanvas) -> void:
 	node.uv_texel = _fx_white_texel()
 	var time: float = scope.time
 	var params := _fx_parameters(bone.get("fxMaterial", {}), target_id, scope.clip, time)
-	if bone.kind == "emitter":
-		var config: Dictionary = bone.get("emitter", {})
-		var material := _fx_canvas_material(node, params, time, node.artwork)
-		material.set_shader_parameter("geometry", FX_PARTICLE)
-		var shape := 0 if node.artwork != null or not params.mainTexture.is_empty() else ["", "circle", "spark", "glow"].find(node.particles[0].shape)
-		material.set_shader_parameter("particle_shape", shape)
-		material.set_shader_parameter("atlas_grid", Vector2(config.get("columns", 1), config.get("rows", 1)) if node.artwork != null else Vector2.ONE)
-		return
 	# A window's length multiplier depends on its own samples. Reuse one child
 	# item per additional visible window to keep that multiplier independent.
 	var ribbons := node.ribbons
 	node.ribbons = [ribbons[0]]
 	for i in ribbons.size():
-		var target := node
-		if i > 0:
-			if i > node.fx_windows.size():
-				var extra := EffectCanvas.new()
-				extra.fx = true
-				extra.uv_texel = node.uv_texel
-				node.add_child(extra)
-				node.fx_windows.append(extra)
-			target = node.fx_windows[i - 1]
-			target.ribbons = [ribbons[i]]
-			target.visible = true
-			target.queue_redraw()
+		var target := _fx_draw_batch(node, i)
+		target.fx = true
+		target.ribbons = [ribbons[i]]
+		target.visible = true
+		target.queue_redraw()
 		var material := _fx_canvas_material(target, params, time, node.artwork)
 		material.set_shader_parameter("geometry", FX_RIBBON)
 		material.set_shader_parameter("trail_length", ribbons[i].fx_length)
+
+
+func _fx_draw_batch(node: EffectCanvas, index: int) -> EffectCanvas:
+	if index == 0:
+		return node
+	if index > node.fx_windows.size():
+		var extra := EffectCanvas.new()
+		extra.artwork = node.artwork
+		extra.glow_texture = node.glow_texture
+		extra.uv_texel = _fx_white_texel()
+		extra.base_material = node.base_material
+		node.add_child(extra)
+		node.fx_windows.append(extra)
+	return node.fx_windows[index - 1]
+
+
+func _apply_particle_fx(node: EffectCanvas) -> void:
+	if node.particles.is_empty():
+		return
+	var batches: Array = []
+	for particle: Dictionary in node.particles:
+		var style: Dictionary = particle.get("fx", {})
+		if batches.is_empty() or batches[-1].style != style:
+			batches.append({"style":style, "particles":[]})
+		batches[-1].particles.append(particle)
+	for i in batches.size():
+		var batch: Dictionary = batches[i]
+		var target := _fx_draw_batch(node, i)
+		target.particles = batch.particles
+		target.visible = true
+		target.queue_redraw()
+		target.fx = not batch.style.is_empty()
+		if not target.fx:
+			target.material = target.base_material
+			continue
+		target.uv_texel = _fx_white_texel()
+		var params: Dictionary = batch.style.params
+		var particle: Dictionary = batch.particles[0]
+		var material := _fx_canvas_material(target, params, batch.style.time, node.artwork)
+		material.set_shader_parameter("geometry", FX_PARTICLE)
+		var shape := 0 if node.artwork != null or not params.mainTexture.is_empty() else ["", "circle", "spark", "glow"].find(particle.shape)
+		material.set_shader_parameter("particle_shape", shape)
+		material.set_shader_parameter("atlas_grid", Vector2(particle.get("columns", 1), particle.get("rows", 1)))
 
 const EMITTER_DEFAULTS: Dictionary = {
 	"seed":51, "rate":30.0, "burst":0, "life":1.2, "speed":80.0, "speedRandom":0.35,
@@ -2966,6 +2997,8 @@ func _fx_capacity(_frame: Dictionary, node_particles: int) -> int:
 func _age_tails(wall: float) -> void:
 	for birth: Dictionary in _tails:
 		birth.age += wall * birth.rate
+		if birth.has("fx"):
+			birth.fx_elapsed = birth.get("fx_elapsed", 0.0) + wall * birth.rate
 	_tails = _tails.filter(func(birth: Dictionary) -> bool: return birth.age < birth.limit - EPS)
 
 
@@ -3010,10 +3043,13 @@ func _fx_emit(frame: Dictionary, box: Array, node: Dictionary, config: Dictionar
 	var size: float = lerpf(float(config["size"]), float(config["endSize"]), _life_value(config.get("sizeCurve",[]),u,u))
 	if alpha <= 0.0 or size <= 0.0:
 		return false
+	var style: Dictionary = _fx_scope.get("material_style", {})
 	if not tail:
 		var record := {"age":age,"node":node,"config":config,"kind":kind,"n":n,"wi":window_index,"matrix":matrix,"inherited":inherited,"rate":_fx_scope.get("rate", 1.0),"limit":minf(life, _fx_scope.get("cutoff", INF) - birth)}
 		if _fx_scope.has("chain"):
 			record.owner = _fx_scope.chain
+		if not style.is_empty():
+			record.fx = style
 		_live_births.append(record)
 	var rotation: float = atan2(vy + gravity_y * age, vx + gravity_x * age) if config["shape"] == "spark" else 0.0
 	rotation += deg_to_rad(config.spin * age)
@@ -3026,10 +3062,13 @@ func _fx_emit(frame: Dictionary, box: Array, node: Dictionary, config: Dictionar
 	frame["particles"].append({"node":node["id"], "id":"%s:%d:%s:%d" % [node["id"], window_index, kind, n], "age":age,
 		"x":x, "y":y, "a":a, "b":b, "c":c, "d":d, "size":size,
 		"color":_fx_color(config["color"], config["endColor"], u, alpha), "shape":config["shape"], "blend":config["blend"], "z":config["z"]})
+	if not style.is_empty():
+		frame.particles.back().fx = style
 	if config.texture != "":
 		var count := int(config.columns * config.rows)
 		var cell := floori(age * config.fps + 1e-9) % count if config.fps > 0 else mini(count-1, floori(u * count))
 		frame.particles.back().merge({"texture":config.texture,"frame":cell,"columns":config.columns,"rows":config.rows})
+	if config.texture != "" or not style.is_empty() and not style.params.mainTexture.is_empty():
 		for sign_x in [-1,1]:
 			for sign_y in [-1,1]:
 				_fx_bound(box,x+(a*sign_x+c*sign_y)*size/2,y+(b*sign_x+d*sign_y)*size/2)
@@ -3174,6 +3213,9 @@ func _sample_effects() -> Dictionary:
 		var config: Dictionary = _sample_properties(_fx_config(node, kind), node.id, time, true)
 		if config["opacity"] <= 0.0:
 			continue
+		var target_id: String = "node:" + node.id
+		if kind == "emitter" and _has_fx_material(node, clip, target_id):
+			_fx_scope.material_style = {"params":_fx_parameters(node.get("fxMaterial", {}), target_id, clip, time), "time":time}
 		var node_particles: int = 0
 		var node_points: int = 0
 		for wi: int in range(windows.size()):
@@ -3244,7 +3286,9 @@ func _sample_effects() -> Dictionary:
 			break
 		_effect_particle_work += 1
 		var snapshot := {"matrices":{birth.node.id:birth.matrix}}
+		_fx_scope.material_style = {"params":birth.fx.params, "time":birth.fx.time + birth.get("fx_elapsed", 0.0)} if birth.has("fx") else {}
 		_fx_emit(frame, box, birth.node, birth.config, birth.kind, birth.n, 0, birth.age, birth.wi, snapshot, birth.inherited, true)
+	_fx_scope = {}
 	if box[0] != INF:
 		frame["bounds"] = {"x":box[0], "y":box[1], "width":box[2] - box[0], "height":box[3] - box[1], "minX":box[0], "minY":box[1], "maxX":box[2], "maxY":box[3]}
 	return frame

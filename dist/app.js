@@ -2261,6 +2261,33 @@ const desktopShell=createDesktopShell({workspace,canEdit,toast,modal,closeDialog
   {id:'project.new-2d',label:'新建 2D 场景…',group:'文件',shortcut:'Ctrl Shift N',mutates:true,run:()=>projectController.newPresetDialog({rootKind:'group'})},
   {id:'project.save-as',label:'场景另存为…',group:'文件',section:1,shortcut:'Ctrl Shift S',mutates:true,run:()=>saveCurrentPreset(true)},
   {id:'project.close',label:'关闭当前场景',group:'文件',section:2,shortcut:'Ctrl W',run:()=>projectController.close()},
+  {id:'editor.fx-examples',label:'新建特效样例…',group:'文件',section:1,mutates:true,run:()=>{
+    stopForDialog();
+    modal('新建特效样例','<form class="stack" id="fxSampleForm"><label class="field"><span>动作</span><select class="input" id="fxSampleName"><option value="sweep">流光 · 普通横扫</option></select></label>'+
+      '<label class="field"><span>配色</span><select class="input" id="fxSamplePalette"><option value="gold">日冕 · 金白</option><option value="azure">霜华 · 蓝白</option></select></label>'+
+      '<p>将在当前项目新建独立场景。可在「工具」中与其他角色动作联合预览。</p></form>',
+      '<button class="btn primary" form="fxSampleForm" type="submit">创建样例</button>');
+    const form=$('fxSampleForm'),context=captureContext();
+    form.onsubmit=async e=>{
+      e.preventDefault();
+      if(form.dataset.pending)return;
+      form.dataset.pending='true';
+      try{
+        const file=$('fxSampleName').value+'-'+$('fxSamplePalette').value;
+        const response=await fetch(new URL('./assets/fx81/'+file+'.json',import.meta.url));
+        if(!response.ok)throw Error('特效样例加载失败');
+        const scene=await response.json();
+        if(!contextIsCurrent(context)||!form.isConnected)return;
+        scene.id='preset_'+crypto.randomUUID();
+        closeDialog();
+        if(!await projectController.add(scene,{folderId:projectUI.getFolder(),open:true}))return;
+        selectNode(scene.layers[0].bone);
+        seek(scene.animations[0].events[0].time);
+        fit();
+      }catch(error){toast(error.message,true);}
+      finally{delete form.dataset.pending;}
+    };
+  }},
   {id:'editor.fx-stage',label:'角色与特效联合预览…',group:'工具',section:1,run:()=>{
     stopForDialog();
     const workspace=projectController.getProject(),active=projectController.getDocument(),id=active?.assetId||'current';

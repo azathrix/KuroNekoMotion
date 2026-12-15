@@ -722,10 +722,10 @@ export function applyClipTracksToPose(project, animation, parentTime, basePose, 
  * Uses the real combined parent + child world transform history without baking windows into parent.
  */
 export function evaluateClipTrackEffects(project, animation, parentTime, {
-  evaluateAt, evaluateEffectsFn, runtime = null, playback = null
+  evaluateAt, evaluateEffectsFn, runtime = null, playback = null, emissionEnd = Infinity
 } = {}) {
   const frames = [];
-  function collect(source, anim, time, scope, mapNode, parentAt, path, timing) {
+  function collect(source, anim, time, scope, mapNode, rootTimeAt, path, timing) {
     for (const [instanceId, segments] of Object.entries(playbackTracks(source,anim) || {})) {
       const child = instanceSource(source, instanceId);
       if (!child) continue;
@@ -741,23 +741,34 @@ export function evaluateClipTrackEffects(project, animation, parentTime, {
       const current=ordered.indexOf(segment);
       let first=current;
       while(first>0&&continuousCut(ordered[first-1],ordered[first],childClip))first--;
-      const childAt = t => {
+      const childToRoot = t => {
         let index=current,piece=segment,remaining=childTime-t-elapsed*(piece.speed||1);
         while(remaining>EPS&&index>first){
           piece=ordered[--index];remaining-=piece.duration*piece.speed;
         }
         const local=Math.max(0,-remaining/(piece.speed||1));
         const parent=clock?clockAt(clock,local,'localElapsed','parentTime'):piece.start+local;
-        return parentAt(clamp(parent,piece.start,time));
+        return rootTimeAt(clamp(parent,piece.start,time));
       };
       // Compose through the actual instance mappings, including repeated
       // source IDs at different depths, all the way to the outer canvas.
       const mapped = id => mapNode(mapping.nodeMap[id]);
       const owner = [...path, ordered[first].id];
       const independent = segment.mode === 'independent';
-      const childTiming = {owner:JSON.stringify(owner),independent:independent || timing.independent,
+      const childTiming = {emissionEnd:Infinity,owner:JSON.stringify(owner),independent:independent || timing.independent,
         rate:(independent ? 1 : timing.rate) * (segment.speed || 1)};
       if (childClip.effects && !segment.fixed) {
+        // Emission stops on the presentation clock. Invert the existing
+        // history mapping so retimed and nested births retain their own times.
+        if (emissionEnd<=parentTime+EPS) {
+          let low=0,high=childTime;
+          if(childToRoot(low)>=emissionEnd-EPS)high=0;
+          else for(let i=0;i<40;i++){
+            const middle=(low+high)/2;
+            if(childToRoot(middle)<emissionEnd-EPS)low=middle;else high=middle;
+          }
+          childTiming.emissionEnd=high;
+        }
         const effects = Object.create(null), propertyTracks = Object.create(null);
         for (const [id, windows] of Object.entries(childClip.effects)) {
           const node = mapped(id);
@@ -765,12 +776,13 @@ export function evaluateClipTrackEffects(project, animation, parentTime, {
           effects[node] = windows;
           if (childClip.propertyTracks?.[id]) propertyTracks[node] = childClip.propertyTracks[id];
         }
-        frames.push(evaluateEffectsFn(project, {...childClip,effects,propertyTracks}, childTime, childAt, playback, childTiming));
+        frames.push(evaluateEffectsFn(project, {...childClip,effects,propertyTracks}, childTime,
+          t=>evaluateAt(childToRoot(t)), playback, childTiming));
       }
-      if (childClip.clipTracks || child.sceneLibrary) collect(child, childClip, childTime, scope?.child(instanceId), mapped, childAt, owner, childTiming);
+      if (childClip.clipTracks || child.sceneLibrary) collect(child, childClip, childTime, scope?.child(instanceId), mapped, childToRoot, owner, childTiming);
     }
   }
-  collect(project,animation,parentTime,runtime,id=>id,evaluateAt,[],{independent:false,rate:1});
+  collect(project,animation,parentTime,runtime,id=>id,t=>t,[],{independent:false,rate:1});
   return frames;
 }
 

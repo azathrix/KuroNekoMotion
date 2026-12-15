@@ -4,6 +4,8 @@ import {readFile} from 'node:fs/promises';
 import {activeFxStageCues,fxStageMatrix,fxStageScenario,stageAnchor} from '../dist/fx-stage.js';
 import {multiplyMatrices,transformPoint,exportRuntime,sampleEffects,samplePose} from '../dist/engine.js';
 import {emitterDefaults,trailDefaults} from '../dist/fx.js';
+import {newPreset} from '../dist/asset-model.js';
+import {addSceneResource,instantiateScene} from '../dist/scene-model.js';
 import {presetFixture} from './helpers/preset-fixture.mjs';
 import {nativeCheck,compare} from './helpers/godot-run.mjs';
 
@@ -13,7 +15,8 @@ const image=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAABHNCSVQ
 const asset=presetFixture({
   format:'atelier-motion',version:2,renderMode:'layers',name:'Stage Test',
   canvas:{width:128,height:128},
-  textures:{normal:{src:'pixel.png',width:1,height:1}},appearances:{normal:{texture:'normal'}},appearance:'normal',
+  textures:{normal:{src:'pixel.png',width:1,height:1}},
+  appearances:{normal:{texture:'normal'},blue:{texture:'normal'}},appearance:'normal',
   bones:[
     node('root','group',null),node('socket','anchor','root',10,6),
     {...node('spark','emitter','root'),emitter:{...emitterDefaults,rate:20,burst:4,life:.65,radius:5,gravityY:20,space:'asset'}},
@@ -98,6 +101,26 @@ test('event fixtures overlap, cancel pending hits after the third and share one 
   assert.deepEqual(fxStageScenario('clash').map(row=>row.kind),['clash']);
 });
 
+test('stopping a retimed nested clip cuts births on the presentation clock',()=>{
+  const parent=newPreset('effect','Parent',128,128,null,{rootKind:'group'});
+  const rootClip=parent.animations[0];
+  rootClip.loop=false;
+  const source=addSceneResource(parent,asset,{id:'nested_fx'});
+  instantiateScene(parent,source,{parent:'root',clipId:rootClip.id,useClipTrack:true,clipTrack:{
+    sourceClip:'strike',start:.2,duration:.9,speed:2,mode:'sync'
+  }});
+  // A scheduled stop in the future cannot truncate a faster child before that time.
+  assert.deepEqual(sampleEffects(parent,rootClip.id,.46,{effectEmissionEnd:.47}),
+    sampleEffects(parent,rootClip.id,.46));
+  const bookend=sampleEffects(parent,rootClip.id,.319);
+  const drained=sampleEffects(parent,rootClip.id,.48,{effectEmissionEnd:.32});
+  const active=sampleEffects(parent,rootClip.id,.48);
+  assert.equal(bookend.particles.length,9);
+  assert.deepEqual(drained.particles.map(p=>p.id),bookend.particles.map(p=>p.id));
+  assert.ok(active.particles.length>drained.particles.length);
+  assert.ok(drained.ribbons.length>0&&drained.ribbons[0].points.at(-1).x<active.ribbons[0].points.at(-1).x);
+});
+
 test('Godot stage isolates independent clocks, follows or freezes anchors, drains and reuses instances, and replays T04/T05',async t=>{
   const root=new URL('../runtime/godot/',import.meta.url);
   const [player,stage,project,probe]=await Promise.all([
@@ -107,6 +130,7 @@ test('Godot stage isolates independent clocks, follows or freezes anchors, drain
   const runtime=exportRuntime(asset);
   const files={'motion_player.gd':player,'fx_stage.gd':stage,'project.godot':project,'stage.motion.json':runtime,'pixel.png':image};
   await nativeCheck(t,files,probe,report=>{
+    if(process.env.FX_STAGE_REPORT)console.log(JSON.stringify(report));
     assert.deepEqual(report.failures,[]);
     assert.equal(report.cases.length,8);
     for(const sample of report.cases){
@@ -115,6 +139,7 @@ test('Godot stage isolates independent clocks, follows or freezes anchors, drain
       for(let i=0;i<expected.length;i++)compare(sample.contacts[i],[expected[i].time,expected[i].x,expected[i].y],sample.name);
       assert.equal(sample.live,0,sample.name);
       assert.ok(sample.peak>=1&&sample.peak<=expected.length,sample.name);
+      assert.ok(sample.mean_step_us>0&&sample.max_step_us>0,sample.name);
     }
     assert.equal(report.resetLive,0);
   });

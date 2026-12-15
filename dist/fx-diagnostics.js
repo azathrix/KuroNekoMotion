@@ -1,5 +1,6 @@
 import {EASING_TYPES,validCurve} from './easing.js';
 import {fxDefaults} from './fx-render.js';
+import {neutralMaterial} from './mesh-motion.js';
 
 const record=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const own=(value,key)=>Object.hasOwn(value||{},key);
@@ -55,6 +56,36 @@ function valueIssue(name,value,textures){
   return '';
 }
 
+const usesImageMaterial=values=>Array.isArray(values)&&values.length===neutralMaterial.length&&
+  neutralMaterial.some((value,i)=>Number.isFinite(values[i])&&values[i]!==value);
+
+function checkMaterialConflicts(layers,nodes,clips,add){
+  const keyed=new Map();
+  for(const clip of clips)for(const [id,keys] of Object.entries(clip.materials||{})){
+    if(!Array.isArray(keys)||!keys.some(key=>usesImageMaterial(key?.values)))continue;
+    if(!keyed.has(id))keyed.set(id,[]);
+    keyed.get(id).push(clip);
+  }
+  const nodeNames=new Map(nodes.map(node=>[node.id,named(node)]));
+  for(const layer of layers){
+    const hasBase=usesImageMaterial(layer.material);
+    const actions=keyed.get(layer.id);
+    if(!hasBase&&!actions)continue;
+    const target=scopedTarget('layer',layer),usesFx=layer.fxMaterial!==undefined||layer.fxArc!==undefined;
+    const name=nodeNames.get(layer.bone)||layer.bone,label=name===named(layer)?name:`${name} / ${named(layer)}`;
+    const at={nodeId:layer.bone,layerId:layer.id};
+    const resolution=layer.fxArc?'请清除弧面图层的旧图片材质和非中性材质键。':
+      '请清除旧图片材质和非中性材质键，或移除特效材质的参数键后解除引用。';
+    const report=(scope,location)=>add('invalid-fx-material-conflict',location,
+      `${label} · ${scope} · 旧图片材质与特效材质不能在同一图层共用。${resolution}`);
+    // Binding any FX material selects its renderer, including a source that
+    // only contains defaults. A procedural arc selects that renderer itself.
+    if(hasBase&&usesFx){report('基础材质（所有动作）',at);continue;}
+    for(const clip of hasBase?clips:actions)if(usesFx||own(clip.fxKeys,target))
+      report(`动作「${named(clip)}」`,{...at,animationId:clip.id});
+  }
+}
+
 // Shared by editable saves and runtime export. Library assets are validated
 // against their own texture maps, even when their IDs match a parent ID.
 export function fxDataDiagnostics(project,path=project.name||'预设'){
@@ -92,6 +123,8 @@ export function fxDataDiagnostics(project,path=project.name||'预设'){
   }
   for(const layer of layers)inspect('layer',layer);
   for(const node of nodes)inspect('node',node);
+  if(library!==undefined||layers.some(layer=>layer.fxMaterial!==undefined||layer.fxArc!==undefined)||clips.some(clip=>clip.fxKeys!==undefined))
+    checkMaterialConflicts(layers,nodes,clips,add);
   for(const [id,value] of Object.entries(library||{})){
     if(!id||!record(value)||value.name!==undefined&&typeof value.name!=='string'){
       add('invalid-fx-material',{materialId:id},`特效材质「${id}」格式无效`);continue;

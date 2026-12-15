@@ -39,5 +39,6 @@ func begin_attack(socket_at: Callable) -> void:
 
 ## 复验
 
-- PowerShell 设置 `$env:GODOT_BIN` 为 4.7.1 console 可执行文件后，运行 `node --test tests/fx-stage.test.mjs`。该命令在真实 Godot 下复测非均匀镜像跟随、跨帧脱离、世界余迹、停止发射、池回收与八个事件样例。
+- PowerShell 设置 `$env:GODOT_BIN` 为 4.7.1 console 可执行文件后，运行 `node --test tests/fx-stage.test.mjs`。该命令在真实 Godot 下复测非均匀镜像跟随、跨帧脱离、世界余迹、停止发射、池回收与八个事件样例。另设 `$env:FX_STAGE_REPORT='1'` 可输出触点、实例峰值、回收结果和无头采样耗时。采样耗时用于检查调度和实例回收，实机渲染帧耗时另测。
+- 本机 Python 环境提供 Playwright 时，运行 `python scripts/check-fx-stage.py` 可从实际工具菜单进入联合预览，使用无头 Edge 复测拖动、取消、换色、倒拖画面一致性及所有事件队列。
 - 在浏览器中选定同一角色动作，先后切换两种特效材质，拖动三个目标，再换一个角色动作复用特效。跑完格挡反击、拼刀和中止样例，检查实例数归零。该操作不写入角色或特效文档。

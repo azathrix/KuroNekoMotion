@@ -139,7 +139,7 @@ export function createMaterialDesk(api){
       body.append(section);
       const $=s=>section.querySelector(s),host=$('fieldset'),select=$('[data-fxm-ref]');
       select.value=ref?.id||'';
-      select.onchange=()=>{editingSource=null;commit('引用特效材质',next=>bindMaterial(next,kind,item.id,select.value));};
+      select.onchange=()=>{editingSource=null;if(!commit('引用特效材质',next=>bindMaterial(next,kind,item.id,select.value)))api.refresh();};
       $('[data-fxm-add]').onclick=()=>library([kind,item.id],m?ref.id:'');
       if(!m)continue;
       const params=sampleFxMaterial(doc,source?{id:ref.id}:ref,null,'',0);

@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.21',kind:'feature',title:'普通横扫双配色样例',changes:[
+    '金白、蓝白共用材质，横扫、斜向和反向轮廓有区别。T01、T02 主体清楚，完整效果引向触点，不持续遮脸、卡值或数字。'
+  ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},
   {version:'0.81.20',kind:'feature',title:'依赖检查与跨机导出',changes:[
     '稳定 ID 和相对依赖包含纹理、材质、网格、曲线、覆盖及事件。移动重开后跨机验证。故意缺图、启用不支持模块或超出嵌套限制时指出节点与动作并阻止错误导出。'
   ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},

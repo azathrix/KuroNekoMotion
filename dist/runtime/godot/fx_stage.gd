@@ -120,6 +120,11 @@ func start_fx(path: String, clip: String, options: Dictionary = {}) -> int:
 		_recycle(handle)
 		asset_failed.emit(path, "Unknown FX animation %s" % clip)
 		return -1
+	var appearance: String = str(options.get("appearance", ""))
+	if not appearance.is_empty() and appearance not in player.list_appearances():
+		_recycle(handle)
+		asset_failed.emit(path, "Unknown FX appearance %s" % appearance)
+		return -1
 	var lead := 0.0
 	if options.get("sync_marker", false) and is_finite(contact_at):
 		lead = player.get_effect_contact_time(clip)
@@ -142,12 +147,16 @@ func start_fx(path: String, clip: String, options: Dictionary = {}) -> int:
 	var cue := {"path":path, "clip":clip, "start":start, "contact":contact_at, "stop":INF, "clear":INF,
 		"duration":minf(span + lead, clip_duration), "mode":mode, "world":frozen,
 		"anchor_at":options.get("anchor_at", Callable()), "offset":options.get("offset", Transform2D.IDENTITY),
-		"fx_anchor":str(options.get("fx_anchor", "")), "appearance":str(options.get("appearance", "")),
+		"fx_anchor":str(options.get("fx_anchor", "")), "appearance":appearance,
 		"seed":int(options.get("seed", -1)), "label":str(options.get("label", ""))}
 	_cues[id] = cue
 	# Retain a just-loaded player if it will draw now. Future cues are data only.
 	if _visible(cue):
-		_live[id] = _activate(handle, cue)
+		var active := _activate(handle, cue)
+		if active.is_empty():
+			_cues.erase(id)
+			return -1
+		_live[id] = active
 	else:
 		_recycle(handle)
 	_sample()
@@ -201,8 +210,9 @@ func get_cues() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	for id: int in _cues:
 		var cue: Dictionary = _cues[id]
-		result.append({"id":id,"label":cue.label,"start":cue.start,"contact":cue.contact,"canceled":cue.clear <= cue.contact,
-			"world":_transform_at(cue, cue.contact) if is_finite(cue.contact) else null})
+		var canceled: bool = cue.clear < INF and cue.clear <= cue.contact
+		result.append({"id":id,"label":cue.label,"start":cue.start,"contact":cue.contact,"canceled":canceled,
+			"world":_transform_at(cue, cue.contact) if is_finite(cue.contact) and not canceled else null})
 	return result
 
 
@@ -284,7 +294,7 @@ func _sample() -> void:
 			_retire(id)
 	for id: int in _cues:
 		var cue: Dictionary = _cues[id]
-		if cue.mode in ["locked", "detach"] and cue.world == null and is_finite(cue.contact) and time_seconds >= cue.contact:
+		if cue.mode in ["locked", "detach"] and cue.world == null and is_finite(cue.contact) and cue.contact < cue.clear and time_seconds >= cue.contact:
 			cue.world = _anchor_at(cue, cue.contact)
 		if not _visible(cue):
 			continue
@@ -292,7 +302,11 @@ func _sample() -> void:
 			var handle := _acquire(cue.path)
 			if handle.is_empty():
 				continue
-			_live[id] = _activate(handle, cue)
+			var active := _activate(handle, cue)
+			if active.is_empty():
+				cue.clear = -INF
+				continue
+			_live[id] = active
 		var entry: Dictionary = _live[id]
 		var player: Player = entry.player
 		var source: Transform2D = entry.source
@@ -325,10 +339,15 @@ func _acquire(path: String) -> Dictionary:
 
 func _activate(entry: Dictionary, cue: Dictionary) -> Dictionary:
 	var player: Player = entry.player
+	if player.select_animation_silent(cue.clip) != OK:
+		_recycle(entry)
+		asset_failed.emit(cue.path, "Could not select FX animation %s" % cue.clip)
+		return {}
 	var appearance: String = entry.appearance if cue.appearance.is_empty() else cue.appearance
-	if appearance != player.get_current_appearance():
-		player.set_appearance(appearance)
-	player.select_animation_silent(cue.clip)
+	if appearance != player.get_current_appearance() and player.set_appearance(appearance) != OK:
+		_recycle(entry)
+		asset_failed.emit(cue.path, "Could not apply FX appearance %s" % appearance)
+		return {}
 	entry.source = Transform2D(0.0, -Vector2(entry.pivots.get(cue.fx_anchor, Vector2.ZERO)))
 	player.show()
 	return entry
@@ -344,6 +363,9 @@ func _retire(id: int) -> void:
 func _recycle(entry: Dictionary) -> void:
 	var player: Player = entry.player
 	player.hide()
+	if player.get_current_appearance() != entry.appearance and player.set_appearance(entry.appearance) != OK:
+		player.queue_free()
+		return
 	player.reset_effect_sample()
 	player.transform = Transform2D.IDENTITY
 	entry.erase("source")
