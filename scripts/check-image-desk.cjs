@@ -115,7 +115,12 @@ async function run(){
     await upload('#replaceLayerBtn',picture('hero','cyan'));
     await p.waitForFunction(()=>document.querySelector('#imageFrameName')?.textContent.startsWith('hero'));
     await p.click('.inspector-back');await recording(true);
-    assert.deepEqual(await p.locator('.scene-node-properties>.dcc-group>.section-title').evaluateAll(headings=>headings.map(h=>h.childNodes[1].textContent)),['Sprite2D','Node2D','Node','当前图片']);
+    const properties=p.locator('.scene-node-properties');
+    assert.deepEqual(await properties.evaluate(el=>[...el.children].map(n=>n.classList.contains('inspector-node-header')?'title':n.classList.contains('inspector-properties-scroll')?'fields':n.classList.contains('image-preview')?'preview':'unexpected')),['title','fields','preview']);
+    assert.equal(await properties.locator('.selected-heading #nodeHidden').count(),1);
+    assert.equal(await properties.locator('.node-base').count(),0);
+    assert.deepEqual(await properties.locator('.inspector-properties-scroll>.dcc-group>.section-title').evaluateAll(headings=>headings.map(h=>h.childNodes[1].textContent)),['Sprite2D','Node2D']);
+    assert.equal(await properties.locator('#imagePreviewToggle').getAttribute('aria-label'),'当前图片');
     await scrub('.image-metrics .field:first-child>span',12);await p.waitForSelector('[data-image-key][title^="hero"]');
     await p.check('#nodeHidden');assert.equal(await p.getAttribute('.tree-row.selected [data-visible]','aria-pressed'),'true');
     await p.click('#undoBtn');assert.equal(await p.isChecked('#nodeHidden'),false);await p.click('#redoBtn');assert.equal(await p.isChecked('#nodeHidden'),true);

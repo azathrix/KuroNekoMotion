@@ -1218,11 +1218,11 @@ function draw(){
   }else{
     result=renderCharacter(ctx,drawProject,current,image,{...options,appearance:drawProject.appearance,animationId:effectsClip,time:effectsTime});
   }
-  displayedFrame=isAnimationPreview()?{project,time:state.time,animation:activeAnim,pose:current,
+  displayedFrame=isAnimationPreview()?{project,renderProject:drawProject,time:state.time,animation:activeAnim,pose:current,
     transition:plan&&trSession?.previewActive?trSession.scrubProgress:null,
     overlay:live&&!plan&&trSession?.overlayEnabled&&trSession.overlayClipId}:null;
   updateTransformInputs();
-  if(bone()?.instanceOwner)imageDesk.tick();
+  imageDesk.tick();
   fx.updateStats(result.effects);
   playbackMonitor.update(project,activeAnim,state.time,live?preview.renderOptions.clipRuntime:null,result);
   if(state.bones||state.stage==='rig'){
@@ -1736,7 +1736,7 @@ const timeline=createTimeline({state,project:()=>project,clip:animation,seek,ref
   editSource:(id,location)=>scenes.openSource(id,location),commit:(label,fn)=>{ensureAnimationContext();return commit(label,fn);},commands:(edits,label,time)=>{ensureAnimationContext();return editCommands(edits,label,time);},toast,modal,closeDialog,rig:openContacts,onDrag:d=>trackDrag=d,insert:setKey});
 const imageDesk=createImageDesk({project:()=>project,animation,state,step:timeline.step,canEdit,commit,stop:stopForDialog,seek,ensureAnimationContext,refresh,bindNumeric,
   prepareEdit:()=>{stopForDialog();if(!state.autoKey&&isAnimationPreview()){posePreview.clear();state.stage='assets';}},
-  displayedPose:()=>displayedFrame?.project===project&&displayedFrame.animation===animation()&&displayedFrame.time===state.time?displayedFrame.pose:null,
+  displayedFrame:()=>displayedFrame?.project===project&&displayedFrame.animation===animation()&&displayedFrame.time===state.time?displayedFrame:null,
   captureContext,contextIsCurrent,imageFile,fileData,loadImage,install:installResourceChange,selectNodes,showInspector:()=>workspace.showPanel('inspector'),
   getProjectTexture,droppedAssetId,toast,getTextureImage:id=>textureImages[id]});
 const desk=assetDesk({project:()=>project,state,modal,closeDialog,beginProjectLoad,replaceProject,prepareImages,
