@@ -1,4 +1,4 @@
-KuroNeko Motion 0.80.0 source
+KuroNeko Motion 0.80.1 source
 
 See CHANGELOG.md for changes and project compatibility.
 Includes the web editor, desktop host, both Godot runtime copies, GitHub

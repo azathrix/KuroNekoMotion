@@ -42,7 +42,7 @@ import {openEasingEditor} from './easing-ui.js';
 import {createOnionSkin,onionDefaults} from './onion-skin.js';
 import {setupWorkspace} from './workspace.js';
 import {createDesktopShell} from './desktop-shell.js';
-import {createInspectorPresentation} from './inspector-dcc.js';
+import {createInspectorPresentation,layoutInspectorProperties} from './inspector-dcc.js';
 import {createInspectorFocus} from './inspector-focus.js';
 import {openRigTools} from './rig-tools.js';
 import {openShelf} from './project-shelf.js';
@@ -779,7 +779,8 @@ function installNumericScrubbing(root){
   });
 }
 function renderRight(){
-  return inspectorFocus?inspectorFocus.preserve(renderRightContents):renderRightContents();
+  const render=()=>{renderRightContents();layoutInspectorProperties($('rightContent'));};
+  return inspectorFocus?inspectorFocus.preserve(render):render();
 }
 function renderRightContents(){
   const area=$('rightContent');

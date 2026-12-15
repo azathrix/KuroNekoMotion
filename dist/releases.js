@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.80.1',kind:'feature',title:'固定检查器标题和底部图片预览',changes:[
+    '当前图片贴近检查器底部，中间属性区可独立滚动。无图节点释放预览位置。'
+  ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},
   {version:'0.80.0',kind:'feature',stageStart:true,title:'检查器标题栏切换节点显隐',changes:[
     '通过节点名称旁的眼睛控制整个分支，与场景树同步。父级隐藏单独提示，引用内部只读。阶段内功能与修复统一递增末位。'
   ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},

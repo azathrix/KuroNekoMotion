@@ -49,6 +49,27 @@ def capture(page, args, name):
         page.screenshot(path=args.output / (name + '.png'))
 
 
+def preview_layout(p):
+    p.set_viewport_size({'width': 1024, 'height': 680})
+    p.click('.image-key-geometry summary')
+    p.click('.image-import summary')
+    scroll = p.locator('.inspector-properties-scroll')
+    header = p.locator('.inspector-node-header')
+    preview = p.locator('.image-preview')
+    first_header = header.bounding_box()
+    first_preview = preview.bounding_box()
+    scroll.evaluate('(el) => el.scrollTop = el.scrollHeight')
+    assert scroll.evaluate('(el) => el.scrollTop > 0 && Math.abs(el.scrollTop + el.clientHeight - el.scrollHeight) < 2')
+    assert header.bounding_box() == first_header and preview.bounding_box() == first_preview
+    assert p.locator('#imageDetach').bounding_box()['y'] < first_preview['y']
+    assert p.evaluate('rightContent.scrollTop') == 0
+    p.fill('#layerSearch', '')
+    p.click('[data-bone="moonbell"] .tree-name')
+    assert preview.count() == 0
+    p.fill('#layerSearch', '风 3')
+    p.click('[data-bone="silk2"] .tree-name')
+
+
 def moonbell(browser, args):
     p = open_example(browser, 'Demo', args)
     if p.get_attribute('#togglePhases', 'aria-expanded') != 'true':
@@ -89,6 +110,7 @@ def moonbell(browser, args):
     p.set_viewport_size({'width':1024,'height':680})
     assert p.evaluate('rightContent.scrollWidth<=rightContent.clientWidth')
     capture(p, args, 'Inspector-Narrow')
+    preview_layout(p)
     p.set_viewport_size({'width':1440,'height':900})
     width = float(p.input_value('#imageKeyWidth'))
     p.click('#autoKeyBtn')

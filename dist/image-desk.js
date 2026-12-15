@@ -220,6 +220,7 @@ export function createImageDesk({project,animation,state,step,canEdit,commit,sto
       const id=key.textureOverrides?.[context.id]||key.texture,t=doc.textures[id],r=key.rect||full(t);
       const image=getTextureImage(id);
       const name=t.placeholder?'未指定图片':t.name||id;
+      preview.hidden=!!t.placeholder;
       preview.querySelector('#imageFrameName').textContent=name;
       preview.querySelector('#imageFrameSize').textContent=t.placeholder?'':`${round(r.width)} × ${round(r.height)} px`;
       paintImageCrop(preview.querySelector('canvas'),image,t,r);

@@ -43,11 +43,8 @@
 #rightContent .image-object select.input { width:0; flex:1; background:transparent; border:0; padding:0 2px; text-overflow:ellipsis; cursor:pointer; outline:0 }
 .image-object select option { background:var(--panel); color:var(--text) }
 .image-preview canvas,.image-object canvas { background:repeating-conic-gradient(#2c2d31 0 25%,#242528 0 50%) 0/12px 12px }
-.image-preview>canvas { display:block; width:100%; height:clamp(138px,63cqi,300px); object-fit:contain; border:1px solid var(--line); border-radius:2px }
-.scene-node-properties:has(>.image-preview:last-child):last-child { display:flex; flex-direction:column; height:100% }
-.scene-node-properties:has(>.image-preview:last-child)>.panel-section { flex:none }
-.scene-node-properties:has(>.image-preview:last-child)>.image-preview:not([data-dcc-collapsed=true]) { display:flex; flex-direction:column; flex:1 0 auto }
-.scene-node-properties:last-child>.image-preview:last-child>canvas { flex:1 0 76px; height:0; max-height:clamp(160px,80cqi,380px) }
+.dcc-inspector .image-preview { border-top:1px solid var(--line); border-bottom:0 }
+.image-preview>canvas { display:block; width:100%; height:clamp(56px,26vh,180px); object-fit:contain; border:1px solid var(--line); border-radius:2px }
 .image-preview>div { display:flex; align-items:baseline; gap:6px; margin-top:5px; font-size:12px }
 .image-preview #imageFrameName { white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
 .image-preview small { margin-left:auto; white-space:nowrap; font-weight:400 }

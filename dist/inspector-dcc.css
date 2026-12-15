@@ -6,6 +6,10 @@
   container:dcc-inspector / inline-size;
 }
 .dcc-inspector [hidden]{display:none!important}
+.right-content:has(.inspector-properties-scroll),.scene-node-properties:has(>.inspector-properties-scroll){display:flex;flex-direction:column;overflow:hidden}
+.scene-node-properties:has(>.inspector-properties-scroll),.inspector-properties-scroll{flex:1;min-height:0;min-width:0}
+.inspector-properties-scroll{overflow:auto;overscroll-behavior:contain}
+.inspector-node-header,.inspector-properties-scroll~.image-preview{flex:none}
 .dcc-inspector .node-transform-section input[data-key-state="animated"]{border-left:2px solid #76a7ba}
 .dcc-inspector .node-transform-section input[data-key-state="current"]{border-left:2px solid var(--accent);background-color:#3d3027}
 .dcc-inspector .panel-section{padding:8px 10px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;box-shadow:none}
@@ -143,13 +147,13 @@
 #rightContent .selected-heading #logicalNodeName{min-width:0;flex:1;font-weight:600}
 #rightContent .selected-heading #logicalNodeName:not(:focus,:hover){background:transparent;border-color:transparent}
 .dcc-inspector .scene-node-properties .node-type-caption{margin:0;max-width:44%}
-.dcc-inspector .scene-node-properties>.dcc-group{padding-block:5px}
-.dcc-inspector .scene-node-properties>.dcc-group>.dcc-section-heading{
+.dcc-inspector .scene-node-properties .inspector-properties-scroll>.dcc-group{padding-block:5px}
+.dcc-inspector .scene-node-properties .inspector-properties-scroll>.dcc-group>.dcc-section-heading{
   margin:-5px -10px 4px;padding:0 9px 0 3px;min-height:25px;background:color-mix(in srgb,var(--panel) 94%,var(--text));
   border-bottom:1px solid var(--line);gap:2px;letter-spacing:.1px
 }
-.dcc-inspector .scene-node-properties>.dcc-group[data-dcc-collapsed=true]{padding-bottom:0}
-.dcc-inspector .scene-node-properties>.dcc-group[data-dcc-collapsed=true]>.dcc-section-heading{margin-bottom:0;border:0}
+.dcc-inspector .scene-node-properties .inspector-properties-scroll>.dcc-group[data-dcc-collapsed=true]{padding-bottom:0}
+.dcc-inspector .scene-node-properties .inspector-properties-scroll>.dcc-group[data-dcc-collapsed=true]>.dcc-section-heading{margin-bottom:0;border:0}
 .dcc-inspector .scene-node-properties .badge{border:0;font-weight:400;color:var(--muted)}
 .dcc-inspector .scene-node-properties .field{margin-block:0;grid-template-columns:minmax(58px,30%) minmax(0,1fr);gap:5px}
 .dcc-inspector .scene-node-properties .field+.field{margin-top:4px}

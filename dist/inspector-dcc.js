@@ -10,6 +10,31 @@ const firstField=section=>section?.querySelector('input[id],select[id],textarea[
 const groupKey=section=>section?.dataset.dccKey||`section:${directTitle(headingOf(section))}:${firstField(section)}`;
 const activeWithin=(nodes,document)=>nodes.some(node=>node===document.activeElement||node.contains(document.activeElement));
 
+// Split the rendered inspector into fixed controls and independently scrolling properties.
+export function layoutInspectorProperties(root){
+  if(root.querySelector('.inspector-properties-scroll'))return;
+  const scene=root.querySelector('.scene-node-properties'),body=scene||root;
+  const heading=body.querySelector('.selected-heading'),header=heading?.parentElement;
+  if(!header||header.parentElement!==body)return;
+  const scroll=root.ownerDocument.createElement('div'),preview=body.querySelector('.image-preview');
+  scroll.className='inspector-properties-scroll';
+  header.classList.add('inspector-node-header');
+  if(scene){
+    // Instance source controls can be rendered immediately after the node body.
+    for(const child of children(root))if(child!==scene&&!child.matches('.inspector-back'))scene.append(child);
+  }
+  const headerControls=children(header).filter(child=>child!==heading);
+  if(headerControls.length){
+    const controls=root.ownerDocument.createElement('section');controls.className='panel-section';
+    controls.append(...headerControls);scroll.append(controls);
+  }
+  for(const child of children(body)){
+    if(child!==header&&child!==preview&&!child.matches('.inspector-back'))scroll.append(child);
+  }
+  body.append(scroll);
+  if(preview)body.append(preview);
+}
+
 function preferences(storage,key){
   const values=new Map();
   try{
