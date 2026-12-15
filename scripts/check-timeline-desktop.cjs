@@ -2,6 +2,7 @@
 // to an extracted earlier source tree to measure the same gestures there.
 const {_electron}=require(process.env.PLAYWRIGHT_PACKAGE||'playwright');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),assert=require('node:assert/strict');
+const {electronEnvironment,measure:measureGesture,repetitions,workingSet}=require('./perf82-measure.cjs');
 const root=fs.mkdtempSync(path.join(process.env.KURO_TEST_DIR||os.tmpdir(),'kuro-timeline-'));
 const source=path.resolve(process.env.KURO_SOURCE||path.join(__dirname,'..'));
 const sample=path.join(root,'Timeline-100.atelier.json');
@@ -38,30 +39,26 @@ async function session(dir,width,height,work){
     await p.waitForFunction(([w,h])=>innerWidth===w&&innerHeight===h,[width,height]);
     await work(p,app);assert.deepEqual(errors,[]);
   }catch(error){
-    console.error(dir,errors,(await p.innerText('body')).slice(-350));
-    await p.screenshot({path:path.join(dir,'error.png')});throw error;
+    console.error(dir,errors,error.message);
+    await p.screenshot({path:path.join(dir,'error.png'),timeout:3000}).catch(()=>{});
+    await app.evaluate(({BrowserWindow})=>{
+      for(const win of BrowserWindow.getAllWindows())win.destroy();
+    }).catch(()=>{});
+    throw error;
   }finally{await app.close();}
 }
 
 // Include input delivery, layout and two animation frames in the wall time.
 async function measure(p,report,name,work){
-  await p.evaluate(()=>new Promise(done=>requestAnimationFrame(t=>{
-    const m=window.measurement={start:t,prev:t,gap:0,peakHeap:0};
-    function frame(now){
-      if(window.measurement!==m)return;
-      m.gap=Math.max(m.gap,now-m.prev);m.prev=now;m.peakHeap=Math.max(m.peakHeap,performance.memory?.usedJSHeapSize||0);requestAnimationFrame(frame);
-    }
-    requestAnimationFrame(frame);done();
-  })));
-  await work();await settle(p);
-  const result=await p.evaluate(()=>{
-    const {start,gap,peakHeap}=window.measurement;window.measurement=null;
+  const result=await measureGesture(p,work);
+  Object.assign(result,await p.evaluate(()=>{
     const host=document.getElementById('timelineTracks'),r=host.getBoundingClientRect(),y=document.querySelector('.t-events').getBoundingClientRect().bottom;
     const visible=[...host.querySelectorAll('[data-track]')].filter(e=>{const b=e.getBoundingClientRect();return b.top<r.bottom&&b.bottom>y;});
-    return {ms:Math.round(performance.now()-start),gap:Math.round(gap),peakHeap,visible:visible.length,buttons:host.querySelectorAll('.t-key').length,
+    return {visible:visible.length,buttons:host.querySelectorAll('.t-key').length,
       selection:document.getElementById('keyStats').textContent};
-  });
+  }));
   (report[name]??=[]).push(result);
+  return result;
 }
 
 async function selectBeat(p){
@@ -151,23 +148,54 @@ async function bankUpdate(p,app,dir){
   console.log('PASS desktop Bank ZIP, reuse, one modified action and rollback entry');
 }
 
+async function firstKey(p,timed,phase){
+  await p.selectOption('#gridFps','30');
+  if(await p.getAttribute('#gridSnap','aria-pressed')!=='true')await p.click('#gridSnap');
+  const lane=p.locator('[data-bid=T001]').first(),key=lane.locator('[data-ki="20"]');
+  await timed(phase+'Select',async()=>{
+    await key.click();
+    assert.equal(await key.getAttribute('aria-pressed'),'true');
+  });
+  const r=await lane.boundingBox(),k=await key.boundingBox(),x=k.x+k.width/2,y=k.y+k.height/2;
+  await timed(phase+'Edit',async()=>{
+    await p.mouse.move(x,y);await p.mouse.down();await p.mouse.move(x+r.width/90,y);await p.mouse.up();
+    assert.match(await key.getAttribute('title'),/2\.06667 s/);
+  });
+  await timed(phase+'Undo',async()=>{
+    await type(p,'Control+z');
+    assert.match(await key.getAttribute('title'),/2 s/);
+  });
+}
+
 async function benchmark(width,height){
   const report={width,height};
-  for(let i=0;i<10;i++){
+  for(let i=0;i<repetitions();i++){
     const dir=path.join(root,width+'-'+i);
     fs.mkdirSync(dir);
     await session(dir,width,height,async(p,app)=>{
+      report.environment??=await electronEnvironment(app);
       await p.evaluate(()=>window.kuroBenchmark=true);
       await p.click('#pmNewToggle');await p.fill('#pmNewName','百轨验证');await p.click('#pmChooseParent');await p.click('#pmCreateConfirm');await ready(p);
-      await measure(p,report,'import',()=>drop(p));
+      const timed=async(name,work)=>{
+        const result=await measure(p,report,name,work);
+        result.processKB=await workingSet(app);
+      };
+      await timed('import',()=>drop(p));
+      await firstKey(p,timed,'import');
+      await timed('save',async()=>{await type(p,'Control+s');await waitForSave(p);});
       await p.locator('[data-pu-open-tab]').first().click();await ready(p);
-      await measure(p,report,'back',async()=>{await p.locator('[data-pu-open-tab]').nth(1).click();await ready(p);});
-      report.import[i].processKB=await app.evaluate(({app})=>app.getAppMetrics().map(m=>m.memory.workingSetSize));
-      report.import[i].stages=await p.evaluate(()=>performance.getEntriesByType('measure').filter(e=>e.name.startsWith('kuro.')).map(e=>[e.name,e.duration]));
+      await timed('back',async()=>{await p.locator('[data-pu-open-tab]').nth(1).click();await ready(p);});
     });
-    await session(dir,width,height,async p=>{
-      await measure(p,report,'restore',async()=>{await p.click('.pm-open');await ready(p);});
+    await session(dir,width,height,async(p,app)=>{
+      await p.evaluate(()=>window.kuroBenchmark=true);
+      const timed=async(name,work)=>{
+        const result=await measure(p,report,name,work);
+        result.processKB=await workingSet(app);
+      };
+      await timed('restore',async()=>{await p.click('.pm-open');await ready(p);});
       assert(report.restore[i].buttons>=120);
+      await firstKey(p,timed,'restore');
+      await type(p,'Control+s');await waitForSave(p);
     });
     fs.writeFileSync(path.join(root,width+'.json'),JSON.stringify(report,null,2));
   }

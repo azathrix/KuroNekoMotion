@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.82.0',kind:'feature',stageStart:true,title:'大工程操作分段计时与首键回放',changes:[
+    '百轨和双衣装离屏检测分别记录导入、重开、切回和第一次选键、改键、撤销，保留分段耗时及内存。'
+  ],compatibility:'沿用现有工程格式，性能数据以同机实测为准。'},
   {version:'0.81.55',kind:'feature',title:'逐粒子拖尾与独立回收',changes:[
     '每颗粒子可独立留轨，调整保留时间、宽度和采样点数。停发后继续消退，回收或复用不串线。逐粒子材质曲线也可直接拖点调整。'
   ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},

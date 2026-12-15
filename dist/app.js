@@ -349,11 +349,13 @@ const loadImage=imagePool(src=>new Promise((resolve,reject)=>{
   const im=new Image();im.onload=()=>resolve(im);im.onerror=()=>reject(new Error('图片加载失败'));im.src=src;
 }));
 async function prepareImages(next){
+  const start=globalThis.kuroBenchmark&&performance.now();
   const [asset,stateImages,layerImages]=await Promise.all([
     next.asset?.src ? loadImage(next.asset.src) : null,
     Promise.all(Object.entries(next.appearances||{}).filter(([,a])=>a.src).map(async([id,a])=>[id,await loadImage(a.src)])),
     Promise.all(Object.entries(next.textures||{}).filter(([,t])=>t.src).map(async([id,t])=>[id,await loadImage(t.src)]))
   ]);
+  if(globalThis.kuroBenchmark)performance.measure('kuro.images',{start});
   return{image:asset,appearances:Object.fromEntries(stateImages),textures:Object.fromEntries(layerImages)};
 }
 function installImages(resources){image=resources.image;appearances=resources.appearances;textureImages=resources.textures;}
@@ -1163,7 +1165,10 @@ function deleteKey(){
   if(!key){toast('当前时间没有选中节点的关键帧');return;}
   editCommands([{type:'delete_key',animationId:animation().id,boneId:bone().id,time:key.time}],'删除关键帧');
 }
-function renderTimeline(){timeline.render();}
+function renderTimeline(){
+  if(!globalThis.kuroBenchmark)return timeline.render();
+  const start=performance.now();timeline.render();performance.measure('kuro.tracks',{start});
+}
 function updateTransport(){
   $('playBtn').innerHTML=icon(state.playing?'pause':'play');$('playBtn').setAttribute('aria-label',state.playing?'暂停':'播放');
   $('timeDisplay').textContent=state.time.toFixed(2)+' / '+animation().duration.toFixed(2)+' s';
@@ -2423,7 +2428,10 @@ const desktopShell=createDesktopShell({workspace,canEdit,toast,modal,closeDialog
 const viewKeys=['stage','tool','right','animation','selected','selectedIds','selectionAnchor','selectedLayer','selectedLayerIds','layerSelectionAnchor','time','speed','loop','previewLoop','autoKey','zoom','panX','panY','manualView','bones','mesh','checker','timeline','inspectLayer','onionEnabled','onion','trajectory','importedTextureIds'];
 function captureEditorView(){return{interactionVersion:19,...Object.fromEntries(viewKeys.map(key=>[key,clone(state[key])])),layerSearch:$('layerSearch').value};}
 async function activateProjectDocument(next,document={},options={}){
-  const errors=validateProject(next);if(errors.length)throw Error(errors[0]);
+  const validationStart=globalThis.kuroBenchmark&&performance.now();
+  const errors=validateProject(next);
+  if(globalThis.kuroBenchmark)performance.measure('kuro.validate',{start:validationStart});
+  if(errors.length)throw Error(errors[0]);
   if(['moonbell','windbell'].includes(next.id)&&!document.view?.stage&&next.animations.some(a=>a.id==='showcase')){
     const folded=next.id==='windbell'?['terrace','glow','silk','head','train','effects','hand_l','hand_r']:['garden','travel','palm','spells','lantern','bloom'];
     document={...document,view:{stage:'preview',animation:'showcase',mesh:false,treeView:{folded},grid:{fps:30,showPhases:true},...document.view}};

@@ -22,11 +22,19 @@ export function importReader(files){
           data=await new Promise((resolve,reject)=>{
             rejectTask=reject;
             worker.onerror=event=>reject(Error(event.message));
-            worker.onmessage=({data})=>data.error?reject(Error(data.error)):resolve(data.value);
+            worker.onmessage=({data})=>{
+              if(data.error)return reject(Error(data.error));
+              if(globalThis.kuroBenchmark)performance.measure('kuro.parse',{start,duration:data.parseMs});
+              resolve(data.value);
+            };
             worker.postMessage(file);
           });
         }finally{worker.terminate();worker=null;rejectTask=null;}
-      }else data=JSON.parse(await file.text());
+      }else{
+        const text=await file.text(),parse=performance.now();
+        data=JSON.parse(text);
+        if(globalThis.kuroBenchmark)performance.measure('kuro.parse',{start:parse});
+      }
       if(globalThis.kuroBenchmark)performance.measure('kuro.read',{start});
       if(status)status.textContent='检查场景和贴图 · '+file.name;
       await this.checkpoint();return data;
