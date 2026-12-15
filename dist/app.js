@@ -1,4 +1,5 @@
 import {openMeshAudit} from './mesh-audit.js';
+import {createMultiInspector} from './multi-inspector.js';
 import {createStageMesh} from './mesh-stage.js';
 import {openReimport,appendSpine,openBranchSync,syncBranch} from './motion-transfer.js';
 import {openReduction} from './motion-reduce.js';
@@ -1062,7 +1063,15 @@ function editPose(values={}){
 function applyBatchTransform(){
   const ids=selectedBranchRoots(project,selectedNodeIds()),dx=Number($('multiX').value),dy=Number($('multiY').value),angle=Number($('multiRotation')?.value||0),scale=Number($('multiScale')?.value??100)/100;
   if(![dx,dy,angle,scale].every(Number.isFinite)||scale<=0)return toast('请输入有效数值，缩放必须大于零。',true);
-  if(state.stage!=='rig'&&!state.inspectLayer)prepareTransformEdit();
+  if(state.stage!=='rig'&&!state.inspectLayer){
+    const hidden=state.autoKey?hiddenNodeIds(project):null;
+    for(const id of selectedNodeIds()){
+      const reason=sceneMoveError(id)||(hidden?.has(id)?'隐藏节点不能录制。':'');
+      if(reason)return toast((project.bones.find(b=>b.id===id)?.name||id)+' · '+reason,true);
+    }
+    if(state.autoKey&&!requirePoseEdit(selectedNodeIds()))return;
+    prepareTransformEdit();
+  }
   if(state.stage==='animate'){
     if(!requirePoseEdit(ids))return;
     if(state.playing){state.playing=false;updateTransport();}
@@ -1077,10 +1086,28 @@ function applyBatchTransform(){
     for(const id of selectedLayerIds()){const l=assertEditableLayer(doc,id);if(l.locked)throw Error('选择中有锁定图片。');l.x+=dx;l.y+=dy;}
   });
 }
+const multiInspector=createMultiInspector({
+  root:$('rightContent'),field,esc,commit,prepare:prepareTransformEdit,stop:stopForDialog,toast,openContextMenu,
+  getContext:()=>({project,ids:selectedNodeIds(),animationId:animation().id,time:state.time,
+    recording:state.autoKey,preview:isAnimationPreview(),canEdit:canEdit(),hasAutomaticContact}),
+  setLocked:value=>desk.setSelectedLocked(value),
+  readClipboard:()=>copiedNumber,writeClipboard:value=>{copiedNumber=value;}
+});
 function renderMultiSelection(){
   const byLayer=state.stage==='assets'&&state.layerSelectionSource==='layers',ids=byLayer?selectedLayerIds():selectedNodeIds(),items=ids.map(id=>(byLayer?project.layers:project.bones).find(n=>n.id===id)),unit=byLayer?'图层':'节点';
   const mode=state.stage==='animate'?'世界位移增量；旋转和缩放分别绕各自轴心。父子同时选中时，只调整最上层节点。':state.stage==='rig'?'移动选中关节的轴心和末端。':byLayer?'只移动选中的图片，保留骨骼和其他同骨骼图层的位置。':isAnimationPreview()?'关闭录制时，修改将退出预览并写入基础变换。':'调整初始布局，全部动作沿用。旋转和缩放绕各自轴心，父子同时选中时只调整最上层节点。';
   const transformable=state.stage!=='rig'&&!byLayer;
+  if(transformable&&isLayered()){
+    multiInspector.render();
+    const common=$('rightContent').querySelector('[data-multi-transform]');
+    if(common){
+      common.insertAdjacentHTML('afterend','<details class="panel-section"><summary>增量变换</summary><p class="help-text">'+mode+'</p><div class="property-grid">'+
+        field('平移增量 X','multiX',0)+field('平移增量 Y','multiY',0)+field('旋转增量 °','multiRotation',0,.5)+field('缩放倍率 %','multiScale',100,1)+
+        '</div><button class="btn secondary full" id="applyMultiTransform">应用增量</button></details>');
+      $('applyMultiTransform').onclick=applyBatchTransform;
+    }
+    return;
+  }
   $('rightContent').innerHTML='<section class="panel-section"><h2>已选择 '+ids.length+' 个'+unit+'</h2><div class="batch-selection-list">'+items.slice(0,10).map(n=>'<span>'+esc(n.name)+'</span>').join('')+'</div><p class="help-text">'+mode+'</p><div class="property-grid">'+field('平移增量 X','multiX',0)+field('平移增量 Y','multiY',0)+(transformable?field('旋转增量 °','multiRotation',0,.5)+field('缩放倍率 %','multiScale',100,1):'')+'</div><button class="btn primary full" id="applyMultiTransform">'+'应用增量'+'</button><div class="stack" style="margin-top:14px"><button class="btn secondary" id="lockSelection">锁定选中'+unit+'</button><button class="btn secondary" id="unlockSelection">解锁选中'+unit+'</button></div></section>';
   const lock=locked=>byLayer?commit(locked?'锁定选中图层':'解锁选中图层',doc=>{for(const id of ids)assertEditableLayer(doc,id).locked=locked;}):desk.setSelectedLocked(locked);
   $('applyMultiTransform').onclick=applyBatchTransform;$('lockSelection').onclick=()=>lock(true);$('unlockSelection').onclick=()=>lock(false);
@@ -1477,6 +1504,7 @@ function seek(t){
   if(changed)refresh();else{draw();updateTimelinePosition();}
 }
 function updateTransformInputs(){
+  if(!numericScrubber?.active&&state.selectedIds?.length>1)multiInspector.tick(displayedFrame);
   const frame=displayedFrame,badge=$('transformTime');
   if(!badge||!isAnimationPreview()||frame?.project!==project||frame.animation!==animation()||frame.time!==state.time||numericScrubber?.active||!isSpatialNode(bone()))return;
   const value=getNodeLocalTransform(project,bone().id,{displayPose:frame.pose});

@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.80.8',kind:'feature',title:'多选检查器显示共同属性和混合值',changes:[
+    '多选时显示各节点共同的局部变换，用混合值提示标出差异。非空间节点不显示变换字段，保留增量变换入口。'
+  ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},
   {version:'0.80.7',kind:'feature',title:'成组复制粘贴同类属性',changes:[
     '支持跨节点复制位置、缩放、图片偏移与尺寸、粒子重力和拖尾偏移。整组一次撤销，不兼容或只读时说明原因。'
   ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},
