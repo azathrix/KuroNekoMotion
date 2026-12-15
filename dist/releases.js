@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.53',kind:'feature',title:'支持双 UV 网格粒子',changes:[
+    '从特效网格复制形状、纹理及两套 UV，粒子按各自尺寸和朝向绘制，限制单帧网格粒子三角形数量。'
+  ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},
   {version:'0.81.52',kind:'feature',title:'粒子世界空间和宿主轨迹',changes:[
     '保留节点空间与资产空间，新增世界空间。宿主移动、旋转时已发射粒子按出生变换独立运动，外部轨迹回放需提供位置历史。'
   ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},

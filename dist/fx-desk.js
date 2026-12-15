@@ -47,6 +47,11 @@ export function createFxDesk(api){
       return `<label class="field" title="用空格分隔 2–32 个等时采样值。留空解除绑定。"><span>${label} ${min}–${max}</span><input class="input" type="text" data-particle-life="${key}" value="${esc(binding?.curve.join(' ')||'')}"></label>
         <label class="field" title="出生时在两个 0–1 值之间随机采样，乘到整条曲线上。"><span>${label}随机倍率</span><input class="input" type="text" data-particle-random="${key}" value="${esc(limits.join(' '))}" ${binding?'':'disabled'}></label>`;
     }).join('');
+    const meshes=(project?.()?.layers||[]).filter(layer=>layer.fxMesh&&!layer.instanceOwner);
+    const particleMesh=choose('fx-particle-mesh','网格来源',[
+      [c.mesh?'':'none',c.mesh?'已复制的网格':'无 · 程序形状或贴图'],
+      ...(c.mesh?[['none','移除网格']]:[]),...meshes.map(layer=>['layer:'+layer.id,layer.name||layer.id])
+    ],c.mesh?'':'none','复制自由网格的形状、两套 UV 和贴图。粒子以速度方向为正 X 轴。');
     const editable=!b.instanceOwner&&!b.locked;
     const param=(key,label,help='')=>{
       const id=kind+'.'+key,property=getPropertyDescriptor(id,b),recorded=editable&&recording()&&property;
@@ -81,7 +86,7 @@ export function createFxDesk(api){
         details('emission','发射',param('rate','每秒发射数')+param('burst','瞬时发射数','开始与停止时间相同可制作一次爆发。速率设为 0 可只保留瞬时发射。')+param('radius','发射半径 px'))+
         details('motion','运动',param('speed','初速度 px/s')+param('speedRandom','速度随机 0–1')+param('direction','方向 °')+param('spread','散射角 °')+param('gravityX','水平加速度 px/s²')+param('gravityY','竖直加速度 px/s²'))+
         details('appearance','外观',param('size','出生尺寸 px')+param('endSize','结束尺寸 px')+color('color','出生颜色')+color('endColor','结束颜色')+param('opacity','不透明度 0–1')+select('shape','粒子形状',[['circle','圆点'],['glow','柔光'],['spark','菱形']])+render)+
-        details('atlas','贴图与曲线',select('texture','粒子贴图',textures)+param('columns','图集列数')+param('rows','图集行数')+param('fps','帧率','设为 0 时在粒子寿命内播放一遍。')+param('spin','旋转 °/s')+curve('sizeCurve','尺寸进度')+curve('alphaCurve','透明度倍率'))+details('particle-life','逐粒子生命周期',particleLife):
+        details('atlas','贴图与曲线',select('texture','粒子贴图',textures)+param('columns','图集列数')+param('rows','图集行数')+param('fps','帧率','设为 0 时在粒子寿命内播放一遍。')+param('spin','旋转 °/s')+curve('sizeCurve','尺寸进度')+curve('alphaCurve','透明度倍率')+particleMesh)+details('particle-life','逐粒子生命周期',particleLife):
         details('basic','轨迹',param('life','保留时间 s','光带停止采样后可按此时长逐渐消散。')+param('samples','采样点数','采样点影响轨迹的细节和密度。')+select('point','挂点位置',[['pivot','当前节点轴心'],['tip','当前节点末端']],'拖尾采样预设内部的挂点运动。')+param('offsetX','偏移 X px')+param('offsetY','偏移 Y px'))+
         details('appearance','外观',param('width','头部宽度 px')+param('endWidth','尾部宽度 px')+color('color','头部颜色')+color('endColor','尾部颜色')+param('opacity','不透明度 0–1')+render)+
         details('atlas','贴图',select('texture','拖尾纹理',textures)+param('tileLength','平铺长度 px','设为 0 时铺满整条轨迹。')+param('scroll','滚动 周/s','正负速度改变纹理流动方向。'))}
@@ -144,7 +149,10 @@ export function createFxDesk(api){
         if(integer&&!Number.isInteger(value))throw Error('请输入整数。');
         if(recorded){
           upsertPropertyKey(findClip(doc),id,propertyId,{time:state.time,value});
-        }else n[kind]={...n[kind],[key]:value};
+        }else{
+          if(kind==='emitter'&&key==='texture'&&value!==n.emitter.texture&&n.emitter.mesh)delete n.emitter.mesh.rect;
+          n[kind]={...n[kind],[key]:value};
+        }
       };
       if(input.type==='number'){
         const [min,max,increment]=rangeFor(kind,key),defaults=defaultsFor(kind),step=property?.step??increment;
@@ -153,6 +161,16 @@ export function createFxDesk(api){
       }else input.onchange=()=>edit(label,doc=>apply(doc,input.value),host);
     }
     const find=id=>host?.querySelector?.('#'+id)||$(id);
+    const meshPicker=host?.querySelector?.('#fx-particle-mesh');
+    if(meshPicker)meshPicker.onchange=()=>edit('调整粒子网格',doc=>{
+      const config=editableNode(doc).emitter;
+      if(meshPicker.value==='none'){delete config.mesh;return;}
+      const layer=doc.layers.find(item=>'layer:'+item.id===meshPicker.value&&item.fxMesh&&!item.instanceOwner);
+      if(!layer)throw Error('请选择自由网格图层。');
+      config.mesh=structuredClone(layer.fxMesh);
+      if(layer.rect)config.mesh.rect={...layer.rect};
+      Object.assign(config,{texture:layer.texture||'',columns:1,rows:1,fps:0});
+    },host);
     (a.effects?.[b.id]||[]).forEach((w,i)=>{
       for(const key of Object.keys(windowLabel)){
         if(w[key]===undefined)continue;

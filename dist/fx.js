@@ -6,7 +6,7 @@ import {hiddenNodeIds} from './scene-guards.js';
 import {drawFxMesh,fxComposite,fxDefaults,fxQuad,fxShader,sampleFxMaterial} from './fx-render.js';
 export const emitterDefaults=Object.freeze({seed:51,rate:30,burst:0,life:1.2,speed:80,speedRandom:.35,direction:-90,spread:40,gravityX:0,gravityY:-10,radius:10,size:10,endSize:0,opacity:.9,color:'#ffc778',endColor:'#ee6e42',blend:'add',shape:'glow',space:'asset',z:20});
 export const trailDefaults=Object.freeze({life:.22,width:42,endWidth:0,samples:24,opacity:.8,color:'#ffdf9b',endColor:'#b96dff',blend:'add',point:'pivot',offsetX:0,offsetY:0,z:19});
-export const effectLimits=Object.freeze({nodes:64,windows:512,particlesPerNode:512,particles:4096,pointsPerNode:256,points:4096});
+export const effectLimits=Object.freeze({nodes:64,windows:512,particlesPerNode:512,particles:4096,pointsPerNode:256,points:4096,meshTriangles:16384});
 export const fxImageRanges={columns:[1,64,1],rows:[1,64,1],fps:[0,240,1],spin:[-3600,3600,1]};
 export const trailImageRanges={tileLength:[0,8192,1],scroll:[-100,100,.01]};
 // Channels 0–3 drive motion. Keep these channel indices stable across saves.
@@ -23,6 +23,34 @@ const EPS=1e-9,DEG=Math.PI/180,TAU=Math.PI*2;
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const lerp=(a,b,t)=>a+(b-a)*t;
 const object=v=>!!v&&typeof v==='object'&&!Array.isArray(v);
+const meshCache=new WeakMap();
+const meshFields=['x','y','u','v','u2','v2'];
+const validMesh=mesh=>{
+  if(!object(mesh)||!Array.isArray(mesh.vertices)||mesh.vertices.length<3||mesh.vertices.length>128||
+    !Array.isArray(mesh.triangles)||!mesh.triangles.length||mesh.triangles.length%3||mesh.triangles.length>384)return false;
+  const {vertices,triangles,rect}=mesh;
+  if(vertices.some(v=>!object(v)||meshFields.some((k,i)=>!Number.isFinite(v[k])||i<2&&Math.abs(v[k])>100000||i>=2&&(v[k]<0||v[k]>1))))return false;
+  if(rect!==undefined&&(!object(rect)||!['x','y','width','height'].every(k=>Number.isFinite(rect[k])&&rect[k]>=0)||!rect.width||!rect.height))return false;
+  if(triangles.some(i=>!Number.isInteger(i)||i<0||i>=vertices.length))return false;
+  for(let i=0;i<triangles.length;i+=3){
+    const [a,b,c]=triangles.slice(i,i+3).map(j=>vertices[j]);
+    if(Math.abs((b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x))<EPS)return false;
+  }
+  return true;
+};
+function sampleMesh(mesh){
+  if(!mesh)return null;
+  if(meshCache.has(mesh))return meshCache.get(mesh);
+  const xs=mesh.vertices.map(v=>v.x),ys=mesh.vertices.map(v=>v.y);
+  const left=Math.min(...xs),top=Math.min(...ys),right=Math.max(...xs),bottom=Math.max(...ys);
+  const x=(left+right)/2,y=(top+bottom)/2,span=Math.max(right-left,bottom-top);
+  const vertices=mesh.vertices.map(v=>({...v,x:(v.x-x)/span,y:(v.y-y)/span}));
+  const triangles=[];
+  for(let i=0;i<mesh.triangles.length;i+=3)triangles.push(mesh.triangles.slice(i,i+3));
+  const result={vertices,triangles,uv:vertices.map(v=>({x:v.u,y:v.v,u2:v.u2,v2:v.v2})),rect:mesh.rect};
+  meshCache.set(mesh,result);
+  return result;
+}
 const colorValue=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255);
 const point=(m,x,y)=>({x:m[0]*x+m[2]*y+m[4],y:m[1]*x+m[3]*y+m[5]});
 const rgba=(a,b,t,alpha)=>[lerp(a[0],b[0],t),lerp(a[1],b[1],t),lerp(a[2],b[2],t),alpha];
@@ -47,6 +75,10 @@ export function validateEffects(project){
     for(const [k,v] of Object.entries(config)){
       if(k==='texture'){
         if(v!==''&&(typeof v!=='string'||!Object.hasOwn(project.textures||{},v)))errors.push(`特效贴图不存在 · ${node.id}`);
+        continue;
+      }
+      if(key==='emitter'&&k==='mesh'){
+        if(!validMesh(v))errors.push(`粒子网格无效 · ${node.id}`);
         continue;
       }
       if(key==='emitter'&&k==='particleLife'){
@@ -102,7 +134,7 @@ function particleAt({id,node,matrix,x,y,vx,vy,initial,cfg,from,to,inherited,fx,s
   const xy=point(matrix,x+vx*age+.5*initial.gravityX*age*age,y+vy*age+.5*initial.gravityY*age*age);
   const u=age/cfg.life,alpha=cfg.opacity*lifeSample(cfg.alphaCurve,u,(1-u)*(1-u))*inherited,size=lerp(initial.size,initial.endSize,lifeSample(cfg.sizeCurve,u,u));
   if(alpha<=0||size<=0)return null;
-  const rotation=(cfg.spin||0)*age*DEG+(cfg.shape==='spark'?Math.atan2(vy+initial.gravityY*age,vx+initial.gravityX*age):0),c=Math.cos(rotation),s=Math.sin(rotation);
+  const rotation=(cfg.spin||0)*age*DEG+(cfg.shape==='spark'||cfg.mesh?Math.atan2(vy+initial.gravityY*age,vx+initial.gravityX*age):0),c=Math.cos(rotation),s=Math.sin(rotation);
   const a=matrix[0]*c+matrix[2]*s,b=matrix[1]*c+matrix[3]*s,c2=-matrix[0]*s+matrix[2]*c,d=-matrix[1]*s+matrix[3]*c;
   const columns=cfg.columns||1,rows=cfg.rows||1,count=columns*rows;
   const frame=cfg.fps?Math.floor(age*cfg.fps+EPS)%count:Math.min(count-1,Math.floor(u*count));
@@ -115,13 +147,16 @@ function particleAt({id,node,matrix,x,y,vx,vy,initial,cfg,from,to,inherited,fx,s
       controls[key]=lifeSample(binding.curve,u,0)*lerp(min,max,effectRandom(seed,index,particleLifeChannels[key][3]));
     }
     if(controls.color!==undefined)for(let i=0;i<3;i++)color[i]=lerp(1,color[i],controls.color);
-    if(!fx)fx={params:{...fxDefaults,blend:cfg.blend},time:age};
   }
-  return {node,id,age,x:xy.x,y:xy.y,a,b,c:c2,d,size,color,shape:cfg.shape,blend:cfg.blend,z:cfg.z,...(cfg.texture?{texture:cfg.texture,columns,rows,frame}:{}),...(fx?{fx}:{}),...(controls?{controls}:{})};
+  const mesh=sampleMesh(cfg.mesh);
+  if((controls||mesh)&&!fx)fx={params:{...fxDefaults,blend:cfg.blend},time:0};
+  return {node,id,age,x:xy.x,y:xy.y,a,b,c:c2,d,size,color,shape:cfg.shape,blend:cfg.blend,z:cfg.z,...(cfg.texture?{texture:cfg.texture,columns,rows,frame}:{}),...(fx?{fx}:{}),...(controls?{controls}:{}),...(mesh?{mesh}:{})};
 }
 
-function particleBounds({x,y,size,a,b,c,d,shape,texture,fx},bound){
-  if(texture||fx?.params.mainTexture){
+function particleBounds({x,y,size,a,b,c,d,shape,texture,fx,mesh},bound){
+  if(mesh){
+    for(const v of mesh.vertices)bound(x+size*(a*v.x+c*v.y),y+size*(b*v.x+d*v.y));
+  }else if(texture||fx?.params.mainTexture){
     const rx=(Math.abs(a)+Math.abs(c))*size/2,ry=(Math.abs(b)+Math.abs(d))*size/2;bound(x-rx,y-ry);bound(x+rx,y+ry);
   }else if(shape==='spark'){
     for(const [dx,dy] of [[-size/2,0],[0,-size*.12],[size/2,0],[0,size*.12]])bound(x+a*dx+c*dy,y+b*dx+d*dy);
@@ -194,11 +229,14 @@ export function evaluateEffects(project,animation,time,evaluate,playback=null,so
       if(time<window.start-EPS||time>=cutoff-EPS||window.start>=stop-EPS)continue;
       const w=window.end>stop?{...window,end:stop}:window;
       if(node.kind==='emitter'){
-        const capacity=()=>Math.max(0,Math.min(effectLimits.particlesPerNode-nodeParticles,effectLimits.particles-budget.particles));
+        const triangles=cfg.mesh?cfg.mesh.triangles.length/3:0;
+        const capacity=()=>Math.max(0,Math.min(effectLimits.particlesPerNode-nodeParticles,effectLimits.particles-budget.particles,
+          triangles?Math.floor((effectLimits.meshTriangles-(budget.meshTriangles||0))/triangles):Infinity));
         const emit=(kind,n,birth)=>{
           // Charge attempted samples as well as visible results. Zero-sized
           // births must not bypass the work limit in overlapping windows.
           nodeParticles++;budget.particles++;
+          if(triangles)budget.meshTriangles=(budget.meshTriangles||0)+triangles;
           // Schedule copying changes the order of decimal additions. Treat a
           // nanosecond-wide clock boundary consistently on both runtimes.
           const rawAge=time-birth,age=Math.max(0,rawAge);
@@ -309,7 +347,7 @@ export function createEffectPlayback(){
     const bounds=frame.bounds,counts=new Map();
     let minX=bounds?.minX??Infinity,minY=bounds?.minY??Infinity,maxX=bounds?.maxX??-Infinity,maxY=bounds?.maxY??-Infinity;
     const bound=(x,y)=>{minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);};
-    let points=0;
+    let points=0,triangles=frame.particles.reduce((total,p)=>total+(p.mesh?.triangles.length||0),0);
     for(const p of frame.particles)counts.set(p.node,(counts.get(p.node)||0)+1);
     for(const r of frame.ribbons){counts.set(r.node,(counts.get(r.node)||0)+r.points.length);points+=r.points.length;}
     // New emissions have priority. Discard excess retired items permanently
@@ -334,6 +372,9 @@ export function createEffectPlayback(){
         const matrix=data.worldMatrix&&projectWorld?projectWorld(data.worldMatrix):data.matrix;
         const p=particleAt({...data,fx,matrix},item.age+dt);
         if(!p)continue;
+        const cost=p.mesh?.triangles.length||0;
+        if(triangles+cost>effectLimits.meshTriangles){frame.truncated=true;continue;}
+        triangles+=cost;
         p.id=prefix+p.id;frame.particles.push(p);counts.set(node,n+1);particleBounds(p,bound);
       }
       kept.push(item);
@@ -356,12 +397,17 @@ function ribbonTriangle(ctx,pattern,p,q,r,u,v,du,dv,alpha){
 
 function drawMaterialEffect(ctx,item,images,cache,missing){
   const {fx,texture}=item;
-  const shape=!item.quads&&!texture&&!fx.params.mainTexture?item.shape:null;
+  const shape=!item.quads&&!item.mesh&&!texture&&!fx.params.mainTexture?item.shape:null;
   const img=images?.[texture];
   let rect;
   if(!item.quads&&img&&!fx.params.mainTexture){
-    const w=(img.naturalWidth||img.width)/item.columns,h=(img.naturalHeight||img.height)/item.rows;
-    rect=[(item.frame%item.columns)*w,Math.floor(item.frame/item.columns)*h,w,h];
+    if(item.mesh?.rect){
+      const {x,y,width,height}=item.mesh.rect;
+      rect=[x,y,width,height];
+    }else{
+      const w=(img.naturalWidth||img.width)/item.columns,h=(img.naturalHeight||img.height)/item.rows;
+      rect=[(item.frame%item.columns)*w,Math.floor(item.frame/item.columns)*h,w,h];
+    }
   }
   let params=fx.params;
   const controls=item.controls;
@@ -390,7 +436,9 @@ function drawMaterialEffect(ctx,item,images,cache,missing){
   }else{
     const r=item.size/2;
     ctx.transform(item.a,item.b,item.c,item.d,item.x,item.y);
-    submitted=drawFxMesh(ctx,fxQuad,[{x:-r,y:-r},{x:r,y:-r},{x:r,y:r},{x:-r,y:r}],shade,item.color);
+    if(item.mesh){
+      submitted=drawFxMesh(ctx,item.mesh,item.mesh.vertices.map(v=>({x:v.x*item.size,y:v.y*item.size})),shade,item.color);
+    }else submitted=drawFxMesh(ctx,fxQuad,[{x:-r,y:-r},{x:r,y:-r},{x:r,y:r},{x:-r,y:r}],shade,item.color);
   }
   ctx.restore();
   return submitted;

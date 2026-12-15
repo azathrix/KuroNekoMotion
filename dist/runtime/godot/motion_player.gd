@@ -46,6 +46,8 @@ var _effect_nodes: Dictionary = {}
 var _effect_cache: Dictionary = {}
 var _effect_glow: Texture2D
 var _effect_particle_work: int = 0
+var _effect_mesh_work: int = 0
+var _particle_meshes: Dictionary = {}
 var _clocks: Dictionary = {}
 var _linked: Dictionary = {}
 var _blend: Dictionary = {}
@@ -1348,6 +1350,9 @@ uniform vec2 atlas_grid = vec2(1.0);
 uniform int particle_shape = 0;
 uniform bool has_particle_controls = false;
 uniform sampler2D particle_controls : filter_nearest, repeat_disable;
+uniform bool has_particle_mesh = false;
+uniform bool use_particle_region = false;
+uniform sampler2D particle_mesh_coordinates : filter_nearest, repeat_disable;
 uniform bool use_crop = false;
 uniform bool has_main = false;
 uniform bool has_mask = false;
@@ -1396,6 +1401,17 @@ void vertex() {
 		particle_index = int(floor(UV.x / 128.0));
 		effect_input_uv.x -= float(particle_index) * 128.0;
 	}
+	if (geometry == 3) {
+		if (has_particle_mesh) {
+			int vertex_index = int(floor(effect_input_uv.y / 128.0));
+			vec4 coordinates = texelFetch(particle_mesh_coordinates, ivec2(vertex_index, 0), 0);
+			effect_input_uv.y -= float(vertex_index) * 128.0;
+			effect_input_uv += coordinates.xy;
+			secondary_uv = coordinates.zw;
+		} else {
+			secondary_uv = effect_input_uv - floor(effect_input_uv * 0.5) * 2.0;
+		}
+	}
 }
 vec2 effect_uv(vec2 base, vec2 length_uv, vec4 placement, vec4 options) {
 	vec2 relative = ((options.z > 1.5 ? secondary_uv : options.z > 0.5 ? length_uv : base) - 0.5) * placement.xy;
@@ -1434,7 +1450,7 @@ void fragment() {
 	} else if (geometry == 3) {
 		// Each draw command carries its frame index as an integer UV offset.
 		vec2 cell = floor(base * 0.5);
-		crop = vec4(cell / atlas_grid, 1.0 / atlas_grid);
+		crop = use_particle_region ? region : vec4(cell / atlas_grid, 1.0 / atlas_grid);
 		base -= 2.0 * cell;
 	}
 	vec2 length_uv = base;
@@ -2708,6 +2724,8 @@ class EffectCanvas:
 							draw_polygon(positions, PackedColorArray([colors[indices[0]], colors[indices[1]], colors[indices[2]]]))
 
 	var particle_control_texture: ImageTexture
+	var particle_mesh_texture: ImageTexture
+	var particle_mesh: Dictionary = {}
 
 	func _draw_material_fx() -> void:
 		for index: int in range(particles.size()):
@@ -2720,10 +2738,24 @@ class EffectCanvas:
 			var cell := Vector2.ZERO
 			if artwork != null:
 				cell = Vector2(int(particle.frame) % int(particle.columns), floorf(float(particle.frame) / particle.columns))
-			for corner: Vector2 in [Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN]:
-				uv.append(corner + cell * 2.0 + Vector2(index * 128, 0) if particle_control_texture != null else corner + cell * 2.0)
-				points.append((2.0 * corner - Vector2.ONE) * radius)
-			draw_polygon(points, PackedColorArray([color]), uv, uv_texel)
+			var encoded := cell * 2.0
+			if particle_control_texture != null:
+				encoded.x += float(index * 128)
+			if particle.has("mesh"):
+				var mesh: Dictionary = particle.mesh
+				for triangle: Array in mesh.triangles:
+					points.clear()
+					uv.clear()
+					for m: int in triangle:
+						var v: Dictionary = mesh.vertices[m]
+						points.append(Vector2(v.x, v.y) * particle.size)
+						uv.append(encoded + Vector2(0.0, float(m * 128)))
+					draw_polygon(points, PackedColorArray([color]), uv, uv_texel)
+			else:
+				for corner: Vector2 in [Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN]:
+					uv.append(encoded + corner)
+					points.append((2.0 * corner - Vector2.ONE) * radius)
+				draw_polygon(points, PackedColorArray([color]), uv, uv_texel)
 		draw_set_transform_matrix(Transform2D.IDENTITY)
 		for ribbon: Dictionary in ribbons:
 			for quad: Dictionary in ribbon.quads:
@@ -2751,6 +2783,7 @@ func _clear_effect_nodes() -> void:
 		remove_child(node)
 		node.queue_free()
 	_effect_nodes.clear()
+	_particle_meshes.clear()
 	_has_world_particles = false
 	_effect_frame.clear()
 	_effect_cache.clear()
@@ -2770,6 +2803,8 @@ func _create_effect_nodes() -> void:
 		var config: Dictionary = bone.get(kind, {})
 		_has_world_particles = _has_world_particles or kind == "emitter" and config.get("space", "asset") == "world"
 		var node := EffectCanvas.new()
+		if kind == "emitter" and config.has("mesh"):
+			_particle_meshes[bone.id] = _prepare_particle_mesh(config.mesh)
 		node.glow_texture = _effect_glow
 		node.artwork = _atlas_textures.get(config.get("texture", ""))
 		if kind == "trail":
@@ -2878,7 +2913,24 @@ func _apply_particle_fx(node: EffectCanvas) -> void:
 		var particle: Dictionary = batch.particles[0]
 		var material := _fx_canvas_material(target, params, batch.style.time, node.artwork)
 		material.set_shader_parameter("geometry", FX_PARTICLE)
-		var shape := 0 if node.artwork != null or not params.mainTexture.is_empty() else ["", "circle", "spark", "glow"].find(particle.shape)
+		var mesh: Dictionary = particle.get("mesh", {})
+		var shape := 0 if not mesh.is_empty() or node.artwork != null or not params.mainTexture.is_empty() else ["", "circle", "spark", "glow"].find(particle.shape)
+		material.set_shader_parameter("has_particle_mesh", not mesh.is_empty())
+		if not mesh.is_empty():
+			if target.particle_mesh_texture == null or target.particle_mesh != mesh:
+				var uv := Image.create_empty(mesh.vertices.size(), 1, false, Image.FORMAT_RGBAF)
+				for index: int in range(mesh.vertices.size()):
+					var v: Dictionary = mesh.vertices[index]
+					uv.set_pixel(index, 0, Color(v.u, v.v, v.u2, v.v2))
+				target.particle_mesh_texture = ImageTexture.create_from_image(uv)
+				target.particle_mesh = mesh
+			material.set_shader_parameter("particle_mesh_coordinates", target.particle_mesh_texture)
+		var has_region: bool = mesh.has("rect") and node.artwork != null
+		material.set_shader_parameter("use_particle_region", has_region)
+		if has_region:
+			var rect: Dictionary = mesh.rect
+			var size: Vector2 = node.artwork.get_size()
+			material.set_shader_parameter("region", Vector4(rect.x / size.x, rect.y / size.y, rect.width / size.x, rect.height / size.y))
 		material.set_shader_parameter("particle_shape", shape)
 		material.set_shader_parameter("atlas_grid", Vector2(particle.get("columns", 1), particle.get("rows", 1)))
 		var has_controls: bool = batch.particles.any(func(item: Dictionary) -> bool: return item.has("controls"))
@@ -3157,6 +3209,10 @@ func _validate_effect_config(kind: String, values: Dictionary) -> String:
 	var hex := RegEx.new()
 	hex.compile("^#[0-9a-fA-F]{6}$")
 	for key: Variant in values:
+		if kind == "emitter" and key == "mesh":
+			if not _valid_particle_mesh(values[key]):
+				return "Invalid particle mesh."
+			continue
 		if kind == "emitter" and key == "particleLife":
 			if not values[key] is Dictionary:
 				return "Invalid particle life controls."
@@ -3199,6 +3255,65 @@ func _validate_effect_config(kind: String, values: Dictionary) -> String:
 				return "Effect colors must use six-digit hex values."
 	return ""
 
+func _valid_particle_mesh(mesh: Variant) -> bool:
+	if not mesh is Dictionary or not mesh.get("vertices") is Array or not mesh.get("triangles") is Array:
+		return false
+	var vertices: Array = mesh.vertices
+	var triangles: Array = mesh.triangles
+	if vertices.size() < 3 or vertices.size() > 128 or triangles.is_empty() or triangles.size() > 384 or triangles.size() % 3 != 0:
+		return false
+	for vertex: Variant in vertices:
+		if not vertex is Dictionary:
+			return false
+		for field: String in ["x", "y", "u", "v", "u2", "v2"]:
+			var value: Variant = vertex.get(field)
+			if not _finite_number(value):
+				return false
+			if field in ["x", "y"]:
+				if absf(value) > 100000.0:
+					return false
+			elif value < 0.0 or value > 1.0:
+				return false
+	if mesh.has("rect"):
+		if not mesh.rect is Dictionary:
+			return false
+		for field: String in ["x", "y", "width", "height"]:
+			var value: Variant = mesh.rect.get(field)
+			if not _finite_number(value) or value < 0.0 or field in ["width", "height"] and value == 0:
+				return false
+	for index: Variant in triangles:
+		if not _finite_number(index) or floorf(index) != index or index < 0 or index >= vertices.size():
+			return false
+	for i: int in range(0, triangles.size(), 3):
+		var a: Dictionary = vertices[int(triangles[i])]
+		var b: Dictionary = vertices[int(triangles[i + 1])]
+		var c: Dictionary = vertices[int(triangles[i + 2])]
+		if absf((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)) < EPS:
+			return false
+	return true
+
+
+func _prepare_particle_mesh(mesh: Dictionary) -> Dictionary:
+	var vertices: Array = mesh.vertices.duplicate(true)
+	var minimum: Array = [INF, INF]
+	var maximum: Array = [-INF, -INF]
+	for vertex: Dictionary in vertices:
+		minimum = [minf(minimum[0], vertex.x), minf(minimum[1], vertex.y)]
+		maximum = [maxf(maximum[0], vertex.x), maxf(maximum[1], vertex.y)]
+	var center: Array = [(minimum[0] + maximum[0]) * 0.5, (minimum[1] + maximum[1]) * 0.5]
+	var span := maxf(maximum[0] - minimum[0], maximum[1] - minimum[1])
+	for vertex: Dictionary in vertices:
+		vertex.x = (vertex.x - center[0]) / span
+		vertex.y = (vertex.y - center[1]) / span
+	var triangles: Array = []
+	for i: int in range(0, mesh.triangles.size(), 3):
+		triangles.append([int(mesh.triangles[i]), int(mesh.triangles[i + 1]), int(mesh.triangles[i + 2])])
+	var result := {"vertices":vertices, "triangles":triangles}
+	if mesh.has("rect"):
+		result.rect = mesh.rect
+	return result
+
+
 func _fx_bound(box: Array, x: float, y: float) -> void:
 	box[0] = minf(box[0], x)
 	box[1] = minf(box[1], y)
@@ -3206,8 +3321,11 @@ func _fx_bound(box: Array, x: float, y: float) -> void:
 	box[3] = maxf(box[3], y)
 
 
-func _fx_capacity(_frame: Dictionary, node_particles: int) -> int:
-	return maxi(0, mini(512 - node_particles, 4096 - _effect_particle_work))
+func _fx_capacity(_frame: Dictionary, node_particles: int, triangles: int) -> int:
+	var capacity := mini(512 - node_particles, 4096 - _effect_particle_work)
+	if triangles > 0:
+		capacity = mini(capacity, floori(float(16384 - _effect_mesh_work) / triangles))
+	return maxi(0, capacity)
 
 
 func _age_tails(wall: float) -> void:
@@ -3267,6 +3385,13 @@ func _effect_transform_array(m: Transform2D) -> Array:
 
 func _fx_emit(frame: Dictionary, box: Array, node: Dictionary, config: Dictionary, kind: String, n: int,
 		birth: float, time: float, window_index: int, current: Dictionary, inherited: float, tail: bool = false, saved_seed: int = -1, world_matrix: Array = []) -> bool:
+	var mesh: Dictionary = _particle_meshes.get(node.id, {})
+	if not mesh.is_empty():
+		var triangles: int = mesh.triangles.size()
+		if _effect_mesh_work + triangles > 16384:
+			frame.truncated = true
+			return false
+		_effect_mesh_work += triangles
 	var age: float = time - birth
 	var life: float = float(config["life"])
 	if age < -0.000000001 or age >= life - 0.000000001:
@@ -3309,7 +3434,7 @@ func _fx_emit(frame: Dictionary, box: Array, node: Dictionary, config: Dictionar
 		var binding: Dictionary = config.particleLife[channel]
 		var random: Array = binding.get("random", [1.0, 1.0])
 		controls[channel] = _life_value(binding.curve, u, 0.0) * lerpf(random[0], random[1], _fx_random(seed, index, PARTICLE_LIFE[channel][2]))
-	if not controls.is_empty() and style.is_empty():
+	if (not controls.is_empty() or not mesh.is_empty()) and style.is_empty():
 		var params := FX_DEFAULTS.duplicate()
 		params.blend = config.blend
 		style = {"params":params, "time":0.0}
@@ -3322,7 +3447,7 @@ func _fx_emit(frame: Dictionary, box: Array, node: Dictionary, config: Dictionar
 		if not style.is_empty():
 			record.fx = style
 		_live_births.append(record)
-	var rotation: float = atan2(vy + gravity_y * age, vx + gravity_x * age) if config["shape"] == "spark" else 0.0
+	var rotation: float = atan2(vy + gravity_y * age, vx + gravity_x * age) if config["shape"] == "spark" or not mesh.is_empty() else 0.0
 	rotation += deg_to_rad(config.spin * age)
 	var cosine: float = cos(rotation)
 	var sine: float = sin(rotation)
@@ -3345,7 +3470,11 @@ func _fx_emit(frame: Dictionary, box: Array, node: Dictionary, config: Dictionar
 		var count := int(config.columns * config.rows)
 		var cell := floori(age * config.fps + 1e-9) % count if config.fps > 0 else mini(count-1, floori(u * count))
 		frame.particles.back().merge({"texture":config.texture,"frame":cell,"columns":config.columns,"rows":config.rows})
-	if config.texture != "" or not style.is_empty() and not style.params.mainTexture.is_empty():
+	if not mesh.is_empty():
+		frame.particles.back().mesh = mesh
+		for vertex: Dictionary in mesh.vertices:
+			_fx_bound(box, x + size * (a * vertex.x + c * vertex.y), y + size * (b * vertex.x + d * vertex.y))
+	elif config.texture != "" or not style.is_empty() and not style.params.mainTexture.is_empty():
 		for sign_x in [-1,1]:
 			for sign_y in [-1,1]:
 				_fx_bound(box,x+(a*sign_x+c*sign_y)*size/2,y+(b*sign_x+d*sign_y)*size/2)
@@ -3467,6 +3596,7 @@ func _sample_effects() -> Dictionary:
 	_live_births = []
 	_fx_scope = {}
 	_effect_particle_work = 0
+	_effect_mesh_work = 0
 	var time: float = get_current_time() if not _active_animation.is_empty() else 0.0
 	var frame: Dictionary = {"time":time, "particles":[], "ribbons":[], "bounds":null, "truncated":false}
 	if _active_animation.is_empty() or _effect_nodes.is_empty():
@@ -3496,6 +3626,7 @@ func _sample_effects() -> Dictionary:
 			_fx_scope.material_style = {"params":_fx_parameters(node.get("fxMaterial", {}), target_id, clip, time, "#ffffff", node.get("fxInstance", {})), "time":time}
 		var node_particles: int = 0
 		var node_points: int = 0
+		var triangles: int = _particle_meshes.get(node.id, {}).get("triangles", []).size()
 		for wi: int in range(windows.size()):
 			var window: Dictionary = windows[wi]
 			var start: float = float(window["start"])
@@ -3511,7 +3642,7 @@ func _sample_effects() -> Dictionary:
 				continue
 			if kind == "emitter":
 				if time - start < float(config["life"]) - 0.000000001:
-					var count: int = mini(int(config["burst"]), _fx_capacity(frame, node_particles))
+					var count: int = mini(int(config["burst"]), _fx_capacity(frame, node_particles, triangles))
 					if count < int(config["burst"]):
 						frame["truncated"] = true
 					for n: int in range(count):
@@ -3523,7 +3654,7 @@ func _sample_effects() -> Dictionary:
 					var births: Array = table.times
 					var first: int = births.bsearch(time - config.life + 1e-9, false)
 					var stop: int = mini(births.bsearch(time + 1e-9, false), births.bsearch(end - EPS)) if stage_stopped else births.bsearch(time + 1e-9, false)
-					var take := mini(stop-first,_fx_capacity(frame,node_particles))
+					var take := mini(stop-first,_fx_capacity(frame,node_particles,triangles))
 					if take < stop-first:
 						frame.truncated = true
 					for n in range(stop-take,stop):
@@ -3535,7 +3666,7 @@ func _sample_effects() -> Dictionary:
 					var first: int = maxi(0, int(floor((time - float(config["life"]) - start + 0.000000001) * rate)) + 1)
 					var last: int = mini(int(floor((time - start + 0.000000001) * rate)), int(ceil((end - start - 0.000000001) * rate)) - 1)
 					var count: int = maxi(0, last - first + 1)
-					var take: int = mini(count, _fx_capacity(frame, node_particles))
+					var take: int = mini(count, _fx_capacity(frame, node_particles, triangles))
 					if take < count:
 						frame["truncated"] = true
 					for n: int in range(last - take + 1, last + 1):

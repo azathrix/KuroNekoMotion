@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {exportRuntime,sampleEffects,validateProject} from '../dist/engine.js';
+import {createCanvas} from '@napi-rs/canvas';
+import {applyEdit,exportRuntime,renderCharacter,sampleEffects,validateProject} from '../dist/engine.js';
 import {createEffectPlayback} from '../dist/fx.js';
 import {nativeCheck,compare} from './helpers/godot-run.mjs';
 import {presetFixture} from './helpers/preset-fixture.mjs';
@@ -126,4 +127,64 @@ func run():
  host.free()
  quit()
 `,result=>compare(result,[[3,4,1,0],[8,4,1,0],[8,4,1,0],[10,4,1,0]]));
+});
+const shard=()=>({vertices:[
+  {x:-10,y:-5,u:0,v:0,u2:.9,v2:0},{x:10,y:-5,u:.1,v:0,u2:1,v2:0},{x:10,y:5,u:.1,v:1,u2:1,v2:1}
+],triangles:[0,1,2]});
+
+test('mesh particles use velocity orientation and can shade from UV2 independently of life controls',()=>{
+  let project=fixture({direction:90,particleLife:{intensity:{curve:[1,2]}}});
+  project=applyEdit(project,{type:'set_emitter',boneId:'fx',animationId:'move',values:{mesh:shard()}});
+  project.fxMaterials={dual:{mainTexture:'blank',mainUV:'uv2',mainWrap:'clamp'}};
+  project.bones[1].fxMaterial={id:'dual'};
+  assert.deepEqual(validateProject(project),[]);
+  const frame=sampleEffects(project,'move',.5),particle=frame.particles[0];
+  compare([particle.a,particle.b,particle.controls.intensity],[0,1,1.5]);
+  compare(particle.mesh.vertices.map(({x,y})=>[x,y]),[[-.5,-.25],[.5,-.25],[.5,.25]]);
+  compare([frame.bounds.x,frame.bounds.y,frame.bounds.width,frame.bounds.height],[-2.5,0,5,10]);
+
+  const atlas=createCanvas(2,1),tex=atlas.getContext('2d');
+  tex.fillStyle='red';tex.fillRect(0,0,1,1);tex.fillStyle='lime';tex.fillRect(1,0,1,1);
+  const read=uv=>{
+    project.fxMaterials.dual.mainUV=uv;
+    const ctx=createCanvas(40,40).getContext('2d');
+    ctx.imageSmoothingEnabled=false;ctx.translate(20,20);
+    renderCharacter(ctx,project,{},null,{animationId:'move',time:.5,textureImages:{blank:atlas}});
+    return [...ctx.getImageData(20,26,1,1).data];
+  };
+  const second=read('uv2'),first=read('base');
+  assert.ok(second[1]>0&&second[0]===0,second);
+  assert.ok(first[0]>0&&first[1]===0,first);
+  assert.deepEqual(sampleEffects(project,'move',1).particles,[]);
+  assert.equal(sampleEffects(project,'move',.5).particles.length,2);
+});
+
+test('Godot accepts exported mesh particles with separate sampled controls, UVs and limits',async t=>{
+  const project=fixture({mesh:shard(),direction:90,particleLife:life()});
+  project.fxMaterials={dual:{mainUV:'uv2'}};
+  project.bones[1].fxMaterial={id:'dual'};
+  const motion=exportRuntime(project),bad=structuredClone(motion);
+  bad.bones[1].emitter.mesh.triangles=[0,1,3];
+  const {mesh,a,b,controls}=sampleEffects(project,'move',.5).particles[0];
+  await nativeCheck(t,{'motion_player.gd':player,'motion.json':motion,'bad.json':bad},`
+func _initialize():
+ var p = Player.new()
+ root.add_child(p)
+ assert(p.load_asset("res://motion.json") == OK)
+ assert(p.load_asset("res://bad.json") != OK)
+ assert(p.play_animation("move") == OK)
+ p.seek_time(0.5)
+ var first = p.get_effect_frame().particles[0]
+ var shader: ShaderMaterial = p._effect_nodes.fx.material
+ var report = {"mesh":first.mesh, "a":first.a, "b":first.b, "controls":first.controls,
+  "use_mesh":shader.get_shader_parameter("has_particle_mesh"),"use_controls":shader.get_shader_parameter("has_particle_controls"),
+  "uv2":shader.get_shader_parameter("main_uv_options").z}
+ p.seek_time(1.0)
+ report.expired = p.get_effect_frame().particles.is_empty()
+ p.seek_time(0.5)
+ report.replay = p.get_effect_frame().particles.size()
+ print("RESULT ", JSON.stringify(report))
+ p.free()
+ quit()
+`,result=>compare(result,{mesh:{vertices:mesh.vertices,triangles:mesh.triangles},a,b,controls,use_mesh:true,use_controls:true,uv2:2,expired:true,replay:2}));
 });
