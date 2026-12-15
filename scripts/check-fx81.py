@@ -116,6 +116,9 @@ def check(p):
     p.select_option('[data-role=mode]', 'detach')
     for op in ['start', 'contact', 'stop', 'clear']:
         p.click('[data-role='+op+']')
+    p.select_option('[data-role=speed]', '.5')
+    p.click('[data-role=frame]')
+    p.click('[data-role=back]')
     p.click('#closeDialogBtn')
     expect(p.locator('.fx-stage')).to_have_count(0)
     print('PASS independent stage, offset and pause')

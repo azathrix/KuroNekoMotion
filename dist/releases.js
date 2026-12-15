@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.19',kind:'feature',title:'暂停、变速与确定性回放',changes:[
+    '单帧、倒拖、跳转和固定种子恢复同一画面。暂停冻结材质、粒子和余迹，倍速共用演出时钟，预览不补发游戏事件。'
+  ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},
   {version:'0.81.18',kind:'feature',title:'起播、接触、停发与强制清空',changes:[
     '四种指令独立。停发保留存量，清空立即失效。跳过、重开、退出和池复用后无旧色、挂点、发射或回调。'
   ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},
