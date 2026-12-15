@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.17',kind:'feature',title:'跟随后按事件脱离',changes:[
+    '事件前跟随，跨帧时在事件时刻脱离，保留世界变换。脱离帧无跳变，旧粒子继续消退。'
+  ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},
   {version:'0.81.16',kind:'feature',title:'触发时锁定战场变换',changes:[
     '接触事件只取一次世界变换。角色继续移动或切动作，旧效果原地独立计时，多次触发互不覆盖。'
   ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},
