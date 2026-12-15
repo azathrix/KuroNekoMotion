@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.32',kind:'feature',title:'材质键多选与批量编辑',changes:[
+    '可框选多个材质参数键，整组移动、复制、粘贴、改插值和删除。粘贴遇到已有材质键时保留原数据。'
+  ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},
   {version:'0.81.31',kind:'feature',title:'特效材质参数接入主时间轴',changes:[
     '在所属节点下显示材质参数子轨。点选关键帧定位到对应图层和时间，支持仅有键过滤和锁定保护。'
   ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},

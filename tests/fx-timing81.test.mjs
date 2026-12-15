@@ -33,3 +33,22 @@ test('material lanes use owning node and exact layer key arrays',()=>{
   assert.deepEqual(detailKeys(a,lane),a.fxKeys[target].intensity);
   assert.deepEqual(rangeKeys([lane],{start:.2,end:.21}),[laneRef(lane,.2)]);
 });
+
+test('material multiselect moves, pastes and deletes atomically and preserves easing',()=>{
+  const p=sample(),a=p.animations[0],layer=p.layers.find(l=>l.id==='sprite');
+  const lanes=detailTracks(p,a).groups.get(layer.bone).filter(l=>l.kind==='fx'&&JSON.parse(l.target)[0]===target);
+  const keys=lanes.map(l=>laneRef(l,l.keys[0].time));
+  assert.ok(keys.length>=2);
+  const edit=(doc,type,items,options={})=>editTiming(doc,a.id,{type,keys:items,...options});
+  const moved=edit(p,'move',keys,{delta:.015});
+  for(const ref of keys)assert.equal(detailKeys(moved.animations[0],ref)[0].time,.015);
+  const paste=keys.map(ref=>({...ref,...detailKeys(a,ref)[0],time:.5}));
+  const copy=edit(p,'paste',paste);
+  for(const ref of paste)assert.equal(detailKeys(copy.animations[0],ref).at(-1).easing,ref.easing);
+  assert.throws(()=>edit(copy,'paste',paste),/已有/);
+  const eased=edit(copy,'ease',paste,{easing:'step'});
+  for(const ref of paste)assert.equal(detailKeys(eased.animations[0],ref).at(-1).easing,'step');
+  assert.deepEqual(edit(copy,'delete',paste).animations[0].fxKeys,a.fxKeys);
+  assert.throws(()=>edit(p,'move',keys,{delta:.2}),/已有/);
+  assert.throws(()=>edit(p,'move',[{...keys[0],boneId:'nonexistent'}],{delta:.1}),/所属/);
+});

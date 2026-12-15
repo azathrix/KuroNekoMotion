@@ -4,6 +4,7 @@ import {sampleTarget} from './kinematics.js';
 import {rebakeContacts} from './kinematics.js';
 import {assertEditableNode,assertEditableLayer,assertCanRetime} from './scene-guards.js';
 import {EASING_TYPES,validCurve,sliceEasing} from './easing.js';
+import {writeFxKey} from './fx-keys.js';
 import {mixFxValue} from './fx-render.js';
 import {guardCuts as splitValues,retimePropertyTracks} from './property-timing.js';
 import {retimeMeshMotion} from './mesh-motion.js';
@@ -178,8 +179,20 @@ function changeKeys(project,clip,cmd,bones,automated) {
   }
   const groups=new Map(),details=cmd.keys.filter(ref=>ref?.kind&&ref.layerId===undefined);
   if(details.length){
-    check(cmd.type==='move','所选子轨道只支持移帧。');
-    moveDetails(project,clip,details,cmd.delta,bones);
+    if(cmd.type==='move')moveDetails(project,clip,details,cmd.delta,bones);
+    else for(const ref of details){
+      check(ref.kind==='fx'&&['delete','paste','ease'].includes(cmd.type),'所选子轨道只支持移帧。');
+      const {scope,field}=assertFxOwner(project,ref);
+      const time=boundedTime(ref.time,clip.duration);
+      const key=detailKeys(clip,ref)?.find(k=>Math.abs(k.time-time)<1e-6);
+      if(cmd.type==='paste'){
+        check(!key,'目标已有材质键，已取消整组粘贴。');
+        writeFxKey(clip,scope,field,time,ref.value,ref);
+      }else{
+        check(key,'材质键已改变，请重新选择。');
+        writeFxKey(clip,scope,field,time,cmd.type==='delete'?null:key.value,cmd);
+      }
+    }
   }
   for(const ref of cmd.keys) {
     if(ref?.kind&&ref.layerId===undefined)continue;

@@ -348,7 +348,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     $('selCopy').disabled=!selected.length;
     for(const id of ['selDelete','selEase','selMove'])$(id).disabled=!editable()||!selected.length;
     if(selected.some(k=>k.layerId))$('selEase').disabled=true;
-    if(selected.some(k=>k.kind)){
+    if(selected.some(k=>k.kind&&k.kind!=='fx')){
       for(const id of ['selCopy','selDelete','selEase'])$(id).disabled=true;
     }
     $('selPaste').disabled=!editable()||!canPaste();
@@ -846,11 +846,12 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
   }
   $('selMove').onclick=moveDialog;
   function copy(refs=selected){
-    if(refs.some(k=>k.kind))return toast('混合子轨选区只支持移帧。',true);
+    if(refs.some(k=>k.kind&&k.kind!=='fx'))return toast('混合子轨选区只支持移帧。',true);
     const keys=refs.filter(k=>keyValue(k));if(!keys.length)return;
     clipboard=keys.map(k=>({...k,...structuredClone(keyValue(k))}));stats();toast('已复制 '+clipboard.length+' 个关键帧');
   }
   function pasteKeys(targetId,time=state.time,layerId){
+    if(targetId&&clipboard.some(k=>k.kind==='fx'))return [];
     if(!clipboard.length||targetId&&(compact(clipboard.map(keyTrack)).length!==1||!!layerId!==!!clipboard[0].layerId))return [];
     const origin=Math.min(...clipboard.map(k=>k.time));
     return clipboard.map(k=>({...k,...ref(targetId||k.boneId,time+(k.time-origin),layerId||k.layerId)}));
@@ -862,9 +863,9 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
   function paste(targetId,time=state.time,layerId){
     if(!canPaste(targetId,time,layerId))return;
     const keys=pasteKeys(targetId,time,layerId);
-    apply({type:'paste',keys},'粘贴关键帧',()=>{selected=keys.map(k=>k.field?{boneId:k.boneId,time:k.time,field:k.field}:ref(k.boneId,k.time,k.layerId));pinned=[];});
+    apply({type:'paste',keys},'粘贴关键帧',()=>{selected=keys.map(k=>k.kind==='fx'?laneRef(k,k.time):k.field?{boneId:k.boneId,time:k.time,field:k.field}:ref(k.boneId,k.time,k.layerId));pinned=[];});
   }
-  function remove(){if(selected.some(k=>k.kind))return toast('混合子轨选区只支持移帧。',true);if(selected.length)apply({type:'delete',keys:selected},'删除选中关键帧',clearKeys);}
+  function remove(){if(selected.some(k=>k.kind&&k.kind!=='fx'))return toast('混合子轨选区只支持移帧。',true);if(selected.length)apply({type:'delete',keys:selected},'删除选中关键帧',clearKeys);}
   function configureEasing(refs=selected){
     if(!requireEditing())return;
     const targets=refs.map(item=>({...item}));if(!targets.length||targets.some(item=>item.layerId||!keyValue(item)||guarded(item.boneId)))return;
@@ -1320,6 +1321,19 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
       e.preventDefault();
       const row=detailRows[+detail.dataset.detail],node=project().bones.find(b=>b.id===row.boneId);
       const resource=project().bones.find(b=>b.id===node?.instanceOwner)?.sceneInstance?.resourceId;
+      if(row.kind==='fx'&&!row.readonly&&editable()){
+        const point=e.target.closest('[data-point]'),key=point&&row.keys[+point.dataset.point];
+        const time=key?.time??state.time;
+        if(key&&!selected.some(k=>match(k,laneRef(row,time))))selected=[laneRef(row,time)];
+        stats();paintSelection();
+        contextMenu({x:e.clientX,y:e.clientY,label:row.label,items:[
+          {label:'移动所选关键帧…',disabled:!key,action:moveDialog},
+          {label:'复制',disabled:!key,action:()=>copy()},
+          {label:'粘贴到播放头',disabled:!canPaste(),action:()=>paste()},
+          {label:'删除',disabled:!key,action:remove}
+        ]});
+        return;
+      }
       if(resource&&editSource)contextMenu({x:e.clientX,y:e.clientY,label:row.label,items:[{label:'进入源场景编辑',action:()=>editSource(resource)}]});
       return;
     }
