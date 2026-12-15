@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.83.2',kind:'feature',title:'多关节 IK 修姿',changes:[
+    '多关节 IK 支持 2–8 节骨链、拖动场景目标、跟随节点、弯曲侧、权重和逐关节限角。可预览偏差后只写旋转。'
+  ],compatibility:'沿用现有工程格式。'},
   {version:'0.83.1',kind:'feature',title:'绑定骨骼镜像',changes:[
     '可指定场景对称轴与左右骨骼配对，按父子顺序镜像起点和末端，不改贴图和权重。'
   ],compatibility:'沿用现有工程格式。'},

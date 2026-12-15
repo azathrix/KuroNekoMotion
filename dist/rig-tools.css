@@ -47,3 +47,16 @@
   .rt-modal .modal-footer{padding:10px;gap:5px;flex-wrap:wrap}
   .rt-modal .modal-footer .btn{padding:6px 9px;font-size:13px}
 }
+
+.modal.chain-window{width:min(940px,100%)}
+.chain-desk{display:grid;grid-template-columns:minmax(250px,1.2fr) minmax(270px,1fr);gap:16px;align-items:start}
+.chain-fields,.chain-view,.chain-fields .field{min-width:0}
+.chain-fields .property-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.chain-fields .input{width:100%;min-width:0}
+.chain-fields details{margin:12px 0;border-top:1px solid #464447;padding-top:9px}
+.chain-fields summary{color:var(--accent,#e0aa77);cursor:pointer}
+.chain-row{display:grid;grid-template-columns:minmax(0,1fr) repeat(2,minmax(76px,1fr));align-items:center;gap:7px;margin:6px 0}
+.chain-row>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#chainStatus{font-variant-numeric:tabular-nums;color:#e6b78a}
+#chainView{display:block;width:100%;background:#1c1c1f;touch-action:none;cursor:crosshair;border-radius:4px}
+@media(max-width:720px){.chain-desk{display:block}.chain-fields{margin-top:12px}}

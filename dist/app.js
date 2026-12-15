@@ -1,3 +1,4 @@
+import {openChainDesk} from './chain-desk.js';
 import {openBoneBatch,openMirrorBones} from './bone-batch.js';
 import {openMeshAudit} from './mesh-audit.js';
 import {createMultiInspector} from './multi-inspector.js';
@@ -1867,6 +1868,20 @@ function boneBatchTool(open){
   open({project,ids:selectedNodeIds(),modal,field,esc,close:closeDialog,toast,
     commit:(label,fn)=>current===project&&commit(label,fn)});
 }
+function chainDesk(){
+  stopForDialog();
+  const ctx=captureContext(),clip=animation(),time=state.time;
+  const valid=()=>contextIsCurrent(ctx)&&clip===animation()&&time===state.time&&canEdit();
+  try{
+    openChainDesk({project,clip,time,id:state.selected,modal,close:closeDialog,field,esc,
+      resources:{image,textureImages,appearanceImages:appearances},
+      apply:edits=>{
+        if(!valid()){toast('动作已改变，请重新打开工具。',true);return false;}
+        ensureAnimationContext();
+        return editCommands(edits,'记录关节姿势');
+      }});
+  }catch(e){toast(e.message,true);}
+}
 function openArmIK(){
   const lower=bone(),upper=project.bones.find(n=>n.id===lower?.parent),a=animation(),t=state.time;
   if(![upper,lower].every(n=>n&&(n.kind||'bone')==='bone'&&!n.locked&&!n.instanceOwner)||hiddenNodeIds(project).has(lower.id))return toast('请选择两根相连可编辑骨骼中的下段。',true);
@@ -2414,6 +2429,7 @@ const desktopShell=createDesktopShell({workspace,canEdit,toast,modal,closeDialog
   {id:'editor.draw-bone',label:'连续画骨',section:1,group:'工具',mutates:true,run:toggleBoneDrawing},
   {id:'editor.bones',label:'批量调整绑定骨骼…',section:1,group:'工具',mutates:true,run:()=>boneBatchTool(openBoneBatch)},
   {id:'editor.mirror-bones',label:'镜像绑定骨骼…',section:1,group:'工具',mutates:true,run:()=>boneBatchTool(openMirrorBones)},
+  {id:'editor.chain',label:'多关节 IK 与约束…',section:1,group:'工具',mutates:true,run:chainDesk},
   {id:'editor.ik',label:'双骨骼 IK…',section:1,group:'工具',mutates:true,run:openArmIK},
   {id:'editor.compare-motion',label:'动作对照…',group:'工具',section:1,run:async()=>{
     stopForDialog();

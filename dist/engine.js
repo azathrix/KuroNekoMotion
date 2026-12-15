@@ -788,6 +788,23 @@ export function applyEdit(project, edit) {
         const time = clamp(finite(k.time ?? e.time), 0, animation.duration);
         const keys = animation.tracks[boneId] || (animation.tracks[boneId] = []);
         const index = poseKeyIndex(keys,time);
+        if (k.channels!==undefined) {
+          const fields=k.channels;
+          if(!Array.isArray(fields)||!fields.length||new Set(fields).size!==fields.length||
+             fields.some(field=>!poseFields.includes(field)||!Number.isFinite(k[field])))
+            throw Error('请选择有效的变换通道和数值。');
+          const values=Object.fromEntries(fields.map(field=>[field,k[field]]));
+          if(index>=0){
+            // Old whole-pose keys still supply their original neutral samples.
+            const key=keys[index];
+            Object.assign(key,values);
+            if(key.channels)key.channels=[...new Set([...key.channels,...fields])];
+          }else{
+            keys.push({time,...values,channels:[...fields],easing:'smooth'});
+            keys.sort((a,b)=>a.time-b.time);
+          }
+          break;
+        }
         const old = index >= 0 ? keys[index] : sampleTrack(keys, time, animation.duration, animation.loop);
         const next = { time, rotation: finite(k.rotation, old.rotation), x: finite(k.x, old.x), y: finite(k.y, old.y), easing: k.easing!==undefined?k.easing:old.easing??'smooth' };
         if(next.easing==='bezier'){const curve=Object.hasOwn(k,'curve')?k.curve:old.curve;if(curve!==undefined)next.curve=clone(curve);}
