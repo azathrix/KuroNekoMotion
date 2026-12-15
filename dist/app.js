@@ -64,6 +64,7 @@ import {rebakeContacts,sampleTarget,solveTwoBoneDetailed} from './kinematics.js'
 import {createDocumentLock} from './document-lock.js';
 import {checkpointProject,checkpointStoredCurrent,downloadStoredProject,importWorkspaceFile,importWorkspaceData,prepareWorkspace,downloadRecoveryData} from './io.js';
 import {openContextMenu,closeContextMenu,isContextMenuOpen} from './context-menu.js';
+import {releaseFxSurfaces} from './fx-render.js';
 import {selectionGeometry,drawSelectionOverlay,createSelectionGlow} from './selection-overlay.js';
 import {getGizmo,hitGizmo,drawGizmo,gizmoGesture} from './transform-gizmo.js';
 import {createNumericScrubber,resolveNumericField} from './numeric-scrub.js';
@@ -364,7 +365,13 @@ async function prepareImages(next,view){
   if(globalThis.kuroBenchmark)performance.measure('kuro.images',{start});
   return resources;
 }
-function installImages(resources){image=resources.image;appearances=resources.appearances;textureImages=resources.textures;}
+function installImages(resources){
+  selectionGlow.clear();onionSkin.clear();releaseFxSurfaces();
+  image=resources.image;appearances=resources.appearances;textureImages=resources.textures;
+  if(globalThis.kuroMemoryBenchmark)globalThis.kuroMemorySnapshot=()=>({
+    ...loadImage.stats(),texturePages:Object.keys(textureImages).length,historyEntries:history.length+future.length
+  });
+}
 async function loadImages(){
   const current=project,token=++imageLoadToken,resources=await prepareImages(current);
   if(current===project&&token===imageLoadToken){installImages(resources);return true;}return false;

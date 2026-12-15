@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.82.14',kind:'feature',title:'释放关闭文档的预览缓存与长期回收检查',changes:[
+    '切换图片集时释放选区、洋葱皮和材质像素缓存，控制宽窄特效交替绘制时的临时画布分配。新增 30 轮离屏回收检测。'
+  ],compatibility:'沿用现有工程格式，性能数据以同机实测为准。'},
   {version:'0.82.13',kind:'feature',title:'合并排队中的自动恢复写入',changes:[
     '连续编辑合并同一项目尚未开始的自动恢复任务，手动保存和切换仍独立执行。冲突或写入失败后保留草稿和提示。'
   ],compatibility:'沿用现有工程格式，性能数据以同机实测为准。'},

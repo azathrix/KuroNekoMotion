@@ -137,7 +137,7 @@ function fxSurface(ctx,w,h){
   return surface;
 }
 
-const imagePixels=new WeakMap();
+let imagePixels=new WeakMap();
 const imageSize=image=>[image?.naturalWidth||image?.width||0,image?.naturalHeight||image?.height||0];
 function croppedPixels(ctx,image,rect){
   const [iw,ih]=imageSize(image);
@@ -277,6 +277,13 @@ export function fxShader(ctx,images,params,time,{texture,rect,arc=false,shape,ti
 export const fxQuad={triangles:[[0,1,2],[0,2,3]],uv:[{x:0,y:0},{x:1,y:0},{x:1,y:1},{x:0,y:1}]};
 
 let tile;
+export function releaseFxSurfaces(){
+  imagePixels=new WeakMap();
+  if(tile){
+    tile.surface.width=tile.surface.height=1;
+    tile=null;
+  }
+}
 export function drawFxMesh(ctx,mesh,points,shade,tint){
   const m=ctx.getTransform();
   const vertices=points.map(p=>({x:m.a*p.x+m.c*p.y+m.e,y:m.b*p.x+m.d*p.y+m.f}));
@@ -285,8 +292,15 @@ export function drawFxMesh(ctx,mesh,points,shade,tint){
   const left=Math.max(0,Math.floor(minX)),top=Math.max(0,Math.floor(minY));
   const w=Math.min(ctx.canvas.width,Math.ceil(maxX))-left,h=Math.min(ctx.canvas.height,Math.ceil(maxY))-top;
   if(w<=0||h<=0)return 0;
-  const tw=Math.ceil(w/64)*64,th=Math.ceil(h/64)*64;
+  let tw=Math.ceil(w/64)*64,th=Math.ceil(h/64)*64;
+  // Alternating wide and tall ribbons otherwise allocate a new native bitmap
+  // for every draw. Grow each axis independently within a bounded area.
+  if(tile&&(tile.surface.width<tw||tile.surface.height<th)){
+    const x=Math.max(tw,tile.surface.width),y=Math.max(th,tile.surface.height);
+    if(x*y<=4194304){tw=x;th=y;}
+  }
   if(!tile||tile.surface.width<tw||tile.surface.height<th||tile.surface.width*tile.surface.height>Math.max(4194304,tw*th*16)){
+    if(tile)tile.surface.width=tile.surface.height=1;
     const surface=fxSurface(ctx,tw,th),g=surface.getContext('2d');
     tile={surface,g,frame:g.createImageData(tw,th)};
   }

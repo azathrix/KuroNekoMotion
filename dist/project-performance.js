@@ -1,11 +1,16 @@
 import {getLayerTextureId,samplePose} from './engine.js';
+import {wardrobeFrame} from './mesh-motion.js';
+import {applyLayerSwapsToProject} from './animation-blend.js';
 import {resolveImageLayer} from './image-tracks.js';
 
 // Priority is a scheduling hint. Decode every referenced page before the
 // atomic swap so an immediate seek, export or missing page remains reliable.
 export function firstFrameTextures(scene,view={}){
   const clip=scene.animations?.find(a=>a.id===view?.animation)||scene.animations?.[0];
-  const pose=clip&&(clip.imageTracks||clip.meshMotion||clip.clipTracks)?samplePose(scene,clip,view?.time||0):null;
+  const pose=clip&&(clip.wardrobe||clip.imageTracks||clip.meshMotion||clip.clipTracks)?samplePose(scene,clip,view?.time||0):null;
+  if(clip&&!view?.isolate&&['animate','preview','states'].includes(view?.stage)&&(clip.appearance||clip.layerSwaps))
+    scene=applyLayerSwapsToProject(scene,clip.appearance,clip.layerSwaps);
+  const appearance=pose?.[wardrobeFrame]?.appearance||scene.appearance;
   const ids=new Set(),materials=scene.fxMaterials||{};
   const include=ref=>{
     if(!ref)return;
@@ -15,9 +20,9 @@ export function firstFrameTextures(scene,view={}){
     }
   };
   for(const base of scene.layers||[]){
-    const layer=resolveImageLayer(scene,base,pose);
+    const layer=resolveImageLayer(scene,base,pose,appearance);
     if(layer.visible===false&&!layer.mask)continue;
-    ids.add(getLayerTextureId(scene,layer));include(layer.fxMaterial);
+    ids.add(getLayerTextureId(scene,layer,appearance));include(layer.fxMaterial);
   }
   for(const node of scene.bones||[]){
     include(node.fxMaterial);
@@ -66,6 +71,7 @@ export function imagePool(decode,budget=96*1024*1024){
     },error=>{if(cache.get(src)===entry)cache.delete(src);throw error;});
     return entry.task;
   }
+  load.stats=()=>({cachedImages:cache.size,cachedBytes:bytes,weakEntries:recent.size});
   load.prepare=async(scene,view)=>{
     const priority=firstFrameTextures(scene,view);
     const textures=Object.entries(scene.textures||{}).filter(([,t])=>t.src);

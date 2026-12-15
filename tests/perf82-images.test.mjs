@@ -26,3 +26,13 @@ test('a live oversized atlas can be reused across tabs without flushing other pa
   assert.notEqual(await load('edited'),atlas);
   assert.deepEqual(reads,['hero','atlas','edited']);
 });
+
+test('preview uses clip-specific attire and decode budget remains bounded',async()=>{
+  const project={...scene,appearance:'normal',appearances:{normal:{},blue:{}},animations:[{id:'a',appearance:'blue'}]};
+  assert.ok(firstFrameTextures(project,{stage:'preview'}).has('hero'));
+  assert.ok(firstFrameTextures(project,{stage:'assets'}).has('other'));
+  const pool=imagePool(()=>({naturalWidth:32,naturalHeight:32}),64);
+  for(let i=0;i<150;i++)await pool('page'+i);
+  assert.equal(pool.stats().cachedBytes,0);
+  assert.ok(pool.stats().weakEntries<=96);
+});

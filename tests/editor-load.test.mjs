@@ -158,6 +158,7 @@ function harness(initial, options = {}) {
     const setTimeout=fn=>{const id=++nextTimer;timers.set(id,fn);return id;},clearTimeout=id=>timers.delete(id);
     const $=id=>{if(!elements.has(id))elements.set(id,{textContent:'',value:'',dataset:{},classList:{add(){}}});return elements.get(id);};
     const window={addEventListener:(name,fn)=>listeners.set('window:'+name,fn)},document={hidden:false,addEventListener:(name,fn)=>listeners.set('document:'+name,fn)};
+    const selectionGlow={clear(){}},onionSkin={clear(){}},releaseFxSurfaces=()=>{};
     const desk={hub:()=>{hubCalls++;}};
     const navigator={},requestAnimationFrame=()=>{animationFrames++;};
     const loadSavedProject=async()=>{events.push('load-saved');return options.loadSavedProject?options.loadSavedProject():null;};
