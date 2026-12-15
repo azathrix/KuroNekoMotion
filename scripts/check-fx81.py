@@ -111,6 +111,7 @@ def check(p):
     p.press('[data-role=offset]', 'Tab')
     p.click('[data-role=play]')
     p.click('[data-role=play]')
+    p.select_option('[data-role=mode]', 'follow')
     p.click('#closeDialogBtn')
     expect(p.locator('.fx-stage')).to_have_count(0)
     print('PASS independent stage, offset and pause')

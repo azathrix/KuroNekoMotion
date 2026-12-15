@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.15',kind:'feature',title:'持续跟随挂点',changes:[
+    '每次采样更新位置、旋转、缩放与镜像。对照父级非均匀缩放和反向动作，无重复变换。'
+  ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},
   {version:'0.81.14',kind:'feature',title:'角色与独立特效联合预览',changes:[
     '在同一预览拖触点、挂点和起播偏移。同一动作换材质，另一动作复用此效果，角色源帧保持原样。'
   ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},
