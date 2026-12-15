@@ -53,6 +53,55 @@ export function evenTimes(keys){
   return new Map(times.map((t,i)=>[t,i&&i<times.length-1?clean(times[0]+i*step):t]));
 }
 
+// Remove all sources first so a selection can move through its own keys.
+// Only coalesce arithmetic roundoff, never distinct samples in one display frame.
+function changeFields(track,refs,cmd,duration,spacing,id){
+  const source=new Map(track.map(key=>[key.time,key])),pending=[];
+  const authored=new Set(track.flatMap(keyedFields));
+  function split(key){
+    if(key.channels)return;
+    // Old poses supply neutral samples for missing values between other poses.
+    key.channels=poseFields.filter(field=>authored.has(field));
+    for(const f of key.channels)key[f]??=nodeChannels.includes(f)?1:0;
+  }
+  for(const ref of refs){
+    const key=cmd.type==='paste'?ref:source.get(ref.time);
+    check(key,'所选通道的关键帧已改变，请重新选择。');
+    const fields=ref.field?[ref.field]:[...keyedFields(key)];
+    check(fields.every(f=>poseFields.includes(f)&&keyedFields(key).includes(f)),'选中帧没有此属性。');
+    if(cmd.type!=='paste')split(key);
+    for(const field of fields){
+      if(cmd.type==='ease'){
+        (key.fieldEasing??={})[field]={easing:cmd.easing,...(cmd.curve?{curve:[...cmd.curve]}:{})};
+        continue;
+      }
+      if(cmd.type!=='delete'){
+        const time=cmd.type==='paste'?ref.time:boundedTime(spacing?spacing.get(ref.time):ref.time+cmd.delta,duration);
+        const mode=key.fieldEasing?.[field]||key;
+        pending.push({time,field,value:key[field],ease:{easing:mode.easing??'linear',...(mode.easing==='bezier'?{curve:[...mode.curve]}:{})}});
+      }
+      if(cmd.type!=='paste'){
+        key.channels=key.channels.filter(f=>f!==field);
+        delete key[field];
+        if(key.fieldEasing)delete key.fieldEasing[field];
+      }
+    }
+  }
+  const result=track.filter(k=>k.channels?.length!==0);
+  const byTimeKey=new Map(result.map(k=>[clean(k.time),k]));
+  for(const {time,field,value,ease} of pending){
+    let dest=byTimeKey.get(clean(time));
+    if(!dest){
+      dest={time,channels:[]};result.push(dest);byTimeKey.set(clean(time),dest);
+    }
+    check(!keyedFields(dest).includes(field),`「${id}」在 ${+time.toFixed(8)} s 已有 ${field} 键，未移动或覆盖任何键。`);
+    split(dest);
+    if(!dest.channels.includes(field))dest.channels.push(field);
+    dest[field]=value;(dest.fieldEasing??={})[field]=ease;
+  }
+  return result.sort(byTime);
+}
+
 function changeKeys(project,clip,cmd,bones,automated) {
   check(Array.isArray(cmd.keys) && cmd.keys.length,'请先选择关键帧。');
   const spacing=cmd.type==='space'?evenTimes(cmd.keys):null;
@@ -89,6 +138,11 @@ function changeKeys(project,clip,cmd,bones,automated) {
     const image=typeof target==='object',id=image?target.id:target;
     const tracks=image?(clip.imageTracks??={}):clip.tracks;
     const track=Object.hasOwn(tracks,id)?tracks[id]:[];
+    if(!image&&refs.some(ref=>ref.field)){
+      const result=changeFields(track,refs,cmd,clip.duration,spacing,id);
+      if(result.length)tracks[id]=result;else delete tracks[id];
+      continue;
+    }
     const selected=new Set(), additions=[],destinations=new Map();
     const byTimeExact=refs.length>1?new Map(track.map(k=>[k.time,k])):null;
     for(const ref of refs) {

@@ -1,6 +1,6 @@
 import {automaticBones,editTiming,evenTimes,mapTime,TIMING_EPS} from './timing.js';
 import {timelineRows,trackPreferences,detailTracks,rangeKeys,boxKeys} from './timeline-tracks.js';
-import {samplePose,createTrackSampler,getLayerTextureId} from './engine.js';
+import {keyedFields,samplePose,createTrackSampler,getLayerTextureId} from './engine.js';
 import {inAppearance} from './mesh-motion.js';
 import {icon} from './icons.js';
 import {nodeIcons} from './asset-model.js';
@@ -18,9 +18,9 @@ const cap=(v,min,max)=>Math.max(min,Math.min(max,v));
 const exact=(v,w)=>Math.abs(v-w)<TIMING_EPS;
 const sec=t=>String(+t.toFixed(5));
 const ref=(boneId,time,layerId)=>layerId?{boneId,time,layerId}:{boneId,time};
-const match=(a,b)=>a.boneId===b.boneId&&a.layerId===b.layerId&&a.time===b.time;
+const match=(a,b)=>a.boneId===b.boneId&&a.field===b.field&&a.layerId===b.layerId&&a.time===b.time;
 const imageSlot=layerId=>'image\0'+layerId;
-const keyTrack=item=>item.layerId?imageSlot(item.layerId):item.boneId;
+const keyTrack=item=>item.field?item.boneId+'\0'+item.field:item.layerId?imageSlot(item.layerId):item.boneId;
 const ordinaryImage=layer=>layer&&!layer.surface&&!layer.skin&&!layer.carrier;
 // Selection may include thousands of keys outside the current viewport.
 // Resolve to actual authored times before indexing. Some baked pairs are
@@ -212,7 +212,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     return closest&&exact(closest.time,k.time)?closest:undefined;
   }
   let details,detailRows=[];
-  const hiddenDetails=new Set();
+  const hiddenDetails=new Set(),expandedFields=new Set();
   function prepare(){
     const doc=project(),a=clip();
     const docKey=[doc.id,doc.sceneLibraryId,doc.editorSceneResource].join('\u0000');
@@ -224,7 +224,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
         if(!restoring)prefs=trackPreferences();
         clipboard=[];trackView='editable';branchRoot=null;branchSelection=null;lastTap=null;
       }
-      hiddenDetails.clear();restoring=false;revealId=null;lastMode=null;
+      expandedFields.clear();hiddenDetails.clear();restoring=false;revealId=null;lastMode=null;
       lastDoc=docKey;lastId=a.id;reset();filter='';zoom=1;anchor=null;resetScroll=true;
     }else if(oldDuration!==a.duration){
       if(range&&range.end>a.duration+1e-6)range=null;
@@ -237,6 +237,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     selected=selected.filter(k=>{
       const id=keyTrack(k);if(!locks.has(id))locks.set(id,keyLocked(k));
       const point=!locks.get(id)&&keyValue(k);if(!point)return false;
+      if(k.field&&!keyedFields(point).includes(k.field))return false;
       k.time=point.time;return true;
     });
     pinned=pinned.filter(id=>ids.has(id));
@@ -372,15 +373,15 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     const automated=automaticBones(doc,a);
     const poses=curve&&(Object.keys(doc.sceneLibrary||{}).length||Object.keys(a.clipTracks||{}).length)?Array.from({length:121},(_,i)=>{const time=i*d/120;return {time,pose:samplePose(doc,a,time)};}):null;
     let fixedCount=0,inFixed=false;
-    function addDetails(id,depth,fixed){
-      for(const item of details.groups.get(id)||[]){
+    function addDetails(id,depth,fixed,items=details.groups.get(id)||[]){
+      for(const item of items){
         const index=detailRows.push(item)-1,label=esc(item.label);
-        const drawKeys=()=>item.keys.map((k,i)=>`<button class="t-detail-key" data-point="${i}" title="${label} · ${sec(k.time)} s" aria-label="${label} ${sec(k.time)} 秒" style="left:${pct(k.time)}%"></button>`).join('');
+        const drawKeys=()=>item.keys.map((k,i)=>`<button class="t-detail-key ${item.field&&selectionIndex.has(keyTrack(item),k.time)?'picked':''}" data-point="${i}" title="${label} · ${sec(k.time)} s" aria-label="${label} ${sec(k.time)} 秒" style="left:${pct(k.time)}%"></button>`).join('');
         lanes.push({...item,locked:true});
         if(fixed)fixedCount++;
         if(windowed){draw.push(drawKeys);counts.push(String(item.keys.length));}
         content+=`<div class="t-row t-image-row" data-detail="${index}" data-row-id="detail:${index}" style="--depth:${Math.min(6,depth)}">
-          <button class="t-name" data-detail-name="${item.kind}" data-image-node="${esc(id)}" title="${label}"><span>${label}</span><small>${windowed?'':item.keys.length}</small></button>
+          <button class="t-name" data-detail-name="${item.kind}" data-channel="${item.field||''}" data-image-node="${esc(id)}" title="${label}"><span>${label}</span><small>${windowed?'':item.keys.length}</small></button>
           <div class="t-lane" data-bid="${esc(id)}">${shade}${windowed?'<span data-track-keys></span>':drawKeys()}${line}</div></div>`;
       }
     }
@@ -450,12 +451,21 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
       lanes.push({boneId:id,keys:curve?keys.filter(k=>!k.channels||k.channels.includes(channel)):keys,locked,keyY:curve?k=>{if(!path)graph();return top(curveValue(k,channel))/100;}:null});
       if(fixed)fixedCount++;
       if(windowed){draw.push(keyButtons);counts.push(count);}
+      const fields=keys.length&&!curve?`<button class="t-disclose" data-fields="${nodeId}" aria-label="变换通道 ${name}" aria-expanded="${expandedFields.has(id)}" title="展开或收起变换通道">${icon(expandedFields.has(id)?'chevron-down':'chevron-right',14)}</button>`:'';
       const subtracks=details.groups.has(id)?`<button class="t-disclose" data-details="${nodeId}" aria-label="子轨道 ${name}" aria-expanded="${!hiddenDetails.has(id)}" title="展开或收起子轨道">${icon(hiddenDetails.has(id)?'chevron-right':'chevron-down',14)}</button>`:'';
       const dots=windowed?'<span data-track-keys></span>':keyButtons();
       content+=`<div class="t-row ${active?'current':''} ${marked?'marked':''} ${curve?'graph':''} ${isSceneInstance(b)?'is-instance-track':''}" data-row-id="node:${nodeId}"><div class="t-heading" ${indent}>${disclosure}
       <button class="t-name" data-track="${esc(id)}" data-kind="${esc(b.kind||'bone')}" aria-pressed="${marked}" title="${esc(b.name)} · ${b.instanceOwner?'引用子轨道只读，请进入源场景编辑':isSceneInstance(b)?'子场景实例轨道 · 右键管理子动作 Clip':'Ctrl 多选轨道 · Shift 连选'}">${icon(b.instanceOwner||isSceneInstance(b)?'link':b.locked?'lock':locked?'link':nodeIcons[b.kind||'bone'],15)}<span>${esc(b.name)}</span><small>${windowed?'':count}</small></button>
-      ${subtracks}<button type="button" class="t-pin" data-pin-track="${nodeId}" aria-label="${fixed?'取消固定':'固定轨道'} ${name}" title="${fixed?'取消固定':'固定轨道'}" aria-pressed="${!!fixed}">${icon('pin',13)}</button></div>
+      ${fields}${subtracks}<button type="button" class="t-pin" data-pin-track="${nodeId}" aria-label="${fixed?'取消固定':'固定轨道'} ${name}" title="${fixed?'取消固定':'固定轨道'}" aria-pressed="${!!fixed}">${icon('pin',13)}</button></div>
       <div class="t-lane" data-bid="${esc(id)}"${domain}>${shade}${windows}${clipBars}${dots}${line}</div></div>`;
+      if(!curve&&expandedFields.has(id)){
+        const items=[];
+        for(const [field,label] of Object.entries(channelNames)){
+          const points=keys.filter(k=>keyedFields(k).includes(field));
+          if(points.length)items.push({kind:'field',field,label,keys:points,boneId:id,readonly:locked});
+        }
+        addDetails(id,depth,fixed,items);
+      }
       if(!hiddenDetails.has(id))addDetails(id,depth,fixed);
       for(const {layer,keys:frames} of pictures.get(id)||[]){
         const frozen=imageLocked(layer),name=esc(layer.name||layer.id),isActive=active&&state.selectedLayer===layer.id;
@@ -606,7 +616,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
   function moveKeys(keys,delta,label='移动关键帧',onError){
     if(!delta||!keys.length)return false;
     return apply({type:'move',keys,delta},label,()=>{
-      selected=keys.map(k=>ref(k.boneId,k.time+delta,k.layerId));pinned=[];
+      selected=keys.map(k=>({...k,time:k.time+delta}));pinned=[];
     },onError);
   }
   function moveDialog(){
@@ -667,14 +677,14 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
   function paste(targetId,time=state.time,layerId){
     if(!canPaste(targetId,time,layerId))return;
     const keys=pasteKeys(targetId,time,layerId);
-    apply({type:'paste',keys},'粘贴关键帧',()=>{selected=keys.map(k=>ref(k.boneId,k.time,k.layerId));pinned=[];});
+    apply({type:'paste',keys},'粘贴关键帧',()=>{selected=keys.map(k=>k.field?{boneId:k.boneId,time:k.time,field:k.field}:ref(k.boneId,k.time,k.layerId));pinned=[];});
   }
   function remove(){if(selected.length)apply({type:'delete',keys:selected},'删除选中关键帧',clearKeys);}
   function configureEasing(refs=selected){
     if(!requireEditing())return;
     const targets=refs.map(item=>({...item}));if(!targets.length||targets.some(item=>item.layerId||!keyValue(item)||guarded(item.boneId)))return;
     halt();const document=project(),clipId=clip().id,revision=state.revision,point=keyValue(targets[0]);
-    const field=state.timeline==='curves'&&targets.every(k=>keyValue(k)[channel]!==undefined)?channel:null;
+    const field=targets[0].field||(state.timeline==='curves'&&targets.every(k=>keyValue(k)[channel]!==undefined)?channel:null);
     const first=point.fieldEasing?.[field]||point;
     const current=()=>editable()&&project()===document&&clip().id===clipId&&state.revision===revision&&targets.every(item=>keyValue(item)&&!guarded(item.boneId));
     const curve=first.easing==='bezier'?first.curve:first.easing==='smooth'?[1/3,0,2/3,1]:first.easing==='linear'||!first.easing?[1/3,1/3,2/3,2/3]:undefined;
@@ -956,6 +966,13 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     selected=[];selectBone(id);halt();refresh();host.focus?.({preventScroll:true});
   }
   host.addEventListener('click',e=>{
+    const toggleFields=e.target.closest('[data-fields]');
+    if(toggleFields){
+      const id=toggleFields.dataset.fields;
+      if(!expandedFields.delete(id))expandedFields.add(id);
+      else selected=selected.filter(k=>k.boneId!==id||!k.field);
+      render();host.focus({preventScroll:true});return;
+    }
     const toggleDetails=e.target.closest('[data-details]');
     if(toggleDetails){
       const id=toggleDetails.dataset.details;
@@ -966,7 +983,10 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     if(detail){
       const row=detailRows[+detail.dataset.detail],key=row.keys[+e.target.dataset.point];
       if(!key&&!e.target.closest('[data-detail-name]'))return;
-      clearKeys();halt();
+      if(key&&row.field&&!row.readonly){
+        if(e.detail)return;
+        selected=[{boneId:row.boneId,time:key.time,field:row.field}];pinned=[];halt();
+      }else{clearKeys();halt();}
       if(row.boneId)selectBone(row.boneId);
       if(row.kind==='material'||row.kind==='deform')state.selectedLayer=row.target;
       if(key)seek(key.time);
@@ -1205,7 +1225,22 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     const g={r,x,y,track,pointerId:e.pointerId,revision:state.revision,clip:clip().id,doc:project(),previousTime:state.time,
       previousKeys:selected,previousTracks:pinned,previousAnchor:anchor,
       previousNode:{selected:state.selected,selectedIds:state.selectedIds,selectedLayer:state.selectedLayer,inspectLayer:state.inspectLayer}};
-    if(e.target.closest('[data-point]'))return;
+    const point=e.target.closest('[data-point]');
+    if(point){
+      const row=detailRows[+point.closest('[data-detail]').dataset.detail];
+      if(!row.field||row.readonly)return;
+      const k=row.keys[+point.dataset.point],item={boneId:id,time:k.time,field:row.field};
+      const found=selected.some(a=>match(a,item));
+      if(ctrl&&found){selected=selected.filter(a=>!match(a,item));refresh();return;}
+      if(!found){
+        selected=ctrl?[...selected.filter(a=>a.boneId!==id||a.time!==k.time||a.field||a.layerId),item]:[item];
+        pinned=[];
+      }
+      selectBone(id);seek(k.time);paintSelection();stats();
+      if(editable())gesture({...g,kind:'key',id,k,key:point,channel:row.field,cells:[],...keyBounds(selected),
+        targets:[...host.querySelectorAll('.picked')],scale:0});
+      return;
+    }
     if(head){gesture({...g,kind:'scrub'});seek(at(e,r));return;}
     if(edge&&range){gesture({...g,kind:'edge',edge:edge.dataset.rangeEdge,previous:{...range},previousLoop:loopRange});return;}
     if(mark&&!editable()){seek(clip().events[+mark.dataset.marker]?.time||0);return;}
@@ -1275,6 +1310,10 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
   });
   function paintSelection(){
     selectionIndex=selectedTimes(selected);
+    for(const el of host.querySelectorAll('[data-point]')){
+      const row=detailRows[+el.closest('[data-detail]').dataset.detail];
+      if(row.field)el.classList.toggle('picked',selectionIndex.has(keyTrack(row),row.keys[+el.dataset.point].time));
+    }
     for(const el of host.querySelectorAll('.t-key,[data-image-key]')){
       const lane=el.closest('[data-bid]'),id=lane.dataset.bid,layer=lane.dataset.imageLayer;
       const time=layer?getImageTrack(clip(),layer)[+el.dataset.imageKey]?.time:clip().tracks[id]?.[+el.dataset.ki]?.time;

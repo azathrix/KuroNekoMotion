@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.62.0',kind:'feature',title:'独立移动、复制和删除变换通道',changes:[
+    '点击节点行右侧箭头展开位移、旋转、缩放和透明度。在子轨选键后移帧、复制或删除。目标同通道已有键时停止，异通道合并。'
+  ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},
   {version:'0.61.0',kind:'feature',title:'时间轴子轨与相邻键定位',changes:[
     '仅有键和方括号跳转覆盖 IK、特效属性、图片材质、变形、换装、层序和 Clip 起点。点击子轨的键定位，用节点右侧箭头收起子轨。'
   ],compatibility:'场景和项目保持 v2，工程目录保持 v1。此版新增子轨只支持定位。'},

@@ -1,4 +1,4 @@
-const CACHE='atelier-motion-v0.61.0';
+const CACHE='atelier-motion-v0.62.0';
 const inspectionModules=['./playback-monitor.js','./project-performance.js','./pose-library.js','./runtime-clips.js','./rig-authoring.js','./mesh-editor.js','./motion-bake.js'];
 const animationModules=['./timeline-tracks.js','./action-search.js','./cel-workshop.js','./cel-poll.js','./cel-panel.js','./cel-review.js','./cel-recipe.js','./cel-frames.js','./cel-workshop.css','./image-desk.js','./image-tracks.js','./image-desk.css','./motion-commands.js','./motion-session.js'];
 const folderModules=['./scene-preview.js','./folder-project.js','./project-manager.js','./export-dialog.js','./releases.js','./assets/example-previews.webp'];
