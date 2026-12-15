@@ -77,6 +77,12 @@ export function validateEffects(project){
         if(v!==''&&(typeof v!=='string'||!Object.hasOwn(project.textures||{},v)))errors.push(`特效贴图不存在 · ${node.id}`);
         continue;
       }
+      if(key==='emitter'&&k==='particleTrail'){
+        if(!object(v)||Object.keys(v).length!==3||!Number.isFinite(v.life)||v.life<.01||v.life>2||
+          !Number.isFinite(v.width)||v.width<=0||v.width>2000||!Number.isInteger(v.samples)||v.samples<2||v.samples>16)
+          errors.push(`逐粒子拖尾参数无效 · ${node.id}`);
+        continue;
+      }
       if(key==='emitter'&&k==='subEmitter'){
         if(!object(v)||Object.keys(v).some(key=>key!=='target'&&key!=='count')||ids.get(v.target)?.kind!=='emitter'||
           (ids.get(v.target)?.instanceOwner??null)!==(node.instanceOwner??null)||!Number.isInteger(v.count)||v.count<1||v.count>effectLimits.childBurst)
@@ -178,8 +184,10 @@ function particleKinematics(cfg,seed,index,x=0,y=0){
   return {x:x+Math.cos(disk)*radius,y:y+Math.sin(disk)*radius,vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed};
 }
 
+const particleHorizon=(cfg,sub)=>cfg.life+Math.max(cfg.particleTrail?.life||0,sub?.horizon||0);
 function particleFamily(data,age,draw,claim,hidden,depth=0){
-  if(age<data.cfg.life-EPS){draw(data,age);return;}
+  draw(data,age);
+  if(age<data.cfg.life-EPS)return;
   const sub=data.sub;
   if(!sub||hidden?.has(sub.node)||depth>=effectLimits.childDepth)return;
   const nextAge=Math.max(0,age-data.cfg.life);
@@ -238,6 +246,36 @@ function ribbonAt(node,id,cfg,points,bound,time,fx){
   return {node,id,blend:cfg.blend,z:cfg.z,points,quads,...(cfg.texture?{texture:cfg.texture}:{}),...(fx?{fx,sides}:{})};
 }
 
+function particleTrailAt(data,age,bound,claim){
+  const {cfg,node,id,trailMatrixAt,trailHistory}=data,trail=cfg.particleTrail;
+  if(!trail)return null;
+  const end=Math.min(age,cfg.life),start=Math.max(0,age-trail.life);
+  if(end-start<=EPS||!claim(node,trail.samples))return null;
+  const points=[],history=[];
+  for(let i=0;i<trail.samples;i++){
+    const at=lerp(start,end,i/(trail.samples-1));
+    const matrix=trailMatrixAt?.(at)||data.matrix;
+    const span=Math.sqrt(Math.abs(matrix[0]*matrix[3]-matrix[1]*matrix[2]));
+    let xy=particlePosition({...data,matrix},at),scale=span;
+    if(trailHistory?.length&&at<=trailHistory.at(-1).age){
+      const upper=trailHistory.findIndex(p=>p.age>=at);
+      const right=trailHistory[upper],left=trailHistory[Math.max(0,upper-1)];
+      const u=right.age===left.age?0:(at-left.age)/(right.age-left.age);
+      xy={x:lerp(left.x,right.x,u),y:lerp(left.y,right.y,u)};
+      scale=lerp(left.scale,right.scale,u);
+    }
+    history.push({...xy,age:at,scale});
+    const fade=clamp(1-(age-at)/trail.life,0,1);
+    const color=rgba(data.from,data.to,at/cfg.life,cfg.opacity*data.inherited*fade*fade);
+    const next={...xy,width:trail.width*scale*fade,color};
+    const prev=points.at(-1);
+    if(prev&&Math.hypot(next.x-prev.x,next.y-prev.y)<1e-6)points.pop();
+    points.push(next);
+  }
+  if(trailMatrixAt)data.trailHistory=history;
+  return ribbonAt(node,id+'/trail',{blend:cfg.blend,z:cfg.z-.01},points,bound,0,null);
+}
+
 // evaluate(time) -> {matrices: {[nodeId]: affine6}, opacity:{[nodeId]:number}}
 export function evaluateEffects(project,animation,time,evaluate,playback=null,source=null,budget={particles:0,points:0}){
   const frame={time,particles:[],ribbons:[],bounds:null,truncated:false};
@@ -254,18 +292,28 @@ export function evaluateEffects(project,animation,time,evaluate,playback=null,so
     const key='node:'+node.id;
     return node.fxMaterial||animation.fxKeys?.[key]?{params:sampleFxMaterial(project,node.fxMaterial,animation,key,time,node.fxInstance),time}:null;
   };
-  const emitters=new Map(project.bones.filter(node=>node.kind==='emitter').map(node=>[node.id,node]));
+  let emitters;
   function children(cfg,depth=0){
-    const node=emitters.get(cfg.subEmitter?.target);
-    if(!node||hidden.has(node.id)||depth>=effectLimits.childDepth)return null;
+    if(!cfg.subEmitter||depth>=effectLimits.childDepth)return null;
+    emitters??=new Map(project.bones.filter(node=>node.kind==='emitter').map(node=>[node.id,node]));
+    const node=emitters.get(cfg.subEmitter.target);
+    if(!node||hidden.has(node.id))return null;
     const child={...emitterDefaults,...node.emitter};
     const sub=children(child,depth+1);
     return {node:node.id,cfg:child,initial:child,count:cfg.subEmitter.count,fx:material(node),sub,
-      from:colorValue(child.color),to:colorValue(child.endColor),horizon:child.life+(sub?.horizon||0)};
+      from:colorValue(child.color),to:colorValue(child.endColor),horizon:particleHorizon(child,sub)};
   }
+  const trailPoints=new Map();
+  const claimTrail=(id,count)=>{
+    const used=trailPoints.get(id)||0;
+    if(used+count>effectLimits.pointsPerNode||budget.points+count>effectLimits.points){frame.truncated=true;return false;}
+    trailPoints.set(id,used+count);budget.points+=count;return true;
+  };
   const drawParticle=(data,age)=>{
     const p=particleAt(data,age);
     if(p){frame.particles.push(p);particleBounds(p,bound);}
+    const ribbon=particleTrailAt(data,age,bound,claimTrail);
+    if(ribbon)frame.ribbons.push(ribbon);
   };
   const claimChild=cfg=>{
     const triangles=cfg.mesh?cfg.mesh.triangles.length/3:0;
@@ -287,7 +335,7 @@ export function evaluateEffects(project,animation,time,evaluate,playback=null,so
     const cfg=properties?properties.apply(baseConfig,time,'current'):baseConfig;
     if(cfg.opacity<=0)continue;
     const fx=material(node);
-    const sub=node.kind==='emitter'?children(cfg):null,horizon=cfg.life+(sub?.horizon||0);
+    const sub=node.kind==='emitter'?children(cfg):null,horizon=particleHorizon(cfg,sub);
     const from=colorValue(cfg.color),to=colorValue(cfg.endColor);
     let nodeParticles=0,nodePoints=0;
     for(let wi=0;wi<windows.length;wi++){
@@ -321,9 +369,11 @@ export function evaluateEffects(project,animation,time,evaluate,playback=null,so
           }
           const data={node:node.id,id:`${node.id}:${wi}:${kind}:${n}`,matrix,...particleKinematics(initialCfg,seed,index,node.x,node.y),
             initial:initialCfg,cfg,from,to,inherited,fx,seed,index,worldMatrix,sub};
+          if(cfg.particleTrail&&cfg.space==='local')data.trailMatrixAt=t=>at(birth+t).matrices[node.id];
           const before=frame.particles.length;
           particleFamily(data,age,drawParticle,claimChild,hidden);
-          if(sub||frame.particles.length>before)capture?.push({data,age,remaining:Math.min(horizon-age,(w.cutoff??Infinity)-time)});
+          delete data.trailMatrixAt;
+          if(sub||cfg.particleTrail||frame.particles.length>before)capture?.push({data,age,remaining:Math.min(horizon-age,(w.cutoff??Infinity)-time)});
         };
         if(time-w.start<horizon-EPS){
           const count=Math.min(cfg.burst,capacity());
@@ -405,33 +455,39 @@ export function createEffectPlayback(){
     for(const [node,group] of active)if(!hidden?.has(node)&&next.get(node)?.owner!==group.owner)retire(group);
     active=next;next=new Map();
     if(!tails.length)return frame;
-    const bounds=frame.bounds,counts=new Map();
+    const bounds=frame.bounds,counts=new Map(),pathCounts=new Map();
     let minX=bounds?.minX??Infinity,minY=bounds?.minY??Infinity,maxX=bounds?.maxX??-Infinity,maxY=bounds?.maxY??-Infinity;
     const bound=(x,y)=>{minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);};
     let points=0,children=0,triangles=frame.particles.reduce((total,p)=>total+(p.mesh?.triangles.length||0),0);
     for(const p of frame.particles)counts.set(p.node,(counts.get(p.node)||0)+1);
-    for(const r of frame.ribbons){counts.set(r.node,(counts.get(r.node)||0)+r.points.length);points+=r.points.length;}
+    for(const r of frame.ribbons){pathCounts.set(r.node,(pathCounts.get(r.node)||0)+r.points.length);points+=r.points.length;}
+    const claimTrail=(id,count)=>{
+      const used=pathCounts.get(id)||0;
+      if(points+count>effectLimits.points||used+count>effectLimits.pointsPerNode){frame.truncated=true;return false;}
+      points+=count;pathCounts.set(id,used+count);return true;
+    };
     // New emissions have priority. Discard excess retired items permanently
     // so they cannot reappear when a rendering budget frees up later.
     const kept=[];
     for(let i=tails.length-1;i>=0;i--){
       const item=tails[i],{data,history,prefix}=item,dt=elapsed(item);
       if(dt>=item.remaining-EPS||hidden?.has(data.node))continue;
-      const {node,cfg,from,to,inherited}=data,n=counts.get(node)||0;
+      const {node,cfg,from,to,inherited}=data;
       const fx=data.fx?{...data.fx,time:data.fx.time+dt}:null;
       if(history){
-        if(n+history.length>effectLimits.pointsPerNode||points+history.length>effectLimits.points){frame.truncated=true;continue;}
+        if(!claimTrail(node,history.length))continue;
         const path=history.map(p=>{
           const u=clamp((p.age+dt)/cfg.life,0,1);
           return {x:p.x,y:p.y,width:lerp(p.width,p.endWidth,u),color:rgba(from,to,u,cfg.opacity*(1-u)*(1-u)*inherited)};
         });
         const ribbon=ribbonAt(node,prefix+data.id,cfg,path,bound,data.time+dt,fx);
         if(!ribbon)continue;
-        frame.ribbons.push(ribbon);points+=path.length;counts.set(node,n+path.length);
+        frame.ribbons.push(ribbon);
       }else{
-        if(n>=effectLimits.particlesPerNode||frame.particles.length>=effectLimits.particles){frame.truncated=true;continue;}
         const matrix=data.worldMatrix&&projectWorld?projectWorld(data.worldMatrix):data.matrix;
         const draw=(member,age)=>{
+          const ribbon=particleTrailAt(member,age,bound,claimTrail);
+          if(ribbon){ribbon.id=prefix+ribbon.id;frame.ribbons.push(ribbon);}
           const p=particleAt(member,age);
           if(!p)return;
           const count=counts.get(p.node)||0,cost=p.mesh?.triangles.length||0;

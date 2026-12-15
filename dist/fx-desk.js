@@ -56,6 +56,12 @@ export function createFxDesk(api){
     const subEmitter=choose('fx-sub-emitter','消亡时触发',[['','无'],...children.map(node=>[node.id,node.name||node.id])],
       c.subEmitter?.target??'','从父粒子的消亡位置发射，使用所选发射器的基础运动和外观。')
       +number('fx-sub-count','每次产生数量',c.subEmitter?.count??3,1,effectLimits.childBurst,1);
+    const trail=c.particleTrail;
+    const particleTrail=choose('fx-particle-trail','每颗粒子保留轨迹',[['off','关闭'],['on','开启']],trail?'on':'off',
+      '每颗粒子记录自己的路径，停止发射后沿原轨迹逐渐消散。')
+      +(trail?number('fx-particle-trail-life','保留 s',trail.life,.01,2)
+        +number('fx-particle-trail-width','头部宽度 px',trail.width,.01,2000)
+        +number('fx-particle-trail-samples','采样点数',trail.samples,2,16,1):'');
     const editable=!b.instanceOwner&&!b.locked;
     const param=(key,label,help='')=>{
       const id=kind+'.'+key,property=getPropertyDescriptor(id,b),recorded=editable&&recording()&&property;
@@ -90,7 +96,7 @@ export function createFxDesk(api){
         details('emission','发射',param('rate','每秒发射数')+param('burst','瞬时发射数','开始与停止时间相同可制作一次爆发。速率设为 0 可只保留瞬时发射。')+param('radius','发射半径 px'))+details('sub-emitter','子发射器',subEmitter)+
         details('motion','运动',param('speed','初速度 px/s')+param('speedRandom','速度随机 0–1')+param('direction','方向 °')+param('spread','散射角 °')+param('gravityX','水平加速度 px/s²')+param('gravityY','竖直加速度 px/s²'))+
         details('appearance','外观',param('size','出生尺寸 px')+param('endSize','结束尺寸 px')+color('color','出生颜色')+color('endColor','结束颜色')+param('opacity','不透明度 0–1')+select('shape','粒子形状',[['circle','圆点'],['glow','柔光'],['spark','菱形']])+render)+
-        details('atlas','贴图与曲线',select('texture','粒子贴图',textures)+param('columns','图集列数')+param('rows','图集行数')+param('fps','帧率','设为 0 时在粒子寿命内播放一遍。')+param('spin','旋转 °/s')+curve('sizeCurve','尺寸进度')+curve('alphaCurve','透明度倍率')+particleMesh)+details('particle-life','逐粒子生命周期',particleLife):
+        details('atlas','贴图与曲线',select('texture','粒子贴图',textures)+param('columns','图集列数')+param('rows','图集行数')+param('fps','帧率','设为 0 时在粒子寿命内播放一遍。')+param('spin','旋转 °/s')+curve('sizeCurve','尺寸进度')+curve('alphaCurve','透明度倍率')+particleMesh)+details('particle-life','逐粒子生命周期',particleLife)+details('particle-trail','逐粒子拖尾',particleTrail):
         details('basic','轨迹',param('life','保留时间 s','光带停止采样后可按此时长逐渐消散。')+param('samples','采样点数','采样点影响轨迹的细节和密度。')+select('point','挂点位置',[['pivot','当前节点轴心'],['tip','当前节点末端']],'拖尾采样预设内部的挂点运动。')+param('offsetX','偏移 X px')+param('offsetY','偏移 Y px'))+
         details('appearance','外观',param('width','头部宽度 px')+param('endWidth','尾部宽度 px')+color('color','头部颜色')+color('endColor','尾部颜色')+param('opacity','不透明度 0–1')+render)+
         details('atlas','贴图',select('texture','拖尾纹理',textures)+param('tileLength','平铺长度 px','设为 0 时铺满整条轨迹。')+param('scroll','滚动 周/s','正负速度改变纹理流动方向。'))}
@@ -142,6 +148,10 @@ export function createFxDesk(api){
       if(text)n.emitter[input.dataset.life]=text.split(/[\s,，]+/).map(Number);else delete n.emitter[input.dataset.life];
     },host);
     for(const input of host.querySelectorAll('[data-life]'))bindLifeCurve(input);
+    for(const input of host.querySelectorAll('[data-particle-life]')){
+      const [,min,max]=particleLifeChannels[input.dataset.particleLife];
+      bindLifeCurve(input,min,max);
+    }
     for(const input of host.querySelectorAll('[id^="fx-param-"]')){
       if(input.disabled)continue;
       const key=input.id.slice(9),kind=b.kind,id=b.id,propertyId=kind+'.'+key;
@@ -165,6 +175,18 @@ export function createFxDesk(api){
       }else input.onchange=()=>edit(label,doc=>apply(doc,input.value),host);
     }
     const find=id=>host?.querySelector?.('#'+id)||$(id);
+    const trailSwitch=host?.querySelector?.('#fx-particle-trail');
+    if(trailSwitch)trailSwitch.onchange=()=>edit('设置逐粒子拖尾',doc=>{
+      const config=editableNode(doc).emitter;
+      if(trailSwitch.value==='on')config.particleTrail??={life:.2,width:4,samples:8};
+      else delete config.particleTrail;
+    },host);
+    for(const [key,min,max,step] of [['life',.01,2,.01],['width',.01,2000,.1],['samples',2,16,1]]){
+      const input=host?.querySelector?.('#fx-particle-trail-'+key);
+      if(input)bindNumber(input,{label:'调整逐粒子拖尾',min,max,step,apply(doc,value){
+        editableNode(doc).emitter.particleTrail[key]=value;
+      }},key==='samples');
+    }
     const targetPicker=host?.querySelector?.('#fx-sub-emitter'),childCount=host?.querySelector?.('#fx-sub-count');
     if(targetPicker)targetPicker.onchange=()=>edit('设置子发射器',doc=>{
       const config=editableNode(doc).emitter;

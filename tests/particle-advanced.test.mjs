@@ -257,3 +257,66 @@ test('branch operations keep internal sub-emitter links and flag a missing exter
   assert.equal(p.bones.find(n=>n.id===parent).emitter.subEmitter.target,child);
   assert.equal(p.bones.find(n=>n.id==='fx').emitter.subEmitter.target,'child');
 });
+test('each particle owns a ribbon through stopping, expiry, a spaces change and replay',()=>{
+  const p=fixture({direction:90,spread:120,particleTrail:{life:.3,width:5,samples:8}});
+  assert.deepEqual(validateProject(p),[]);
+  p.animations[0].tracks.fx=[{time:0,x:0,y:0,rotation:0},{time:1,x:20,y:4,rotation:60}];
+  const collect=(time,options)=>sampleEffects(p,'move',time,options);
+  const paused=collect(.8,{effectEmissionEnd:.001}),before=collect(.8);
+  assert.deepEqual(paused,before);
+  assert.equal(before.ribbons.length,2);
+  const ends=before.ribbons.map(v=>v.points.at(-1));
+  for(let i=0;i<2;i++){
+    compare([ends[i].x,ends[i].y],[before.particles[i].x,before.particles[i].y]);
+    assert.equal(before.ribbons[i].id,before.particles[i].id+'/trail');
+  }
+  assert.notDeepEqual(ends[0],ends[1]);
+  assert.equal(collect(1.15).particles.length,0);
+  assert.equal(collect(1.15).ribbons.length,2);
+  assert.ok(collect(1.15).ribbons.every(r=>r.points.at(-1).width<before.ribbons[0].points.at(-1).width));
+  assert.equal(collect(1.3).ribbons.length,0);
+  p.bones[1].emitter.space='local';
+  const local=collect(.8);
+  assert.equal(local.ribbons.length,2);assert.notDeepEqual(local.ribbons.map(v=>v.points),before.ribbons.map(v=>v.points));
+  const clock=createEffectPlayback();
+  collect(.95,{effectPlayback:clock});clock.interrupt();clock.advance(.2);
+  const retained=sampleEffects(p,'idle',.2,{effectPlayback:clock});
+  assert.equal(retained.particles.length,0);assert.equal(retained.ribbons.length,2);
+  clock.clear();assert.equal(sampleEffects(p,'idle',.2,{effectPlayback:clock}).ribbons.length,0);
+  assert.deepEqual(collect(.8),local);
+});
+
+test('Godot and canvas reconstruct the same local trail samples, expiry and independent id',async t=>{
+  const p=fixture({direction:90,spread:120,space:'local',particleTrail:{life:.3,width:5,samples:8}});
+  p.animations[0].tracks.fx=[{time:0,x:0,y:0,rotation:0},{time:1,x:20,y:4,rotation:60}];
+  const motion=exportRuntime(p),bad=structuredClone(motion);
+  bad.bones[1].emitter.particleTrail.samples=80;
+  const expected=[.8,1.15,1.3,.8].map(time=>{
+    const frame=sampleEffects(p,'move',time);
+    return {particles:frame.particles.length,ribbons:frame.ribbons.map(({id,points,quads})=>({id,points,quads}))};
+  });
+  await nativeCheck(t,{'motion_player.gd':player,'motion.json':motion,'bad.json':bad},`
+func _initialize():
+ var p = Player.new()
+ root.add_child(p)
+ assert(p.load_asset("res://motion.json") == OK)
+ assert(p.load_asset("res://bad.json") != OK)
+ assert(p.play_animation("move", 0, false, false) == OK)
+ var report: Dictionary = {"frames":[]}
+ for time in [0.8,1.15,1.3,0.8]:
+  p.seek_time(time)
+  var frame: Dictionary = p.get_effect_frame()
+  report.frames.append({"particles":frame.particles.size(),"ribbons":frame.ribbons})
+ p.seek_time(0.95)
+ assert(p.play_animation("idle", 0, true, false) == OK)
+ p._advance(0.2)
+ report.after_interrupt = p.get_effect_frame().ribbons.size()
+ report.canvas = is_instance_valid(p._effect_nodes.fx.particle_trail_canvas)
+ p.reset_effect_sample()
+ p.seek_time(0.15)
+ report.after_clear = p.get_effect_frame().ribbons.size()
+ print("RESULT ", JSON.stringify(report))
+ p.free()
+ quit()
+`,result=>compare(result,{frames:expected,after_interrupt:2,after_clear:0,canvas:true}));
+});

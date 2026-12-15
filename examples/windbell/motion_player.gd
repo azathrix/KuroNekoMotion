@@ -48,6 +48,8 @@ var _effect_glow: Texture2D
 var _effect_particle_work: int = 0
 var _effect_mesh_work: int = 0
 var _effect_child_work: int = 0
+var _effect_point_work: int = 0
+var _particle_trail_points: Dictionary = {}
 var _particle_meshes: Dictionary = {}
 var _clocks: Dictionary = {}
 var _linked: Dictionary = {}
@@ -2727,6 +2729,7 @@ class EffectCanvas:
 	var particle_control_texture: ImageTexture
 	var particle_mesh_texture: ImageTexture
 	var particle_mesh: Dictionary = {}
+	var particle_trail_canvas: EffectCanvas
 
 	func _draw_material_fx() -> void:
 		for index: int in range(particles.size()):
@@ -2846,6 +2849,7 @@ func _update_fx_effect(id: String, node: EffectCanvas) -> void:
 	for extra: EffectCanvas in node.fx_windows:
 		extra.visible = false
 	if bone.kind == "emitter":
+		_apply_particle_trails(node)
 		_apply_particle_fx(node)
 		return
 	var scope: Dictionary = _linked.effects.get(id, _main_scope)
@@ -2888,6 +2892,25 @@ func _fx_draw_batch(node: EffectCanvas, index: int) -> EffectCanvas:
 		node.add_child(extra)
 		node.fx_windows.append(extra)
 	return node.fx_windows[index - 1]
+
+
+func _apply_particle_trails(node: EffectCanvas) -> void:
+	var target: EffectCanvas = node.particle_trail_canvas
+	if node.ribbons.is_empty():
+		if target != null:
+			target.ribbons = []
+			target.hide()
+		return
+	if target == null:
+		target = EffectCanvas.new()
+		target.show_behind_parent = true
+		target.material = node.base_material
+		node.add_child(target)
+		node.particle_trail_canvas = target
+	target.ribbons = node.ribbons
+	node.ribbons = []
+	target.show()
+	target.queue_redraw()
 
 
 func _apply_particle_fx(node: EffectCanvas) -> void:
@@ -3220,6 +3243,18 @@ func _validate_effect_config(kind: String, values: Dictionary) -> String:
 	var hex := RegEx.new()
 	hex.compile("^#[0-9a-fA-F]{6}$")
 	for key: Variant in values:
+		if kind == "emitter" and key == "particleTrail":
+			var trail: Variant = values[key]
+			if not trail is Dictionary or trail.size() != 3:
+				return "Invalid particle trail."
+			var life: Variant = trail.get("life")
+			var width: Variant = trail.get("width")
+			var samples: Variant = trail.get("samples")
+			if not _finite_number(life) or life < 0.01 or life > 2.0 or not _finite_number(width) or width <= 0.0 or width > 2000.0:
+				return "Invalid particle trail duration or width."
+			if not _finite_number(samples) or floorf(samples) != samples or samples < 2 or samples > 16:
+				return "Invalid particle trail samples."
+			continue
 		if kind == "emitter" and key == "subEmitter":
 			var binding: Variant = values[key]
 			if not binding is Dictionary or not binding.get("target") is String:
@@ -3402,6 +3437,61 @@ func _effect_transform_array(m: Transform2D) -> Array:
 	return [m.x.x, m.x.y, m.y.x, m.y.y, m.origin.x, m.origin.y]
 
 
+func _particle_horizon(config: Dictionary, sub: Dictionary) -> float:
+	return float(config.life) + maxf(float(config.get("particleTrail", {}).get("life", 0.0)), float(sub.get("horizon", 0.0)))
+
+
+func _particle_path(frame: Dictionary, box: Array, node: Dictionary, id: String, config: Dictionary, age: float,
+		birth: float, motion: Dictionary, inherited: float, follows_node: bool, frozen: Array) -> Array:
+	var trail: Dictionary = config.get("particleTrail", {})
+	if trail.is_empty():
+		return []
+	var start := maxf(0.0, age - trail.life)
+	var end := minf(age, config.life)
+	if end - start <= EPS:
+		return []
+	var samples: int = int(trail.samples)
+	var used: int = _particle_trail_points.get(node.id, 0)
+	if used + samples > 256 or _effect_point_work + samples > 4096:
+		frame.truncated = true
+		return []
+	_particle_trail_points[node.id] = used + samples
+	_effect_point_work += samples
+	var points: Array = []
+	var history: Array = []
+	for i: int in range(samples):
+		var at := lerpf(start, end, float(i) / float(samples - 1))
+		var matrix: Array = motion.matrix
+		if follows_node:
+			matrix = _fx_snapshot(_fx_parent_time(birth + at)).matrices.get(node.id, matrix)
+		var x0: float = motion.x + motion.vx * at + 0.5 * motion.gx * at * at
+		var y0: float = motion.y + motion.vy * at + 0.5 * motion.gy * at * at
+		var x: float = matrix[0] * x0 + matrix[2] * y0 + matrix[4]
+		var y: float = matrix[1] * x0 + matrix[3] * y0 + matrix[5]
+		var scale := sqrt(absf(matrix[0] * matrix[3] - matrix[1] * matrix[2]))
+		if not frozen.is_empty() and at <= frozen.back().age:
+			var upper := 0
+			while frozen[upper].age < at:
+				upper += 1
+			var left: Dictionary = frozen[maxi(0, upper - 1)]
+			var right: Dictionary = frozen[upper]
+			var u: float = 0.0 if right.age == left.age else (at - left.age) / (right.age - left.age)
+			x = lerpf(left.x, right.x, u)
+			y = lerpf(left.y, right.y, u)
+			scale = lerpf(left.scale, right.scale, u)
+		if follows_node:
+			history.append({"x":x, "y":y, "age":at, "scale":scale})
+		var fade := clampf(1.0 - (age - at) / trail.life, 0.0, 1.0)
+		var color := _fx_color(config.color, config.endColor, at / config.life, config.opacity * inherited * fade * fade)
+		if not points.is_empty() and Vector2(x - points.back().x, y - points.back().y).length() < 0.000001:
+			points.pop_back()
+		points.append({"x":x, "y":y, "width":trail.width * scale * fade, "color":color})
+	var geometry := _fx_ribbon_geometry(node.id, id + "/trail", config.blend, config.z - 0.01, points, box)
+	if not geometry.is_empty():
+		frame.ribbons.append(geometry)
+	return history
+
+
 func _fx_child_config(config: Dictionary, depth: int = 0) -> Dictionary:
 	if depth >= 3 or not config.has("subEmitter"):
 		return {}
@@ -3411,7 +3501,7 @@ func _fx_child_config(config: Dictionary, depth: int = 0) -> Dictionary:
 	var child := _fx_config(node, "emitter")
 	var sub := _fx_child_config(child, depth + 1)
 	return {"node":node, "config":child, "count":int(config.subEmitter.count),
-		"sub":sub, "horizon":float(child.life) + float(sub.get("horizon", 0.0))}
+		"sub":sub, "horizon":_particle_horizon(child, sub)}
 
 
 func _fx_emit_children(frame: Dictionary, box: Array, sub: Dictionary, age: float, matrix: Array,
@@ -3438,7 +3528,7 @@ func _fx_emit_children(frame: Dictionary, box: Array, sub: Dictionary, age: floa
 
 
 func _fx_emit(frame: Dictionary, box: Array, node: Dictionary, config: Dictionary, kind: String, n: int,
-		birth: float, time: float, window_index: int, current: Dictionary, inherited: float, tail: bool = false, saved_seed: int = -1, world_matrix: Array = [], sub: Dictionary = {}, id_override: String = "") -> bool:
+		birth: float, time: float, window_index: int, current: Dictionary, inherited: float, tail: bool = false, saved_seed: int = -1, world_matrix: Array = [], sub: Dictionary = {}, id_override: String = "", trail_history: Array = []) -> bool:
 	var mesh: Dictionary = _particle_meshes.get(node.id, {})
 	if not mesh.is_empty():
 		var triangles: int = mesh.triangles.size()
@@ -3448,7 +3538,7 @@ func _fx_emit(frame: Dictionary, box: Array, node: Dictionary, config: Dictionar
 		_effect_mesh_work += triangles
 	var age: float = time - birth
 	var life: float = float(config["life"])
-	var horizon: float = life + float(sub.get("horizon", 0.0))
+	var horizon: float = _particle_horizon(config, sub)
 	if age < -EPS or age >= horizon - EPS:
 		return false
 	age = maxf(0.0, age)
@@ -3479,8 +3569,13 @@ func _fx_emit(frame: Dictionary, box: Array, node: Dictionary, config: Dictionar
 	var gravity_x: float = float(config["gravityX"])
 	var gravity_y: float = float(config["gravityY"])
 	var motion_age := minf(age, life)
-	var bind_x: float = (0.0 if kind == "death" else float(node.x)) + cos(disk) * radius + vx * motion_age + 0.5 * gravity_x * motion_age * motion_age
-	var bind_y: float = (0.0 if kind == "death" else float(node.y)) + sin(disk) * radius + vy * motion_age + 0.5 * gravity_y * motion_age * motion_age
+	var x0: float = (0.0 if kind == "death" else float(node.x)) + cos(disk) * radius
+	var y0: float = (0.0 if kind == "death" else float(node.y)) + sin(disk) * radius
+	var bind_x: float = x0 + vx * motion_age + 0.5 * gravity_x * motion_age * motion_age
+	var bind_y: float = y0 + vy * motion_age + 0.5 * gravity_y * motion_age * motion_age
+	var motion := {"matrix":matrix, "x":x0, "y":y0, "vx":vx, "vy":vy, "gx":gravity_x, "gy":gravity_y}
+	var history := _particle_path(frame, box, node, id, config, age, birth, motion, inherited,
+		not tail and config.space == "local", trail_history)
 	# Keep history geometry in float64 until the final draw call.
 	var x: float = matrix[0] * bind_x + matrix[2] * bind_y + matrix[4]
 	var y: float = matrix[1] * bind_x + matrix[3] * bind_y + matrix[5]
@@ -3488,10 +3583,10 @@ func _fx_emit(frame: Dictionary, box: Array, node: Dictionary, config: Dictionar
 	var u: float = motion_age / life
 	var alpha: float = float(config["opacity"]) * _life_value(config.get("alphaCurve",[]),u,(1.0-u)*(1.0-u)) * inherited
 	var size: float = lerpf(float(config["size"]), float(config["endSize"]), _life_value(config.get("sizeCurve",[]),u,u))
-	if not tail and (not sub.is_empty() or alpha > 0.0 and size > 0.0):
+	if not tail and (not sub.is_empty() or config.has("particleTrail") or alpha > 0.0 and size > 0.0):
 		var record := {"age":age,"node":node,"config":config,"kind":kind,"n":n,"wi":window_index,"matrix":matrix,
 			"inherited":inherited,"rate":_fx_scope.get("rate", 1.0),"limit":minf(horizon, _fx_scope.get("cutoff", INF) - birth),
-			"seed":seed,"sub":sub,"sub_clip":_fx_scope.get("clip", _active_animation),"sample_time":time}
+			"seed":seed,"sub":sub,"sub_clip":_fx_scope.get("clip", _active_animation),"sample_time":time,"trail_history":history}
 		if _fx_scope.has("chain"):
 			record.owner = _fx_scope.chain
 		if not world_matrix.is_empty():
@@ -3584,6 +3679,36 @@ func _fx_ribbon(node: Dictionary, config: Dictionary, start: float, end: float, 
 				points[points.size() - 1] = next
 				continue
 		points.append(next)
+	var result := _fx_ribbon_geometry(node.id, "%s:%d" % [node.id, wi], config.blend, config.z, points, box)
+	if result.is_empty():
+		return result
+	var quads: Array = result.quads
+	var has_material := _has_fx_material(node, _fx_scope.get("clip", _active_animation), "node:" + node.id)
+	if config.texture != "" or has_material:
+		var distance := 0.0
+		var distances := PackedFloat64Array()
+		for i in points.size():
+			if i > 0:
+				distance += sqrt(pow(points[i].x-points[i-1].x,2)+pow(points[i].y-points[i-1].y,2))
+			distances.append(distance)
+		var tile: float = config.tileLength if config.tileLength > 0 else distance
+		var offset: float = fmod(time * config.scroll, 1.0)
+		if config.texture != "":
+			result.texture = config.texture
+			for i in points.size():
+				points[i].u = distances[i] / tile + offset
+			for i in quads.size():
+				quads[i].u0 = points[i].u
+				quads[i].u1 = points[i+1].u
+		if has_material:
+			result.fx_length = Vector2(distance / tile, offset)
+			for i in quads.size():
+				quads[i].base0 = distances[i] / distance
+				quads[i].base1 = distances[i+1] / distance
+	return result
+
+
+func _fx_ribbon_geometry(node_id: String, id: String, blend: String, z: float, points: Array, box: Array) -> Dictionary:
 	var visible_points: bool = false
 	for point: Dictionary in points:
 		if point["width"] > 0.0 and point["color"][3] > 0.0:
@@ -3614,30 +3739,7 @@ func _fx_ribbon(node: Dictionary, config: Dictionary, start: float, end: float, 
 		for point: Dictionary in quad["points"]:
 			_fx_bound(box, point["x"], point["y"])
 		quads.append(quad)
-	var result := {"node":node["id"], "id":"%s:%d" % [node["id"], wi], "blend":config["blend"], "z":config["z"], "points":points, "quads":quads}
-	var has_material := _has_fx_material(node, _fx_scope.get("clip", _active_animation), "node:" + node.id)
-	if config.texture != "" or has_material:
-		var distance := 0.0
-		var distances := PackedFloat64Array()
-		for i in points.size():
-			if i > 0:
-				distance += sqrt(pow(points[i].x-points[i-1].x,2)+pow(points[i].y-points[i-1].y,2))
-			distances.append(distance)
-		var tile: float = config.tileLength if config.tileLength > 0 else distance
-		var offset: float = fmod(time * config.scroll, 1.0)
-		if config.texture != "":
-			result.texture = config.texture
-			for i in points.size():
-				points[i].u = distances[i] / tile + offset
-			for i in quads.size():
-				quads[i].u0 = points[i].u
-				quads[i].u1 = points[i+1].u
-		if has_material:
-			result.fx_length = Vector2(distance / tile, offset)
-			for i in quads.size():
-				quads[i].base0 = distances[i] / distance
-				quads[i].base1 = distances[i+1] / distance
-	return result
+	return {"node":node_id, "id":id, "blend":blend, "z":z, "points":points, "quads":quads}
 
 
 func _stage_fx_end(start: float, end: float) -> float:
@@ -3666,6 +3768,8 @@ func _sample_effects() -> Dictionary:
 	_effect_particle_work = 0
 	_effect_mesh_work = 0
 	_effect_child_work = 0
+	_effect_point_work = 0
+	_particle_trail_points.clear()
 	var time: float = get_current_time() if not _active_animation.is_empty() else 0.0
 	var frame: Dictionary = {"time":time, "particles":[], "ribbons":[], "bounds":null, "truncated":false}
 	if _active_animation.is_empty() or _effect_nodes.is_empty():
@@ -3673,7 +3777,6 @@ func _sample_effects() -> Dictionary:
 	_record_effect_host(time)
 	var box: Array = [INF, INF, -INF, -INF]
 	var current: Dictionary = _fx_snapshot(time)
-	var total_points: int = 0
 	for node: Dictionary in _document["bones"]:
 		var kind: String = str(node.get("kind", "bone"))
 		if node.get("hidden", false) or (kind != "emitter" and kind != "trail"):
@@ -3697,7 +3800,7 @@ func _sample_effects() -> Dictionary:
 		var node_points: int = 0
 		var triangles: int = _particle_meshes.get(node.id, {}).get("triangles", []).size()
 		var sub: Dictionary = _fx_child_config(config) if kind == "emitter" else {}
-		var horizon: float = float(config.life) + float(sub.get("horizon", 0.0))
+		var horizon: float = _particle_horizon(config, sub)
 		for wi: int in range(windows.size()):
 			var window: Dictionary = windows[wi]
 			var start: float = float(window["start"])
@@ -3749,12 +3852,12 @@ func _sample_effects() -> Dictionary:
 				var finish: float = minf(end, time)
 				if finish - begin <= 0.000000001:
 					continue
-				var available: int = mini(256 - node_points, 4096 - total_points)
+				var available: int = mini(256 - node_points, 4096 - _effect_point_work)
 				if available < int(config["samples"]):
 					frame["truncated"] = true
 					continue
 				node_points += int(config["samples"])
-				total_points += int(config["samples"])
+				_effect_point_work += int(config["samples"])
 				var ribbon: Dictionary = _fx_ribbon(node, config, begin, finish, time, inherited, wi, box)
 				if ribbon.is_empty():
 					continue
@@ -3770,7 +3873,7 @@ func _sample_effects() -> Dictionary:
 		_fx_scope.sub_clip = birth.sub_clip
 		var time_now: float = birth.sample_time + birth.get("fx_elapsed", 0.0)
 		_fx_emit(frame, box, birth.node, birth.config, birth.kind, birth.n, time_now - birth.age, time_now, birth.wi,
-			snapshot, birth.inherited, true, birth.seed, birth.get("world_matrix", []), birth.sub)
+			snapshot, birth.inherited, true, birth.seed, birth.get("world_matrix", []), birth.sub, "", birth.trail_history)
 	_fx_scope = {}
 	if box[0] != INF:
 		frame["bounds"] = {"x":box[0], "y":box[1], "width":box[2] - box[0], "height":box[3] - box[1], "minX":box[0], "minY":box[1], "maxX":box[2], "maxY":box[3]}

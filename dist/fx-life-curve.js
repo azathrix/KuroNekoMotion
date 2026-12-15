@@ -3,11 +3,12 @@
 export function lifeValues(text,alpha){
   return text.trim()?text.trim().split(/[\s,，]+/).map(Number):Array.from({length:9},(_,i)=>alpha?(1-i/8)**2:i/8);
 }
-export function bindLifeCurve(input){
+export function bindLifeCurve(input,min=0,max=1){
   const label=input.closest?.('label');
   if(!label)return;
   const chart=document.createElement('div'),initial=input.value;
-  const values=lifeValues(initial,input.dataset.life==='alphaCurve');
+  const values=initial||!input.dataset.particleLife?lifeValues(initial,input.dataset.life==='alphaCurve'):
+    Array(9).fill(['intensity','color'].includes(input.dataset.particleLife)?1:0);
   const name=label.querySelector('span').textContent;
   chart.className='fx-life-curve';
   chart.tabIndex=0;
@@ -18,7 +19,7 @@ export function bindLifeCurve(input){
   const dots=[...chart.querySelectorAll('i')],tip=chart.querySelector('output');
   function paint(){
     const points=values.map((v,i)=>{
-      const x=100*i/(values.length-1),y=(1-v)*100;
+      const x=100*i/(values.length-1),y=(max-v)/(max-min)*100;
       dots[i].style.left=x+'%';dots[i].style.top=y+'%';
       return x+','+y;
     });
@@ -29,7 +30,7 @@ export function bindLifeCurve(input){
   function move(e){
     if(drag?.id!==e.pointerId)return;
     const {top,height}=chart.getBoundingClientRect(),i=drag.index;
-    const v=Math.min(1,Math.max(0,Math.round((1-(e.clientY-top)/height)*1000)/1000));
+    const v=Math.min(max,Math.max(min,Math.round((max-(e.clientY-top)/height*(max-min))*1000)/1000));
     values[i]=v;input.value=values.join(' ');
     tip.textContent=Math.round(100*i/(values.length-1))+'% · '+v;
     paint();

@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.55',kind:'feature',title:'逐粒子拖尾与独立回收',changes:[
+    '每颗粒子可独立留轨，调整保留时间、宽度和采样点数。停发后继续消退，回收或复用不串线。逐粒子材质曲线也可直接拖点调整。'
+  ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},
   {version:'0.81.54',kind:'feature',title:'粒子消亡触发子发射器',changes:[
     '可引用另一个发射器，在父粒子自然消亡时从原位发射。限制循环引用、嵌套深度和数量，复制时重映射依赖。'
   ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},
