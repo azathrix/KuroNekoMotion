@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.22',kind:'feature',title:'独立重劈双配色样例',changes:[
+    'T03 单独播放蓄势、宽弧落下、命中爆发与短促地面反馈。落点明确，重劈不进入普通连击循环。'
+  ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},
   {version:'0.81.21',kind:'feature',title:'普通横扫双配色样例',changes:[
     '金白、蓝白共用材质，横扫、斜向和反向轮廓有区别。T01、T02 主体清楚，完整效果引向触点，不持续遮脸、卡值或数字。'
   ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},

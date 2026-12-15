@@ -6,7 +6,7 @@ import {exportRuntime,getLayerVertices,renderCharacter,sampleEffects,samplePose}
 import {nativeCheck} from './helpers/godot-run.mjs';
 
 const read=file=>JSON.parse(readFileSync(new URL('../dist/assets/fx81/'+file+'.json',import.meta.url)));
-for(const action of ['sweep'])for(const variant of ['gold','azure']){
+for(const action of ['sweep','heavy'])for(const variant of ['gold','azure']){
   const id=action+'-'+variant,scene=read(id),clip=scene.animations[0],time=clip.events[0].time;
   test(id+' retains its arc without particles, restores after backwards seek and ends cleanly',async()=>{
     assert.deepEqual(JSON.parse(JSON.stringify(exportRuntime(scene))),read(id+'.motion'));

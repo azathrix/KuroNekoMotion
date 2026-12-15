@@ -27,7 +27,7 @@ const profiles={
   sweep:{name:'横扫',angle:119,direction:-97,thickness:78,radius:275,bias:.55,tail:1.6,tip:.43},
   diagonal:{name:'斜向',angle:79,direction:-47,thickness:98,radius:281,bias:.33,tail:2.2,tip:.65},
   reverse:{name:'回旋',angle:144,direction:122,thickness:58,radius:207,bias:.68,tail:1.2,tip:.34,reverse:true},
-  heavy:{name:'沉月',angle:100,direction:-37,thickness:134,radius:299,bias:.56,tail:2.15,tip:.49}
+  heavy:{name:'沉月',angle:100,direction:-37,thickness:130,radius:258,bias:.56,tail:2.15,tip:.49}
 };
 
 function make(heavy,blue){
@@ -106,4 +106,4 @@ function make(heavy,blue){
   write(file+'.json',p);
   write(file+'.motion.json',exportRuntime(p));
 }
-for(const blue of [false,true])make(false,blue);
+for(const heavy of [false,true])for(const blue of [false,true])make(heavy,blue);
