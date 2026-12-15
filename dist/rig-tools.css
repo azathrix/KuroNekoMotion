@@ -60,3 +60,8 @@
 #chainStatus{font-variant-numeric:tabular-nums;color:#e6b78a}
 #chainView{display:block;width:100%;background:#1c1c1f;touch-action:none;cursor:crosshair;border-radius:4px}
 @media(max-width:720px){.chain-desk{display:block}.chain-fields{margin-top:12px}}
+.chain-actions{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.chain-actions b{margin-right:auto;font-size:12px}
+.chain-rule{padding:8px 0;border-top:1px solid #454449}
+.chain-fields h4{margin:15px 0 7px}
+@media(min-width:721px){.chain-view{position:sticky;top:0}}

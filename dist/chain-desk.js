@@ -1,3 +1,4 @@
+import {applyPoseConstraints} from './pose-constraints.js';
 import {samplePose,computeBoneMatrices,getBoneWorld,renderCharacter,collectBounds} from './engine.js';
 import {getIKChain,solveChainIK} from './chain-ik.js';
 import {isSpatialNode,hiddenNodeIds} from './scene-guards.js';
@@ -13,17 +14,23 @@ export function openChainDesk({project:p,clip,time,id,modal,close,field,esc,reso
   if(!selected)throw Error('请先显示要控制的骨骼。');
   const select=(title,name,html)=>`<label class="field"><span>${title}</span><select class="input" id="${name}">${html}</select></label>`;
   const world=getBoneWorld(p,source,selected.id);
-  modal('多关节 IK · '+clip.name,`<div class="chain-desk">
+  modal('多关节 IK 与约束 · '+clip.name,`<div class="chain-desk">
     <div class="chain-view"><canvas id="chainView" width="640" height="480" aria-label="骨链预览，点击或拖动设置场景目标"></canvas>
       <p class="help-text">虚线为原姿势，橙色为求解结果。拖动圆环设置场景目标。</p>
       <div id="chainStatus" role="status"></div></div>
-    <div class="chain-fields"><div class="property-grid">
+    <div class="chain-fields">
+      <label><input type="checkbox" id="useChain" checked> 多关节 IK</label>
+      <div id="chainSetup"><div class="property-grid">
       ${select('末骨','chainEnd',options)}${field('骨链节数','chainCount',2)}
       ${select('目标','chainTarget','<option value="">场景坐标</option>'+options)}
       ${select('弯曲侧','chainSide','<option value="1">正向</option><option value="-1">反向</option>')}
       ${field('目标 X','chainX',signed(world.tipX),.1)}${field('目标 Y','chainY',signed(world.tipY),.1)}
       ${field('权重 %','chainWeight',100,.1)}
-    </div><details><summary>各关节局部角度限制</summary><div id="chainLimits"></div></details></div></div>`,
+    </div><details><summary>各关节局部角度限制</summary><div id="chainLimits"></div></details></div>
+      <h4>按顺序执行约束</h4><div id="chainRules"></div>
+      <div class="chain-actions"><button class="btn secondary small" data-rule="follow">＋ 跟随</button>
+        <button class="btn secondary small" data-rule="aim">＋ 朝向</button>
+        <button class="btn secondary small" data-rule="limit">＋ 限角</button></div></div></div>`,
     '<button id="chainApply" class="btn primary">写入当前帧</button>');
   const canvas=$('chainView'),ctx=canvas.getContext('2d'),root=canvas.closest('.modal');
   root.classList.add('chain-window');
@@ -70,19 +77,63 @@ export function openChainDesk({project:p,clip,time,id,modal,close,field,esc,reso
       if(target){ctx.strokeStyle='#82e7da';ctx.beginPath();ctx.arc(target.x,target.y,10/s,0,Math.PI*2);ctx.stroke();}
     }finally{ctx.restore();}
   }
+  let serial=0;
+  const rules=$('chainRules');
+  function addRule(type){
+    const n=++serial,box=document.createElement('div');
+    box.className='chain-rule';box.dataset.kind=type;box.dataset.index=n;
+    const title={follow:'位置跟随',aim:'朝向',limit:'局部限角'}[type];
+    box.innerHTML=`<div class="chain-actions"><b>${title}</b>
+      <button class="btn ghost small" aria-label="上移" data-move="up">↑</button>
+      <button class="btn ghost small" aria-label="下移" data-move="down">↓</button>
+      <button class="btn ghost small" data-move="remove">移除</button></div>
+      <div class="property-grid">${select('作用节点','ruleNode'+n,options)}
+      ${field('权重 %','ruleWeight'+n,100,.1)}
+      ${type==='limit'?field('下限 °','ruleMin'+n,-90)+field('上限 °','ruleMax'+n,90):select('目标节点','ruleGoal'+n,options)}</div>`;
+    rules.append(box);$('ruleNode'+n).value=$('chainEnd').value;
+    if(type!=='limit')$('ruleGoal'+n).value=$('chainTarget').value||nodes.find(n=>n.id!==$('chainEnd').value)?.id||'';
+    box.onclick=e=>{
+      const op=e.target.dataset.move;
+      if(op==='remove')box.remove();
+      else if(op==='up'&&box.previousElementSibling)box.previousElementSibling.before(box);
+      else if(op==='down'&&box.nextElementSibling)box.nextElementSibling.after(box);
+      else return;
+      update();
+    };
+    update();
+  }
+  root.querySelectorAll('[data-rule]').forEach(b=>b.onclick=()=>addRule(b.dataset.rule));
+  function readRules(){
+    return [...rules.children].map(box=>{
+      const {index:n,kind:type}=box.dataset;
+      return {type,nodeId:$('ruleNode'+n).value,weight:number('ruleWeight'+n)/100,
+        ...(type==='limit'?{min:number('ruleMin'+n),max:number('ruleMax'+n)}:{target:$('ruleGoal'+n).value})};
+    });
+  }
   function update(reset=false){
     const status=$('chainStatus');
     $('chainX').disabled=$('chainY').disabled=!!$('chainTarget').value;
     $('chainApply').disabled=true;
     try{
-      if(reset)rebuild();
-      const ik=config(),solved=solveChainIK(p,source,{...ik,clip});
-      const goal=typeof ik.target==='string'?getBoneWorld(p,source,ik.target,base):ik.target;
-      const values=solved.pose,channels=new Map(ik.weight?solved.chain.map(node=>[node,['rotation']]):[]);
-      paint(values,solved.chain,goal);
-      status.textContent=signed(time)+' s · 末端偏差 '+signed(solved.error)+' px';
+      const enabled=$('useChain').checked;
+      $('chainSetup').hidden=!enabled;
+      if(reset&&enabled)rebuild();
+      const ik=enabled?config():null,constraints=readRules();
+      const solved=ik?solveChainIK(p,source,{...ik,clip}):{pose:source,chain:[]};
+      const goal=!ik?null:typeof ik.target==='string'?getBoneWorld(p,source,ik.target,base):ik.target;
+      const applied=applyPoseConstraints(p,solved.pose,constraints,{clip});
+      const values=applied.pose,channels=new Map(ik?.weight?solved.chain.map(node=>[node,['rotation']]):[]);
+      for(const [node,fields] of Object.entries(applied.channels))channels.set(node,[...new Set([...(channels.get(node)||[]),...fields])]);
+      const ids=new Set([...solved.chain,...constraints.map(rule=>rule.nodeId)]);
+      paint(values,ids.size?[...ids]:[selected.id],goal);
+      let info=signed(time)+' s · '+channels.size+' 个受控节点';
+      if(ik){
+        const tip=getBoneWorld(p,values,ik.endId);
+        info+=' · 末端偏差 '+signed(Math.hypot(tip.tipX-goal.x,tip.tipY-goal.y))+' px';
+      }
+      status.textContent=info;
       $('chainApply').disabled=!channels.size;
-      return {ik,values,channels};
+      return {ik,constraints,values,channels};
     }catch(e){ctx.clearRect(0,0,640,480);status.textContent=e.message;return null;}
   }
   function locate(e){
@@ -93,7 +144,7 @@ export function openChainDesk({project:p,clip,time,id,modal,close,field,esc,reso
     update();
   }
   canvas.onpointerdown=e=>{
-    if(e.button||drag||!frame)return;
+    if(e.button||drag||!frame||!$('useChain').checked)return;
     drag={id:e.pointerId,x:$('chainX').value,y:$('chainY').value,target:$('chainTarget').value};
     canvas.setPointerCapture(e.pointerId);locate(e);
   };
@@ -103,12 +154,13 @@ export function openChainDesk({project:p,clip,time,id,modal,close,field,esc,reso
     if(drag?.id!==e.pointerId)return;
     $('chainX').value=drag.x;$('chainY').value=drag.y;$('chainTarget').value=drag.target;drag=null;update();
   };
-  root.oninput=e=>update(['chainCount','chainEnd'].includes(e.target.id));
+  root.oninput=e=>update(['chainCount','chainEnd','useChain'].includes(e.target.id));
   $('chainApply').onclick=()=>{
     const result=update();if(!result||!result.channels.size)return;
     const edits=[...result.channels].map(([boneId,channels])=>({type:'set_key',animationId:clip.id,boneId,time,
       key:{...Object.fromEntries(channels.map(k=>[k,result.values[boneId][k]])),channels}}));
     if(apply(edits))close();
   };
+  if(!nodes.some(n=>n.id===selected.parent&&(n.kind||'bone')==='bone')||(selected.kind||'bone')!=='bone')$('useChain').checked=false;
   update(true);
 }

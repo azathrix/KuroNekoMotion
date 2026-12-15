@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.83.3',kind:'feature',title:'有序姿势约束',changes:[
+    '关节工具支持位置跟随、朝向、局部旋转限制。可独立使用，按列表顺序预览和写入所选通道。'
+  ],compatibility:'沿用现有工程格式。'},
   {version:'0.83.2',kind:'feature',title:'多关节 IK 修姿',changes:[
     '多关节 IK 支持 2–8 节骨链、拖动场景目标、跟随节点、弯曲侧、权重和逐关节限角。可预览偏差后只写旋转。'
   ],compatibility:'沿用现有工程格式。'},
