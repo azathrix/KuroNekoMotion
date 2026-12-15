@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.34',kind:'feature',title:'粒子生命周期曲线拖点编辑',changes:[
+    '在贴图与曲线中按寿命百分比拖动尺寸和透明度采样点。保留精确数字输入，Esc 取消，松手后可一次撤销。'
+  ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},
   {version:'0.81.33',kind:'feature',title:'特效数值曲线与贝塞尔手柄',changes:[
     '右键材质数值轨进入曲线视图，可对照亮度和溶解、修改数值，用缓动手柄预览曲线后一次应用。'
   ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},

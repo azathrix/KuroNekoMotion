@@ -90,6 +90,26 @@ def check(page):
         assert isclose(position, start / slash['duration'] * 100), position
     expect(page.locator('#toastRegion .error')).to_have_count(0)
     print('PASS time fields, add/delete/undo and timeline synchronization')
+    page.locator('.tree-name').filter(has_text='飞散星屑').first.click()
+    page.locator('[data-fx-section="atlas"]:not([open]) summary').first.click()
+    curve = page.locator('.fx-life-curve').first
+    curve.scroll_into_view_if_needed()
+    box = curve.bounding_box()
+    field = page.locator('[data-life="sizeCurve"]')
+    original = field.input_value()
+    for cancel in (True, False):
+        page.mouse.move(box['x']+box['width']/2, box['y']+4)
+        page.mouse.down()
+        page.mouse.move(box['x']+box['width']/2, box['y']+49)
+        if cancel:
+            page.keyboard.press('Escape')
+        page.mouse.up()
+        if cancel:
+            expect(field).to_have_value(original)
+    expect(field).not_to_have_value(original)
+    page.click('#undoBtn')
+    expect(field).to_have_value(original)
+    print('PASS lifetime curve drag, cancel, commit and undo')
 
 
 if __name__ == '__main__':

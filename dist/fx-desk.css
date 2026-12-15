@@ -71,3 +71,9 @@
 .fx-create-links .btn{font-size:13px;color:#b1a696}
 @media(max-width:700px){.fx-presets{grid-template-columns:1fr 1fr}.fx-preset-art{height:65px}.fx-create-fields>.property-grid{grid-template-columns:1fr 1fr}.fx-create-modal .modal-body{padding:18px}.fx-create-links{gap:4px}.fx-create-links .btn{font-size:12px;padding-inline:5px}}
 @media(max-width:530px){.fx-types{gap:8px}.fx-type{padding:12px 10px;gap:7px}.fx-type small{font-size:11px}.fx-template-field{grid-template-columns:1fr;gap:8px}}
+
+.fx-life-curve{height:62px;position:relative;margin:9px 6px 14px;background-color:#1d1d20;background-image:linear-gradient(#ffffff0f 1px,transparent 1px),linear-gradient(90deg,#ffffff0f 1px,transparent 1px);background-size:25% 50%;box-shadow:0 0 0 1px #454548;cursor:ns-resize;touch-action:none;outline:none}
+.fx-life-curve svg{position:absolute;width:100%;height:100%;overflow:visible}
+.fx-life-curve polyline{fill:none;stroke:#ddaa73;stroke-width:1.5;vector-effect:non-scaling-stroke}
+.fx-life-curve i{position:absolute;background:#f0bb82;width:6px;height:6px;border:1px solid #28282b;border-radius:50%;transform:translate(-50%,-50%)}
+.fx-life-curve output:not(:empty){position:absolute;right:3px;top:3px;color:#ffc988;background:#19191bf0;padding:1px 4px;font-size:11px}

@@ -1,3 +1,4 @@
+import {bindLifeCurve} from './fx-life-curve.js';
 import {icon} from './icons.js';
 import {nodeOf,nodeCreationSupport,sceneOrigin} from './asset-model.js';
 import {nodeClassName} from './scene-guards.js';
@@ -117,6 +118,7 @@ export function createFxDesk(api){
       const n=editableNode(doc),text=input.value.trim();
       if(text)n.emitter[input.dataset.life]=text.split(/[\s,，]+/).map(Number);else delete n.emitter[input.dataset.life];
     },host);
+    for(const input of host.querySelectorAll('[data-life]'))bindLifeCurve(input);
     for(const input of host.querySelectorAll('[id^="fx-param-"]')){
       if(input.disabled)continue;
       const key=input.id.slice(9),kind=b.kind,id=b.id,propertyId=kind+'.'+key;
