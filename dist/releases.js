@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.33',kind:'feature',title:'特效数值曲线与贝塞尔手柄',changes:[
+    '右键材质数值轨进入曲线视图，可对照亮度和溶解、修改数值，用缓动手柄预览曲线后一次应用。'
+  ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},
   {version:'0.81.32',kind:'feature',title:'材质键多选与批量编辑',changes:[
     '可框选多个材质参数键，整组移动、复制、粘贴、改插值和删除。粘贴遇到已有材质键时保留原数据。'
   ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},

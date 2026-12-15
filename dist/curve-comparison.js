@@ -2,12 +2,15 @@ import {keyedFields} from './engine.js';
 import {getPropertyDescriptor} from './property-registry.js';
 import {createPropertySampler} from './property-animation.js';
 
+import {detailTracks} from './timeline-tracks.js';
+import {fxKeyValue} from './fx-render.js';
+
 const colors=['#ffad69','#64cfca','#be9afe','#e2cf72','#ef91b7','#87b6fa'];
 const units={rotation:'°',x:'px',y:'px',opacity:'%',sx:'×',sy:'×'};
 export const curveId=(id,field)=>JSON.stringify([id,field]);
 
 export function curveOptions(doc,clip,labels){
-  const options=[];
+  const options=[],details=detailTracks(doc,clip);
   for(const node of doc.bones){
     const id=node.id,keys=clip.tracks[id]||[],fields=new Set();
     for(const key of keys)for(const name of keyedFields(key))fields.add(name);
@@ -20,6 +23,11 @@ export function curveOptions(doc,clip,labels){
     for(const [field,points] of Object.entries(clip.propertyTracks?.[id]||{})){
       const spec=getPropertyDescriptor(field,node);
       if(points.length&&spec)add(field,spec.label,spec.unit,points,true);
+    }
+    for(const row of details.groups.get(id)||[]){
+      if(row.kind!=='fx'||!Number.isFinite(row.keys[0]?.value))continue;
+      add(row.target,row.label,'',row.keys,true);
+      options.at(-1).fx=row;
     }
   }
   return options;
@@ -45,14 +53,14 @@ export function comparisonScale(series){
   return bounds;
 }
 
-function propertyPoints(clip,{node,field,keys}){
-  const sampler=createPropertySampler(clip,node);
+function propertyPoints(clip,{node,field,keys,fx}){
+  const sampler=fx?null:createPropertySampler(clip,node);
   const points=Array.from({length:121},(_,i)=>{
     const time=i*clip.duration/120;
-    return {time,value:sampler.sample(field,time)};
+    return {time,value:fx?fxKeyValue(keys,time):sampler.sample(field,time)};
   });
   for(const [i,key] of keys.entries()){
-    const prev=keys[i-1]||(clip.loop?keys.at(-1):null);
+    const prev=keys[i-1]||(!fx&&clip.loop?keys.at(-1):null);
     if(prev?.easing==='step'&&key.time>0)points.push({time:key.time,value:prev.value,edge:-1});
     points.push(key);
   }

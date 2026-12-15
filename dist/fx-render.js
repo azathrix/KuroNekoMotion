@@ -19,7 +19,7 @@ export const fxDefaults=Object.freeze({color:'#ffffff',alpha:1,intensity:1,blend
   ...uvDefaults('main'),...uvDefaults('mask'),...uvDefaults('noise')});
 
 const hexColor=value=>typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value);
-function fxKeyValue(keys,time){
+export function fxKeyValue(keys,time){
   let lo=0,hi=keys.length;
   while(lo<hi){const mid=(lo+hi)>>>1;if(keys[mid].time<=time)lo=mid+1;else hi=mid;}
   if(lo===0||lo===keys.length)return keys[Math.max(0,lo-1)].value;

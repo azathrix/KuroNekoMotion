@@ -249,7 +249,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     halt();comparing=!comparing;
     if(comparing){
       const item=selected[0];
-      if(item?.field||item?.kind==='property')activeCurve=curveId(item.boneId,item.field||item.target);
+      if(item?.field||item?.kind==='property'||item?.kind==='fx')activeCurve=curveId(item.boneId,item.field||item.target);
       host.scrollTop=0;
     }
     render();
@@ -270,6 +270,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     const node=project().bones.find(n=>n.id===row.boneId);
     if(!node||node.locked||isInstanceChild(node))return true;
     if(row.kind==='fx'){
+      if(referenceLocked(row.boneId,row.target))return true;
       const [scope]=JSON.parse(row.target);
       if(scope.startsWith('node:'))return scope!=='node:'+row.boneId;
       const layer=imageLayer(scope.slice(6));
@@ -466,7 +467,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
       const options=curveOptions(doc,a,channelNames);
       const active=options.find(c=>c.id===activeCurve)||options.find(c=>c.id===curveId(state.selected,channel))||options[0];
       activeCurve=active?.id;
-      const readonly=!active||!editable()||active.node.locked||isInstanceChild(active.node)||automated.has(active.node.id);
+      const readonly=!active||!editable()||active.node.locked||isInstanceChild(active.node)||(active.fx?detailLocked(active.fx):automated.has(active.node.id));
       comparison={options,active,readonly,doc,a,revision:state.revision};
       content+=compareMarkup({options,active,refs:references,clip:a,time:state.time,esc,readonly,
         pointsFor:c=>curveTrackPoints(doc,a,c.node.id,c.field,poses)});
@@ -663,7 +664,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
       halt();selectBone(node.id);clearKeys();
       if(!property){channel=field;expandedFields.add(node.id);}
       if(!readonly&&!references.has(id)){
-        selected=[property?{boneId:node.id,kind:'property',target:field,time:key.time}:{boneId:node.id,field,time:key.time}];
+        selected=[active.fx?laneRef(active.fx,key.time):property?{boneId:node.id,kind:'property',target:field,time:key.time}:{boneId:node.id,field,time:key.time}];
       }
       seek(key.time);refresh();host.focus({preventScroll:true});
     };
@@ -686,7 +687,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
       if(!canWrite())return false;
       return commitEditing(label,p=>{
         const action=p.animations.find(item=>item.id===a.id);
-        const track=property?action.propertyTracks[node.id][field]:action.tracks[node.id];
+        const track=active.fx?detailKeys(action,active.fx):property?action.propertyTracks[node.id][field]:action.tracks[node.id];
         const point=track.find(k=>k.time===key.time);
         if(!point)throw Error('关键帧已改变，请重新选择。');
         update(point);
@@ -784,7 +785,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
   function apply(cmd,label,after,onError){
     if(!requireEditing())return false;
     if(comparing&&state.timeline==='curves'&&cmd.keys?.some(k=>{
-      if(k.kind==='property')return referenceLocked(k.boneId,k.target);
+      if(k.kind==='property'||k.kind==='fx')return referenceLocked(k.boneId,k.target);
       if(k.kind||k.layerId)return false;
       return k.field?referenceLocked(k.boneId,k.field):Object.keys(channelNames).some(f=>referenceLocked(k.boneId,f));
     })){
@@ -1327,6 +1328,10 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
         if(key&&!selected.some(k=>match(k,laneRef(row,time))))selected=[laneRef(row,time)];
         stats();paintSelection();
         contextMenu({x:e.clientX,y:e.clientY,label:row.label,items:[
+          ...(typeof row.keys[0]?.value==='number'?[{label:'在曲线视图编辑',action:()=>{
+            activeCurve=curveId(row.boneId,row.target);state.timeline='curves';comparing=true;host.scrollTop=0;refresh();
+          }}]:[]),
+          {label:'调整缓动…',disabled:!key,action:()=>configureEasing()},
           {label:'移动所选关键帧…',disabled:!key,action:moveDialog},
           {label:'复制',disabled:!key,action:()=>copy()},
           {label:'粘贴到播放头',disabled:!canPaste(),action:()=>paste()},

@@ -52,3 +52,14 @@ test('material multiselect moves, pastes and deletes atomically and preserves ea
   assert.throws(()=>edit(p,'move',keys,{delta:.2}),/已有/);
   assert.throws(()=>edit(p,'move',[{...keys[0],boneId:'nonexistent'}],{delta:.1}),/所属/);
 });
+
+import {curveOptions,compareMarkup} from '../dist/curve-comparison.js';
+test('comparison plots numeric material keys, keeps color tracks discrete in timeline UI',()=>{
+  const p=sample(),a=p.animations[0];
+  a.fxKeys[target].color=[{time:0,value:'#ff0000'}];
+  const options=curveOptions(p,a,{}),active=options.find(c=>c.keys===a.fxKeys[target].intensity);
+  assert.ok(active.fx);
+  assert.ok(!options.some(c=>c.keys===a.fxKeys[target].color));
+  const html=compareMarkup({options,active,refs:new Set(),clip:a,time:.2,esc:String});
+  assert.match(html,/1.29/);assert.doesNotMatch(html,/NaN/);
+});
