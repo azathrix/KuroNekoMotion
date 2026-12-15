@@ -69,7 +69,7 @@ function verify(sync=false){
   stamp('README.md',/^\*\*[\d.]+[^*\n]*\*\*/m,`**${version}**`);
   stamp('docs/PREVIEW.md',/^# KuroNeko Motion [\d.]+ .+/,`# KuroNeko Motion ${version} 验收范围`);
   for(const name of ['runtime/godot/bank/plugin.cfg','dist/runtime/godot/bank/plugin.cfg'])stamp(name,/^version="[\d.]+"/m,`version="${version}"`);
-  for(const file of ['motion_player.gd','README.md','GODOT_RUNTIME.md','bank/plugin.gd','bank/bank_player.gd','bank/README.md']){
+  for(const file of ['motion_player.gd','fx_stage.gd','README.md','GODOT_RUNTIME.md','bank/plugin.gd','bank/bank_player.gd','bank/README.md']){
     assert.equal(read('runtime/godot/'+file),read('dist/runtime/godot/'+file),'Godot 分发副本需要同步 · '+file);
   }
   const player=read('runtime/godot/motion_player.gd');

@@ -59,7 +59,13 @@ export function activeFxStageCues(cues,time){
 function stageMaterial(scene,id){
   if(!id||!Object.hasOwn(scene.fxMaterials||{},id))return scene;
   const primary=[...scene.layers,...scene.bones].find(entry=>entry.fxMaterial)?.fxMaterial.id;
-  const bind=entry=>(primary?entry.fxMaterial?.id===primary:entry.fxArc)?{...entry,fxMaterial:{id,overrides:{}}}:entry;
+  const bind=entry=>{
+    if(primary?entry.fxMaterial?.id!==primary:!entry.fxArc)return entry;
+    // Change the preview palette without losing per-layer blend or opacity.
+    const overrides={...entry.fxMaterial?.overrides};
+    delete overrides.color;
+    return {...entry,fxMaterial:{id,overrides}};
+  };
   return {...scene,layers:scene.layers.map(bind),bones:scene.bones.map(bind)};
 }
 
@@ -316,10 +322,20 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
   }
   function simulate(){
     if(!role)return;
-    restart();scenario=fields.scenario.value;
+    stop();
+    const kind=fields.scenario.value;
+    const required=kind==='counter'?['block','sweep']:kind==='clash'?['clash']:[];
+    const missing=required.filter(id=>!fx.scene.animations.some(clip=>clip.id===id));
+    if(missing.length||(!required.length&&['heavy','block','clash'].includes(fx.clip.id))){
+      lastStatus=missing.length?'样例缺少动作 '+missing.join('、')+'，请选用流光样例。':'连击请选普通横扫，独立动作可直接播放。';
+      fields.status.textContent=lastStatus;
+      return;
+    }
+    restart();scenario=kind;
     const base=selectedOptions(),p=positionContact(0);
-    cues=fxStageScenario(scenario).map((entry,index)=>{
-      const wanted={block:'block',clash:'clash',counter:'sweep'}[entry.kind];
+    cues=fxStageScenario(scenario).filter(row=>row.time<(row.clear??Infinity)).map((entry,index)=>{
+      const wanted={block:'block',clash:'clash',counter:'sweep'}[entry.kind]
+        ??(base.clip.id==='sweep'?['sweep','diagonal','reverse'][index%3]:base.clip.id);
       const clip=fx.scene.animations.find(clip=>clip.id===wanted)??base.clip;
       const lead=clip.events?.find(isContact)?.time??0;
       return {...base,clip,mode:'fixed',contact:entry.time,start:entry.time-lead,duration:Math.min(clip.duration,entry.span+lead),

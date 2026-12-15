@@ -1,0 +1,175 @@
+"""Headless Edge acceptance for the Atelier Motion stage through its real editor menu."""
+import argparse
+import re
+from functools import partial
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+from runpy import run_path
+from threading import Thread
+
+from playwright.sync_api import expect, sync_playwright
+
+
+here = Path(__file__).resolve().parent
+static = run_path(str(here / 'check-local-frames.py'))['Static']
+
+
+def fixture(page):
+    return page.evaluate('''async () => {
+        const {newPreset,addNode,addImageNode}=await import('./asset-model.js');
+        const {addArc}=await import('./fx-arc.js');
+        const {createProject,addPreset}=await import('./project-model.js');
+        const {saveProjectWorkspace}=await import('./project-store.js');
+        const actor=newPreset('character','舞台测试角色',320,256,null,{rootKind:'group'});
+        const local=document.createElement('canvas');
+        local.width=60;local.height=110;
+        const g=local.getContext('2d');
+        g.fillStyle='#377d89';g.fillRect(5,7,50,100);
+        addImageNode(actor,'root',{name:'角色',src:local.toDataURL(),width:60,height:110},160,128,1);
+        const socket=addNode(actor,'anchor','root','手部','socket',184,111);
+        socket.setupTransform={x:0,y:0,sx:1.5,sy:.7,rotation:25};
+        const move=[{time:0,x:0,y:0,rotation:0},{time:.8,x:35,y:-22,rotation:20}];
+        actor.animations=[{id:'attack',name:'进攻',duration:1,loop:false,tracks:{socket:move},events:[{time:.28,name:'hit'}]},
+            {id:'reverse',name:'反向',duration:1,loop:false,tracks:{socket:move.map(k=>({...k,x:-k.x}))},events:[{time:.34,name:'hit'}]}];
+        const fx=newPreset('effect','舞台测试特效',256,256,null,{rootKind:'group'});
+        const {layer,node}=addArc(fx,{radius:48,thickness:18});
+        fx.fxMaterials={gold:{name:'金白',color:'#ffce7c'},blue:{name:'蓝白',color:'#6aaaff'}};
+        layer.fxMaterial={id:'gold',overrides:{}};
+        addNode(fx,'emitter','root','火花','spark',128,128).emitter.burst=8;
+        const effects={spark:[{start:0,end:.6}]};
+        fx.animations=[{id:'sweep',name:'横扫',duration:.9,loop:false,tracks:{},effects,events:[{time:.2,name:'contact'}]},
+            {id:'block',name:'格挡',duration:.3,loop:false,tracks:{[node.id]:[{time:0,opacity:0}]},effects:{spark:[{start:0,end:.06}]},events:[{time:0,name:'block'}]},
+            {id:'clash',name:'拼刀',duration:.5,loop:false,tracks:{[node.id]:[{time:0,opacity:0}]},effects:{spark:[{start:0,end:.1}]},events:[{time:0,name:'clash'}]}];
+        const p=addPreset(createProject(actor,{name:'联合预览验收',assetId:'actor'}),fx,{assetId:'effect',open:false});
+        await saveProjectWorkspace(p);
+        return JSON.stringify(p.assets.actor.scene);
+    }''')
+
+
+def check(page, level):
+    source = fixture(page)
+    page.reload(wait_until='networkidle')
+    page.locator('[data-pm-open]').first.dblclick()
+    page.wait_for_selector('#app:not([inert]) #canvasWrap.is-ready')
+    page.locator('#appMenuBar').get_by_role('menuitem', name='工具', exact=True).click()
+    page.get_by_role('menuitem', name='角色与特效联合预览…', exact=True).click()
+
+    def field(name):
+        return page.locator(f'.fx-stage [data-role={name}]')
+
+    canvas = page.locator('.fx-stage canvas')
+    expect(field('effectClip')).to_have_value('sweep')
+    expect(field('characterClip')).to_have_value('attack')
+    expect(field('offset')).to_have_value('-12')
+
+    def seek(value):
+        field('seek').evaluate('''(el,value)=>{
+            el.value=String(value);el.dispatchEvent(new Event('input',{bubbles:true}));
+        }''', value)
+
+    def image():
+        return canvas.evaluate('c=>c.toDataURL()')
+
+    def drag(target, dx, dy, cancel=False):
+        field('point').select_option(target)
+        canvas.scroll_into_view_if_needed()
+        box = canvas.bounding_box()
+        x, y = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + dx, y + dy, steps=5)
+        if cancel:
+            page.keyboard.press('Escape')
+        page.mouse.up()
+
+    seek(.3)
+    gold = image()
+    field('material').select_option('blue')
+    cool = image()
+    assert gold != cool
+    seek(.56)
+    seek(.3)
+    assert image() == cool, 'same time and seed produced different pixels'
+    drag('contact', 46, -20)
+    moved = image()
+    assert moved != cool
+    drag('contact', 34, 20, cancel=True)
+    assert image() == moved
+    drag('time', 40, 0)
+    assert int(field('offset').input_value()) > -12
+    field('characterClip').select_option('reverse')
+    expect(field('effectClip')).to_have_value('sweep')
+
+    if level >= 15:
+        field('mode').select_option('follow')
+        seek(.35)
+        before = image()
+        drag('anchor', 18, 18)
+        assert image() != before
+    if level >= 16:
+        field('mode').select_option('locked')
+    if level >= 17:
+        field('mode').select_option('detach')
+    if level >= 18:
+        field('reset').click()
+        field('start').click()
+        seek(.45)
+        field('contact').click()
+        expect(field('status')).to_contain_text('接触 1')
+        field('stop').click()
+        expect(field('status')).not_to_contain_text('粒子 0')
+        field('clear').click()
+        expect(field('status')).to_contain_text('实例 0')
+    if level >= 19:
+        field('reset').click()
+        field('speed').select_option('0.5')
+        field('play').click()
+        expect(field('time')).not_to_have_text(re.compile(r'^0.000 s'))
+        field('play').click()
+        before = field('time').inner_text()
+        page.wait_for_timeout(120)
+        assert field('time').inner_text() == before
+        field('frame').click()
+        assert field('time').inner_text() != before
+        field('back').click()
+        assert field('time').inner_text() == before
+    if level >= 23:
+        for scenario, count in [('combo1',1),('combo2',2),('combo3',3),('combo5',5),('combo8',8),
+                                ('interrupt',3),('counter',2),('clash',1)]:
+            field('scenario').select_option(scenario)
+            field('simulate').click()
+            seek(30)
+            expect(field('status')).to_contain_text(f'接触 {count} / {count}')
+            expect(field('status')).to_contain_text('实例 0')
+            expect(field('status')).to_contain_text(f'回收 {count}')
+            if scenario=='interrupt':
+                expect(field('status')).to_contain_text('峰值 3')
+    page.click('#closeDialogBtn')
+    expect(page.locator('.fx-stage')).to_have_count(0)
+    assert page.evaluate('''async()=>{
+        const {loadProjectWorkspace}=await import('./project-store.js');
+        return JSON.stringify((await loadProjectWorkspace()).assets.actor.scene)
+    }''') == source, 'stage changed the original role'
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--level', type=int, default=23)
+    options = parser.parse_args()
+    with ThreadingHTTPServer(('127.0.0.1', 0), partial(static, directory=str(here.parent/'dist'))) as server, sync_playwright() as pw:
+        Thread(target=server.serve_forever, daemon=True).start()
+        browser = pw.chromium.launch(channel='msedge', headless=True)
+        page = browser.new_page(viewport={'width': 1440, 'height': 960}, service_workers='block')
+        page.set_default_timeout(6000)
+        errors = []
+        page.on('pageerror', lambda error: errors.append(str(error)))
+        try:
+            page.goto(f'http://127.0.0.1:{server.server_port}/', wait_until='networkidle')
+            check(page, options.level)
+            assert not errors, errors
+            print(f'PASS Edge headless stage level {options.level}, live editing, deterministic seek and source integrity')
+        finally:
+            if errors:
+                print(errors)
+            browser.close()
+            server.shutdown()

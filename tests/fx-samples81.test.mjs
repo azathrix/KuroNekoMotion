@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createCanvas,loadImage} from '@napi-rs/canvas';
 import {exportRuntime,getLayerVertices,renderCharacter,sampleEffects,samplePose} from '../dist/engine.js';
+import {fxStageScenario} from '../dist/fx-stage.js';
 import {nativeCheck} from './helpers/godot-run.mjs';
 
 const read=file=>JSON.parse(readFileSync(new URL('../dist/assets/fx81/'+file+'.json',import.meta.url)));
@@ -28,6 +29,7 @@ for(const action of ['sweep','heavy'])for(const variant of ['gold','azure']){
   });
   test(id+' matches Godot arc coordinates, event timing and births across a seek',async t=>{
     const times=[-1,0,2,8,18].map(f=>time+f/60);
+    if(action==='sweep')times.push(.17); // Start of the second cue, after a backwards seek.
     await nativeCheck(t,{'asset.motion.json':read(id+'.motion')},`
 func _initialize():
  var p = Player.new()
@@ -47,15 +49,87 @@ func _initialize():
 `,rows=>{
       assert.equal(rows.length,times.length);
       let err=0;
+      const frames=[];
       for(const [index,t] of times.entries()){
         const [event,count,points]=rows[index],js=getLayerVertices(scene,samplePose(scene,action,t),scene.layers[0]);
         assert.ok(Math.abs(event-time)<1e-6);
         assert.equal(count,sampleEffects(scene,action,t).particles.length);
         assert.equal(points.length,js.length);
-        for(const [i,{x,y}] of js.entries())err=Math.max(err,Math.hypot(points[i][0]-x,points[i][1]-y));
+        const distances=js.map(({x,y},i)=>Math.hypot(points[i][0]-x,points[i][1]-y));
+        err=Math.max(err,...distances);
+        if(process.env.FX_STAGE_REPORT)frames.push({time:t,event,count,delta:Math.max(...distances),
+          editor:js.map(({x,y})=>[x,y]),godot:points});
       }
       assert.ok(err<.002,'largest vertex delta '+err);
       t.diagnostic(id+' max pixel distance '+err);
+      for(const frame of frames)t.diagnostic('CONTOUR '+JSON.stringify({id,...frame}));
     });
   });
 }
+
+// Exercise the actual shipped scene and four exported files without a display.
+test('standalone Godot sample replays both palettes and retires overlapping strikes',async t=>{
+  const files={};
+  for(const name of ['demo.tscn','demo.gd','project.godot'])
+    files[name]=readFileSync(new URL('../scripts/fx81-demo/'+name,import.meta.url));
+  files['fx_stage.gd']=readFileSync(new URL('../dist/runtime/godot/fx_stage.gd',import.meta.url));
+  for(const name of ['sweep-gold','sweep-azure','heavy-gold','heavy-azure'])
+    files[name+'.motion.json']=read(name+'.motion');
+  await nativeCheck(t,files,`
+var events = []
+var failures = []
+func _initialize():
+ call_deferred("probe")
+func probe():
+ var demo = load("res://demo.tscn").instantiate()
+ root.add_child(demo)
+ var stage = demo.stage
+ stage.visual_contact.connect(func(_id, label, time, world): events.append([label,time,world.origin.x,world.origin.y]))
+ stage.asset_failed.connect(func(path, why): failures.append([path,why]))
+ var report = []
+ for palette in ["gold","azure"]:
+  demo.palette = palette
+  for i in [0,1,2,3,4,5,6,7,8,4,4,4]:
+   events.clear()
+   demo.current = i
+   demo.replay()
+   var peak = 0
+   var usec = 0
+   for frame in 150:
+    var before = Time.get_ticks_usec()
+    stage.advance(1.0 / 60.0)
+    usec += Time.get_ticks_usec() - before
+    for instance in stage.get_instances().values():
+     peak = maxi(peak,instance.effects.particles.size())
+   report.append([palette,demo.CASES[i],events.duplicate(true),stage.peak_instances,stage.get_instances().size(),
+    stage.get_child_count(),peak,usec])
+ print("RESULT ",JSON.stringify([failures,report]))
+ demo.free()
+ quit()
+`,([failures,rows])=>{
+    assert.deepEqual(failures,[]);
+    assert.equal(rows.length,24);
+    const count={combo1:1,combo2:2,combo3:3,combo5:5,combo8:8,interrupt:3,counter:2,clash:1,heavy:0};
+    for(const [palette,kind,events,peak,end,children,particles] of rows){
+      assert.equal(events.length,count[kind],kind);
+      assert.equal(end,0);
+      assert.ok(peak>0&&particles>0,kind+' '+palette);
+      assert.ok(children<=16);
+      if(kind==='combo8')assert.equal(peak,4);
+      if(kind==='interrupt')assert.equal(peak,3);
+      if(kind==='heavy')continue; // Manual start has no synthetic hit callbacks.
+      const expected=fxStageScenario(kind).filter(c=>c.time<(c.clear??Infinity));
+      for(const [i,[label,time,x,y]] of events.entries()){
+        const cue=expected[i];
+        assert.equal(label,cue.kind);
+        assert.ok(Math.abs(time-cue.time)<1e-6);
+        assert.deepEqual([x,y],[1030+cue.x,650+cue.y]);
+      }
+    }
+    for(const palette of ['gold','azure']){
+      const repeats=rows.filter(row=>row[0]===palette&&row[1]==='combo8').slice(-3);
+      assert.deepEqual(repeats[0].slice(0,7),repeats[2].slice(0,7));
+    }
+    if(process.env.FX_STAGE_REPORT)t.diagnostic('FX81 '+JSON.stringify(rows));
+  });
+});

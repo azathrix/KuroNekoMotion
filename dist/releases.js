@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.23',kind:'feature',title:'连击与攻防事件回放样例',changes:[
+    '用可重放事件序列模拟 T04、T05，复测 T06 至 T08。记录接触点、事件数和实例回收结果，交付双方可复查的对照包。'
+  ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},
   {version:'0.81.22',kind:'feature',title:'独立重劈双配色样例',changes:[
     'T03 单独播放蓄势、宽弧落下、命中爆发与短促地面反馈。落点明确，重劈不进入普通连击循环。'
   ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},

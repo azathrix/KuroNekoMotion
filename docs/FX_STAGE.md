@@ -35,7 +35,7 @@ func begin_attack(socket_at: Callable) -> void:
 
 调用 `pause()`、`play()`、`seek_time(seconds)`、`step_frame()` 控制演出。设 `speed = 0.5` 可半速运行。若游戏自己驱动舞台时钟，可关闭该节点的 `_process`，逐次调用 `advance(delta)`。用 `reset()` 跳过并开始下一轮。预览历史有 256 条上限。回收池最多保留 16 个隐藏实例供同一资源复用。
 
-用 `play_fixture("combo8", SWEEP, "sweep", Vector2(720, 430), {"seed": 51})` 重放八击，再试 `combo1`、`combo2`、`combo3`、`combo5`、`interrupt`、`counter` 和 `clash`。用 `get_cues()` 读取程序时间与触点，用 `get_instances()` 检查活跃实例，用 `peak_instances` 观察重叠。`visual_contact` 提供演出监测事件，跳转保持静默。真实受击、判定、伤害和牌序由游戏掌握。
+用 `play_fixture("combo8", SWEEP, "sweep", Vector2(720, 430), {"seed": 51, "fx_anchor": "contact", "strike_clips": ["sweep", "diagonal", "reverse"]})` 重放八击，再试 `combo1`、`combo2`、`combo3`、`combo5`、`interrupt`、`counter` 和 `clash`。用 `get_cues()` 读取程序时间与触点，用 `get_instances()` 检查活跃实例，用 `peak_instances` 观察重叠。`visual_contact` 提供演出监测事件，跳转保持静默。真实受击、判定、伤害和牌序由游戏掌握。
 
 ## 复验
 

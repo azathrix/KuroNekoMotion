@@ -13,7 +13,7 @@ export async function nativeCheck(t,files,script,verify){
       const path=join(dir,name);await mkdir(dirname(path),{recursive:true});
       await writeFile(path,typeof data==='string'||data instanceof Uint8Array?data:JSON.stringify(data));
     }
-    const run=spawnSync(process.env.GODOT_BIN||'godot',['--headless','--path',dir,'--script','res://probe.gd','--quit-after','200'],{timeout:20000,encoding:'utf8'});
+    const run=spawnSync(process.env.GODOT_BIN||'godot',['--headless','--path',dir,'--script','res://probe.gd','--quit-after','200'],{windowsHide:true,timeout:20000,encoding:'utf8'});
     if(run.error?.code==='ENOENT'&&!process.env.GODOT_BIN){t.skip('Godot unavailable');return;}
     const log=run.stdout+'\n'+run.stderr;
     assert.equal(run.status,0,run.error?.message||log);assert.doesNotMatch(log,/SCRIPT ERROR|Parse Error/);

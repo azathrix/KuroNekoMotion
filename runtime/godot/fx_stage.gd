@@ -239,14 +239,21 @@ func play_fixture(kind: String, path: String, clip: String, origin: Vector2 = Ve
 	# Expose clip overrides so a game can supply its own guard/counter/clash art.
 	var clips: Dictionary = options.get("clips", {"block":"block", "clash":"clash"})
 	var assets: Dictionary = options.get("assets", {})
+	var strikes: Array = options.get("strike_clips", [])
 	for row: Dictionary in fixture(kind):
+		# A canceled strike can otherwise start its anticipation before the cutoff.
+		if row.get("clear", INF) <= row.time:
+			continue
 		var world := Transform2D.IDENTITY
 		world.origin = origin + row.point
 		if row.get("mirror", false):
 			world.x = -world.x
 		var settings := options.merged({"mode":"fixed","world":world,"start_time":row.time,"sync_marker":true,
 			"contact_time":row.time,"duration":row.span,"label":row.label}, true)
-		var id := start_fx(str(assets.get(row.label, path)), str(clips.get(row.label, clip)), settings)
+		var action := str(clips.get(row.label, clip))
+		if row.label == "strike" and not strikes.is_empty():
+			action = str(strikes[_fixture_ids.size() % strikes.size()])
+		var id := start_fx(str(assets.get(row.label, path)), action, settings)
 		if id != -1:
 			_fixture_ids.append(id)
 			if row.has("clear"):
