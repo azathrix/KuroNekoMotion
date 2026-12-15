@@ -58,3 +58,13 @@ test('desktop overrides cannot silently remove the version or mislabel the execu
   assert.throws(()=>beforePack({packager}),/portable/);
   assert.throws(()=>afterAllArtifactBuild({artifactPaths:['custom.exe']}),/便携版文件名/);
 });
+
+test('explicit milestones separate stage changes from ordinary features and fixes',()=>{
+  const record=(version,kind='feature',stageStart=false)=>({title:'test',changes:['change'],compatibility:'v2',version,kind,stageStart});
+  const start=record('0.80.0','feature',true),feature=record('0.80.1'),fix=record('0.80.2','fix');
+  validateHistory([record('0.81.0','feature',true),fix,feature,start,record('0.79.0')]);
+  for(const invalid of [record('0.81.0'),record('0.80.1','feature',true),record('0.80.2'),record('0.80.0'),record('0.81.0','fix',true)])
+    assert.throws(()=>validateHistory([invalid,start]));
+  validateHistory([record('0.100.0','feature',true),record('0.99.35')]);
+  validateHistory([record('1.0.0','release'),fix]);
+});

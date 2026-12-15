@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.80.0',kind:'feature',stageStart:true,title:'检查器标题栏切换节点显隐',changes:[
+    '通过节点名称旁的眼睛控制整个分支，与场景树同步。父级隐藏单独提示，引用内部只读。阶段内功能与修复统一递增末位。'
+  ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},
   {version:'0.79.0',kind:'feature',title:'预览、归档和恢复 Bank 无引用对象',changes:[
     'Bank v1、v2 沿当前和上一版入口核对引用，预览后可移入可恢复目录，整理与构建互斥。统一修正默认根同步、子场景隔离、草稿补图和启动计时。大工程仍可能出现百毫秒级卡顿。'
   ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},

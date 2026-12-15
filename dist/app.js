@@ -527,7 +527,12 @@ function renderSceneNodeProperties(){
   const area=$('rightContent'),b=bone(),kind=b.kind||'bone',preview=isAnimationPreview(),readonly=!!b.locked||!!b.instanceOwner;
   const linked=!!b.sceneInstance&&!b.instanceOwner;
   const caption=nodeClassName(b)+(b.instanceOwner?' · 引用只读':linked?' · 引用实例':'');
-  const heading=`<div class="selected-heading" title="${esc(b.name)} · ID ${esc(b.id)}"><span class="selection-icon" data-kind="${linked?'instance':esc(kind)}">${icon(linked?'link':nodeIcons[kind],21)}</span><input aria-label="节点名称" id="logicalNodeName" class="input" value="${esc(b.name)}" ${readonly?'disabled':''}><span class="node-type-caption">${caption}</span>${b.locked&&!b.instanceOwner?'<span class="badge">已锁定</span>':''}</div>`;
+  const inherited=hiddenNodeIds(project).has(b.parent);
+  const visibility=b.hidden?'显示节点及子节点':inherited?'父节点已隐藏':'隐藏节点及子节点';
+  const eye=`<label class="node-eye ${inherited?'is-inherited':''}" title="${visibility}">
+    <input id="nodeHidden" aria-label="隐藏节点" type="checkbox" ${b.hidden?'checked':''} ${b.instanceOwner?'disabled':''}>
+    ${icon(b.hidden?'eye-off':'eye',15)}</label>`;
+  const heading=`<div class="selected-heading" title="${esc(b.name)} · ID ${esc(b.id)}"><span class="selection-icon" data-kind="${linked?'instance':esc(kind)}">${icon(linked?'link':nodeIcons[kind],21)}</span><input aria-label="节点名称" id="logicalNodeName" class="input" value="${esc(b.name)}" ${readonly?'disabled':''}><span class="node-type-caption">${caption}</span>${eye}${b.locked&&!b.instanceOwner?'<span class="badge">已锁定</span>':''}</div>`;
   function showSource(){
     if(!isLayered()||!scenes.owner(b))return;
     const section=document.createElement('div');section.innerHTML=scenes.panelHTML(b);
@@ -535,11 +540,8 @@ function renderSceneNodeProperties(){
     else area.append(section);
     scenes.bindPanel(section,b);
   }
-  const inherited=hiddenNodeIds(project).has(b.parent);
-  area.innerHTML=`<div class="scene-node-properties"><section class="panel-section">${heading}</section>
-    <section class="panel-section node-base" data-dcc-key="Node"><h3 class="section-title">Node${inherited?'<span class="badge">父节点已隐藏</span>':''}</h3>
-    <label class="field"><span>隐藏</span><input id="nodeHidden" type="checkbox" ${b.hidden?'checked':''} ${b.instanceOwner?'disabled':''}></label></section></div>`;
-  const body=area.firstElementChild,base=body.querySelector('.node-base');
+  area.innerHTML=`<div class="scene-node-properties"><section class="panel-section">${heading}${inherited?'<span class="badge">父节点已隐藏</span>':''}</section></div>`;
+  const body=area.firstElementChild;
   $('logicalNodeName').onchange=e=>{
     const value=e.target.value.trim();if(!value||value===b.name){e.target.value=b.name;return;}
     commit('重命名节点',doc=>{assertEditableNode(doc,b.id).name=value;});
@@ -562,11 +564,11 @@ function renderSceneNodeProperties(){
   const specialized=own.filter(l=>l.skin||l.surface||l.instanceOwner||b.instanceOwner||linked);
   const extra=specialized.length?'<div class="node-image-list">'+specialized.map(attachmentRow).join('')+'</div>':'';
   const binding=kind==='bone'&&!readonly?'<button class="btn secondary small full" id="editNodeBinding">编辑绑定</button>':'';
-  if(kind==='bone'||kind==='anchor'||extra)base.insertAdjacentHTML('beforebegin',`<section class="panel-section node-specific"><h3 class="section-title">${nodeClassName(b)}</h3>${extra}${binding}${kind==='anchor'?'<p class="help-text">游戏端可通过节点 ID 读取挂点位置。</p>':''}</section>`);
+  if(kind==='bone'||kind==='anchor'||extra)body.insertAdjacentHTML('beforeend',`<section class="panel-section node-specific"><h3 class="section-title">${nodeClassName(b)}</h3>${extra}${binding}${kind==='anchor'?'<p class="help-text">游戏端可通过节点 ID 读取挂点位置。</p>':''}</section>`);
   if(isLayered()&&fx.isFx(b)){
-    base.insertAdjacentHTML('beforebegin',fx.panelHTML(b,animation(),b.hidden||inherited));fx.bindPanel(body,b,animation());
+    body.insertAdjacentHTML('beforeend',fx.panelHTML(b,animation(),b.hidden||inherited));fx.bindPanel(body,b,animation());
   }
-  base.insertAdjacentHTML('beforebegin',
+  body.insertAdjacentHTML('beforeend',
     '<section class="panel-section node-transform-section" data-dcc-key="Node2D" data-recording="'+recording+'" data-preview="'+(preview&&!recording)+'"><h3 class="section-title">Node2D<span class="badge">'+(recording?'录制':preview?'预览':'基础值')+((preview||recording)?' <span id="transformTime">'+state.time.toFixed(2)+' s</span>':'')+'</span></h3><div class="property-grid setup-transform-grid">'+
       axisField('位置','X','nodeSceneX',setup.x)+axisField('位置','Y','nodeSceneY',setup.y)+field('旋转 °','nodeSceneRotation',setup.rotation,.1)+
       axisField('缩放','X','nodeSceneSx',setup.sx*100,'%')+axisField('缩放','Y','nodeSceneSy',setup.sy*100,'%')+field('动画透明度 %','nodeSceneOpacity',100,.1)+'</div>'+(positionHelp?'<p class="help-text">'+esc(positionHelp)+'</p>':'')+'</section>');

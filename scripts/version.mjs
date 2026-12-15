@@ -22,7 +22,12 @@ export function validateHistory(entries){
     if(!i)assert(item.compatibility?.trim(),'请写明本版的工程兼容性');
     if(!entries[i+1])continue;
     const previous=entries[i+1].version.split('.').map(Number);
-    const expected=previous.map((n,j)=>j<part?n:j===part?n+1:0).join('.');
+    // Preserve historical feature numbering through 0.79.0. New stages
+    // must be explicit, so a feature cannot silently advance the milestone.
+    const staged=previous[0]>0||previous[1]>=79;
+    if(staged&&item.stageStart)assert.equal(item.kind,'feature','阶段起点需要功能说明');
+    const increment=staged&&item.kind==='feature'&&!item.stageStart?2:part;
+    const expected=previous.map((n,j)=>j<increment?n:j===increment?n+1:0).join('.');
     assert.equal(item.version,expected,`${entries[i+1].version} 之后的 ${item.kind} 版本应为 ${expected}`);
   }
 }
