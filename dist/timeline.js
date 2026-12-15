@@ -1,6 +1,6 @@
 import {curveId,curveOptions,compareMarkup} from './curve-comparison.js';
 import {detailKeys,automaticBones,editTiming,evenTimes,mapTime,TIMING_EPS} from './timing.js';
-import {timelineRows,trackPreferences,detailTracks,laneRef,rangeKeys,boxKeys} from './timeline-tracks.js';
+import {timelineRows,trackPreferences,detailTracks,laneRef,rangeKeys,boxKeys,keySlice} from './timeline-tracks.js';
 import {keyedFields,samplePose,createTrackSampler,getLayerTextureId} from './engine.js';
 import {inAppearance} from './mesh-motion.js';
 import {icon} from './icons.js';
@@ -177,6 +177,15 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
   function updateKeyWindow(repaint=false){
     if(!keyWindow)return;
     const {holders,draw,painted,fixedCount}=keyWindow;
+    const ruler=host.querySelector('[data-ruler]'),lane=ruler?.getBoundingClientRect();
+    const frame=host.getBoundingClientRect(),heading=ruler?.previousElementSibling?.offsetWidth||0;
+    const unit=96; // Overscan in CSS pixels. Small scroll increments keep the same mounted keys.
+    const start=lane?.width?Math.floor((frame.left+heading-lane.left)/unit)*unit-unit:0;
+    const end=lane?.width?Math.ceil((frame.left+host.clientWidth-lane.left)/unit)*unit+unit:0;
+    const view=lane?.width?{start:start/lane.width*clip().duration,end:end/lane.width*clip().duration}:null;
+    const previousView=keyWindow.view;
+    const scrolled=view?.start!==previousView?.start||view?.end!==previousView?.end;
+    keyWindow.view=view;
     // Image lanes, transform curves and ordinary tracks have different heights.
     const rowAt=(y,left,right)=>{
       while(left<right){
@@ -199,8 +208,12 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
       }
       holders[i].replaceChildren();painted.delete(i);
     }
-    for(const i of needed)if(repaint===true||!painted.has(i)){
-      const holder=holders[i],next=draw[i](holder.parentElement),previous=painted.get(i);
+    for(const i of needed)if(repaint===true||scrolled||!painted.has(i)){
+      const holder=holders[i];
+      // A live drag or keyboard focus still owns its element. Keep the
+      // row mounted until the gesture finishes or focus moves away.
+      if(scrolled&&!repaint&&(holder.contains(document.activeElement)||holder.contains(drag?.key||null)))continue;
+      const next=draw[i](holder.parentElement,view),previous=painted.get(i);
       if(!painted.has(i))holder.nextElementSibling.style.left=100*state.time/clip().duration+'%';
       if(next===previous)continue;
       // A beat often changes just one button per visible row. Keep adjacent
@@ -375,13 +388,13 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     $('channel').querySelectorAll('[data-layer-channel]').forEach(el=>{el.disabled=project().renderMode!=='layers';});
     $('zoomLess').disabled=zoom<=1;$('zoomMore').disabled=zoom>=12;
   }
-  function imageButtons(layer,keys,locked,duration,appearance){
+  function imageButtons(layer,keys,locked,duration,appearance,view){
     const doc=project(),stateId=getLayerAppearance(doc,layer,appearance).id;
     const until=keys[0]?.time??duration,texture=getLayerTextureId(doc,layer,appearance),meta=doc.textures[texture];
     // Show the held base crop without creating an editable key at time zero.
-    const base=until<=0?'':!meta||meta.placeholder?'<span class="t-image-empty">拖入图片或贴图</span>':
+    const base=until<=0||view&&until<view.start?'':!meta||meta.placeholder?'<span class="t-image-empty">拖入图片或贴图</span>':
       `<span class="t-image-base" style="width:${until/duration*100}%" title="${esc(layer.name)} · 基础图"><canvas width="64" height="48" data-image-thumb="${esc(texture)}" data-image-layer-id="${esc(layer.id)}"></canvas><span>基础图</span></span>`;
-    return base+keys.map((key,index)=>{
+    return base+keySlice(keys,view,true).map(([key,index])=>{
       const texture=key.textureOverrides?.[stateId]||key.texture;
       const name=key.empty?'透明空帧':esc(doc.textures[texture]?.name||texture);
       const length=(keys[index+1]?.time??duration)-key.time,picked=selectionIndex.has(imageSlot(layer.id),key.time);
@@ -441,12 +454,19 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     selected=selected.filter(k=>!k.boneId||visible.has(k.boneId));
     selectionIndex=selectedTimes(selected);
     $('trackCount').textContent=visible.size+' / '+total;
-    let pictureCount=0,pointCount=0;
+    let pointCount=0;
     for(const id of visible){
-      for(const row of pictures.get(id)||[])pictureCount+=row.keys.length;
-      pointCount+=a.tracks[id]?.length||0;
+      for(const row of pictures.get(id)||[])pointCount+=row.keys.length;
+      const keys=a.tracks[id]||[];
+      pointCount+=keys.length;
+      if(!hiddenDetails.has(id))for(const row of details.groups.get(id)||[])pointCount+=row.keys.length;
+      if(!curve&&expandedFields.has(id)&&pointCount<=600){
+        for(const key of keys)pointCount+=keyedFields(key).length;
+      }
+      if(pointCount>600)break;
     }
-    const windowed=visible.size>20&&pointCount+pictureCount>600;
+    for(const row of details.groups.get('')||[])pointCount+=row.keys.length;
+    const windowed=pointCount>600;
     // Selection and playhead position do not change the shape of a dense
     // timeline. Update them in place, independently from rebuilding rows.
     const cursor=windowed?0:state.time/d*100;
@@ -477,7 +497,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
       for(const item of items){
         item.readonly??=detailLocked(item);
         const index=detailRows.push(item)-1,label=esc(item.label);
-        const drawKeys=()=>item.keys.map((k,i)=>`<button class="t-detail-key ${selectionIndex.has(keyTrack(item),k.time)?'picked':''}" data-point="${i}" title="${label} · ${sec(k.time)} s" aria-label="${label} ${sec(k.time)} 秒" style="left:${pct(k.time)}%"></button>`).join('');
+        const drawKeys=(_,view)=>keySlice(item.keys,view).map(([k,i])=>`<button class="t-detail-key ${selectionIndex.has(keyTrack(item),k.time)?'picked':''}" data-point="${i}" title="${label} · ${sec(k.time)} s" aria-label="${label} ${sec(k.time)} 秒" style="left:${pct(k.time)}%"></button>`).join('');
         lanes.push({...item,locked:item.readonly});
         if(fixed)fixedCount++;
         if(windowed){draw.push(drawKeys);counts.push(String(item.keys.length));}
@@ -535,9 +555,9 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
           clipBars=`<div class="t-clip-block is-legacy-binding" data-clip-upgrade="${esc(id)}" style="left:${pct(bind.at)}%;width:${Math.max(.6,pct(span))}%" title="当前使用固定绑定 · 双击或右键升级为可调子场景 Clip 轨道"><span class="t-clip-label">${icon('link',11)}<b>${esc(srcName)}:${esc(cClip?.name||bind.sourceClip)}</b><small>绑定</small></span></div>`;
         }
       }
-      const keyButtons=lane=>{
+      const keyButtons=(lane,view)=>{
         graph(lane);
-        const buttons=keys.map((k,i)=>{
+        const buttons=keySlice(keys,view).map(([k,i])=>{
           if(curve&&k.channels&&!k.channels.includes(channel))return '';
           const picked=selectionIndex.has(id,k.time)||curve&&selectionIndex.has(keyTrack({boneId:id,field:channel}),k.time);
           if(locked&&!curve&&keys.length>60&&i!==keys.length-1&&i%Math.max(1,Math.round(keys.length/(70*zoom))))return '';
@@ -559,7 +579,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
       ${fields}${subtracks}<button type="button" class="t-pin" data-pin-track="${nodeId}" aria-label="${fixed?'取消固定':'固定轨道'} ${name}" title="${fixed?'取消固定':'固定轨道'}" aria-pressed="${!!fixed}">${icon('pin',13)}</button></div>
       <div class="t-lane" data-bid="${esc(id)}"${domain}>${shade}${clipBars}${dots}${line}</div></div>`;
       const windows=a.effects?.[id]||[];
-      if(effectNode(b)&&(windows.length||active)){
+      if(effectNode(b)&&(windows.length||state.selected===id)){
         fxLaneWidth??=Math.max(1,Math.max(340,(trackWidth||host.clientWidth)*zoom)-(host.querySelector('.t-ruler .t-name')?.offsetWidth||238)-22);
         const {slots,count}=effectWindowSlots(windows,d*23/fxLaneWidth),reason=effectReadonly(b),label=fxLabel(b);
         const help=reason||`在轨道空白处右键添加时段。${b.kind==='emitter'?'粒子停止发射后按寿命消散。':'拖尾停止采样后按保留时间消散。'}`;
@@ -579,7 +599,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
       if(!hiddenDetails.has(id))addDetails(id,depth,fixed);
       for(const {layer,keys:frames} of pictures.get(id)||[]){
         const frozen=imageLocked(layer),name=esc(layer.name||layer.id),isActive=active&&state.selectedLayer===layer.id;
-        const imageKeys=()=>imageButtons(layer,frames,frozen,d,a.appearance||doc.appearance);
+        const imageKeys=(_,view)=>imageButtons(layer,frames,frozen,d,a.appearance||doc.appearance,view);
         const frameCount=frozen?'只读':String(frames.length||'·');
         lanes.push({boneId:id,layerId:layer.id,keys:frames,locked:frozen});
         if(fixed)fixedCount++;
@@ -1456,13 +1476,9 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     // The preview may have modified buttons without changing cached markup.
     if(keyWindow&&!g&&drag){
       if(drag.kind==='key'||drag.kind==='box'){
-        for(const [i,markup] of keyWindow.painted){
-          if(drag.kind==='key'&&Array.isArray(markup)){
-            // The drag changes the class and translation directly. aria-pressed
-            // still identifies buttons selected before the pointer went down.
-            for(const el of keyWindow.holders[i].querySelectorAll('.picked,[aria-pressed=true]'))markup[+el.dataset.ki]=null;
-          }else keyWindow.painted.set(i,null);
-        }
+        // Preview directly touches DOM styles. The mounted buttons need
+        // repainting even when the authored key data did not change.
+        for(const i of keyWindow.painted.keys())keyWindow.painted.set(i,null);
       }else if(drag.kind==='event'||drag.kind==='fx-window'||drag.seg)keyWindow.content=null;
     }
     drag=g;onDrag(g);

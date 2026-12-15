@@ -54,6 +54,24 @@ export function rangeKeys(lanes,range){
   return result;
 }
 
+// Authored key arrays are sorted. Preserve original indices and distinguish
+// subframes when rendering or hit testing a small slice of a dense lane.
+export function firstKeyAt(keys,time){
+  let lo=0,hi=keys.length;
+  while(lo<hi){
+    const mid=(lo+hi)>>>1;
+    if(keys[mid].time<time)lo=mid+1;else hi=mid;
+  }
+  return lo;
+}
+
+export function keySlice(keys,view,exposure=false){
+  if(!view)return keys.map((key,i)=>[key,i]);
+  const first=Math.max(0,firstKeyAt(keys,view.start)-(exposure?1:0));
+  const last=firstKeyAt(keys,view.end);
+  return keys.slice(first,last).map((key,i)=>[key,i+first]);
+}
+
 // Screen positions are recomputed from the pointer and the scroll offsets.
 // Test the thumbnail near its start, never the far end of a long exposure.
 export function boxKeys(rows,{left,right,top,bottom,width,duration},add){
@@ -62,12 +80,14 @@ export function boxKeys(rows,{left,right,top,bottom,width,duration},add){
     if(y>bottom)break;
     if(lane.locked||y+height<top)continue;
     const {keys,layerId}=lane;
-    for(let i=0;i<keys.length;i++){
+    // Use the same time order as drawing, even if no buttons are mounted
+    // for this lane or interval.
+    for(let i=firstKeyAt(keys,(left-14)/px);i<keys.length;i++){
       const key=keys[i],x=key.time*px;
       if(x>right+3)break;
       if(x<left-14)continue;
       const cx=layerId?x+(key.time===duration?-2.5:Math.min(14,((keys[i+1]?.time??duration)-key.time)*px/2)):x;
-      if(cx<left||cx>right)continue;
+      if(cx<left-1e-8||cx>right+1e-8)continue;
       const cy=y+height*(lane.keyY?.(key)??.5);
       if(cy>=top&&cy<=bottom)add(lane,key.time);
     }

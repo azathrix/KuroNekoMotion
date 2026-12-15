@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.82.8',kind:'feature',title:'密集属性与材质轨按可见范围绘制',changes:[
+    '包含少量节点、大量材质或属性键的动作可按可见时间段绘制，保留长曝光、原始键索引和完整框选。'
+  ],compatibility:'沿用现有工程格式，性能数据以同机实测为准。'},
   {version:'0.82.7',kind:'feature',title:'密集动作撤销只复制变化的片段',changes:[
     '同一文档连续录制后，撤销和重做只复制变更动作。跨文档、结构变化和链接资源仍完整解析。'
   ],compatibility:'沿用现有工程格式，性能数据以同机实测为准。'},
