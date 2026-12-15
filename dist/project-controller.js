@@ -160,7 +160,12 @@ export function createProjectController(api){
   async function openExistingDocument(id){return perform(async()=>{if(id===active())return true;await install(id);await persist();return true;});}
   async function openAsset(id){return perform(async()=>{project=openDocument(project,id);await install(active());await persist();return true;},[id]);}
   function open(id){return project?.documents[id]?openExistingDocument(id):openAsset(id);}
-  async function add(scene,{folderId='',untitled=false,open=true,assertCurrent,path}={}){
+  // Keep ownership through all phases. Yield only between complete snapshots.
+  async function yieldPaint(){
+    if(!globalThis.requestAnimationFrame||globalThis.document?.hidden)return;
+    await new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
+  }
+  async function add(scene,{folderId='',untitled=false,open=true,assertCurrent,path,large=false}={}){
     return perform(async()=>{
       assertCurrent?.();
       const folder=folderPath(folderId);
@@ -171,9 +176,12 @@ export function createProjectController(api){
       }
       const oldIds=new Set(Object.keys(project.assets));
       const targetPath=path||uniquePath(folder,scene.name);
-      project=addPreset(project,scene,{path:targetPath,open});
+      const start=performance.now(),next=addPreset(project,scene,{path:targetPath,open});
+      if(large&&performance.now()-start>12)await yieldPaint();
+      project=next;
       const id=Object.keys(project.assets).find(key=>!oldIds.has(key)&&project.assets[key].scene?.id===scene.id);
-      if(open)await install(active(),{assertCurrent});else assertCurrent?.();await persist();render();
+      if(open)await install(active(),{assertCurrent});else assertCurrent?.();
+      await persist();render();
       if(id)ui?.focusAsset?.(id);
       return id;
     });
@@ -744,8 +752,8 @@ export function createProjectController(api){
   }
   return{
     loadAll:()=>folder?.deferred.size?perform(()=>true,'all'):true,
-    addScenes(scenes,folderId,open){
-      if(scenes.length===1)return add(scenes[0],{folderId,open});
+    addScenes(scenes,folderId,open,large=false){
+      if(scenes.length===1)return add(scenes[0],{folderId,open,large});
       return perform(async()=>{
         const folder=folderPath(folderId);
         for(const scene of scenes){

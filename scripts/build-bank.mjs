@@ -5,10 +5,10 @@ import {loadImage} from '@napi-rs/canvas';
 import {refreshSceneInstances} from '../dist/scene-model.js';
 import {exportRuntime,validateProject} from '../dist/engine.js';
 import {assertGodotExportSupported} from '../dist/build-diagnostics.js';
-import {writeMotionBank} from '../desktop/electron/folder-bank.mjs';
+import {writeMotionBank,previewBank,archiveBank,restoreBank} from '../desktop/electron/folder-bank.mjs';
 
-const [input,folder]=process.argv.slice(2);
-if(!input||!folder)throw Error('用法  node scripts/build-bank.mjs 角色.atelier.json 项目/motion_bank');
+const [input,folder,token]=process.argv.slice(2);
+if(!input||!folder)throw Error('用法  node scripts/build-bank.mjs <场景 JSON | --preview | --archive | --restore> 项目/motion_bank [预览指纹或恢复批次 ID]');
 async function prepare(){
   const project=JSON.parse(await readFile(input,'utf8'));
   const errors=validateProject(project);if(errors.length)throw Error(errors.join('\n'));
@@ -21,4 +21,10 @@ async function prepare(){
   }
   return data;
 }
-console.log(JSON.stringify(await writeMotionBank(resolve(folder,'bank.json'),prepare,{create:true})));
+const file=resolve(folder,'bank.json');
+let result;
+if(input==='--preview')result=await previewBank(file);
+else if(input==='--archive')result=await archiveBank(file,token);
+else if(input==='--restore')result=await restoreBank(file,token);
+else result=await writeMotionBank(file,prepare,{create:true});
+console.log(JSON.stringify(result));

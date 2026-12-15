@@ -2,7 +2,7 @@
 // an editor, a visible window, or a loose copy of the source Bank.
 import {spawnSync} from 'node:child_process';
 import {readFile,writeFile,mkdir,mkdtemp,stat} from 'node:fs/promises';
-import {dirname,join} from 'node:path';
+import {dirname,join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
 import assert from 'node:assert/strict';
@@ -10,6 +10,7 @@ import {exportRuntime} from '../dist/engine.js';
 import {editableSurface,splitFace,writeDeform} from '../dist/mesh-editor.js';
 import {bankProjectEntries,buildMotionBank,bankEntries,bankHash} from '../dist/motion-bank.js';
 import {makeZip} from '../dist/io.js';
+import {previewBank,archiveBank} from '../desktop/electron/folder-bank.mjs';
 
 const base=fileURLToPath(new URL('../dist/',import.meta.url));
 const root=await mkdtemp(join(process.env.KURO_TEST_DIR||tmpdir(),'kuro-game-'));
@@ -76,12 +77,29 @@ async function measure(exported){
 await check(godot,['--import'],'import');
 await measure(false);
 if(!process.argv.includes('--local')){
+  const bank=join(project,'motion_bank','bank.json');
+  const retired=Buffer.from('Unused before cleanup'),retiredName=(await bankHash(retired))+'.kmo';
+  await writeFile(join(project,'motion_bank','objects',retiredName),retired);
+  const plan=await previewBank(bank);
+  assert.equal(plan.unusedCount,1);
+  assert.equal((await archiveBank(bank,plan.digest)).moved,1);
+  assert.equal((await previewBank(bank)).unusedCount,0);
   const orphan=Buffer.from('Unused KuroStage fixture');
   const orphanName=(await bankHash(orphan))+'.kmo';
   await writeFile(join(project,'motion_bank','objects',orphanName),orphan);
-  await check(godot,['--export-release','Windows',exe],'release');
+  // A local standalone engine executable can supply the Windows template.
+  // Keep machine-specific paths out of both the source archive and project.
+  const template=process.env.KURO_GAME_TEMPLATE,presets=join(project,'export_presets.cfg');
+  const settings=await readFile(presets,'utf8');
+  if(template){
+    const path=JSON.stringify(resolve(template).replaceAll('\\','/'));
+    await writeFile(presets,settings+'\ncustom_template/release='+path+'\ncustom_template/debug='+path+'\n');
+  }
+  try{await check(godot,['--export-release','Windows',exe],'release');}
+  finally{if(template)await writeFile(presets,settings);}
   assert.ok((await stat(join(build,'KuroStage.pck'))).size>8000000);
-  assert.ok(!(await readFile(join(build,'KuroStage.pck'))).includes(orphanName));
+  const pack=await readFile(join(build,'KuroStage.pck'));
+  assert.ok(!pack.includes(orphanName)&&!pack.includes(retiredName)&&!pack.includes('.kuro-bank-recovery'));
   await measure(true);
   const patch=join(root,'External');
   await mkdir(join(patch,'motion_bank','objects'),{recursive:true});
@@ -90,5 +108,5 @@ if(!process.argv.includes('--local')){
   await check(exe,['--quit-after','3000','--','--verify-controls',join(patch,'motion_bank','bank.json'),output],'controls',build);
   const report=JSON.parse(await readFile(output));
   assert.ok(report.exported&&report.controls&&report.external_reload);assert.deepEqual(report.errors,[]);
-  console.log('PASS exported input, transformed hand effect, cleanup, scene switch, external update, PCK rollback and orphan exclusion');
+  console.log('PASS exported input, transformed hand effect, cleanup, scene switch, external update, PCK rollback, orphan and archive exclusion');
 }

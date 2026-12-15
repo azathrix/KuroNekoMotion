@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createCanvas} from '@napi-rs/canvas';
 import {newAsset,addNode,nodeOf} from '../dist/asset-model.js';
-import {samplePose,getLayerVertices,computeBoneMatrices,validateProject,exportRuntime,getLayerTextureId} from '../dist/engine.js';
+import {renderCharacter,samplePose,getLayerVertices,computeBoneMatrices,validateProject,exportRuntime,getLayerTextureId} from '../dist/engine.js';
 import {layerDepth,layerMask,surfaceFrame,materialFrame} from '../dist/mesh-motion.js';
 import {addSceneResource,instantiateScene,makeSceneLocal,refreshSceneInstances} from '../dist/scene-model.js';
 import {createProject,addPreset,instantiateProjectAsset,saveDocument,normalizeProjectWorkspace} from '../dist/project-model.js';
@@ -236,4 +236,12 @@ test('ordinary image links restore appearance, forced visibility and materials a
   assert.doesNotThrow(()=>assertGodotExportSupported(p));
   const doc=exportRuntime(p);
   assert.equal(Object.values(doc.subClips).find(c=>c.id==='idle').layerSwaps[ribbon.id].visible,true);
+});
+
+test('temporary isolation takes precedence over linked attachment visibility',()=>{
+  const p=pair().work.documents.host.scene,pose=samplePose(p,'idle',.1);
+  const textureImages=Object.fromEntries(Object.keys(p.textures).map(k=>[k,createCanvas(8,8)]));
+  const draw=layers=>renderCharacter(createCanvas(100,100).getContext('2d'),{...p,layers},pose,null,{textureImages}).layersDrawn;
+  assert.equal(draw(p.layers),4);
+  assert.equal(draw(p.layers.map((l,i)=>i?{...l,visible:false,opacity:0}:l)),1);
 });

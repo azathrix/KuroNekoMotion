@@ -2,6 +2,20 @@
 
 Bank v1 打包当前场景及其引用的动作和贴图。Bank v2 打包同一项目的所有已保存场景，以项目资源 ID 区分同名场景和副本。两种格式都支持增量更新，分别存放在独立目录。请保留原工程或者完整项目备份，播放包只带运行所需的片段。
 
+## 整理与恢复
+
+桌面版在「文件 → 导出场景 → Godot Bank」中选择「预览与整理 Bank 对象」，指定已有 Bank 目录。预览会按当前入口和 `previous.json` 追踪依赖，列出对象大小与保留原因。只有无引用且文件名为 SHA-256 的 `.kmo` 对象可移入同目录的 `.kuro-bank-recovery`。入口或依赖损坏时先修复，目录发生变化后要重新预览。选择「恢复 Bank 对象」按批次还原，归档副本保留。
+
+命令行也可以分三步执行，分别用预览返回的 digest 和归档返回的 id 替换末项。
+
+```sh
+node scripts/build-bank.mjs --preview motion_bank
+node scripts/build-bank.mjs --archive motion_bank DIGEST
+node scripts/build-bank.mjs --restore motion_bank ID
+```
+
+同机的新版本桌面端与命令行共用目录写锁。提示占用时等当前任务完成后重试。中断后按报告核对位置，重新预览或构建。旧版工具和跨主机网络共享不受这个锁约束。
+
 ## 多场景 v2
 
 先保存需要交付的修改。选择「项目内已保存场景」，当前文档对应的资源优先作为入口，未保存的草稿不会打包。`bank.json` 的 `asset` 是项目 ID，目录列出场景的 `id`、`path`、`source`、直接依赖和各自的清单散列。相同内容只写一份。切换标签后重新构建可能更改默认入口。游戏中的固定角色可指定 `asset_id`。

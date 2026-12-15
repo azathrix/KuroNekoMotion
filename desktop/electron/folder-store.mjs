@@ -200,7 +200,7 @@ export async function openFolderStore(directory,options={}) {
   async function readWorkspace() {
     const meta=await json(manifest);
     check(meta?.format==='kuro-project' && meta.version===1 && meta.workspaceVersion===PROJECT_VERSION,'不支持的 project.kuro 版本。');
-    const editor=await json(workspace,{optional:true,draft:true});
+    const sessionHeader=await json(workspace,{optional:true,index:true}),editor=sessionHeader?.value;
     check(!editor || (editor.version===1 && editor.project===meta.id),'本地恢复记录与工程不匹配，请检查 .kuro 目录。');
     const indexed=new Map(),headers=new Map(),required=new Set(),drafts=new Map();
     for(const id of Object.keys(editor?.session?.covers||{}))required.add(id);
@@ -222,12 +222,22 @@ export async function openFolderStore(directory,options={}) {
     for (const [id,doc] of Object.entries(editor?.documents || {})) {
       if (doc.assetId) required.add(doc.assetId);
       if (doc.dirty && doc.overrides?.includes('scene')) {
-        const descriptor=await json(draftRoot(id)+'/Draft.scene',{draft:true});
-        drafts.set(id,descriptor);references(descriptor);
+        const header=await json(draftRoot(id)+'/Draft.scene',{index:true});
+        drafts.set(id,header);references(header.value);
       }
     }
-    if(options.repairTextures)await repairTextures(disk,headers,indexed,options.repairTextures);
-    if (!editor?.openTabIds?.length && headers.size) required.add(headers.keys().next().value);
+    if(options.repairTextures){
+      const privateRefs=[...drafts.values()].map(h=>[h.value.data.name+' · 草稿',h.references]);
+      if(sessionHeader)privateRefs.push(['本地恢复',sessionHeader.references]);
+      await repairTextures(disk,headers,indexed,options.repairTextures,privateRefs);
+    }
+    if(sessionHeader)await expand(workspace,editor,sessionHeader.references,true);
+    for(const [id,h] of drafts)drafts.set(id,await expand(draftRoot(id)+'/Draft.scene',h.value,h.references,true));
+    const survives=editor?.openTabIds?.some(id=>{
+      const asset=editor.documents[id]?.assetId;
+      return asset===null||headers.has(asset);
+    });
+    if(!survives&&headers.size)required.add(headers.keys().next().value);
     let project={format:PROJECT_FORMAT,version:PROJECT_VERSION,id:meta.id,name:meta.name,folders:meta.folders,
       assets:{},documents:{},session:editor?.session||{},openTabIds:editor?.openTabIds||[],activeDocumentId:editor?.activeDocumentId??null};
     for (const id of order)project.assets[id]=null;

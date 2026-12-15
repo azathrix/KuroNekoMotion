@@ -11,6 +11,7 @@ export function importReader(files){
   }
   const check=()=>{if(closed)throw new DOMException('已取消导入','AbortError');};
   return {
+    large,
     async read(file){
       check();const start=performance.now();
       if(status)status.textContent='读取 · '+file.name;
@@ -26,7 +27,7 @@ export function importReader(files){
           });
         }finally{worker.terminate();worker=null;rejectTask=null;}
       }else data=JSON.parse(await file.text());
-      performance.measure('kuro.read',{start});
+      if(globalThis.kuroBenchmark)performance.measure('kuro.read',{start});
       if(status)status.textContent='检查场景和贴图 · '+file.name;
       await this.checkpoint();return data;
     },

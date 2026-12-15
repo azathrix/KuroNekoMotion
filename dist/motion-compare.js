@@ -1,5 +1,6 @@
 import {applyLayerSwapsToProject} from './animation-blend.js';
 import {samplePose,getBoneWorld,renderCharacter} from './engine.js';
+import {resolveImageLayer} from './image-tracks.js';
 import {layerDepth} from './mesh-motion.js';
 import {hiddenNodeIds} from './scene-guards.js';
 
@@ -31,7 +32,7 @@ export function comparisonFrame(scene,clip,time,boneId){
   const doc=applyLayerSwapsToProject(scene,clip.appearance,clip.layerSwaps);
   const pose=samplePose(doc,clip,time),hidden=hiddenNodeIds(doc);
   const joint=doc.bones.some(b=>b.id===boneId)?getBoneWorld(doc,pose,boneId):null;
-  const order=doc.layers.filter(l=>l.visible!==false&&!hidden.has(l.bone)).map(l=>({id:l.id,z:layerDepth(l,pose,doc.appearance)}))
+  const order=doc.layers.filter(l=>resolveImageLayer(doc,l,pose,doc.appearance).visible!==false&&!hidden.has(l.bone)).map(l=>({id:l.id,z:layerDepth(l,pose,doc.appearance)}))
     .filter(l=>l.z!==null).sort((a,b)=>a.z-b.z).map(l=>l.id);
   return {doc,pose,joint,order};
 }

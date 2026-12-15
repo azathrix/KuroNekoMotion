@@ -76,6 +76,43 @@ ipcMain.handle('kuro:bank', async (event, runtime) => {
   return writeMotionBank(filePaths[0],runtime);
 });
 
+// Only the native chooser grants access. A renderer may refer to the last
+// preview by its token but cannot nominate an arbitrary destination.
+let bankPreview;
+ipcMain.handle('kuro:bank-maintenance', async (event, mode, token) => {
+  const contents = mainWindow?.webContents;
+  if (!contents || event.sender !== contents || event.senderFrame !== contents.mainFrame || !contents.getURL().startsWith(APP_ORIGIN + '/')) throw Error('无效的工作区。');
+  const {previewBank, archiveBank, restoreBank} = await import('./folder-bank.mjs');
+  if (mode === 'archive') {
+    const preview = bankPreview;
+    if (!preview || preview.token !== token) throw Error('请重新选择 Bank 预览。');
+    const answer = await dialog.showMessageBox(mainWindow, {
+      type:'question', title:'整理 Bank', message:`将 ${preview.count} 个未引用对象移入恢复目录？`,
+      detail:preview.path + '\n可通过「恢复 Bank 对象」选择批次内的 archive.json 复制回原目录。',
+      buttons:['取消','移入恢复目录'], defaultId:0, cancelId:0
+    });
+    if (answer.response !== 1) return null;
+    bankPreview = null;
+    return archiveBank(preview.path, preview.digest);
+  }
+  if (mode !== 'preview' && mode !== 'restore') throw Error('不支持的 Bank 操作。');
+  const restore = mode === 'restore';
+  const {canceled,filePaths} = await dialog.showOpenDialog(mainWindow,{
+    title:restore?'恢复 Bank 对象 · 选择 .kuro-bank-recovery 批次中的 archive.json':'预览 Bank 对象 · 选择 bank.json',
+    properties:['openFile'], filters:[{name:'JSON',extensions:['json']}]
+  });
+  if (canceled || !filePaths[0]) return null;
+  const file = filePaths[0];
+  if (restore) {
+    const batch = path.dirname(file), root = path.dirname(batch);
+    if (path.basename(file) !== 'archive.json' || path.basename(root) !== '.kuro-bank-recovery') throw Error('请选择有效的恢复批次。');
+    return restoreBank(path.join(path.dirname(root),'bank.json'),path.basename(batch));
+  }
+  const report = await previewBank(file);
+  bankPreview = {token:randomUUID(),path:file,digest:report.digest,count:report.unusedCount};
+  return {...report,token:bankPreview.token};
+});
+
 ipcMain.handle('kuro:export', async (event, filename, bytes) => {
   const contents = mainWindow?.webContents;
   if (!contents || event.sender !== contents || event.senderFrame !== contents.mainFrame || !contents.getURL().startsWith(APP_ORIGIN + '/')) throw Error('无效的工作区。');

@@ -622,15 +622,15 @@ function transitionPasses(projectFrom, sampleFrom, projectTo, sampleTo, rawWeigh
 
   const sharedProj = {
     ...projToApplied,
-    layers: (projToApplied.layers || []).map(l => swappedIds.has(l.id) ? {...l, visible: false} : l)
+    layers: (projToApplied.layers || []).map(l => swappedIds.has(l.id) ? {...l, visible: false, opacity: 0} : l)
   };
   const outgoingSwappedProj = {
     ...projFromApplied,
-    layers: (projFromApplied.layers || []).map(l => !swappedIds.has(l.id) ? {...l, visible: false} : {...l, opacity: (l.opacity ?? 1) * (1 - w)})
+    layers: (projFromApplied.layers || []).map(l => !swappedIds.has(l.id) ? {...l, visible: false, opacity: 0} : {...l, opacity: (l.opacity ?? 1) * (1 - w)})
   };
   const incomingSwappedProj = {
     ...projToApplied,
-    layers: (projToApplied.layers || []).map(l => !swappedIds.has(l.id) ? {...l, visible: false} : {...l, opacity: (l.opacity ?? 1) * w})
+    layers: (projToApplied.layers || []).map(l => !swappedIds.has(l.id) ? {...l, visible: false, opacity: 0} : {...l, opacity: (l.opacity ?? 1) * w})
   };
 
   // Pose for outgoing/incoming incompatible meshes uses their own valid weights/bones, while compatible bones follow blended skeleton

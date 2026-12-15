@@ -358,7 +358,7 @@ async function loadImages(){
 function tabs(selector,key,value){
   document.querySelectorAll(selector).forEach(el=>{const on=el.dataset[key]===value;el.classList.toggle('active',on);el.setAttribute(el.hasAttribute('aria-pressed')?'aria-pressed':'aria-selected',String(on));});
 }
-function refresh({treeView,keysOnly=false,restoredKeys=false}={}){
+function refresh({treeView,keysOnly=false,restoredKeys=false,deferDraw=false}={}){
   // A transform edit and its undo can reuse the current preview inspector.
   // Rebuild it on changes to the selected node, attachment or editing mode.
   const sameSelection=selectionViewKey===documentKey(project)+'|'+state.selected;
@@ -417,7 +417,7 @@ function refresh({treeView,keysOnly=false,restoredKeys=false}={}){
   $('actionSelect').innerHTML=project.animations.map(a=>'<option value="'+esc(a.id)+'"'+(a.id===state.animation?' selected':'')+'>'+esc(a.name)+'</option>').join('');
   renderTree();renderAssets();
   if($('projectDependenciesDrawer').open)resourceBrowser.render();
-  renderRight();renderAiPanel();renderAiSettingsPanel();renderTimeline();renderPhases();updateTransport();updateStatus(project.bones.length-placements.size);renderSaveStatus();renderPoseControls();renderEditingContext();draw();projectController?.render();
+  renderRight();renderAiPanel();renderAiSettingsPanel();renderTimeline();renderPhases();updateTransport();updateStatus(project.bones.length-placements.size);renderSaveStatus();renderPoseControls();renderEditingContext();if(!deferDraw)draw();projectController?.render();
   renderVisibleTools();
   if(restoringTree&&Number.isFinite(treeView.scrollTop))$('treeList').scrollTop=treeView.scrollTop;
   else if(selectionChanged)$('treeList').querySelector('.selected')?.scrollIntoView({block:'nearest'});
@@ -1172,7 +1172,7 @@ function draw(){
     ctx.strokeStyle='#e8b88e70';ctx.lineWidth=1.4/state.zoom;ctx.setLineDash([4/state.zoom,4/state.zoom]);ctx.beginPath();
     for(let i=0;i<=80;i++){const w=getBoneWorld(project,samplePose(project,animation().id,animation().duration*i/80),'sword');if(i)ctx.lineTo(w.tipX,w.tipY);else ctx.moveTo(w.tipX,w.tipY);}ctx.stroke();ctx.setLineDash([]);
   }
-  let drawProject=state.isolate&&isLayered()?{...project,layers:project.layers.map(l=>({...l,visible:l.id===state.selectedLayer}))}:project;
+  let drawProject=state.isolate&&isLayered()?{...project,layers:project.layers.map(l=>l.id===state.selectedLayer?{...l,visible:true}:{...l,visible:false,opacity:0})}:project;
   const activeAnim=animation(),meshFrame=stageMesh.frame();
   if(!state.isolate&&['animate','preview','states'].includes(state.stage)&&(activeAnim.appearance||activeAnim.layerSwaps)){
     drawProject=applyLayerSwapsToProject(drawProject,activeAnim.appearance,activeAnim.layerSwaps);
@@ -2222,12 +2222,15 @@ async function activateProjectDocument(next,document={},options={}){
   // A desktop launcher can still cover the editor. Lay out the canvas before
   // fitting a new document so its first persisted viewport has real dimensions.
   if($('app').hidden){$('app').hidden=false;workspace.layoutSizes();}
-  const start=performance.now();
-  refresh({treeView:document.view?.treeView??null});
-  performance.measure('kuro.layout',{start});
-  requestAnimationFrame(()=>performance.measure('kuro.frame',{start}));
-  const view=document.view;
-  if(!view||![view.zoom,view.panX,view.panY].every(Number.isFinite)||view.zoom<.06||view.zoom>3)fit({automatic:true});
+  const start=performance.now(),view=document.view;
+  const needFit=!view||![view.zoom,view.panX,view.panY].every(Number.isFinite)||view.zoom<.06||view.zoom>3;
+  refresh({treeView:view?.treeView??null,deferDraw:needFit});
+  if(needFit)fit({automatic:true});
+  if(globalThis.kuroBenchmark){
+    performance.measure('kuro.layout',{start});
+    requestAnimationFrame(()=>performance.measure('kuro.frame',{start}));
+  }
+
 }
 async function installProjectSceneChange(next,label,selectedId){
   const before=clone(project),errors=validateProject(next);if(errors.length)throw Error(errors[0]);
@@ -2382,13 +2385,13 @@ async function importProjectFiles(files,folderId){
       }
       const start=performance.now();
       scenes.push((await importWorkspaceData(data)).project);
-      performance.measure('kuro.decode',{start});
+      if(globalThis.kuroBenchmark)performance.measure('kuro.decode',{start});
       await reader.checkpoint();
     }
     reader.finish();
     if(!contextIsCurrent(context))throw Error('项目已改变，请重新导入。');
     if(images.length)await importResourceFiles(images,'texture',{fromProject:true});
-    if(scenes.length&&!await projectController.addScenes(scenes,folderId,!images.length))return;
+    if(scenes.length&&!await projectController.addScenes(scenes,folderId,!images.length,reader.large))return;
     if(scenes.length){workspace.showPanel('resources');toast('已导入当前工程 · '+(scenes.length===1?scenes[0].name:scenes.length+' 个场景'));}
     projectController.render();
   }catch(error){toast(error.message,error.name!=='AbortError');}

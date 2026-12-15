@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.79.0',kind:'feature',title:'预览、归档和恢复 Bank 无引用对象',changes:[
+    'Bank v1、v2 沿当前和上一版入口核对引用，预览后可移入可恢复目录，整理与构建互斥。统一修正默认根同步、子场景隔离、草稿补图和启动计时。大工程仍可能出现百毫秒级卡顿。'
+  ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},
   {version:'0.78.0',kind:'feature',title:'保护桌面和命令行的 Bank 并发写入',changes:[
     '同机使用新协议的写入者互斥，报告竞争与中断位置，保留当前入口及前一版入口。'
   ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},

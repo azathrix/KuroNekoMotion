@@ -272,3 +272,41 @@ test('only conflicting draft fragments are archived, canceled archiving changes 
   await next.save(folderDelta(project,project));
   assert.equal(angle((await reopen(dir)).documents.hero.scene),99);
 });
+
+test('removal of the only dirty asset opens a fully hydrated surviving scene after archiving',async t=>{
+  const dir=await temp(t),store=await openFolderStore(dir,{create:true});
+  const p=addPreset(createProject(actor(),{assetId:'hero'}),actor('Other'),{assetId:'other',open:false});
+  await store.save(folderDelta(p));await store.save(folderDelta(rotate(p,69),p));
+  const file=path.join(dir,'project.kuro'),meta=await read(file);
+  delete meta.assets.hero;await writeFile(file,JSON.stringify(meta));
+  const next=await openFolderStore(dir,{deferTextures:true,archiveConflicts:()=>true});
+  const {project}=await next.load();
+  const active=project.documents[project.activeDocumentId];
+  assert.equal(active.assetId,'other');
+  assert.equal(documentSignature(active.scene),documentSignature(p.assets.other.scene));
+});
+
+test('draft-only and published images share a single repair preview and stay in their own directories',async t=>{
+  const dir=await temp(t),pool=await temp(t),store=await openFolderStore(dir,{create:true});
+  const p=createProject(actor(),{assetId:'hero'}),scene=structuredClone(p.documents.hero.scene);
+  const extra=Buffer.from('draft-only');
+  addImageNode(scene,'root',{src:'data:image/png;base64,'+extra.toString('base64'),width:1,height:1,name:'new'},0,0);
+  const draft=updateDocument(p,'hero',{scene});
+  await store.save(folderDelta(p));await store.save(folderDelta(draft,p));
+  const files=[];
+  for(const sub of ['Textures','.kuro/recovery/Textures']){
+    const folder=path.join(dir,sub);
+    for(const name of await readdir(folder)){
+      const file=path.join(folder,name);
+      await writeFile(path.join(pool,name),await readFile(file));
+      await rm(file);files.push(file);
+    }
+  }
+  assert.equal(files.length,2);
+  const load=async repairTextures=>(await openFolderStore(dir,{repairTextures,findTexture:()=>assert.fail('unexpected single repair')})).load();
+  await assert.rejects(load(rows=>{assert.equal(rows.length,2);}),/取消/);
+  for(const file of files)await assert.rejects(access(file),{code:'ENOENT'});
+  const {project}=await load(rows=>scanImages(pool,new Set(rows.map(r=>r.name.slice(0,64)))));
+  for(const file of files)await access(file);
+  assert.equal(documentSignature(project.documents.hero.scene),documentSignature(draft.documents.hero.scene));
+});

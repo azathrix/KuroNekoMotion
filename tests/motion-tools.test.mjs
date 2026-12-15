@@ -71,3 +71,11 @@ test('sync one branch twice, retain target-only clips, hand, deform and original
   assert.equal(pairTracks(s,a,t,b).tracks[0].message,'父级不兼容');
   assert.throws(()=>syncBranch(s,a,t,b,['arm'],true));
 });
+
+test('default non-spatial root pairs as an ancestor without gaining a transform track',()=>{
+  const s=newAsset('generic','sample',100,100),a=s.animations[0];
+  addNode(s,'bone','root','手','arm',0,0);a.tracks.arm=[{time:0,x:15}];
+  const t=structuredClone(s),b=t.animations[0];b.tracks={};
+  syncBranch(s,a,t,b,['arm'],false);
+  assert.deepEqual(b.tracks,a.tracks);
+});

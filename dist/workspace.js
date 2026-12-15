@@ -55,7 +55,9 @@ export function setupWorkspace({fit=()=>{},onPanelActivated=()=>{},onPanelShown=
   function showPanel(id,focusPanel=false){
     if(!panels[id])return;
     if(maximized&&maximized!==id)maximized=null;
-    focus=false;app.classList.remove('ws-focused');install(showWorkspacePanel(layout,id));
+    const active=layout.active[panelZone(layout,id)]===id&&!focus&&!app.classList.contains('ws-maximized');
+    focus=false;app.classList.remove('ws-focused');
+    if(!active)install(showWorkspacePanel(layout,id));
     const zone=panelZone(layout,id);
     if(window.innerWidth<=760){for(const group of Object.values(zones))group.root.classList.remove('ws-mobile-open');zones[zone]?.root.classList.add('ws-mobile-open');}
     if(focusPanel)(panels[id].querySelector('input[type="search"],select,button,[tabindex="0"]')||panels[id]).focus({preventScroll:true});

@@ -549,6 +549,6 @@ export function createProjectUI(api={}){
   return {render,showFolder,diskItems,getFolder:()=>folderId,getSelection:()=>findItem(selection),focusSearch(){search?.focus();},
     getDrag:()=>draggedItem,
     moveDragged(folderId){const source=draggedItem;endDrag();return source&&writable()?run(api.onMove,source,folderId):false;},
-    focusAsset(id,{inspect=true}={}){const {project,extras}=snapshot(),item=projectAssetItems(project,extras).find(value=>value.id===id);if(!item)return false;kind='all';showFolder(item.folderId);const current=visible.find(value=>value.key===item.key);if(current)selectItem(current,{focus:true,inspect});return !!current;},
+    focusAsset(id,{inspect=true}={}){const {project,extras}=snapshot(),item=projectAssetItems(project,extras).find(value=>value.id===id);if(!item)return false;if(kind!=='all'||query||folderId!==item.folderId||!visible.some(v=>v.key===item.key)){kind='all';showFolder(item.folderId);}const current=visible.find(value=>value.key===item.key);if(current)selectItem(current,{focus:true,inspect});return !!current;},
     destroy(){destroyed=true;controller.abort();tabResize?.disconnect();tabsHost?.replaceChildren();resourcesHost?.replaceChildren();tabsHost?.classList.remove('project-document-tabs');resourcesHost?.classList.remove('project-assets');}};
 }

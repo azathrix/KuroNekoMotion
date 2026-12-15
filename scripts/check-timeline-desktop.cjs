@@ -157,6 +157,7 @@ async function benchmark(width,height){
     const dir=path.join(root,width+'-'+i);
     fs.mkdirSync(dir);
     await session(dir,width,height,async(p,app)=>{
+      await p.evaluate(()=>window.kuroBenchmark=true);
       await p.click('#pmNewToggle');await p.fill('#pmNewName','百轨验证');await p.click('#pmChooseParent');await p.click('#pmCreateConfirm');await ready(p);
       await measure(p,report,'import',()=>drop(p));
       await p.locator('[data-pu-open-tab]').first().click();await ready(p);

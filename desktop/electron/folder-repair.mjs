@@ -20,30 +20,38 @@ export async function scanImages(directory,wanted){
   await visit(directory);return matches;
 }
 
-export async function repairTextures(disk,headers,indexed,choose){
+export async function repairTextures(disk,headers,indexed,choose,privateRefs=[]){
   const usages=new Map();
-  for(const [id,refs] of indexed){
+  function include(label,refs,published){
     for(const [,,{$kuroImage:name}] of refs){
-      if(!/^[a-f0-9]{64}\.(png|jpg|webp)$/.test(name))throw Error('贴图路径无效。');
-      if(!usages.has(name))usages.set(name,new Set());
-      usages.get(name).add(headers.get(id).data.name||id);
+      if(!/^[a-f0-9]{64}[.](png|jpg|webp)$/.test(name))throw Error('贴图路径无效。');
+      if(!usages.has(name))usages.set(name,{owners:new Set(),published:false});
+      const usage=usages.get(name);
+      usage.owners.add(label);usage.published||=published;
     }
   }
+  for(const [id,refs] of indexed)include(headers.get(id).data.name||id,refs,true);
+  for(const [name,refs] of privateRefs)include(name,refs,false);
+  async function exists(file){
+    try{await fs.access(await disk.locate(file));return true;}
+    catch(e){if(e.code!=='ENOENT')throw e;return false;}
+  }
   const missing=[];
-  for(const [name,owners] of usages){
-    try{await fs.access(await disk.locate('Textures/'+name));}
-    catch(e){if(e.code!=='ENOENT')throw e;missing.push({name,owners:[...owners]});}
+  for(const [name,{owners,published}] of usages){
+    if(await exists('Textures/'+name))continue;
+    if(!published&&await exists('.kuro/recovery/Textures/'+name))continue;
+    missing.push({name,owners:[...owners],published});
   }
   if(!missing.length)return;
   const matches=await choose(missing);
   if(!matches)throw Error('已取消补图，工程未修改。');
   const writes=new Map();
-  for(const {name} of missing){
+  for(const {name,published} of missing){
     const file=matches.get(name.slice(0,64));
     if(!file)throw Error('仍缺少原图 · '+name);
     const data=fileData(await fs.readFile(file));
     if(data.hash!==name.slice(0,64))throw Error('候选文件已更改 · '+file);
-    writes.set('Textures/'+name,data);
+    writes.set((published?'Textures/':'.kuro/recovery/Textures/')+name,data);
   }
   await disk.commit(new Map(),writes,new Set());
 }
