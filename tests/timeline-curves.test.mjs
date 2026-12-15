@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createTimeline,curveValue,curveDomain,formatCurveValue,dragCurveValue} from '../dist/timeline.js';
+import {tangentSegments,tangentMode,setTangentMode,dragTangent} from '../dist/timeline-curves.js';
+import {evaluateEasing,validCurve} from '../dist/easing.js';
 import {applyEdit} from '../dist/engine.js';
 import {presetFixture} from './helpers/preset-fixture.mjs';
 
@@ -144,4 +146,40 @@ test('retired single-image documents cannot be written through timeline gestures
   ui.choose('x');ui.start();ui.move(25);assert.throws(()=>ui.finish(),/只支持当前预设格式|旧工程/);
   assert.equal(ui.writes[0][0].x,-5);
   assert.deepEqual(ui.getProject(),before,'a rejected write must retain the original document');
+});
+
+
+const scalar=k=>k.value;
+test('aligned Bezier tangents share a physical derivative across unequal time and value intervals',()=>{
+  const keys=[{time:0,value:0},{time:.4,value:2},{time:1,value:8}];
+  const base=tangentSegments(keys,1,scalar);
+  const aligned=setTangentMode(base,'aligned');
+  assert.equal(tangentMode(aligned),'aligned');
+  const estimate=({from,to,a,b,curve},edge)=>{
+    const dt=1e-6,mode={easing:'bezier',curve},u=dt/(to.time-from.time);
+    return (b-a)*(edge==='out'?evaluateEasing(mode,u):1-evaluateEasing(mode,1-u))/dt;
+  };
+  assert.ok(Math.abs(estimate(aligned[0],'in')-estimate(aligned[1],'out'))<.001);
+  const dragged=dragTangent(aligned,'in',.075,-.2,'aligned');
+  assert.notDeepEqual(dragged.map(s=>s.curve),aligned.map(s=>s.curve));
+  assert.equal(tangentMode(dragged),'aligned');
+  assert.ok(dragged.every(s=>validCurve(s.curve)));
+  const broken=dragTangent(aligned,'out',.05,-1,'broken');
+  assert.deepEqual(broken[0],aligned[0]);
+  assert.notDeepEqual(broken[1].curve,aligned[1].curve);
+  assert.equal(tangentMode(broken),'broken');
+  assert.ok(keys.every(k=>!k.curve));
+});
+
+test('horizontal tangents preserve the opposite handles and skip holds and angle seams',()=>{
+  const keys=[{time:0,value:0,easing:'bezier',curve:[.4,.3,1,1]},{time:.6,value:50},{time:1,value:40}];
+  const base=tangentSegments(keys,1,scalar);
+  const flat=setTangentMode(base,'flat');
+  assert.equal(tangentMode(flat),'flat');
+  assert.deepEqual(flat[0].curve.slice(0,2),[.4,.3]);
+  assert.deepEqual(flat[1].curve.slice(2),[2/3,2/3]);
+  assert.equal(dragTangent(flat,'in',-.3,10,'flat')[0].curve[3],1);
+  assert.equal(tangentMode(setTangentMode(base,'aligned')),'flat','an extremum cannot share a nonzero slope');
+  assert.deepEqual(tangentSegments([{...keys[0],easing:'step'},...keys.slice(1)],1,scalar).map(s=>s.side),['out']);
+  assert.deepEqual(tangentSegments([{time:0,value:175},{time:1,value:-175}],0,scalar,'rotation'),[]);
 });

@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.83.7',kind:'feature',title:'曲线手柄与切线',changes:[
+    '在曲线图拖动贝塞尔手柄，按相邻段实际时间和值对齐、断开或拉平切线。保持帧和跨缝继续使用原缓动入口。'
+  ],compatibility:'沿用现有工程格式。'},
   {version:'0.83.6',kind:'feature',title:'姿势复制与镜像对照',changes:[
     '姿势库支持跨帧复制粘贴、名称与 ID 配对、双向手工配对、同尺度关键帧与阶段姿势对照。'
   ],compatibility:'沿用现有工程格式。'},

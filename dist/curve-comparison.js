@@ -80,7 +80,7 @@ function comparisonPath(points,duration,scale){
   return path;
 }
 
-export function compareMarkup({options,active,refs,clip,pointsFor,propertyPointsFor=c=>propertyPoints(clip,c),time,esc,readonly}){
+export function compareMarkup({options,active,refs,clip,pointsFor,propertyPointsFor=c=>propertyPoints(clip,c),time,esc,readonly,tangents}){
   if(!active)return '<div class="t-empty">当前动作没有可对照的数值曲线</div>';
   const series=[active,...options.filter(c=>refs.has(c.id)&&c!==active)].map((c,i)=>({
     ...c,color:colors[i%colors.length],points:c.property?propertyPointsFor(c):pointsFor(c)
@@ -106,6 +106,6 @@ export function compareMarkup({options,active,refs,clip,pointsFor,propertyPoints
       <button id="compareEase" ${disabled}>缓动…</button></div>
       <div class="t-scales">${legend}</div>
     </div>
-    <div class="t-lane" data-scrub><svg viewBox="0 0 100 100" preserveAspectRatio="none" fill="none">${grid}</svg>${dots}<div class="t-line" style="left:${x(time)}%"></div></div>
+    <div class="t-lane" data-scrub data-comparison-lane><svg viewBox="0 0 100 100" preserveAspectRatio="none" fill="none">${grid}</svg>${dots}${tangents?.(active,scales.get(active.unit).y)||''}<div class="t-line" style="left:${x(time)}%"></div></div>
   </div>`;
 }

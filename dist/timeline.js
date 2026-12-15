@@ -1,9 +1,9 @@
 import {moveRecordedKeys} from './timing.js';
 import {curveId,curveOptions,compareMarkup,propertyPoints} from './curve-comparison.js';
-import {curveSignature,createCurveCache} from './timeline-curves.js';
+import {curveSignature,createCurveCache,tangentSegments,tangentMode,setTangentMode,dragTangent,tangentMarkup,paintTangents} from './timeline-curves.js';
 import {detailKeys,automaticBones,editTiming,evenTimes,mapTime,TIMING_EPS} from './timing.js';
 import {timelineRows,trackPreferences,detailTracks,laneRef,rangeKeys,boxKeys,keySlice} from './timeline-tracks.js';
-import {keyedFields,samplePose,createTrackSampler,getLayerTextureId} from './engine.js';
+import {keyedFields,poseFields,samplePose,createTrackSampler,getLayerTextureId} from './engine.js';
 import {inAppearance} from './mesh-motion.js';
 import {icon} from './icons.js';
 import {nodeIcons} from './asset-model.js';
@@ -329,7 +329,63 @@ export function createTimeline({controller,state,project,clip,seek,refresh,updat
   function requireEditing(){if(editable())return true;toast(editHint,true);return false;}
   function commitEditing(label,change){if(!requireEditing())return false;return commit(label,change);}
   let comparing=false,activeCurve=null,comparison=null;
-  const references=new Set(),curveCache=createCurveCache();
+  const references=new Set(),curveCache=createCurveCache(),tangentRows=new Map(),brokenTangents=new Set();
+  const curveRef=(c,time)=>c.fx?laneRef(c.fx,time):c.property?{boneId:c.node.id,kind:'property',target:c.field,time}:{boneId:c.node.id,field:c.field,time};
+  function tangentData(c,time,y){
+    const {field,property,keys,node}=c;
+    const id=curveId(node.id,field);
+    const writable=()=>editable()&&!node.locked&&!isInstanceChild(node)&&!referenceLocked(node.id,field)&&
+      (c.fx?!detailLocked(c.fx):property||!automaticBones(project(),clip()).has(node.id));
+    if(!writable())return;
+    const value=property?key=>key.value:key=>curveValue(key,field);
+    const segments=tangentSegments(keys,keys.findIndex(key=>key.time===time),value,property?undefined:field);
+    if(!segments.length)return;
+    const modeKey=JSON.stringify([id,time]),doc=project(),a=clip(),revision=state.revision;
+    return {id,segments,y,time,c,modeKey,mode:brokenTangents.has(modeKey)?'broken':tangentMode(segments),
+      canWrite:()=>doc===project()&&a===clip()&&revision===state.revision&&state.timeline==='curves'&&writable()};
+  }
+  function writeTangents(data,segments,label){
+    if(!data.canWrite())return false;
+    const changed=segments.filter((segment,i)=>{
+      const old=data.segments[i];
+      return segment.easing==='bezier'&&(old.easing!=='bezier'||segment.curve.some((value,i)=>value!==old.curve[i]));
+    });
+    if(!changed.length)return false;
+    const {node,field,property,fx}=data.c,actionId=clip().id;
+    return commitEditing(label,p=>{
+      const a=p.animations.find(a=>a.id===actionId);
+      const track=fx?detailKeys(a,fx):property?a.propertyTracks[node.id][field]:a.tracks[node.id];
+      const fields=property?[]:poseFields.filter(f=>f===field||!nodeChannels.has(f)||track.some(key=>keyedFields(key).includes(f)));
+      for(const {from,curve} of changed){
+        const point=track.find(key=>key.time===from.time);
+        if(!point)throw Error('曲线关键帧已改变，请重新选择。');
+        if(property){
+          point.easing='bezier';point.curve=curve;
+        }else{
+          if(!point.channels){
+            // Whole-pose keys supplied channel defaults before they were split.
+            // Preserve those samples when introducing a channel-specific easing.
+            point.channels=fields;
+            for(const f of fields)point[f]=curveValue(point,f);
+          }
+          (point.fieldEasing??={})[field]={easing:'bezier',curve};
+        }
+      }
+    });
+  }
+  function tangentItems(data){
+    return [
+      {label:'对齐切线',checked:data.mode==='aligned',disabled:data.segments.length<2,action:()=>setMode('aligned')},
+      {label:'断开切线',checked:data.mode==='broken',action:()=>setMode('broken')},
+      {label:'水平切线',checked:data.mode==='flat',action:()=>setMode('flat')}
+    ];
+    function setMode(mode){
+      if(!data.canWrite())return;
+      if(mode==='broken'){brokenTangents.add(data.modeKey);render();return;}
+      brokenTangents.delete(data.modeKey);
+      if(!writeTangents(data,setTangentMode(data.segments,mode),mode==='flat'?'设置水平切线':'对齐曲线切线'))render();
+    }
+  }
   const referenceLocked=(id,field)=>comparing&&state.timeline==='curves'&&references.has(curveId(id,field));
   $('compareCurves').onclick=()=>{
     halt();comparing=!comparing;
@@ -397,7 +453,7 @@ export function createTimeline({controller,state,project,clip,seek,refresh,updat
         clipboard=[];trackView='editable';branchRoot=null;branchSelection=null;lastTap=null;
       }
       const viewport=restoring&&restoredViewport?.clipId===a.id?restoredViewport:null;
-      comparing=false;references.clear();curveCache.clear();activeCurve=null;expandedFields.clear();hiddenDetails.clear();restoring=false;revealId=null;lastMode=null;
+      comparing=false;references.clear();brokenTangents.clear();curveCache.clear();activeCurve=null;expandedFields.clear();hiddenDetails.clear();restoring=false;revealId=null;lastMode=null;
       lastDoc=docKey;lastId=a.id;reset();filter='';zoom=viewport?.zoom??1;anchor=null;
       pendingScroll=viewport?.scroll??initialScroll;restoredViewport=null;
     }else if(oldDuration!==a.duration){
@@ -578,7 +634,7 @@ export function createTimeline({controller,state,project,clip,seek,refresh,updat
         return curveTrackPoints(doc,a,id,field,poses);
       });
     }
-    comparison=null;
+    comparison=null;tangentRows.clear();
     if(curve&&comparing){
       const options=context.options??=curveOptions(doc,a,channelNames,details);
       const active=options.find(c=>c.id===activeCurve)||options.find(c=>c.id===curveId(state.selected,channel))||options[0];
@@ -586,6 +642,13 @@ export function createTimeline({controller,state,project,clip,seek,refresh,updat
       const readonly=!active||!editable()||active.node.locked||isInstanceChild(active.node)||(active.fx?detailLocked(active.fx):automated.has(active.node.id));
       comparison={options,active,readonly,doc,a,revision:state.revision};
       content+=compareMarkup({options,active,refs:references,clip:a,time:state.time,esc,readonly,
+        tangents:(c,y)=>{
+          if(readonly||references.has(c.id)||selected.length!==1)return '';
+          const item=curveRef(c,selected[0].time);
+          if(!match(item,selected[0]))return '';
+          comparison.tangents=tangentData(c,item.time,y);
+          return tangentMarkup(comparison.tangents,d);
+        },
         pointsFor:c=>trackCurve(c.node.id,c.field,a.tracks[c.node.id]).points,
         propertyPointsFor:c=>curveCache.get(c.id,false,()=>curveSignature(a,c.keys,c.field,c.fx?'fx':c.node.kind),()=>propertyPoints(a,c)).points});
     }
@@ -657,15 +720,23 @@ export function createTimeline({controller,state,project,clip,seek,refresh,updat
       }
       const keyButtons=(lane,view)=>{
         graph(lane);
+        if(curve&&!locked&&selected.length===1){
+          const item=selected[0];
+          if(item.boneId===id&&!item.kind&&!item.layerId&&(!item.field||item.field===channel)){
+            const channelKeys=keys.filter(k=>!k.channels||k.channels.includes(channel));
+            const data=tangentData({node:b,field:channel,keys:channelKeys},item.time,top);
+            if(data)tangentRows.set(id,data);
+          }
+        }
         const buttons=keySlice(keys,view).map(([k,i])=>{
           if(curve&&k.channels&&!k.channels.includes(channel))return '';
           const picked=selectionIndex.has(id,k.time)||curve&&selectionIndex.has(keyTrack({boneId:id,field:channel}),k.time);
           if(locked&&!curve&&keys.length>60&&i!==keys.length-1&&i%Math.max(1,Math.round(keys.length/(70*zoom))))return '';
-          const value=curveValue(k,channel),label=formatCurveValue(value,channel);
-          return `<button class="t-key ${picked?'picked':''} ${locked?'frozen':''}" style="left:${pct(k.time)}%;top:${top(value)}%" data-ki="${i}" data-easing="${k.easing||'linear'}" title="${esc(b.name)} · ${sec(k.time)} s · ${label} · ${easingNames[k.easing||'linear']}" aria-label="${esc(b.name)} ${sec(k.time)} 秒 ${channelNames[channel]} ${label}" aria-pressed="${picked}" ${locked?'disabled':''}></button>`;
+          const value=curveValue(k,channel),label=formatCurveValue(value,channel),easing=(curve?k.fieldEasing?.[channel]?.easing:null)||k.easing||'linear';
+          return `<button class="t-key ${picked?'picked':''} ${locked?'frozen':''}" style="left:${pct(k.time)}%;top:${top(value)}%" data-ki="${i}" data-easing="${easing}" title="${esc(b.name)} · ${sec(k.time)} s · ${label} · ${easingNames[easing]}" aria-label="${esc(b.name)} ${sec(k.time)} 秒 ${channelNames[channel]} ${label}" aria-pressed="${picked}" ${locked?'disabled':''}></button>`;
         });
         // Only editable, non-curve lanes map one key to one child element.
-        return windowed&&!curve&&!locked?buttons:path+buttons.join('');
+        return windowed&&!curve&&!locked?buttons:path+buttons.join('')+tangentMarkup(tangentRows.get(id),d);
       };
       const count=b.instanceOwner?'只读':isSceneInstance(b)&&a.clipTracks?.[id]?.length?'Clip×'+a.clipTracks[id].length:locked&&!b.locked?'IK':String(keys.length||'·');
       lanes.push({boneId:id,keys:curve?keys.filter(k=>!k.channels||k.channels.includes(channel)):keys,locked,keyY:curve?k=>{if(!path)graph();return top(curveValue(k,channel))/100;}:null});
@@ -1446,6 +1517,19 @@ export function createTimeline({controller,state,project,clip,seek,refresh,updat
     contextMenu({x:e.clientX,y:e.clientY,label:window?fxTimes(window,node).summary:kind+' · '+sec(time)+' s',items});
   }
   host.addEventListener('contextmenu',e=>{
+    const handle=e.target.closest('[data-tangent]'),compareLane=e.target.closest('[data-comparison-lane]');
+    const compareDot=e.target.closest('[data-compare-key]');
+    if(handle||compareLane&&compareDot){
+      const c=comparison?.active,time=compareDot&&c?.keys[+compareDot.dataset.compareKey]?.time;
+      const data=handle?tangentsFor(handle.closest('.t-lane')):Number.isFinite(time)?tangentData(c,time):null;
+      e.preventDefault();e.stopPropagation?.();
+      if(drag)finish(true);
+      if(data?.canWrite()){
+        selected=[curveRef(data.c,data.time)];pinned=[];halt();selectBone(data.c.node.id);seek(data.time);refresh();
+        contextMenu({x:e.clientX,y:e.clientY,label:'曲线切线 · '+sec(data.time)+' s',items:tangentItems(data)});
+      }
+      return;
+    }
     const detail=e.target.closest('[data-detail]');
     if(detail){
       e.preventDefault();
@@ -1535,6 +1619,11 @@ export function createTimeline({controller,state,project,clip,seek,refresh,updat
         {label:'插值 · 保持',disabled:!editable()||!canEase,reason:writeReason,action:()=>apply({type:'ease',keys:refs,easing:'step'},'修改关键帧插值',chooseKeys)},
         {label:'自定义缓动…',disabled:!editable()||!canEase,reason:writeReason,action:()=>configureEasing(refs)}
       ];
+      if(key&&!readonly&&state.timeline==='curves'){
+        const keys=(clip().tracks[id]||[]).filter(k=>!k.channels||k.channels.includes(channel));
+        const data=tangentData({node,field:channel,keys},time);
+        if(data)items.unshift({label:'曲线切线',children:tangentItems(data)},{separator:true});
+      }
       if(isSceneInstance(node)){
         const clipSegEl=e.target.closest?.('[data-clip-seg]');
         const segId=clipSegEl?.dataset?.clipSeg||null;
@@ -1599,11 +1688,32 @@ export function createTimeline({controller,state,project,clip,seek,refresh,updat
     }
     drag=g;onDrag(g);
     if(!g&&previous?.capture&&host.hasPointerCapture?.(previous.pointerId))host.releasePointerCapture(previous.pointerId);
-    if(event?.isTrusted&&['key','box','fx-window'].includes(g?.kind)&&host.setPointerCapture){
+    if(event?.isTrusted&&['key','box','fx-window','tangent'].includes(g?.kind)&&host.setPointerCapture){
       host.setPointerCapture(event.pointerId);
       g.capture=true;
     }
   }
+  function tangentsFor(lane){
+    return lane?.dataset.bid?tangentRows.get(lane.dataset.bid):comparison?.tangents;
+  }
+  function changeTangent(g,dx,dy,alt){
+    const scale=100/(g.data.y(0)-g.data.y(1));
+    const mode=alt?'broken':g.data.mode;
+    return dragTangent(g.data.segments,g.side,dx/g.r.width*clip().duration,-dy/g.r.height*scale,mode);
+  }
+  host.addEventListener('keydown',e=>{
+    const handle=e.target.closest?.('[data-tangent]');
+    const step={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
+    if(!handle||!step||drag)return;
+    const track=handle.closest('.t-lane'),data=tangentsFor(track),r=track.getBoundingClientRect();
+    if(!data?.canWrite())return;
+    e.preventDefault();e.stopPropagation();halt();
+    const side=handle.dataset.tangent,amount=e.shiftKey?8:2;
+    const sel=track.dataset.bid?`.t-lane[data-bid="${CSS.escape(track.dataset.bid)}"]`:'[data-comparison-lane]';
+    if(writeTangents(data,changeTangent({data,side,r},step[0]*amount,step[1]*amount,e.altKey),'调整曲线手柄')){
+      host.querySelector(`${sel} [data-tangent="${side}"]`)?.focus({preventScroll:true});
+    }
+  });
   let lastTap=null;
   host.addEventListener('pointerdown',e=>{
     const track=e.target.closest('.t-lane');if(!track||e.button!==0||drag)return;
@@ -1614,6 +1724,12 @@ export function createTimeline({controller,state,project,clip,seek,refresh,updat
     const g={r,x,y,track,startLeft:host.scrollLeft,pointerId:e.pointerId,revision:state.revision,clip:clip().id,doc:project(),previousTime:state.time,
       previousKeys:selected,previousTracks:pinned,previousAnchor:anchor,
       previousNode:{selected:state.selected,selectedIds:state.selectedIds,selectedLayer:state.selectedLayer,inspectLayer:state.inspectLayer}};
+    const handle=e.target.closest('[data-tangent]');
+    if(handle){
+      const data=tangentsFor(track);
+      if(data?.canWrite())gesture({...g,kind:'tangent',data,side:handle.dataset.tangent},e);
+      return;
+    }
     if(track.hasAttribute('data-fx-window-lane')){
       const fx=fxTarget(e.target,track),edge=e.target.closest('[data-fx-edge]')?.dataset.fxEdge||'move';
       if(!effectNode(fx.node))return;
@@ -1824,6 +1940,11 @@ export function createTimeline({controller,state,project,clip,seek,refresh,updat
     if(g.kind==='scrub'){g.changed=true;seek(t);return;}
     if(!g.changed&&(g.kind==='fx-window'?Math.abs(dx):Math.hypot(dx,dy))<3)return;
     g.changed=true;
+    if(g.kind==='tangent'){
+      if(!g.data.canWrite()||!g.track.isConnected){finish(true);return;}
+      g.segments=changeTangent(g,dx,dy,e.altKey);
+      paintTangents(g.track,g.data,g.segments,d);return;
+    }
     if(g.kind==='event'){g.time=t;g.mark.style.left=t/d*100+'%';seek(t);return;}
     if(g.kind==='fx-window'){
       if(effectReadonly(g.node)){finish(true);return;}
@@ -1915,6 +2036,10 @@ export function createTimeline({controller,state,project,clip,seek,refresh,updat
       }
       lastTap=null;refresh();return;
     }
+    if(g.kind==='tangent'){
+      if(!g.segments||!writeTangents(g.data,g.segments,'调整曲线手柄'))refresh();
+      return;
+    }
     if(g.kind==='fx-window'){
       if(!g.changed)seek(g.window[g.edge==='move'?'start':g.edge]);
       else if(g.next&&Object.keys(g.next).some(k=>Math.abs(g.next[k]-g.window[k])>1e-8)){
@@ -1973,7 +2098,7 @@ export function createTimeline({controller,state,project,clip,seek,refresh,updat
     // The last move may be coalesced or precede a scroll. Use the release
     // point and current viewport for the final marquee, even off screen.
     if(g.kind==='box'&&e&&(g.changed||Math.hypot(e.clientX-g.x,e.clientY-g.y)>=3))sweep(g,e.clientX,e.clientY,true);
-    if(e&&Number.isFinite(e.clientX)&&(g.kind==='key'||g.kind==='fx-window')&&
+    if(e&&Number.isFinite(e.clientX)&&(g.kind==='key'||g.kind==='fx-window'||g.kind==='tangent')&&
       (g.changed||Math.hypot(e.clientX-g.x,e.clientY-g.y)>=3)){
       try{moving(e);}catch(error){finish(true);throw error;}
     }
@@ -1984,7 +2109,7 @@ export function createTimeline({controller,state,project,clip,seek,refresh,updat
   });
   document.addEventListener('pointercancel',e=>{if(drag&&e?.pointerId===drag.pointerId)finish(true);});
   document.addEventListener('keydown',e=>{
-    if(!drag||!['key','box','fx-window'].includes(drag.kind)||e.key!=='Escape')return;
+    if(!drag||!['key','box','fx-window','tangent'].includes(drag.kind)||e.key!=='Escape')return;
     e.preventDefault();e.stopImmediatePropagation();finish(true);
   },true);
   window.addEventListener('blur',()=>finish(true));

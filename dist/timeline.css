@@ -259,3 +259,12 @@
 .t-scales button{display:block;width:100%;text-align:left;font:11px/15px var(--mono);background:none;border:0;height:auto}
 .t-scales button:hover{background:var(--t-hover)}
 .t-scales span{display:block;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+
+
+.t-lane .t-tangent-lines{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3}
+.t-tangent-lines line{stroke:color-mix(in srgb,var(--accent) 60%,var(--text));stroke-width:1;stroke-dasharray:3 2}
+.t-tangent-lines path{fill:none;stroke:var(--accent);stroke-width:2}
+.t-tangent-dragging > svg:not(.t-tangent-lines){opacity:.55}
+.t-tangent{position:absolute;z-index:4;width:12px;height:12px;padding:0;transform:translate(-50%,-50%);border:1px solid var(--accent);border-radius:50%;background:#2e2320;cursor:grab}
+.t-tangent:is(:hover,:focus-visible){background:var(--accent);outline:1px solid var(--text)}
+.t-tangent-dragging .t-tangent{cursor:grabbing}
