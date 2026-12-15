@@ -345,18 +345,15 @@ async function replaceProject(next,label='打开分层角色',operation=beginPro
 async function restoreWorkspace(workspace,label='恢复工程',operation=beginProjectLoad()){
   return replaceProject(workspace.project,label,{...operation,nextNavigation:workspace.navigation||[]});
 }
-const loadImage=imagePool(src=>new Promise((resolve,reject)=>{
-  const im=new Image();im.onload=()=>resolve(im);im.onerror=()=>reject(new Error('图片加载失败'));im.src=src;
+const loadImage=imagePool((src,priority)=>new Promise((resolve,reject)=>{
+  const im=new Image();im.fetchPriority=priority||'auto';im.decoding='async';
+  im.onload=()=>resolve(im);im.onerror=()=>reject(new Error('图片加载失败'));im.src=src;
 }));
-async function prepareImages(next){
+async function prepareImages(next,view){
   const start=globalThis.kuroBenchmark&&performance.now();
-  const [asset,stateImages,layerImages]=await Promise.all([
-    next.asset?.src ? loadImage(next.asset.src) : null,
-    Promise.all(Object.entries(next.appearances||{}).filter(([,a])=>a.src).map(async([id,a])=>[id,await loadImage(a.src)])),
-    Promise.all(Object.entries(next.textures||{}).filter(([,t])=>t.src).map(async([id,t])=>[id,await loadImage(t.src)]))
-  ]);
+  const resources=await loadImage.prepare(next,view);
   if(globalThis.kuroBenchmark)performance.measure('kuro.images',{start});
-  return{image:asset,appearances:Object.fromEntries(stateImages),textures:Object.fromEntries(layerImages)};
+  return resources;
 }
 function installImages(resources){image=resources.image;appearances=resources.appearances;textureImages=resources.textures;}
 async function loadImages(){
@@ -2441,7 +2438,7 @@ async function activateProjectDocument(next,document={},options={}){
   }
   numericScrubber?.cancel('document-change');
   const pending=options.preserveView?posePreview.entries(poseContext()):{};
-  const resources=await prepareImages(next);options.assertCurrent?.();clearTimeout(saveTimer);cancelCanvasDrag();posePreview.clear();
+  const resources=await prepareImages(next,document.view);options.assertCurrent?.();clearTimeout(saveTimer);cancelCanvasDrag();posePreview.clear();
   if(!options.preserveView){timeline.reset();timeline.restoreGrid(document.view?.grid);}
   project=next;project.parts??=[];project.references??=[];imageLoadToken++;installImages(resources);scenes.restoreNavigation([]);
   history.splice(0,history.length,...(document.history?.past||[]));future.splice(0,future.length,...(document.history?.future||[]));

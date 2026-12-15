@@ -1,12 +1,40 @@
+import {getLayerTextureId,samplePose} from './engine.js';
+import {resolveImageLayer} from './image-tracks.js';
+
+// Priority is a scheduling hint. Decode every referenced page before the
+// atomic swap so an immediate seek, export or missing page remains reliable.
+export function firstFrameTextures(scene,view={}){
+  const clip=scene.animations?.find(a=>a.id===view?.animation)||scene.animations?.[0];
+  const pose=clip&&(clip.imageTracks||clip.meshMotion||clip.clipTracks)?samplePose(scene,clip,view?.time||0):null;
+  const ids=new Set(),materials=scene.fxMaterials||{};
+  const include=ref=>{
+    if(!ref)return;
+    for(const value of [materials[ref.id],ref,ref.overrides]){
+      if(!value)continue;
+      for(const key of ['mainTexture','noiseTexture','detailTexture','maskTexture'])if(value[key])ids.add(value[key]);
+    }
+  };
+  for(const base of scene.layers||[]){
+    const layer=resolveImageLayer(scene,base,pose);
+    if(layer.visible===false&&!layer.mask)continue;
+    ids.add(getLayerTextureId(scene,layer));include(layer.fxMaterial);
+  }
+  for(const node of scene.bones||[]){
+    include(node.fxMaterial);
+    for(const spec of [node.trail,node.emitter])if(spec?.texture)ids.add(spec.texture);
+  }
+  return ids;
+}
+
 // Live documents retain their own decoded images. This budget only bounds
 // reusable entries between documents, including previews of closed scenes.
 export function imagePool(decode,budget=96*1024*1024){
   const cache=new Map();let bytes=0;
-  return src=>{
+  function load(src,priority){
     const hit=cache.get(src);
     if(hit){cache.delete(src);cache.set(src,hit);return hit.task;}
     const entry={size:0};cache.set(src,entry);
-    entry.task=Promise.resolve().then(()=>decode(src)).then(image=>{
+    entry.task=Promise.resolve().then(()=>decode(src,priority)).then(image=>{
       if(cache.get(src)===entry){
         entry.size=4*image.naturalWidth*image.naturalHeight+src.length;bytes+=entry.size;
         while(bytes>budget&&cache.size){const key=cache.keys().next().value;bytes-=cache.get(key).size;cache.delete(key);}
@@ -14,7 +42,20 @@ export function imagePool(decode,budget=96*1024*1024){
       return image;
     },error=>{if(cache.get(src)===entry)cache.delete(src);throw error;});
     return entry.task;
+  }
+  load.prepare=async(scene,view)=>{
+    const priority=firstFrameTextures(scene,view);
+    const textures=Object.entries(scene.textures||{}).filter(([,t])=>t.src);
+    const byId=new Map();
+    for(const [id,t] of textures)if(priority.has(id))byId.set(id,load(t.src,'high'));
+    const asset=scene.asset?.src?load(scene.asset.src,'high'):null;
+    const states=Object.entries(scene.appearances||{}).filter(([,a])=>a.src);
+    const appearances=states.map(async([id,a])=>[id,await load(a.src,id===scene.appearance?'high':'low')]);
+    const pages=textures.map(async([id,t])=>[id,await (byId.get(id)||load(t.src,'low'))]);
+    const [image,entries,images]=await Promise.all([asset,Promise.all(appearances),Promise.all(pages)]);
+    return {image,appearances:Object.fromEntries(entries),textures:Object.fromEntries(images)};
   };
+  return load;
 }
 
 export function idleCovers(generate){

@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.82.3',kind:'feature',title:'首帧贴图优先解码',changes:[
+    '按保存的动作和播放头优先请求当前外观、图片关键帧及材质贴图，所有页面验证后再切换。'
+  ],compatibility:'沿用现有工程格式，性能数据以同机实测为准。'},
   {version:'0.82.2',kind:'feature',title:'目录工程优先读取活动场景',changes:[
     '打开目录优先读取当前动作和依赖，后台预读其余干净标签。切换时核对磁盘内容，备份和关闭保留完整场景。'
   ],compatibility:'沿用现有工程格式，性能数据以同机实测为准。'},
