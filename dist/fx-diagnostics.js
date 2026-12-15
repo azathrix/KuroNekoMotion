@@ -10,7 +10,7 @@ const hex=value=>typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value);
 export const fxTextureFields=Object.freeze(['mainTexture','maskTexture','noiseTexture','detailTexture']);
 const choices={blend:['normal','add','premul'],mainChannel:['rgba','r','g','b','a'],maskChannel:['r','a'],
   dissolve:['off','direction','noise'],detailBlend:['over','add'],affect:['main','mask','both']};
-const modeChoices={UV:['base','length'],Clock:['fixed','local'],Wrap:['repeat','clamp']};
+const modeChoices={UV:['base','length','uv2'],Clock:['fixed','local'],Wrap:['repeat','clamp']};
 const unitFields=new Set(['alpha','progress','maskStrength','detailAlpha']);
 const positiveFields=new Set(['intensity','softness','maskSoftness','edgeWidth','edgeIntensity']);
 const colorFields=new Set(['color','edgeColor']);

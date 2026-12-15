@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.50',kind:'feature',title:'各材质贴图独立选择 UV 通道',changes:[
+    '主图、附加图、遮罩与噪声可各自选第二套 UV。主图滚动时遮罩可以保持固定。'
+  ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},
   {version:'0.81.49',kind:'feature',title:'UV2 独立绘制与棋盘格检查',changes:[
     '特效网格新增 UV1、UV2 和棋盘格视图。可复制、投影、翻转、拖点或数值编辑第二套 UV。'
   ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},

@@ -77,3 +77,27 @@ test('UV2 projection and flips are independent and survive serialization and sub
   assert.equal(meshIssue(m),'');
   assert.deepEqual(JSON.parse(JSON.stringify(exportRuntime(p))).layers.at(-1).fxMesh,m);
 });
+
+import {createCanvas} from '@napi-rs/canvas';
+import {fxShader,fxDefaults,drawFxMesh} from '../dist/fx-render.js';
+import {meshGrid} from '../dist/fx-geometry.js';
+test('mask UV2 stays fixed under UV1 scrolling, mirrored UV2 changes the masked half',async t=>{
+  const p=scene(),{layer}=addFxGeometry(p),mesh=layer.fxMesh;
+  updateUV2(mesh,'flipU');
+  const mask=createCanvas(2,1),brush=mask.getContext('2d');
+  brush.fillStyle='#fff';brush.fillRect(0,0,1,1);
+  const ctx=createCanvas(100,100).getContext('2d');
+  ctx.imageSmoothingEnabled=false;
+  const draw=(time,maskUV)=>{
+    ctx.clearRect(0,0,100,100);
+    const shader=fxShader(ctx,{mask},{...fxDefaults,maskTexture:'mask',maskUV,mainSpeedX:2},time);
+    drawFxMesh(ctx,meshGrid(mesh),mesh.vertices.map(v=>({x:v.x/layer.width*100,y:v.y/layer.height*100})),shader);
+    return [10,90].map(x=>ctx.getImageData(x,50,1,1).data[3]);
+  };
+  assert.deepEqual(draw(0,'base'),[255,0]);
+  assert.deepEqual(draw(.4,'uv2'),[0,255]);
+  assert.deepEqual(draw(.7,'uv2'),[0,255]);
+  p.fxMaterials={mapped:{name:'uv2',maskUV:'uv2'}};
+  layer.fxMaterial={id:'mapped'};
+  await compareVertices(t,p,layer);
+});

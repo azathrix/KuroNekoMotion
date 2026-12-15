@@ -182,13 +182,14 @@ function sampleTexture({data,width,height},u,v,smooth,out){
 const fract=v=>v-Math.floor(v);
 function uvSampler(params,prefix,time,texture,smooth,channel=-1){
   const clock=params[prefix+'Clock']==='fixed'?0:time;
-  const length=params[prefix+'UV']==='length';
+  const length=params[prefix+'UV']==='length',second=params[prefix+'UV']==='uv2';
   const sx=params[prefix+'ScaleX'],sy=params[prefix+'ScaleY'];
   const rotation=params[prefix+'Rotation']*DEG,c=Math.cos(rotation),s=Math.sin(rotation);
   const ox=.5+params[prefix+'X']+params[prefix+'SpeedX']*clock,oy=.5+params[prefix+'Y']+params[prefix+'SpeedY']*clock;
   const wrap=params[prefix+'Wrap']==='clamp'?v=>clamp(v,0,1):fract;
   const pixel=[255,255,255,255];
-  return (u,v,lengthU,dx=0,dy=0)=>{
+  return (u,v,lengthU,dx=0,dy=0,u2=u,v2=v)=>{
+    if(second){u=u2;v=v2;}
     const x=((length?lengthU:u)-.5)*sx,y=(v-.5)*sy;
     const tu=wrap(c*x+s*y+ox+dx),tv=wrap(-s*x+c*y+oy+dy);
     if(!texture)return fract(Math.floor(tu*47)*.754877666+Math.floor(tv*47)*.569840296);
@@ -231,21 +232,21 @@ export function fxShader(ctx,images,params,time,{texture,rect,arc=false,shape,ti
   const dissolve=params.dissolve!=='off',progress=clamp(params.progress,0,1);
   const soft=Math.max(0,params.softness),slope=Math.max(.00001,soft),edgeWidth=Math.max(.00001,params.edgeWidth);
   const limit=lerp(-soft,1+soft,progress),intensity=Math.max(0,params.intensity),alpha=clamp(params.alpha,0,1);
-  return (out,i,u,v,lengthU,a,b,c,beta,gamma)=>{
+  return (out,i,u,v,lengthU,a,b,c,beta,gamma,u2=u,v2=v)=>{
     if(alpha===0||dissolve&&progress>=1){out[i+3]=0;return;}
-    const n=field?.(u,v,lengthU)??.5,shift=(n-.5)*params.distort;
+    const n=field?.(u,v,lengthU,0,0,u2,v2)??.5,shift=(n-.5)*params.distort;
     const dx=shift*params.dirX,dy=shift*params.dirY;
-    const sample=primary?.(u,v,lengthU,useMain?dx:0,useMain?dy:0);
+    const sample=primary?.(u,v,lengthU,useMain?dx:0,useMain?dy:0,u2,v2);
     let mainAlpha=sample===undefined?1:mainChannel<0?sample[3]/255:sample;
     const mapped=gradient?.(sample===undefined?1:mainChannel<0?(sample[0]*.2126+sample[1]*.7152+sample[2]*.0722)/255:sample);
     if(mapped)mainAlpha*=mapped[3];
-    const detailSample=secondary?.(u,v,lengthU);
+    const detailSample=secondary?.(u,v,lengthU,0,0,u2,v2);
     const detailAlpha=detailSample?detailSample[3]/255*params.detailAlpha:0;
     const compositeAlpha=detailAlpha+mainAlpha*(1-detailAlpha);
     const mainWeight=params.detailBlend==='add'?mainAlpha:mainAlpha*(1-detailAlpha);
     let opacity=alpha*compositeAlpha;
     if(masking){
-      let m=masking(u,v,lengthU,useMask?dx:0,useMask?dy:0);
+      let m=masking(u,v,lengthU,useMask?dx:0,useMask?dy:0,u2,v2);
       if(params.maskInvert)m=1-m;
       if(params.maskSoftness>0)m=smoothstep(.5-params.maskSoftness,.5+params.maskSoftness,m);
       opacity*=lerp(1,m,clamp(params.maskStrength,0,1));
@@ -304,13 +305,16 @@ export function drawFxMesh(ctx,mesh,points,shade,tint){
     const a=uv[i],b=uv[j],c=uv[k],db=ey/det,dc=-dy/det;
     const ca=colors?.[i]??tint,cb=colors?.[j]??tint,cc=colors?.[k]??tint;
     const du1=b.x-a.x,du2=c.x-a.x,dv1=b.y-a.y,dv2=c.y-a.y;
+    const hasUV2=a.u2!==undefined;
     const ax=a.lengthX??a.x,dx1=(b.lengthX??b.x)-ax,dx2=(c.lengthX??c.x)-ax;
     for(let y=y0;y<=y1;y++){
       let beta=(x0+.5-p.x)*db-(y+.5-p.y)*ex/det,gamma=(x0+.5-p.x)*dc+(y+.5-p.y)*dx/det;
       let offset=((y-top)*stride+x0-left)*4;
       for(let x=x0;x<=x1;x++,beta+=db,gamma+=dc,offset+=4){
         if(beta<-EPS||gamma<-EPS||beta+gamma>1+EPS)continue;
-        shade(out,offset,a.x+du1*beta+du2*gamma,a.y+dv1*beta+dv2*gamma,ax+dx1*beta+dx2*gamma,ca,cb,cc,beta,gamma);
+        shade(out,offset,a.x+du1*beta+du2*gamma,a.y+dv1*beta+dv2*gamma,ax+dx1*beta+dx2*gamma,ca,cb,cc,beta,gamma,
+          hasUV2?a.u2+(b.u2-a.u2)*beta+(c.u2-a.u2)*gamma:undefined,
+          hasUV2?a.v2+(b.v2-a.v2)*beta+(c.v2-a.v2)*gamma:undefined);
       }
     }
   }

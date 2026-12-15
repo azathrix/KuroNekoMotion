@@ -1026,6 +1026,12 @@ func _create_layer_nodes() -> void:
 			for i in range(0, mesh.triangles.size(), 3):
 				faces.append(PackedInt32Array(mesh.triangles.slice(i, i + 3)))
 			layer._grid = uv
+			if mesh.vertices[0].has("u2"):
+				var coordinates := Image.create(mesh.vertices.size(), 1, false, Image.FORMAT_RGBAF)
+				for i in range(mesh.vertices.size()):
+					var uv2: Dictionary = mesh.vertices[i]
+					coordinates.set_pixel(i, 0, Color(uv2.u2, uv2.v2, 0, 1))
+				layer._uv2_texture = ImageTexture.create_from_image(coordinates)
 			node.polygon = positions
 			node.polygons = faces
 		elif layer.has("surface"):
@@ -1366,12 +1372,16 @@ uniform int affect = 0;
 uniform int dissolve_mode = 0;
 uniform vec3 dissolve_settings;
 uniform vec3 edge;
+uniform bool use_mesh_uv2 = false;
+uniform sampler2D mesh_uv2 : filter_nearest;
+varying vec2 secondary_uv;
 varying vec4 vertex_tint;
 void vertex() {
+	secondary_uv = use_mesh_uv2 ? texelFetch(mesh_uv2, ivec2(VERTEX_ID, 0), 0).rg : UV;
 	vertex_tint = COLOR;
 }
 vec2 effect_uv(vec2 base, vec2 length_uv, vec4 placement, vec4 options) {
-	vec2 relative = ((options.z > 0.5 ? length_uv : base) - 0.5) * placement.xy;
+	vec2 relative = ((options.z > 1.5 ? secondary_uv : options.z > 0.5 ? length_uv : base) - 0.5) * placement.xy;
 	return mat2(vec2(options.x, -options.y), vec2(options.y, options.x)) * relative + 0.5 + placement.zw;
 }
 vec4 premultiplied_pixel(sampler2D image, ivec2 at) {
@@ -1594,7 +1604,7 @@ func _fx_canvas_material(node: CanvasItem, params: Dictionary, time: float, inpu
 		var x: float = params[channel + "X"] + params[channel + "SpeedX"] * phase
 		var y: float = params[channel + "Y"] + params[channel + "SpeedY"] * phase
 		mat.set_shader_parameter(channel + "_uv_transform", Vector4(params[channel + "ScaleX"], params[channel + "ScaleY"], x, y))
-		mat.set_shader_parameter(channel + "_uv_options", Vector4(cos(rotation), sin(rotation), float(params[channel + "UV"] == "length"), float(params[channel + "Wrap"] == "repeat")))
+		mat.set_shader_parameter(channel + "_uv_options", Vector4(cos(rotation), sin(rotation), 2.0 if params[channel + "UV"] == "uv2" else float(params[channel + "UV"] == "length"), float(params[channel + "Wrap"] == "repeat")))
 	return mat
 
 
@@ -1618,6 +1628,9 @@ func _layer_material(layer: Dictionary, node: Polygon2D, scope: Dictionary) -> v
 			arc = shape
 		var mat := _fx_canvas_material(node, params, scope.time, node.texture if arc.is_empty() else null)
 		mat.set_shader_parameter("geometry", FX_SPRITE if arc.is_empty() else FX_ARC)
+		mat.set_shader_parameter("use_mesh_uv2", layer.has("_uv2_texture"))
+		if layer.has("_uv2_texture"):
+			mat.set_shader_parameter("mesh_uv2", layer._uv2_texture)
 		mat.set_shader_parameter("region", layer.get("_fx_region", Vector4(0, 0, 1, 1)))
 		if not arc.is_empty():
 			mat.set_shader_parameter("arc_tiles", arc.radius * deg_to_rad(arc.angle) / arc.tile if arc.tile > 0.0 else 1.0)
@@ -2287,6 +2300,8 @@ func _valid_fx_geometry(layer: Dictionary) -> bool:
 	for point: Variant in points:
 		if not point is Dictionary or not _numbers([point.get("x"), point.get("y")], 2) or not _numbers([point.get("u"), point.get("v")], 2, true):
 			return false
+		if points[0].has("u2") != point.has("u2") or point.has("u2") != point.has("v2") or (point.has("u2") and not _numbers([point.u2, point.v2], 2, true)):
+			return false
 		positions.append(Vector2(point.x, point.y))
 	for index: Variant in indices:
 		if not _integer_in(index, 0, points.size() - 1):
@@ -2354,7 +2369,7 @@ func _valid_fx_value(name: String, value: Variant, textures: Dictionary) -> bool
 	if name in ["color", "edgeColor"]:
 		return _fx_hex(value)
 	if name.ends_with("UV"):
-		return value in ["base", "length"]
+		return value in ["base", "length", "uv2"]
 	if name.ends_with("Clock"):
 		return value in ["local", "fixed"]
 	if name.ends_with("Wrap"):
