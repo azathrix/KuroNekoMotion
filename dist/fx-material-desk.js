@@ -44,6 +44,23 @@ const groups=[
     ["mainSpeedX","流速 U"],
     ["mainSpeedY","流速 V"],
     ["mainWrap","边界",[["repeat","重复"],["clamp","钳制"]]]
+  ]],
+  ['遮罩',[
+    ["maskTexture","遮罩图"],
+    ["maskChannel","通道",[["r","红 / 灰度"],["a","Alpha"]]],
+    ["maskInvert","反相"],
+    ["maskStrength","强度",0,1],
+    ["maskSoftness","软边",0,0.5],
+    ["maskUV","坐标",[["length","沿弧长"],["base","基础 UV"]]],
+    ["maskClock","时钟",[["local","本地时间"],["fixed","固定"]]],
+    ["maskScaleX","缩放 U"],
+    ["maskScaleY","缩放 V"],
+    ["maskX","偏移 U"],
+    ["maskY","偏移 V"],
+    ["maskRotation","旋转 °"],
+    ["maskSpeedX","流速 U"],
+    ["maskSpeedY","流速 V"],
+    ["maskWrap","边界",[["repeat","重复"],["clamp","钳制"]]]
   ]]
 ];
 function control(esc,key,label,choices,params,doc){

@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.6',kind:'feature',title:'固定遮罩',changes:[
+    '灰度或 Alpha、反相、强度、软边和独立坐标生效。主纹理流动时两端与内缘保持固定。'
+  ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},
   {version:'0.81.5',kind:'feature',title:'混合与强度',changes:[
     '普通透明、加法、预乘透明分别验证深浅底，无黑边。分开调整颜色、透明度和强度，说明 Alpha、颜色空间与 HDR、辉光依赖。'
   ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},
