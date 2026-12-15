@@ -1,6 +1,7 @@
 import {addNode, fresh, nodeOf, assetNames, typeOf, sceneOrigin} from './asset-model.js';
 import {refreshSceneInstances} from './scene-model.js';
 import {forEachImageTexture} from './image-tracks.js';
+import {forEachFxTexture} from './fx-diagnostics.js';
 
 export const RESOURCE_MIME = 'application/x-atelier-resource';
 export const MAX_RESOURCE_PLACEMENT = 40;
@@ -32,6 +33,12 @@ function imageUsages(project,only){
     if(!byTexture.has(texture))byTexture.set(texture,[]);
     byTexture.get(texture).push({kind:'layer',id:layerId,nodeId:layer.bone,name:layer.name||layerId,clipId:clip.id,time,detail:`图片关键帧 · ${clip.name||clip.id} · ${time} s`});
   });
+  forEachFxTexture(project,(texture,field,location)=>{
+    if(only!==undefined&&texture!==only)return;
+    if(!byTexture.has(texture))byTexture.set(texture,[]);
+    const name={mainTexture:'主纹理',maskTexture:'遮罩纹理',noiseTexture:'噪声纹理'}[field];
+    byTexture.get(texture).push({...location,detail:`特效材质 · ${name}`});
+  });
   return byTexture;
 }
 
@@ -52,6 +59,10 @@ export function resourceUsage(project, resource, images=null) {
     }
     for (const [stateId, state] of Object.entries(project.appearances || {})) {
       if (state.texture === id) usages.push({kind:'appearance', id:stateId, name:state.name || stateId, detail:'整体外观'});
+    }
+  } else if (kind === 'material') {
+    for(const [kind,items] of [['layer',project.layers||[]],['node',project.bones||[]]])for(const item of items)if(item.fxMaterial?.id===id){
+      usages.push({kind,id:item.id,nodeId:item.bone??item.id,name:item.name||item.id,detail:'特效材质引用'});
     }
   } else if (kind === 'scene') {
     for (const node of project.bones || []) {
@@ -85,6 +96,8 @@ export function findResource(project, resource, images=null) {
     const reference = project.references?.[Number(id)];
     if (!reference || typeof reference.src !== 'string') return null;
     entry = {kind, id, name:reference.name || `参考图 ${Number(id)+1}`, src:reference.src, width:reference.width, height:reference.height};
+  } else if(kind==='material'&&own(project.fxMaterials,id)){
+    entry={kind,id,name:project.fxMaterials[id].name||id};
   }
   if (!entry) return null;
   entry.key = resourceKey(entry);
@@ -99,6 +112,7 @@ export function listResources(project, {kind='all', query=''}={}) {
     ...Object.keys(project.sceneLibrary || {}).map(id=>({kind:'scene', id})),
     ...(project.references || []).map((_,index)=>({kind:'reference', id:String(index)}))
   ];
+  if(kind==='material')descriptors.push(...Object.keys(project.fxMaterials||{}).map(id=>({kind,id})));
   const text = String(query).trim().toLocaleLowerCase();
   const images=kind==='all'||kind==='texture'?imageUsages(project):null;
   return descriptors.filter(item=>kind === 'all' || item.kind === kind).map(item=>findResource(project, item, images)).filter(Boolean)
@@ -120,6 +134,10 @@ export function renameResource(project, resource, value) {
   if (item.readOnly) throw Error('原始设计图随当前工程保存，不能单独重命名。');
   if (name === item.name) return false;
   if (item.kind === 'texture') project.textures[item.id].name = name;
+  else if(item.kind==='material'){
+    if(name.length>80||Object.entries(project.fxMaterials).some(([id,value])=>id!==item.id&&value.name===name))throw Error('材质名称需为 1 到 80 个字，并且不能同名。');
+    project.fxMaterials[item.id].name=name;
+  }
   else if (item.kind === 'reference') project.references[Number(item.id)].name = name;
   else {
     // Library metadata contributes to instance fingerprints. Rebuild atomically,
@@ -149,6 +167,7 @@ export function removeUnusedResources(project, resources) {
   for (const item of items) {
     if (item.kind==='texture') delete next.textures[item.id];
     else if (item.kind==='scene') delete next.sceneLibrary[item.id];
+    else if(item.kind==='material')delete next.fxMaterials[item.id];
   }
   // Reference IDs are array offsets, so remove from the end to preserve identity.
   for (const index of items.filter(item=>item.kind==='reference').map(item=>Number(item.id)).sort((a,b)=>b-a)) next.references.splice(index,1);

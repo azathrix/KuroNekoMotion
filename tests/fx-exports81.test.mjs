@@ -1,0 +1,140 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile,mkdtemp,realpath,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join,basename} from 'node:path';
+import {createCanvas} from '@napi-rs/canvas';
+import {addNode,deleteBranches,duplicateBranches,insertEffect,newAsset} from '../dist/asset-model.js';
+import {assertGodotExportSupported,godotExportDiagnostics} from '../dist/build-diagnostics.js';
+import {applyEdit,exportRuntime,validateProject} from '../dist/engine.js';
+import {addArc} from '../dist/fx-arc.js';
+import {buildMotionBank,bankEntries} from '../dist/motion-bank.js';
+import {folderDelta} from '../dist/folder-project.js';
+import {createProject,extractBranchPreset,projectTextureLocations} from '../dist/project-model.js';
+import {addSceneResource,instantiateScene} from '../dist/scene-model.js';
+import {removeUnusedResource,renameResource,resourceUsage} from '../dist/resource-model.js';
+import {openFolderStore} from '../desktop/electron/folder-store.mjs';
+
+function texture(color){
+  const image=createCanvas(2,2),g=image.getContext('2d');
+  g.fillStyle=color;g.fillRect(0,0,2,2);
+  return {src:image.toDataURL('image/png'),width:2,height:2,name:color};
+}
+function fixture(){
+  const scene=newAsset('effect','斜向金弧',320,240,null,{rootKind:'group'});
+  const {layer,node}=addArc(scene,{radius:60}),clip=scene.animations[0];
+  clip.name='横扫';clip.duration=1;
+  scene.textures.grain=texture('red');scene.textures.iris=texture('blue');
+  scene.fxMaterials={gold:{name:'金白',noiseTexture:'grain',color:'#ffcc80'}};
+  layer.fxMaterial={id:'gold',overrides:{maskTexture:'iris'}};
+  clip.fxKeys={['layer:'+layer.id]:{progress:[{time:.25,value:.1,easing:'bezier',curve:[.25,.1,.25,1]},{time:.75,value:1}]}};
+  return {scene,layer,node,clip};
+}
+
+test('FX resources retain stable IDs through rename, branch extraction, duplication and deletion',()=>{
+  const {scene,layer,node,clip}=fixture();
+  assert.deepEqual(validateProject(scene),[]);
+  for(const [id,kind] of [['iris','layer'],['grain','material']]){
+    assert.equal(resourceUsage(scene,{kind:'texture',id})[0].kind,kind);
+    assert.throws(()=>removeUnusedResource(scene,{kind:'texture',id}),/仍被/);
+  }
+  renameResource(scene,{kind:'material',id:'gold'},'金白共享');
+  renameResource(scene,{kind:'texture',id:'grain'},'噪声');
+  assert.equal(scene.fxMaterials.gold.name,'金白共享');
+  assert.equal(scene.fxMaterials.gold.noiseTexture,'grain');
+  assert.equal(layer.fxMaterial.id,'gold');
+  assert.throws(()=>removeUnusedResource(scene,{kind:'material',id:'gold'}),/仍被/);
+  assert.equal(projectTextureLocations(createProject(scene),scene.textures.grain.src)[0].nodeId,node.id);
+  const extracted=extractBranchPreset(scene,[node.id],{name:'弧面分支'});
+  assert.deepEqual(extracted.fxMaterials,scene.fxMaterials);
+  assert.deepEqual(extracted.animations[0].fxKeys,clip.fxKeys);
+  assert.deepEqual(extracted.textures.grain,scene.textures.grain);
+  assert.deepEqual(extracted.textures.iris,scene.textures.iris);
+  const [copyId]=duplicateBranches(scene,[node.id]);
+  const copyLayer=scene.layers.find(l=>l.bone===copyId);
+  const copyTrack=scene.animations[0].fxKeys['layer:'+copyLayer.id];
+  assert.deepEqual(copyTrack,clip.fxKeys['layer:'+layer.id]);
+  assert.notEqual(copyTrack,scene.animations[0].fxKeys['layer:'+layer.id]);
+  deleteBranches(scene,[copyId]);
+  assert.deepEqual(scene.animations[0].fxKeys,clip.fxKeys);
+  const changed=applyEdit(scene,{type:'set_duration',animation:clip.id,duration:2});
+  assert.equal(changed.animations[0].fxKeys['layer:'+layer.id].progress[1].time,1.5);
+});
+
+test('unsupported linked or keyed nested inserts identify action and target before mutating the parent',()=>{
+  const {scene,layer,clip}=fixture(),parent=newAsset('effect','宿主',320,240,null,{rootKind:'group'}),target=parent.animations[0];
+  target.name='连击';
+  const id=addSceneResource(parent,scene,{id:'arc'}),before=structuredClone(parent);
+  assert.throws(()=>instantiateScene(parent,id,{clipId:target.id,useClipTrack:true}),/连击.*横扫.*月牙弧面.*独立/);
+  assert.deepEqual(parent,before);
+  assert.throws(()=>insertEffect(parent,scene,{parent:'root',clipId:target.id,sourceClip:clip.id,x:30,y:40}),/连击.*横扫.*月牙弧面.*参数轨道/);
+  assert.deepEqual(parent,before);
+  // A pre-existing or manually imported link must fail in the export entry
+  // points as well, before stale cache validation hides the feature diagnosis.
+  const instance=addNode(parent,'group','root','特效实例','instance',0,0);
+  instance.sceneInstance={resourceId:id,bindings:{[target.id]:{sourceClip:clip.id,at:0,repeat:false}}};
+  const [issue]=godotExportDiagnostics(parent);
+  assert.equal(issue.code,'unsupported-nested-fx');
+  assert.equal(issue.nodeId,layer.bone);
+  assert.equal(issue.animationId,clip.id);
+  assert.throws(()=>assertGodotExportSupported(parent),/特效实例.*横扫.*月牙弧面/);
+  assert.throws(()=>exportRuntime(parent),/特效实例.*横扫.*月牙弧面/);
+});
+
+test('local static copy remaps shared material and source/override texture IDs without altering the source',()=>{
+  const {scene,clip}=fixture(),parent=newAsset('effect','宿主',320,240,null,{rootKind:'group'});
+  delete clip.fxKeys;
+  const emitter=addNode(scene,'emitter','root','碎屑','sparks',10,20);
+  emitter.fxMaterial={id:'gold',overrides:{mainTexture:'iris'}};
+  parent.textures.fx_grain=texture('green');
+  parent.fxMaterials={fx_gold:{name:'已有材质'}};
+  const before=structuredClone(scene);
+  insertEffect(parent,scene,{parent:'root',clipId:parent.animations[0].id,sourceClip:clip.id,x:30,y:40});
+  assert.deepEqual(validateProject(parent),[]);
+  const arc=parent.layers.find(l=>l.fxArc),sparks=parent.bones.find(n=>n.kind==='emitter');
+  assert.equal(arc.fxMaterial.id,sparks.fxMaterial.id);
+  assert.notEqual(arc.fxMaterial.id,'fx_gold');
+  assert.equal(arc.fxMaterial.overrides.maskTexture,sparks.fxMaterial.overrides.mainTexture);
+  const grain=parent.fxMaterials[arc.fxMaterial.id].noiseTexture;
+  assert.notEqual(grain,'fx_grain');
+  assert.equal(parent.textures[grain].src,scene.textures.grain.src);
+  assert.deepEqual(scene,before);
+});
+
+test('runtime and Bank reject a missing material texture and identify bad FX parameter keys',async()=>{
+  const {scene,clip,layer}=fixture();
+  const data=exportRuntime(scene),bad=structuredClone(scene);
+  delete bad.textures.grain;
+  assert.throws(()=>exportRuntime(bad),/月牙弧面.*横扫.*金白.*noiseTexture.*grain/);
+  assert.throws(()=>assertGodotExportSupported(bad),/无法导出.*noiseTexture.*grain/);
+  delete data.textures.iris;
+  await assert.rejects(buildMotionBank(data),/月牙弧面.*maskTexture.*iris/);
+  clip.fxKeys['layer:'+layer.id].progress[0].curve=[2,0,1,1];
+  assert.throws(()=>exportRuntime(scene),/横扫.*月牙弧面.*progress/);
+});
+
+test('folder save/reopen and Bank retain the FX layout, curves, and relocatable texture objects',async t=>{
+  const {scene,layer,clip}=fixture();
+  const root=await realpath(await mkdtemp(join(tmpdir(),'kuro-fx81-')));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const store=await openFolderStore(root,{create:true}),project=createProject(scene,{assetId:'sweep'});
+  await store.save(folderDelta(project));
+  const file=await store.resolveItem({kind:'preset',id:'sweep'});
+  const manifest=JSON.parse(await readFile(file,'utf8'));
+  const diskTexture=await store.resolveItem({kind:'texture',sourceAssetId:'sweep',textureId:'grain'});
+  assert.equal(manifest.data.textures.grain.src.$kuroImage,basename(diskTexture));
+  assert.match(basename(diskTexture),/^[a-f0-9]{64}\.png$/);
+  const reopened=(await (await openFolderStore(root)).load()).project.assets.sweep.scene;
+  assert.deepEqual(reopened.fxMaterials,scene.fxMaterials);
+  assert.deepEqual(reopened.layers.find(l=>l.id===layer.id).fxMaterial,layer.fxMaterial);
+  assert.deepEqual(reopened.animations[0].fxKeys,clip.fxKeys);
+  assert.deepEqual(reopened.textures.grain,scene.textures.grain);
+  const bank=await buildMotionBank(exportRuntime(reopened)),decode=bytes=>JSON.parse(new TextDecoder().decode(bytes));
+  assert.deepEqual(decode(bank.objects.get(bank.manifest.layout)).fxMaterials,scene.fxMaterials);
+  assert.deepEqual(decode(bank.objects.get(bank.manifest.animations[0].hash)).fxKeys,clip.fxKeys);
+  for(const id of ['iris','grain']){
+    const hash=bank.manifest.textures.find(row=>row.id===id).hash;
+    assert.ok(bankEntries(bank).some(entry=>entry.name===`motion_bank/objects/${hash}.kmo`));
+    assert.equal(new TextDecoder().decode(bank.objects.get(hash)),scene.textures[id].src);
+  }
+});

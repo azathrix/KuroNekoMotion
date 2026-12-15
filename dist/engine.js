@@ -10,6 +10,7 @@ import {sampleMaterials,materialFrame} from './mesh-motion.js';
 import {compileRuntimeClips} from './runtime-clips.js';
 import {evaluateEffects,drawEffect,validateEffects,emitterDefaults,trailDefaults} from './fx.js';
 import {arcMesh,drawFxArc,drawFxMesh,fxComposite,fxQuad as quad,fxShader,sampleFxMaterial} from './fx-render.js';
+import {fxDataDiagnostics,nestedFxDiagnostics} from './fx-diagnostics.js';
 import {assertEditableNode,assertEditableLayer,assertCanRetime,assertCanChangeLoop,hasLockedTiming,isSceneInstance,validateSceneStructure,isSpatialNode,VALID_NODE_KINDS,hiddenNodeIds} from './scene-guards.js';
 import {validateSceneCache} from './scene-cache.js';
 import {EASING_TYPES,validCurve,evaluateEasing} from './easing.js';
@@ -784,6 +785,7 @@ export function applyEdit(project, edit) {
           for (const keys of Object.values(animation.tracks)) for (const key of keys) key.time *= factor;
           for(const target of Object.values(animation.ikTargets||{}))for(const key of target.keys)key.time*=factor;
           for (const keys of Object.values(animation.imageTracks||{})) for (const key of keys) key.time *= factor;
+          for(const lanes of Object.values(animation.fxKeys||{}))for(const keys of Object.values(lanes))for(const key of keys)key.time*=factor;
           for (const properties of Object.values(animation.propertyTracks||{})) for (const keys of Object.values(properties)) for (const key of keys) key.time *= factor;
           for (const event of animation.events || []) event.time *= factor;
           for (const phase of animation.phases || []) phase.time *= factor;
@@ -1021,6 +1023,7 @@ export function validateProject(project) {
   if(project.mesh?.vertices?.length||project.mesh?.triangles?.length)errors.push('整体图片网格已移除，请将蒙皮保存在具体图片附件上。');
   if (project.appearance && !project.appearances?.[project.appearance]) errors.push('Selected appearance is missing.');
   errors.push(...validateEffects(project));
+  errors.push(...fxDataDiagnostics(project).map(diagnostic=>diagnostic.message));
   errors.push(...validatePropertyAnimations(project));
   errors.push(...validateImageTracks(project));
   errors.push(...validateClipTracks(project));
@@ -1036,6 +1039,8 @@ export function exportRuntime(project) {
   const roots=Array.isArray(project.bones)?project.bones.filter(node=>!node?.parent):[];
   if(roots.length!==1||!VALID_NODE_KINDS.includes(roots[0].kind)||!['character','effect','scene','generic'].includes(roots[0].preset?.type))
     throw new Error('导出需要唯一的有效根节点与有效的 root.preset.type 用途声明。');
+  const unsupported=nestedFxDiagnostics(project);
+  if(unsupported.length)throw Error(unsupported[0].message);
   const errors = validateProject(project);
   if (errors.length) throw new Error(errors.join('\n'));
   const out = clone(project);
@@ -1051,6 +1056,7 @@ export function exportRuntime(project) {
     for(const clip of [...out.animations,...Object.values(out.subClips||{})]){
       for(const field of ['tracks','propertyTracks','effects'])for(const id of Object.keys(clip[field]||{}))if(hidden.has(id))delete clip[field][id];
       for(const id of Object.keys(clip.imageTracks||{}))if(muted.has(id))delete clip.imageTracks[id];
+      for(const id of Object.keys(clip.fxKeys||{}))if(id.startsWith('layer:')?muted.has(id.slice(6)):hidden.has(id.slice(5)))delete clip.fxKeys[id];
     }
   }
   for(const clip of [...out.animations,...Object.values(out.subClips||{})]){

@@ -1,12 +1,14 @@
 import {linkedVisualMappingIssue} from './mesh-motion.js';
 import {getPropertyDescriptor} from './property-registry.js';
 import {isSpatialNode} from './scene-guards.js';
+import {fxDataDiagnostics,nestedFxDiagnostics} from './fx-diagnostics.js';
 
 // Check target capabilities independently of document validation.
 export function godotExportDiagnostics(project){
-  const diagnostics=[],seen=new Set();
+  const diagnostics=project?nestedFxDiagnostics(project):[],seen=new Set();
   function visit(value,path,mapped=false){
     if(!value||seen.has(value))return;seen.add(value);
+    diagnostics.push(...fxDataDiagnostics(value,path));
     const root=value.bones?.find(n=>n&&!n.parent);
     if(root?.kind&&isSpatialNode(root)&&root.kind!=='group')diagnostics.push({code:'unsupported-root',path,nodeId:root.id,message:`${path} / ${root.name||root.id} (${root.kind}) 请使用 Node 或 Node2D 作为根`});
     if(value!==project&&!mapped&&(value.layers?.some(l=>l.surface)||value.animations?.some(a=>a.meshMotion))){
@@ -53,6 +55,8 @@ export function godotExportDiagnostics(project){
 }
 
 export function godotFeatureLabel({code}){
+  if(code==='unsupported-nested-fx')return '嵌套战斗特效';
+  if(code.includes('-fx-'))return '战斗特效数据';
   if(code==='invalid-instance-map')return '缺少映射的子场景';
   if(code==='unsupported-root')return '功能节点作为根';
   if(code==='unsupported-clip-override')return '动作遮罩或指定外观';
@@ -66,6 +70,7 @@ export function assertGodotExportSupported(project){
   const diagnostics=godotExportDiagnostics(project);
   if(!diagnostics.length)return;
   const first=diagnostics[0];
+  if(first.code.startsWith('invalid-fx-'))throw Error(`无法导出战斗特效：${first.message}。`);
   const label=godotFeatureLabel(first);
   throw Error(`当前 Godot 播放器尚未接入${label}：${first.message}。请先保存工程，或使用图片 / 序列帧导出；轨道数据会完整保存在工程中。`);
 }

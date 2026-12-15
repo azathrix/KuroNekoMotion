@@ -4,6 +4,7 @@ import {instantiateScene, refreshSceneInstances, relinkSceneInstance} from './sc
 import {sceneEditSignature} from './scene-session.js';
 import {copyScene} from './scene-copy.js';
 import {forEachImageTexture,retainImageTracks} from './image-tracks.js';
+import {forEachFxTexture,retainFxKeys} from './fx-diagnostics.js';
 
 export const PROJECT_FORMAT = 'atelier-motion-project';
 export const PROJECT_VERSION = 2;
@@ -86,6 +87,7 @@ function definition(scene, readOnly = false) {
   }
   result.layers = result.layers.filter(layer => !layer.instanceOwner);
   retainImageTracks(result.animations,result.layers);
+  retainFxKeys(result.animations,result.bones,result.layers);
   result.textures = Object.fromEntries(Object.entries(result.textures).filter(([, texture]) => !texture.instanceOwner));
   for (const animation of result.animations) {
     animation.tracks = Object.fromEntries(Object.entries(animation.tracks || {}).filter(([id]) => ids.has(id)));
@@ -719,6 +721,20 @@ function textureLocations(rows,scene,base,src){
     const match=matches.get(n.emitter?.texture||n.trail?.texture);
     if(match)match.uses.push({...match.row,nodeId:n.id,nodeName:n.name||n.id});
   }
+  const materialTargets=new Map();
+  for(const item of [...scene.bones,...scene.layers])if(item.fxMaterial&&!item.instanceOwner){
+    const id=item.fxMaterial.id;
+    if(!materialTargets.has(id))materialTargets.set(id,[]);
+    materialTargets.get(id).push({nodeId:item.bone??item.id,nodeName:item.name||item.id,...(item.bone?{layerId:item.id}:{})});
+  }
+  forEachFxTexture(scene,(id,field,location)=>{
+    const match=matches.get(id);if(!match)return;
+    const detail=location.kind==='material'?materialTargets.get(location.id)||[]:[{nodeId:location.nodeId,nodeName:location.name,...(location.kind==='layer'?{layerId:location.id}:{})}];
+    for(const use of detail){
+      if(match.uses.some(row=>row.nodeId===use.nodeId&&row.layerId===use.layerId&&!row.clipId))continue;
+      match.uses.push({...match.row,...use});
+    }
+  });
   for(const {row,uses} of matches.values())if(uses.length)rows.push(...uses);else rows.push(row);
 }
 
@@ -826,7 +842,7 @@ export function extractBranchPreset(scene, nodeIds, {name, id = uid('preset'), d
   result.bones = result.bones.filter(node => retained.has(node.id)).map(node => {
     if (!selected.has(node.id)) {
       // These ancestors carry transforms only; visual content belongs to the selected branches.
-      delete node.emitter; delete node.trail;
+      delete node.emitter; delete node.trail; delete node.fxMaterial;
       if (['emitter', 'trail'].includes(node.kind)) node.kind = 'group';
     }
     return node;
@@ -847,6 +863,13 @@ export function extractBranchPreset(scene, nodeIds, {name, id = uid('preset'), d
   }
   result.layers = result.layers.filter(layer => selected.has(layer.bone));
   retainImageTracks(result.animations,result.layers);
+  retainFxKeys(result.animations,result.bones.filter(node=>selected.has(node.id)),result.layers);
+  if(result.fxMaterials){
+    const ids=new Set([...result.bones,...result.layers].map(item=>item.fxMaterial?.id));
+    const materials=Object.entries(result.fxMaterials).filter(([id])=>ids.has(id));
+    if(materials.length)result.fxMaterials=Object.fromEntries(materials);
+    else delete result.fxMaterials;
+  }
   for (const layer of result.layers) {
     if (layer.appearanceRoot && !retained.has(layer.appearanceRoot)) delete layer.appearanceRoot;
     for (const row of layer.skin?.weights || []) for (const influence of row) check(retained.has(influence.bone), '「' + layer.name + '」的蒙皮引用了分支外骨骼「' + (byId.get(influence.bone)?.name || influence.bone) + '」。请一并选择该骨骼的完整分支后保存。');
@@ -883,6 +906,7 @@ export function extractBranchPreset(scene, nodeIds, {name, id = uid('preset'), d
   }
   const textures = new Set();
   forEachImageTexture(result,id=>textures.add(id));
+  forEachFxTexture(result,id=>textures.add(id));
   for(const n of result.bones)if(n.emitter?.texture||n.trail?.texture)textures.add(n.emitter?.texture||n.trail.texture);
   for (const layer of result.layers) { textures.add(layer.texture); for (const texture of Object.values(layer.textureOverrides || {})) textures.add(texture); }
   for (const appearance of Object.values(result.appearances || {})) if (appearance.texture) textures.add(appearance.texture);

@@ -37,6 +37,7 @@ export function detachImage(doc,nodeId,layerId){
   for(const clip of doc.animations){
     const name=clip.name||clip.id;
     if(getImageTrack(clip,layerId).length)throw Error(`动作「${name}」仍有图片关键帧，请先删除这些键。`);
+    if(clip.fxKeys?.['layer:'+layerId])throw Error(`动作「${name}」仍有材质参数关键帧，请先删除这些键。`);
     if(Object.hasOwn(clip.layerSwaps||{},layerId))throw Error(`动作「${name}」仍引用此附件，请先取消该动作的部件切换。`);
   }
   if(doc.layers.some(item=>item.sourceSplit?.sourceLayerId===layerId))throw Error('此附件仍是拆层部件的原图，无法解除。');

@@ -1,5 +1,7 @@
 // Immutable, content-addressed parts. Logical IDs stay stable when their
 // contents change. Only the small entry point is replaced during an update.
+import {fxDataDiagnostics} from './fx-diagnostics.js';
+
 const utf8=new TextEncoder();
 const format='kuro-motion-bank';
 const sorted=object=>Object.keys(object).sort();
@@ -46,6 +48,8 @@ async function buildCollection({id,scenes,entry}){
 export async function buildMotionBank(runtime){
   if(runtime?.format==='kuro-motion-collection')return buildCollection(runtime);
   if(runtime?.format!=='atelier-motion-runtime'||runtime.version!==2||runtime.renderMode!=='layers'||!Array.isArray(runtime.animations)||!runtime.animations.length||!identifier(runtime.id))throw Error('Bank 需要带稳定场景 ID 的 v2 运行数据。');
+  const fxIssue=fxDataDiagnostics(runtime)[0];
+  if(fxIssue)throw Error('无法打包战斗特效 · '+fxIssue.message);
   const {animations,subClips={},textures,...layout}=runtime,objects=new Map(),bySource=new Map();
   if(new Set(animations.map(clip=>clip.id)).size!==animations.length)throw Error('Bank 中存在重复的动作 ID。');
   async function store(bytes){

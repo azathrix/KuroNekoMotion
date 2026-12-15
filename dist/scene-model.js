@@ -3,6 +3,7 @@ import {validateProject} from './engine.js';
 import {sealSceneCache,validateSceneCache} from './scene-cache.js';
 import {assertEditableNode} from './scene-guards.js';
 import {forEachImageTexture,retainImageTracks} from './image-tracks.js';
+import {forEachFxTexture,retainFxKeys} from './fx-diagnostics.js';
 import {needsLayerScope} from './mesh-motion.js';
 import {reconcileClipTracksWithLibrary,registerSubSceneCompiler,addClipTrackSegment,defaultSourceClip,resolveSourceClip} from './clip-track.js';
 
@@ -27,6 +28,7 @@ function atomic(project,fn){
 function cleanupTextures(project,{clearingDerived=false}={}){
   const used=new Set((project.layers||[]).flatMap(l=>[l.texture,...Object.values(l.textureOverrides||{})]));
   forEachImageTexture(project,id=>used.add(id));
+  forEachFxTexture(project,id=>used.add(id));
   for(const n of project.bones)if(n.emitter?.texture||n.trail?.texture)used.add(n.emitter?.texture||n.trail.texture);
   for(const a of Object.values(project.appearances||{}))if(a.texture)used.add(a.texture);
   for(const node of project.bones||[])for(const a of Object.values(node.preset?.appearances||{}))if(a.texture)used.add(a.texture);
@@ -46,6 +48,7 @@ function clearDerived(project){
   project.bones=(project.bones||[]).filter(n=>!n.instanceOwner);
   const removedLayers=(project.layers||[]).filter(l=>l.instanceOwner);
   project.layers=(project.layers||[]).filter(l=>!l.instanceOwner);
+  retainFxKeys(project.animations||[],project.bones,project.layers);
   for(const a of project.animations||[]){
     if(removedLayers.length&&object(a.imageTracks)){
       for(const layer of removedLayers)delete a.imageTracks[layer.id];
@@ -426,6 +429,7 @@ export function deleteSceneInstance(project,instanceId){
     check(!p.layers.some(l=>!ids.has(l.bone)&&l.skin?.weights.some(row=>row.some(w=>ids.has(w.bone)))),'其他图层仍在引用这个实例的蒙皮权重。');
     p.bones=p.bones.filter(n=>!ids.has(n.id));p.layers=p.layers.filter(l=>!ids.has(l.bone));
     retainImageTracks(p.animations,p.layers);
+    retainFxKeys(p.animations,p.bones,p.layers);
     for(const a of p.animations){
       for(const id of ids){
         if(a.tracks)delete a.tracks[id];

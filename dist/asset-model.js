@@ -1,4 +1,5 @@
 import {samplePose,validateProject,getLayerAppearance} from './engine.js';
+import {fxCopyIssue,remapFxTextures,retainFxKeys} from './fx-diagnostics.js';
 import {sliceEasing} from './easing.js';
 import {compileInsertedPropertyTracks,assertPropertyTrackLimits} from './property-timing.js';
 import {retainImageTracks,compileInsertedImages} from './image-tracks.js';
@@ -330,6 +331,7 @@ export function previewNodeTypeChange(p,id,toKind){
     if(effectWindowCount)removed.push(effectClips.length+' 个动作中的 '+effectWindowCount+' 个光带时段');
     if(propTrackEntries.length)removed.push(propTrackEntries.length+' 条光带属性动画轨道');
   }
+  if(!['emitter','trail'].includes(toKind)&&(node.fxMaterial||(p.animations||[]).some(a=>a.fxKeys?.['node:'+id])))removed.push('特效材质和参数关键帧');
   if((toKind==='emitter'||toKind==='trail')&&fromKind!==toKind){
     warnings.push('将初始化默认的'+(toKind==='emitter'?'粒子发射器':'刀光 / 光带')+'参数。');
   }
@@ -373,6 +375,13 @@ export function changeNodeType(p,id,toKind,{allowDestructive=false}={}){
       }
     }
     if(toKind!=='group'&&node.editorPlacement)delete node.editorPlacement;
+    if(!['emitter','trail'].includes(toKind)){
+      delete node.fxMaterial;
+      for(const a of next.animations)if(a.fxKeys){
+        delete a.fxKeys['node:'+id];
+        if(!Object.keys(a.fxKeys).length)delete a.fxKeys;
+      }
+    }
     if(toKind==='emitter'&&!node.emitter)node.emitter={...emitterDefaults};
     if(toKind==='trail'&&!node.trail)node.trail={...trailDefaults};
     return preview;
@@ -399,6 +408,7 @@ export function duplicateBranches(p,ids){
         if(animation.tracks?.[from])animation.tracks[to]=copy(animation.tracks[from]);
         if(animation.effects?.[from])animation.effects[to]=copy(animation.effects[from]);
         if(animation.propertyTracks?.[from])animation.propertyTracks[to]=copy(animation.propertyTracks[from]);
+        copyFxKeys(animation,'node',from,to);
       }
     }
     for(const layer of next.layers.slice().filter(layer=>all.has(layer.bone))){
@@ -406,7 +416,10 @@ export function duplicateBranches(p,ids){
       if(duplicate.skin)for(const row of duplicate.skin.weights)for(const weight of row)weight.bone=mapping.get(weight.bone)??weight.bone;
       if(duplicate.appearanceRoot)duplicate.appearanceRoot=mapping.get(duplicate.appearanceRoot)??duplicate.appearanceRoot;
       next.layers.push(duplicate);
-      for(const animation of next.animations)if(animation.imageTracks?.[layer.id])animation.imageTracks[duplicate.id]=copy(animation.imageTracks[layer.id]);
+      for(const animation of next.animations){
+        if(animation.imageTracks?.[layer.id])animation.imageTracks[duplicate.id]=copy(animation.imageTracks[layer.id]);
+        copyFxKeys(animation,'layer',layer.id,duplicate.id);
+      }
     }
     return roots.map(id=>mapping.get(id));
   });
@@ -417,6 +430,7 @@ export function deleteBranches(p,ids){
     const {roots,all}=editableBranches(next,ids,'delete'),parent=nodeOf(next,roots[0]).parent;
     next.layers=next.layers.filter(layer=>!all.has(layer.bone));next.bones=next.bones.filter(node=>!all.has(node.id));
     retainImageTracks(next.animations,next.layers);
+    retainFxKeys(next.animations,next.bones,next.layers);
     for(const animation of next.animations)for(const id of all){if(animation.tracks)delete animation.tracks[id];if(animation.effects)delete animation.effects[id];if(animation.propertyTracks)delete animation.propertyTracks[id];}
     if(all.has(next.selectedBone))next.selectedBone=parent;
     if(!next.layers.some(layer=>layer.id===next.selectedLayer))next.selectedLayer=(next.layers.find(layer=>!layer.carrier)||next.layers[0])?.id||null;
@@ -502,10 +516,15 @@ export function deleteBranch(p,id){
   if(keep.some(l=>ids.has(l.appearanceRoot)))throw Error('其他图层仍在引用这个预设的外观，请先调整图层的外观来源。');
   p.layers=keep;p.bones=p.bones.filter(b=>!ids.has(b.id));
   retainImageTracks(p.animations,keep);
+  retainFxKeys(p.animations,p.bones,keep);
   for(const a of p.animations)for(const i of ids){if(a.tracks)delete a.tracks[i];if(a.effects)delete a.effects[i];if(a.propertyTracks)delete a.propertyTracks[i];}
   if(ids.has(p.selectedBone))p.selectedBone=n.parent;
   if(!keep.some(l=>l.id===p.selectedLayer))p.selectedLayer=keep[0]?.id||null;
   return n.parent;
+}
+function copyFxKeys(clip,kind,from,to){
+  const keys=clip.fxKeys?.[kind+':'+from];
+  if(keys)clip.fxKeys[kind+':'+to]=copy(keys);
 }
 export function duplicateBranch(p,id){
   const branch=subtree(p,id),root=nodeOf(p,id);
@@ -522,6 +541,7 @@ export function duplicateBranch(p,id){
       if(a.tracks?.[from])a.tracks[to]=copy(a.tracks[from]);
       if(a.effects?.[from])a.effects[to]=copy(a.effects[from]);
       if(a.propertyTracks?.[from])a.propertyTracks[to]=copy(a.propertyTracks[from]);
+      copyFxKeys(a,'node',from,to);
     }
   }
   const z=Math.max(0,...p.layers.map(l=>l.z),...p.bones.map(b=>b.emitter?.z??b.trail?.z??0))+1;
@@ -538,7 +558,10 @@ export function duplicateBranch(p,id){
     if(item.skin)for(const row of item.skin.weights)for(const w of row)w.bone=ids.get(w.bone)??w.bone;
     if(item.appearanceRoot)item.appearanceRoot=ids.get(item.appearanceRoot)??item.appearanceRoot;
     p.layers.push(item);
-    for(const animation of p.animations)if(animation.imageTracks?.[l.id])animation.imageTracks[item.id]=copy(animation.imageTracks[l.id]);
+    for(const animation of p.animations){
+      if(animation.imageTracks?.[l.id])animation.imageTracks[item.id]=copy(animation.imageTracks[l.id]);
+      copyFxKeys(animation,'layer',l.id,item.id);
+    }
   });
   return ids.get(id);
 }
@@ -598,13 +621,17 @@ function compileInsertedTrack(b,a,targetDuration,at,repeat){
 // Embed an editable copy of a clip. Use a wrapper at the source center for placement.
 // Child keys stay local. No hit detection, gameplay triggers or external references.
 export function insertEffect(p,fx,{parent,clipId,sourceClip,at=0,x,y,scale=1,repeat=false,returnMapping=false}){
-  if(!isPresetProject(fx)||validateProject(fx).length)throw Error('请选择有效的预设工程。');
+  if(!isPresetProject(fx))throw Error('请选择有效的预设工程。');
+  const errors=validateProject(fx);
+  if(errors.length)throw Error('预设无法插入 · '+errors[0]);
   const linked=returnMapping&&nodeOf(p,parent)?.sceneInstance;
   if(!linked&&fx.layers.some(l=>l.surface))throw Error('插槽与三角网格动画需要以链接实例插入，请从资源库拖入场景。');
   // Snapshot the source before writing, including when a preset embeds itself.
   fx=copy(fx);
   const target=p.animations.find(a=>a.id===clipId),a=fx.animations.find(a=>a.id===sourceClip)||fx.animations[0];
   if(!target||!a||!nodeOf(p,parent)||![at,x,y,scale].every(Number.isFinite)||at<0||at>=target.duration||scale<.001||scale>100)throw Error('请在片段结束之前插入，检查挂点、坐标、缩放和时间。');
+  const unsupported=fxCopyIssue(fx,a,{linked:Boolean(linked)});
+  if(unsupported)throw Error(`无法${linked?'嵌套引用':'嵌入'}「${fx.name}」到动作「${target.name||target.id}」 · ${unsupported.message}。请使用独立特效预览与播放。`);
   if(fx.bones.length>(linked?2500:250)||(repeat&&target.duration/a.duration>500))throw Error('特效过大或周期过短，请简化后插入。');
   const repeats=repeat?Math.ceil((target.duration-at)/a.duration):1;
   if(Object.values(a.effects||{}).some(w=>w.length*repeats>512))throw Error('插入后的特效时段过多，请缩短目标动作或减少重复。');
@@ -636,6 +663,15 @@ export function insertEffect(p,fx,{parent,clipId,sourceClip,at=0,x,y,scale=1,rep
   for(const [id,texture] of Object.entries(fx.textures)){
     const key=fresh(Object.keys(p.textures),'fx_'+id);p.textures[key]=copy(texture);textures.set(id,key);
   }
+  const materialIds=new Map();
+  function remapMaterial(ref){
+    if(!materialIds.has(ref.id)){
+      const library=p.fxMaterials??={};
+      const id=fresh(Object.keys(library),'fx_'+ref.id);
+      library[id]=remapFxTextures(fx.fxMaterials[ref.id],textures);materialIds.set(ref.id,id);
+    }
+    return {...ref,id:materialIds.get(ref.id),overrides:remapFxTextures(ref.overrides,textures)};
+  }
   const remapCatalog=catalog=>Object.fromEntries(Object.entries(catalog).map(([id,appearance])=>{
     const result=copy(appearance);if(result?.texture)result.texture=textures.get(result.texture);
     return [id,result];
@@ -664,6 +700,7 @@ export function insertEffect(p,fx,{parent,clipId,sourceClip,at=0,x,y,scale=1,rep
     }
     if(b.emitter)n.emitter={...copy(b.emitter),z:nodeZ.get(b.id)};
     if(b.trail)n.trail={...copy(b.trail),z:nodeZ.get(b.id)};
+    if(b.fxMaterial)n.fxMaterial=remapMaterial(b.fxMaterial);
     for(const cfg of [n.emitter,n.trail])if(cfg?.texture)cfg.texture=textures.get(cfg.texture);
     const windows=a.effects?.[b.id];
     if(windows?.length){
@@ -691,6 +728,7 @@ export function insertEffect(p,fx,{parent,clipId,sourceClip,at=0,x,y,scale=1,rep
     }
     if(l.skin)for(const row of l.skin.weights)for(const w of row)w.bone=ids.get(w.bone);
     l.texture=textures.get(l.texture);
+    if(l.fxMaterial)l.fxMaterial=remapMaterial(l.fxMaterial);
     if(l.textureOverrides)l.textureOverrides=Object.fromEntries(Object.entries(l.textureOverrides).map(([appearance,texture])=>[appearance,textures.get(texture)]));
     l.appearanceRoot=src.appearanceRoot&&src.appearanceRoot!==sourceRoot.id?ids.get(src.appearanceRoot):place.id;
     p.layers.push(l);
