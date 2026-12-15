@@ -64,3 +64,16 @@ test('ring and fan survive topology edits and export; degenerate faces identify 
   assert.throws(()=>exportRuntime(invalid),/三角形 1/);
   await compareVertices(t,doc,layer);
 });
+
+import {updateUV2} from '../dist/fx-geometry.js';
+test('UV2 projection and flips are independent and survive serialization and subdivision',()=>{
+  const p=scene(),{layer}=addFxGeometry(p),m=layer.fxMesh;
+  const before=m.vertices.map(v=>[v.u,v.v]);
+  updateUV2(m,'copy');updateUV2(m,'flipU');
+  assert.equal(m.vertices[0].u2,1-before[0][0]);
+  updateUV2(m,'project');updateUV2(m,'flipV');
+  assert.deepEqual(m.vertices.map(v=>[v.u,v.v]),before);
+  splitFace(m,0);
+  assert.equal(meshIssue(m),'');
+  assert.deepEqual(JSON.parse(JSON.stringify(exportRuntime(p))).layers.at(-1).fxMesh,m);
+});

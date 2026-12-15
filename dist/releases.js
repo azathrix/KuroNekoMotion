@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.49',kind:'feature',title:'UV2 独立绘制与棋盘格检查',changes:[
+    '特效网格新增 UV1、UV2 和棋盘格视图。可复制、投影、翻转、拖点或数值编辑第二套 UV。'
+  ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},
   {version:'0.81.48',kind:'feature',title:'环形扇形和自由特效网格',changes:[
     '从节点菜单添加特效网格。拖动轮廓、双击加点、细分、删点删面或 Shift 选三点成面，退化面会标出序号。'
   ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},

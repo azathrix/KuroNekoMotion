@@ -619,7 +619,7 @@ function renderSceneNodeProperties(){
   $('editNodeBinding')?.addEventListener('click',()=>setStage('rig'));
   const arcLayer=own.find(layer=>layer.fxArc),geometry=own.find(layer=>layer.fxMesh);
   if(arcLayer)mountArc(body,arcLayer,b,{commit,canEdit,refresh,state,animation,debug:arcDebug,inspect:value=>{arcDebug=value;draw();}});
-  else if(geometry)mountFxGeometry(body,geometry,b,{commit,toast,canEdit});
+  else if(geometry)mountFxGeometry(body,geometry,b,{commit,toast,canEdit,state});
   else if(isLayered())imageDesk.mount(body,b,own,{hidden:b.hidden||inherited});
   if(arcLayer||geometry||fx.isFx(b)||own.some(l=>l.fxMaterial)||soloFx){
     const solo=document.createElement('button');

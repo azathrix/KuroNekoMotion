@@ -55,3 +55,17 @@ export function meshGrid(mesh){
   for(let i=0;i<mesh.triangles.length;i+=3)triangles.push(mesh.triangles.slice(i,i+3));
   return {triangles,uv:mesh.vertices.map(({u:x,v:y,u2,v2})=>({x,y,u2,v2}))};
 }
+
+export function updateUV2(mesh,mode){
+  const points=mesh.vertices;
+  const x=points.map(p=>p.x),y=points.map(p=>p.y);
+  const left=Math.min(...x),top=Math.min(...y);
+  const w=Math.max(...x)-left,h=Math.max(...y)-top;
+  for(const p of points){
+    p.u2??=p.u;p.v2??=p.v;
+    if(mode==='copy'){p.u2=p.u;p.v2=p.v;}
+    if(mode==='project'){p.u2=(p.x-left)/w;p.v2=(p.y-top)/h;}
+    if(mode==='flipU')p.u2=1-p.u2;
+    if(mode==='flipV')p.v2=1-p.v2;
+  }
+}
