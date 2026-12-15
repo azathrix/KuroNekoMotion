@@ -1,21 +1,22 @@
 import {icon} from './icons.js';
 import {markActivation} from './ui-rows.js';
 import {openContextMenu,closeContextMenu} from './context-menu.js';
-import {workspacePanels,workspaceZones,defaultWorkspace,normalizeWorkspace,panelZone,moveWorkspacePanel,closeWorkspacePanel,showWorkspacePanel,resizeWorkspace,floatWorkspacePanel,moveFloatingPanel,raiseFloatingPanel,recoverFloatingPanels,constrainFloatingRect,resizeFloatingRect} from './workspace-layout.js';
+import {workspacePanels,workspaceZones,defaultWorkspace,normalizeWorkspace,panelZone,moveWorkspacePanel,closeWorkspacePanel,showWorkspacePanel,resizeWorkspace,floatWorkspacePanel,moveFloatingPanel,raiseFloatingPanel,recoverFloatingPanels,constrainFloatingRect,resizeFloatingRect,namedWorkspaceKey,normalizeWorkspaceLayoutName,normalizeNamedWorkspaceLayouts} from './workspace-layout.js';
 
 const storageKey='atelier-motion.workspace.2';
 const $=id=>document.getElementById(id);
 const clamp=(n,lo,hi)=>Math.max(lo,Math.min(hi,Math.round(n)));
 const zoneNames={left:'左侧',right:'右侧',project:'底部左侧',bottom:'底部右侧'};
 function loadLayout(){try{return normalizeWorkspace(JSON.parse(localStorage.getItem(storageKey)));}catch{return defaultWorkspace();}}
+function loadNamedLayouts(){try{return normalizeNamedWorkspaceLayouts(JSON.parse(localStorage.getItem(namedWorkspaceKey)));}catch{return [];}}
 function el(tag,className,parent){const node=document.createElement(tag);node.className=className;if(parent)parent.append(node);return node;}
 
-export function setupWorkspace({fit=()=>{},onPanelActivated=()=>{},onPanelShown=()=>{},beforeClosePanel=null}={}) {
+export function setupWorkspace({fit=()=>{},onPanelActivated=()=>{},onPanelShown=()=>{},beforeClosePanel=null,previewPreferences}={}) {
   const app=$('app'),grid=app.querySelector('.editor-grid'),note=app.querySelector('.workspace-note');
   if(app.workspaceController)return app.workspaceController;
   app.classList.add('ws-docked');
   let layout=loadLayout(),focus=false,maximized=null,resizing=null,floatResizing=null,docking=null,suppressClick=false,fitFrame=0;
-  let sizes={},limits={},lastViewSize='';
+  let sizes={},limits={},lastViewSize='',restoringFocus=false;
   const panels=Object.fromEntries(Object.entries(workspacePanels).map(([id,def])=>[id,$(def.element)]));
   const zones={},grips={},guides={},floats={};
   const viewport=grid.querySelector('.viewport-section');
@@ -68,7 +69,42 @@ export function setupWorkspace({fit=()=>{},onPanelActivated=()=>{},onPanelShown=
     if(!force&&typeof beforeClosePanel==='function'&&beforeClosePanel(id,()=>forceHidePanel(id))===false)return false;
     forceHidePanel(id);return true;
   }
-  function setPreset(preset){finishResize(true);finishFloatResize(true);cancelDock();maximized=null;focus=false;app.classList.remove('ws-focused');install(defaultWorkspace(preset));}
+  function cancelLayoutGestures(){
+    finishResize(true);finishFloatResize(true);cancelDock();previewPreferences?.cancel?.();
+  }
+  function replaceLayout(next,preview){
+    closeContextMenu();
+    const active=document.activeElement,inGrid=grid.contains(active);
+    const panelId=inGrid&&(active.closest('[data-dock-tab]')?.dataset.dockTab||active.closest('[data-floating-panel]')?.dataset.floatingPanel||
+      Object.keys(panels).find(id=>panels[id].contains(active)));
+    cancelLayoutGestures();maximized=null;focus=false;app.classList.remove('ws-focused');
+    install(next);
+    if(preview)previewPreferences?.set?.(preview);
+    if(!inGrid)return;
+    const visible=node=>node?.isConnected&&!node.closest('[hidden]')&&(!node.getClientRects||node.getClientRects().length);
+    const zone=panelId&&panelZone(layout,panelId);
+    const fallback=layout.floating[panelId]?floats[panelId].title:zone?$('dockTab-'+layout.active[zone]):null;
+    const target=visible(active)?active:visible(fallback)?fallback:$('stageCanvas');
+    if(target!==document.activeElement){
+      restoringFocus=true;
+      try{target.focus({preventScroll:true});}finally{restoringFocus=false;}
+    }
+  }
+  function setPreset(preset){replaceLayout(defaultWorkspace(preset));}
+  function saveNamedLayout(value){
+    const name=normalizeWorkspaceLayoutName(value),layouts=loadNamedLayouts();
+    if(!name)throw new Error('请输入有效的布局名称。');
+    if(layouts.some(entry=>entry.name===name))throw new Error('这个布局名称已存在。');
+    cancelLayoutGestures();
+    layouts.push({name,layout:normalizeWorkspace(layout),preview:previewPreferences?.get?.()});
+    try{localStorage.setItem(namedWorkspaceKey,JSON.stringify({version:1,layouts}));}
+    catch{throw new Error('无法将布局保存到本机。');}
+  }
+  function applyNamedLayout(name){
+    const entry=loadNamedLayouts().find(layout=>layout.name===name);
+    if(!entry)throw new Error('找不到这个工作区布局。');
+    replaceLayout(entry.layout,entry.preview);
+  }
   function dockPanel(id,zone=layout.lastZone[id]||workspacePanels[id]?.home,index=Infinity){
     finishFloatResize(true);cancelDock();maximized=null;focus=false;app.classList.remove('ws-focused');install(moveWorkspacePanel(layout,id,zone,index),{focusId:id});
   }
@@ -142,7 +178,7 @@ export function setupWorkspace({fit=()=>{},onPanelActivated=()=>{},onPanelShown=
     title.addEventListener('dblclick',()=>setMaximized(id));
     bar.addEventListener('contextmenu',e=>{e.preventDefault();panelMenu(id,e.clientX,e.clientY);});
     root.addEventListener('pointerdown',()=>{if(!docking&&!floatResizing)frontFloat(id);});
-    root.addEventListener('focusin',()=>{if(!docking&&!floatResizing)frontFloat(id);});
+    root.addEventListener('focusin',()=>{if(!docking&&!floatResizing&&!restoringFocus)frontFloat(id);});
     title.addEventListener('keydown',e=>{
       if(e.key==='ContextMenu'||e.shiftKey&&e.key==='F10'){const r=title.getBoundingClientRect();e.preventDefault();e.stopPropagation();panelMenu(id,r.left,r.bottom);return;}
       if(e.key==='Enter'){e.preventDefault();e.stopPropagation();setMaximized(id);return;}
@@ -410,6 +446,6 @@ export function setupWorkspace({fit=()=>{},onPanelActivated=()=>{},onPanelShown=
     else showPanel(id);
   }
   const controller={showPanel:id=>showPanel(id),focusPanel:id=>showPanel(id,true),toggleMobilePanel,setPreset,layoutSizes,getLayout:()=>JSON.parse(JSON.stringify(layout)),
-    dockPanel,floatPanel,closePanel:hidePanel};
+    dockPanel,floatPanel,closePanel:hidePanel,saveNamedLayout,applyNamedLayout,listNamedLayouts:()=>loadNamedLayouts().map(entry=>entry.name)};
   layout=recoverFloatingPanels(layout,area());app.workspaceController=controller;render();save();return controller;
 }

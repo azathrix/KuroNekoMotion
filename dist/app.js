@@ -1903,6 +1903,11 @@ function renderVisibleTools(only){
   render('monitor','playbackMonitor',playbackMonitor);
 }
 const workspace=setupWorkspace({
+  previewPreferences:{
+    get:()=>imageDesk.getPreviewPreferences(),
+    set:value=>imageDesk.setPreviewPreferences(value),
+    cancel:()=>imageDesk.cancelPreviewResize()
+  },
   onPanelShown:renderVisibleTools,
   fit:()=>{if(!state.manualView&&canvas.clientWidth&&canvas.clientHeight)fit({automatic:true});},
   onPanelActivated:id=>{
@@ -2194,7 +2199,7 @@ function compareRecovery(id){
   $('draftDownload').onclick=()=>{closeDialog();projectController.backup();};
   $('draftCopy').onclick=()=>{closeDialog();projectController.saveAs(doc.id);};
 }
-const desktopShell=createDesktopShell({workspace,canEdit,toast,extraCommands:[
+const desktopShell=createDesktopShell({workspace,canEdit,toast,modal,closeDialog,extraCommands:[
   {id:'project.textures',label:'载入全部场景资源',group:'项目',section:1,run:async()=>{if(await projectController.loadAll())toast('已载入全部场景与贴图');}},
   {id:'project.compare',label:'对照恢复副本…',group:'项目',section:1,run:compareRecovery},
   ...(motion?[motion.command]:[]),

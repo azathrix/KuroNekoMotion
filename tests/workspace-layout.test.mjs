@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {workspacePanels,workspaceZones,defaultWorkspace,normalizeWorkspace,panelZone,moveWorkspacePanel,closeWorkspacePanel,showWorkspacePanel,resizeWorkspace,floatWorkspacePanel,moveFloatingPanel,raiseFloatingPanel,recoverFloatingPanels,constrainFloatingRect,resizeFloatingRect} from '../dist/workspace-layout.js';
+import {workspacePanels,workspaceZones,defaultWorkspace,normalizeWorkspace,panelZone,moveWorkspacePanel,closeWorkspacePanel,showWorkspacePanel,resizeWorkspace,floatWorkspacePanel,moveFloatingPanel,raiseFloatingPanel,recoverFloatingPanels,constrainFloatingRect,resizeFloatingRect,normalizeNamedWorkspaceLayouts} from '../dist/workspace-layout.js';
 
 const all=layout=>[...workspaceZones.flatMap(zone=>layout.zones[zone]),...Object.keys(layout.floating),...layout.hidden];
 function intact(layout){
@@ -113,4 +113,17 @@ test('edge resizing respects the opposite anchor, minimum size and the current s
   const large=resizeFloatingRect('inspector',start,'se',900,900,bounds);assert.equal(large.x,300);assert.equal(large.y,200);assert.equal(large.x+large.width,992);assert.equal(large.y+large.height,692);
   assert.deepEqual(resizeFloatingRect('inspector',start,'invalid',10,10,bounds),start);
   assert.deepEqual(constrainFloatingRect('inspector',{x:Infinity,y:NaN,width:NaN,height:-1},bounds),{x:80,y:48,width:340,height:150});
+});
+
+test('named layout preferences ignore invalid rows and recover a partial layout without replacing old preferences',()=>{
+  const animation=defaultWorkspace('animation');
+  const catalog={version:1,layouts:[null,{name:' '},{name:'动画',layout:{version:1}},{name:' 动画 ',layout:animation,preview:{height:210,collapsed:false}},
+    {name:'动画',layout:defaultWorkspace()},{name:'网格',layout:{version:2},preview:{height:'150',collapsed:false}}]};
+  const normalized=normalizeNamedWorkspaceLayouts(catalog);
+  assert.deepEqual(normalized[0],{name:'动画',layout:animation,preview:{height:210,collapsed:false}});
+  assert.notEqual(normalized[0].layout,animation);
+  assert.equal(normalized[1].name,'网格');
+  assert.equal(normalized[1].preview,undefined);
+  intact(normalized[1].layout);
+  assert.deepEqual(normalizeNamedWorkspaceLayouts({version:2,layouts:catalog.layouts}),[]);
 });

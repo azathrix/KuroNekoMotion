@@ -15,7 +15,8 @@ const propertyCode=[
   excerpt('const poseContext=','\nfunction hasAutomaticContact('),
   excerpt('function requirePoseEdit(','\nfunction discardPosePreview('),
   excerpt('function ensureAnimationContext(){','\nfunction seek('),
-  excerpt('function setKey(','function renderTimeline()')
+  excerpt('function setKey(','function applyBatchTransform('),
+  excerpt('function deleteKey(','function renderTimeline()')
 ].join('\n');
 const propertyPanel=new Function('project','state','animation','bone','samplePose','editCommands','hasAutomaticContact','toast','createPosePreview','syncNodeSelection','canEditPose','getSceneBindPose','isSpatialNode','sampleEditorPose',
   'const posePreview=createPosePreview(),canEdit=()=>true,updateTransport=()=>{};\n'+propertyCode+'\nreturn {setKey,deleteKey}');

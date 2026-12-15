@@ -1,6 +1,6 @@
 import {openContextMenu,closeContextMenu} from './context-menu.js';
 import {icon} from './icons.js';
-import {workspacePanels} from './workspace-layout.js';
+import {workspacePanels,workspaceLayoutNameLimit} from './workspace-layout.js';
 
 // A presentation adapter for the editor's existing actions. This is deliberately
 // separate from the document model: menus never mutate project data themselves.
@@ -17,11 +17,28 @@ export function commandAvailability(command,{writable=true,element=null}={}){
   return{disabled:false,reason:''};
 }
 
-export function createDesktopShell({workspace,canEdit=()=>true,toast=()=>{},extraCommands=[]}={}){
+export function createDesktopShell({workspace,canEdit=()=>true,toast=()=>{},extraCommands=[],modal,closeDialog}={}){
   const $=id=>document.getElementById(id),root=document.documentElement,bar=$('appMenuBar');
   let density='compact';try{density=normalizeDensity(localStorage.getItem(DENSITY_KEY));}catch{}
   function setDensity(value){density=normalizeDensity(value);root.dataset.uiDensity=density;try{localStorage.setItem(DENSITY_KEY,density);}catch{}window.dispatchEvent(new Event('resize'));}
   setDensity(density);
+  function saveLayoutDialog(){
+    if($('dialogRoot')?.firstElementChild)return;
+    modal('保存工作区布局',`<form id="workspaceLayoutForm"><label class="field"><span>布局名称</span>
+      <input id="workspaceLayoutName" class="input" maxlength="${workspaceLayoutNameLimit}" required autocomplete="off"></label>
+      <p id="workspaceLayoutError" class="help-text" role="alert" hidden></p></form>`,
+    '<button type="button" class="btn ghost" id="workspaceLayoutCancel">取消</button><button type="submit" class="btn primary" form="workspaceLayoutForm">保存布局</button>');
+    const form=$('workspaceLayoutForm');if(!form)return;
+    const input=$('workspaceLayoutName'),errorMessage=$('workspaceLayoutError');
+    $('workspaceLayoutCancel').onclick=closeDialog;
+    form.onsubmit=event=>{
+      event.preventDefault();
+      try{workspace.saveNamedLayout(input.value);}
+      catch(error){errorMessage.textContent=error.message;errorMessage.hidden=false;input.focus();return;}
+      closeDialog();toast('已保存工作区布局');
+    };
+    input.focus();
+  }
   const button=(id,label,group,options={})=>({id,label,group,selector:'#'+id,...options});
   const commands=[
     button('createPipelineBtn','新建场景…','文件',{shortcut:'Ctrl N',keywords:'new node preset character effect scene',mutates:true}),
@@ -68,6 +85,12 @@ export function createDesktopShell({workspace,canEdit=()=>true,toast=()=>{},extr
     {id:'commands',label:'搜索命令…',group:'帮助',shortcut:'Ctrl Shift P',run:()=>openPalette()},
     ...extraCommands
   ];
+  const layoutCommand={group:'窗口',submenu:'工作区布局'};
+  const getCommands=()=>[
+    ...commands,
+    ...(workspace.listNamedLayouts?.()||[]).map(name=>({id:'layout.named.'+name,label:name,section:4,...layoutCommand,run:()=>workspace.applyNamedLayout(name)})),
+    ...(modal&&closeDialog?[{id:'layout.save',label:'保存当前布局…',section:5,...layoutCommand,run:saveLayoutDialog}]:[])
+  ];
   const findElement=command=>command.selector?document.querySelector(command.selector):null;
   function availability(command){return commandAvailability(command,{writable:canEdit(),element:findElement(command)});}
   function invoke(command){
@@ -87,7 +110,7 @@ export function createDesktopShell({workspace,canEdit=()=>true,toast=()=>{},extr
       if(list.length&&sections.get(list)!==section)list.push({separator:true});
       sections.set(list,section);list.push(row);
     }
-    for(const command of commands.filter(c=>c.group===group).sort((a,b)=>(a.section||0)-(b.section||0))){
+    for(const command of getCommands().filter(c=>c.group===group).sort((a,b)=>(a.section||0)-(b.section||0))){
       const {section=0,submenu}=command;
       if(submenu&&!branches.has(submenu)){
         const children=[];branches.set(submenu,children);append(items,{label:submenu,children},section);
@@ -123,7 +146,7 @@ export function createDesktopShell({workspace,canEdit=()=>true,toast=()=>{},extr
     if(!results.length)input.removeAttribute('aria-activedescendant');
   }
   function renderResults(query){
-    results=filterCommands(commands.filter(command=>command.id!=='commands'),query);activeIndex=0;
+    results=filterCommands(getCommands().filter(command=>command.id!=='commands'),query);activeIndex=0;
     const list=palette.querySelector('[role=listbox]');list.replaceChildren();
     for(const [index,command] of results.entries()){
       const status=availability(command),row=document.createElement('div');row.className='dcc-command-row';row.id='dcc-command-'+index;row.setAttribute('role','option');row.setAttribute('aria-disabled',String(status.disabled));
@@ -170,5 +193,5 @@ export function createDesktopShell({workspace,canEdit=()=>true,toast=()=>{},extr
   }
   document.addEventListener('keydown',keyboard,true);
   $('commandPaletteBtn')?.addEventListener('click',openPalette);
-  return{openPalette,setDensity,getDensity:()=>density,commands,invoke,destroy(){closePalette();closeContextMenu();resetMenu();document.removeEventListener('keydown',keyboard,true);$('commandPaletteBtn')?.removeEventListener('click',openPalette);menuButtons.forEach(button=>button.remove());}};
+  return{openPalette,setDensity,getDensity:()=>density,get commands(){return getCommands();},invoke,destroy(){closePalette();closeContextMenu();resetMenu();document.removeEventListener('keydown',keyboard,true);$('commandPaletteBtn')?.removeEventListener('click',openPalette);menuButtons.forEach(button=>button.remove());}};
 }

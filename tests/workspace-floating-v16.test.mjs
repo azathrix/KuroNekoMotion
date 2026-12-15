@@ -2,13 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {setupWorkspace} from '../dist/workspace.js';
 import {closeContextMenu} from '../dist/context-menu.js';
-import {defaultWorkspace} from '../dist/workspace-layout.js';
+import {defaultWorkspace,namedWorkspaceKey} from '../dist/workspace-layout.js';
 
 // Exercise the installed controller handlers and real layout operations. This
 // DOM supplies bounded geometry; it does not implement docking or gesture logic.
-function harness(t,preferences){
+function harness(t,preferences,{stored=new Map(),...options}={}){
   const old=Object.fromEntries(['document','window','localStorage','requestAnimationFrame','cancelAnimationFrame'].map(k=>[k,globalThis[k]]));
-  const screen={width:1200,height:720},stored=new Map(),writes=[],frames=new Map();let nextFrame=0,doc,win,app,grid;
+  const screen={width:1200,height:720},writes=[],frames=new Map();let nextFrame=0,doc,win,app,grid;
   if(preferences)stored.set('atelier-motion.workspace.2',JSON.stringify(preferences));
   function events(target){
     target.listeners=new Map();target.addEventListener=(name,fn)=>{const list=target.listeners.get(name)||[];list.push(fn);target.listeners.set(name,list);};
@@ -22,6 +22,7 @@ function harness(t,preferences){
   function matches(node,selector){
     return selector.split(',').some(raw=>{
       const s=raw.trim();if(!s)return false;
+      if(s==='[hidden]')return node.hidden;
       if(s.startsWith('.'))return node.classList.contains(s.slice(1));
       if(s.startsWith('#'))return node.id===s.slice(1);
       const attr=s.match(/^(\w+)?\[([^=\]]+)(?:="([^"]*)")?\]$/);
@@ -71,7 +72,7 @@ function harness(t,preferences){
   globalThis.document=doc;globalThis.window=win;globalThis.localStorage={getItem:key=>stored.get(key)||null,setItem(key,value){stored.set(key,value);writes.push(value);}};
   globalThis.requestAnimationFrame=fn=>{frames.set(++nextFrame,fn);return nextFrame;};globalThis.cancelAnimationFrame=id=>frames.delete(id);
   t.after(()=>{closeContextMenu();for(const [key,value] of Object.entries(old))globalThis[key]=value;});
-  const workspace=setupWorkspace();
+  const workspace=setupWorkspace(options);
   const pointer=(x,y,extra={})=>({clientX:x,clientY:y,pointerId:1,button:0,isPrimary:true,...extra});
   return {workspace,screen,writes,input,document:doc,control:doc.getElementById,
     down(el,x,y){el.emit('pointerdown',pointer(x,y));},move:(x,y)=>win.emit('pointermove',pointer(x,y)),up:(x,y)=>win.emit('pointerup',pointer(x,y)),
@@ -169,4 +170,75 @@ test('the larger default lower area preserves saved dimensions until the user ex
   const preferences=defaultWorkspace();preferences.sizes.bottom=205;
   const ui=harness(t,preferences);assert.equal(ui.control('app').style['--ws-bottom'],'205px');assert.equal(ui.persisted().sizes.bottom,205);
   ui.workspace.setPreset('standard');assert.equal(ui.control('app').style['--ws-bottom'],'280px');assert.equal(ui.persisted().sizes.bottom,undefined);
+});
+
+test('named layouts preserve legacy preferences, active tabs, floating frames and preview settings after reopening',async t=>{
+  const stored=new Map(),preferences=defaultWorkspace(),frames={inspector:{x:670,y:60,width:410,height:480},resources:{x:90,y:110,width:520,height:350}};
+  preferences.sizes.bottom=247;
+  let preview={height:235,collapsed:false};
+  const options={stored,previewPreferences:{get:()=>({...preview}),set:value=>{preview=value;}}};
+  await t.test('save two independent layouts',t=>{
+    const ui=harness(t,preferences,options),{workspace}=ui;
+    assert.equal(workspace.getLayout().sizes.bottom,247);
+    workspace.dockPanel('animation','left');
+    const animation=ui.persisted();
+    workspace.saveNamedLayout(' 动画 ');
+    assert.deepEqual(ui.persisted(),animation);
+    workspace.floatPanel('inspector',frames.inspector);
+    workspace.floatPanel('resources',frames.resources);
+    preview={height:150,collapsed:true};
+    workspace.saveNamedLayout('网格');
+    assert.throws(()=>workspace.saveNamedLayout('动画'),/名称已存在/);
+    assert.throws(()=>workspace.saveNamedLayout('  '),/有效的布局名称/);
+    workspace.setPreset('scene');
+    assert.equal(preview.height,150);
+    assert.deepEqual(workspace.listNamedLayouts(),['动画','网格']);
+  });
+  await t.test('reopen and apply snapshots without rewriting them when constrained',t=>{
+    const snapshot=stored.get(namedWorkspaceKey),ui=harness(t,null,options),{workspace}=ui;
+    assert.deepEqual(workspace.listNamedLayouts(),['动画','网格']);
+    assert.equal(workspace.getLayout().preset,'scene');
+    workspace.applyNamedLayout('动画');
+    assert.equal(workspace.getLayout().active.left,'animation');
+    assert.equal(workspace.getLayout().sizes.bottom,247);
+    assert.deepEqual(preview,{height:235,collapsed:false});
+    workspace.applyNamedLayout('网格');
+    assert.deepEqual(workspace.getLayout().floating,frames);
+    assert.deepEqual(workspace.getLayout().floatOrder,['inspector','resources']);
+    assert.deepEqual(preview,{height:150,collapsed:true});
+    ui.resize(390,340);
+    workspace.applyNamedLayout('网格');
+    assert.ok(workspace.getLayout().floating.inspector.width<410);
+    assert.equal(stored.get(namedWorkspaceKey),snapshot);
+    ui.resize(1200,720);
+    workspace.applyNamedLayout('网格');
+    assert.deepEqual(workspace.getLayout().floating,frames);
+  });
+});
+
+test('switching named layout cancels float and dock gestures and restores focus on the replacement tab',t=>{
+  const preview={cancelled:0,cancel(){this.cancelled++;}},activated=[];
+  const ui=harness(t,null,{previewPreferences:preview,onPanelActivated:id=>activated.push(id)}),{workspace}=ui;
+  workspace.dockPanel('inspector','left');
+  workspace.saveNamedLayout('动画');
+  workspace.floatPanel('inspector',{x:350,y:100,width:340,height:350});
+  const title=ui.control('floatingTitle-inspector');
+  ui.down(title,390,194);ui.move(450,224);
+  assert.equal(workspace.getLayout().floating.inspector.x,410);
+  workspace.applyNamedLayout('动画');
+  assert.equal(title.hasPointerCapture(1),false);
+  ui.up(450,224);
+  assert.deepEqual(workspace.getLayout().floating,{});
+  assert.equal(workspace.getLayout().active.left,'inspector');
+  assert.equal(ui.document.activeElement,ui.control('dockTab-inspector'));
+  const tree=ui.control('dockTab-hierarchy');
+  ui.down(tree,50,94);ui.move(600,250);
+  assert.ok(ui.control('app').classList.contains('ws-docking'));
+  workspace.applyNamedLayout('动画');
+  assert.equal(tree.hasPointerCapture(1),false);
+  ui.up(600,250);
+  assert.equal(ui.control('app').classList.contains('ws-docking'),false);
+  assert.equal(workspace.getLayout().active.left,'inspector');
+  assert.deepEqual(activated,[]);
+  assert.equal(preview.cancelled,3);
 });

@@ -105,6 +105,28 @@ export function normalizeWorkspace(value) {
   return result;
 }
 
+export const namedWorkspaceKey='atelier-motion.workspace.layouts.1';
+export const workspaceLayoutNameLimit=48;
+export function normalizeWorkspaceLayoutName(value){
+  const name=typeof value==='string'?value.trim():'';
+  return name.length<=workspaceLayoutNameLimit&&!/[\r\n]/.test(name)?name:'';
+}
+
+export function normalizeNamedWorkspaceLayouts(value){
+  if(value?.version!==1||!Array.isArray(value.layouts))return [];
+  const layouts=[],names=new Set();
+  for(const entry of value.layouts){
+    const name=normalizeWorkspaceLayoutName(entry?.name);
+    if(!name||names.has(name)||entry.layout?.version!==2)continue;
+    const snapshot={name,layout:normalizeWorkspace(entry.layout)},preview=entry.preview;
+    if(Number.isFinite(preview?.height)&&preview.height>0&&typeof preview.collapsed==='boolean'){
+      snapshot.preview={height:preview.height,collapsed:preview.collapsed};
+    }
+    layouts.push(snapshot);names.add(name);
+  }
+  return layouts;
+}
+
 export function panelZone(layout,id) {return workspaceZones.find(zone=>layout.zones[zone].includes(id))||null;}
 
 export function moveWorkspacePanel(layout,id,zone,index=Infinity) {

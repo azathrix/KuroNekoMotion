@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.80.13',kind:'feature',title:'保存与切换命名工作区布局',changes:[
+    '在窗口菜单保存本机布局，恢复停靠、浮动窗口、图片预览高度与折叠状态。切换布局保留文档、播放头、选区和撤销历史。'
+  ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},
   {version:'0.80.12',kind:'feature',title:'区分节点锁定、隐藏与临时隔离',changes:[
     '隔离只影响当前查看，Esc 退出，保存后重开不残留。锁定节点阻止整批变换，隐藏节点不能通过图片菜单录制。多选重置尊重各自基础值，保存或切回文档后恢复输入。'
   ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},
