@@ -22,6 +22,7 @@ def reopen(page):
 def seed(page):
     page.evaluate('''async()=>{
       const {newPreset,addNode,addEmptyImageNode}=await import('./asset-model.js');
+      const {setNodeLocalTransform}=await import('./node-transform.js');
       const {createProject}=await import('./project-model.js');
       const {saveProjectWorkspace}=await import('./project-store.js');
       const image=document.createElement('canvas'); image.width=image.height=1;
@@ -30,6 +31,9 @@ def seed(page):
       addEmptyImageNode(scene,'root','右图','right',110,80,image.toDataURL());
       addNode(scene,'node','root','逻辑节点','logic',0,0);
       addEmptyImageNode(scene,'root','锁定图','locked',200,80,image.toDataURL()).locked=true;
+      addNode(scene,'group','root','微缩节点','small',250,80);
+      setNodeLocalTransform(scene,'small',{sx:.005});
+      setNodeLocalTransform(scene,'right',{rotation:12});
       scene.animations[0].tracks={left:[{time:.5,x:5,y:6,channels:['x','y']}],right:[{time:.5,x:9,y:12,channels:['x','y']}]};
       await saveProjectWorkspace(createProject(scene));
     }''')
@@ -91,10 +95,72 @@ def check_setup(page):
     print('PASS setup X, Escape, whole-batch undo/redo, original Y/rotation/keys, selected lock')
 
 
+def seek_half_second(page):
+    ruler = page.locator('[data-ruler]')
+    ruler.scroll_into_view_if_needed()
+    box = ruler.bounding_box()
+    y = box['y'] + box['height'] / 2
+    page.mouse.move(box['x'] + box['width'] / 8, y)
+    page.mouse.down()
+    page.mouse.move(box['x'] + box['width'] / 4, y, steps=6)
+    page.mouse.up()
+    page.wait_for_function("timeDisplay.textContent.startsWith('0.50')")
+
+
+def check_recording(page):
+    pair(page)
+    before = read_saved(page)
+    seek_half_second(page)
+    assert page.locator('#multiNode_rotation').is_enabled()
+    assert read_saved(page) == before
+    page.click('#autoKeyBtn')
+    seek_half_second(page)
+    assert page.get_attribute('#multiNode_rotation', 'data-mixed') == 'true'
+    assert page.locator('#multiNode_x').is_disabled()
+    assert '右图' in page.locator('.field', has=page.locator('#multiNode_x')).get_attribute('title')
+
+    menu = page.locator('.field', has=page.locator('#multiNode_rotation')).locator('span').first
+    menu.click(button='right')
+    page.get_by_role('menuitem', name='记录此属性').click()
+    keyed = read_saved(page)
+    for name, prior_rotation in [('left', 0), ('right', 0)]:
+        assert keyed['clip']['tracks'][name][0] == {
+            **before['clip']['tracks'][name][0], 'rotation': prior_rotation, 'channels': ['x', 'y', 'rotation']}
+    page.click('#undoBtn')
+    assert read_saved(page) == before
+
+    tree(page, 'small', more=True)
+    page.fill('#multiNode_sx', '100')
+    page.press('#multiNode_sx', 'Enter')
+    assert '微缩节点' in page.locator('#toastRegion').inner_text()
+    assert read_saved(page) == before
+    pair(page)
+    page.fill('#multiNode_rotation', '37')
+    page.press('#multiNode_rotation', 'Enter')
+    recorded = read_saved(page)
+    assert recorded['local'] == before['local']
+    for name, rotation in [('left', 37), ('right', 25)]:
+        assert recorded['clip']['tracks'][name][0] == {
+            **before['clip']['tracks'][name][0], 'rotation': rotation, 'channels': ['x', 'y', 'rotation']}
+    page.click('#undoBtn')
+    assert read_saved(page) == before
+    page.click('#redoBtn')
+    assert read_saved(page) == recorded
+    reopen(page)
+    pair(page)
+    page.click('#autoKeyBtn')
+    seek_half_second(page)
+    assert page.input_value('#multiNode_rotation') == '37'
+    assert page.get_attribute('#multiNode_rotation', 'data-key-state') == 'current'
+    assert read_saved(page) == recorded
+    print('PASS ruler drag, channel-only recording, write rejection at the last node, undo/redo, and save/reopen')
+
+
 def check(page):
     seed(page)
     check_common(page)
     check_setup(page)
+    check_recording(page)
 
 
 if __name__ == '__main__':

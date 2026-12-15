@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.80.10',kind:'feature',title:'多选录制只写指定动画通道',changes:[
+    '支持多选统一输入或按各节点当前值打键，整批验证后一次写入。基础变换使单轴录制牵动另一轴时会阻止写入。'
+  ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},
   {version:'0.80.9',kind:'feature',title:'一次修改多个节点的共同基础属性',changes:[
     '输入一个共同基础值，其他通道和动画保持原样。整批一次撤销，有不可写项时指出原因并停止。'
   ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},
