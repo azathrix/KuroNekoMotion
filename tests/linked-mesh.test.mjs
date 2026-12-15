@@ -61,3 +61,50 @@ test('two mesh links own independent clocks, depth bands, deforms and clipping a
   assert.throws(()=>{const id=addSceneResource(host,p);instantiateScene(host,id,{useClipTrack:true});},/仅支持一层/);
   assert.deepEqual(host,snapshot);
 });
+
+import {exportRuntime} from '../dist/engine.js';
+import {assertGodotExportSupported} from '../dist/build-diagnostics.js';
+import {nativeCheck,compare} from './helpers/godot-run.mjs';
+
+test('Godot evaluates two mapped meshes, mirrored basis, nonuniform scale, seams, UVs, clipping and order at child times',async t=>{
+  const s=source();
+  s.animations[0].tracks.root=[{time:0,sx:1.35,sy:.7,rotation:16}];
+  const {work}=pair(s),p=work.documents.host.scene;
+  assert.doesNotThrow(()=>assertGodotExportSupported(p));
+  const times=[0,.25,.49999,.5,.8,.99999,1,1.25,.125];
+  const expected=times.map(time=>{
+    const pose=samplePose(p,'idle',time),matrices=computeBoneMatrices(p,pose);
+    const layers=p.layers.filter(l=>l.surface&&layerDepth(l,pose)!=null).sort((a,b)=>layerDepth(a,pose)-layerDepth(b,pose));
+    return layers.map(l=>({id:l.id,uv:l.surface.uv.map(v=>[v.x*8,v.y*8]),
+      points:getLayerVertices(p,pose,l.id).map(v=>[v.x,v.y]),
+      green:pose[surfaceFrame].tint.get(l.bone)?.[1]??1,
+      mask:layerMask(l,pose,matrices)?.length??0}));
+  });
+  const doc=exportRuntime(p),bad=structuredClone(doc);
+  bad.animations[0].childTracks[0].scope.depths.foreign=2;
+  await nativeCheck(t,{'pair.json':doc,'foreign.json':bad},`
+func _initialize():
+ var p = Player.new()
+ root.add_child(p)
+ assert(p.load_asset("res://pair.json")==OK)
+ p.play_animation("idle")
+ var frames = []
+ for time in ${JSON.stringify(times)}:
+  p.seek_time(time)
+  var rows = []
+  for child in p.get_children():
+   if child.visible:
+    var id = p._layer_nodes.find_key(child)
+    var uv = []
+    var points = []
+    for v in p.get_layer_uvs()[id]:
+     uv.append([v.x,v.y])
+    for v in child.polygon:
+     points.append([v.x,v.y])
+    var mat = child.material
+    rows.append({"id":id,"points":points,"uv":uv,"green":mat.get_shader_parameter("light_tint").y if mat else 1,"mask":mat.get_shader_parameter("mask_size") if mat else 0})
+  frames.append(rows)
+ assert(p.load_asset("res://foreign.json")!=OK)
+ print("RESULT ",JSON.stringify(frames,"",false,true))
+ quit()`,result=>compare(result,expected));
+});

@@ -4,11 +4,11 @@ import {isSpatialNode} from './scene-guards.js';
 // Check target capabilities independently of document validation.
 export function godotExportDiagnostics(project){
   const diagnostics=[],seen=new Set();
-  function visit(value,path){
+  function visit(value,path,mapped=false){
     if(!value||seen.has(value))return;seen.add(value);
     const root=value.bones?.find(n=>n&&!n.parent);
     if(root?.kind&&isSpatialNode(root)&&root.kind!=='group')diagnostics.push({code:'unsupported-root',path,nodeId:root.id,message:`${path} / ${root.name||root.id} (${root.kind}) 请使用 Node 或 Node2D 作为根`});
-    if(value!==project&&(value.layers?.some(l=>l.surface)||value.animations?.some(a=>a.meshMotion))){
+    if(value!==project&&!mapped&&(value.layers?.some(l=>l.surface)||value.animations?.some(a=>a.meshMotion))){
       diagnostics.push({code:'unsupported-mesh-motion',path,message:`${path} (嵌套场景中的三角网格、插槽与变形轨道)`});
     }
     if(value.layers?.some(l=>l.surface?.mask?.points?.length>256)||value.animations?.some(a=>a.meshMotion?.masks?.some(m=>m.keys?.some(k=>k.values?.length>256)))){
@@ -38,7 +38,14 @@ export function godotExportDiagnostics(project){
         diagnostics.push({code:'unsupported-layer-swap',path,animationId:animation.id,message:`${path} / ${animation.name||animation.id} (动作部件切换)`});
       }
     }
-    for(const entry of Object.values(value.sceneLibrary||{}))visit(entry.scene,path+' / '+(entry.name||entry.scene?.name||'引用预设'));
+    for(const [id,entry] of Object.entries(value.sceneLibrary||{})){
+      const instances=value.bones?.filter(n=>n.sceneInstance?.resourceId===id);
+      const mapped=value===project&&instances?.length&&instances.every(n=>{
+        const cache=n.sceneInstance.cache;
+        return cache?.images&&entry.scene.layers.every(l=>l.carrier||cache.images.layerMap[l.id]);
+      });
+      visit(entry.scene,path+' / '+(entry.name||entry.scene?.name||'引用预设'),mapped);
+    }
   }
   visit(project,project?.name||'预设');return diagnostics;
 }

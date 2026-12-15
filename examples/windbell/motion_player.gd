@@ -47,10 +47,7 @@ var _effect_particle_work: int = 0
 var _clocks: Dictionary = {}
 var _linked: Dictionary = {}
 var _blend: Dictionary = {}
-var _wardrobe: Dictionary = {}
-var _mesh: Dictionary = {}
-var _order: Dictionary = {}
-var _slots: Dictionary = {}
+var _main_scope: Dictionary = {}
 var _shaders: Dictionary = {}
 var _live_births: Array = []
 var _tails: Array = []
@@ -210,7 +207,8 @@ func _mount_document(candidate: Dictionary, atlas_textures: Dictionary, path: St
 	if _appearances.has(str(_document.get("appearance", "normal"))):
 		_appearance_name = str(_document.get("appearance", "normal"))
 	_active_animation = {}
-	_wardrobe = {}
+	_main_scope = {"wardrobe":{}}
+	_linked = {"layers":{}}
 	_last_order = ""
 	_tracks = {}
 	_playhead = 0.0
@@ -555,8 +553,22 @@ func _clock_value(history: Array, time: float, axis: int) -> float:
 	return history[0][1-axis] + time - history[0][axis]
 
 
+# Resolve order and mask indices in the same clock domain as their deforms.
+func _motion_scope(clip: Dictionary, time: float) -> Dictionary:
+	var costumes: Array = clip.get("wardrobe", [])
+	var index := _upper_key(costumes, time + EPS) - 1
+	var mesh: Dictionary = clip.get("meshMotion", {})
+	var orders: Array = mesh.get("order", [])
+	var cursor := _upper_key(orders, time + EPS) - 1
+	var order: Dictionary = orders[cursor] if cursor >= 0 else {}
+	var slots := {}
+	for i in order.get("ids", []).size():
+		slots[order.ids[i]] = i
+	return {"clip":clip,"time":time,"wardrobe":costumes[index] if index >= 0 else {},"mesh":mesh,"order":order,"slots":slots}
+
+
 func _frame_at(time: float) -> Dictionary:
-	var frame := {"poses":{}, "images":{}, "effects":{}, "states":{}}
+	var frame := {"poses":{}, "images":{}, "effects":{}, "states":{}, "nodes":{}, "layers":{}, "signature":[]}
 	if _active_animation.has("childTracks"):
 		var cycle: int = floori(_playhead / _active_animation.duration) if _active_animation.get("loop", false) else 0
 		_resolve_tracks(_active_animation, time, frame, [], str(cycle), 1.0, true)
@@ -596,6 +608,14 @@ func _resolve_tracks(anim: Dictionary, time: float, frame: Dictionary, chain: Ar
 		if alpha <= EPS:
 			continue
 		placement[5] = alpha
+		if track.has("scope"):
+			var scope := _motion_scope(clip, local)
+			scope.layout = track.scope
+			for id: String in track.scope.nodes:
+				frame.nodes[id] = scope
+			for id: String in track.scope.depths:
+				frame.layers[id] = scope
+			frame.signature.append([track.id, clip.id, scope.order.get("time",-1), scope.wardrobe.get("time",-1)])
 		var child_rate: float = (1.0 if independent else rate) * seg.speed
 		var route: Array = chain + [{"id":track.placement,"epoch":token,"time":local,"elapsed":elapsed,"pieces":track.segments,"index":index,"parent":time,"history":history}]
 		for id: String in clip.tracks:
@@ -660,17 +680,7 @@ func _apply_pose() -> void:
 		return
 	_skin_world_transforms.clear()
 	_linked = _frame_at(get_current_time())
-	var costumes: Array = _active_animation.get("wardrobe", [])
-	var index := _upper_key(costumes, get_current_time() + 1e-9) - 1
-	_wardrobe = costumes[index] if index >= 0 else {}
-	_mesh = _active_animation.get("meshMotion", {})
-	var order_keys: Array = _mesh.get("order", [])
-	var order_index := _upper_key(order_keys, get_current_time()+EPS) - 1
-	_order = order_keys[order_index] if order_index >= 0 else {}
-	_slots.clear()
-	if not _order.is_empty():
-		for i in _order.ids.size():
-			_slots[_order.ids[i]] = i
+	_main_scope = _motion_scope(_active_animation, get_current_time())
 	var duration: float = float(_active_animation.get("duration", 1.0))
 	var looping: bool = bool(_active_animation.get("loop", false))
 	for bone_id: String in _bone_order:
@@ -705,7 +715,8 @@ func _apply_pose() -> void:
 
 func _animation_delta(bone: Dictionary, pose: NodeSample) -> Transform2D:
 	var pivot := Vector2(float(bone["x"]), float(bone["y"]))
-	var basis := _track_values(_mesh.get("basis", {}).get(bone.id, []), get_current_time(), true)
+	var scope: Dictionary = _linked.nodes.get(bone.id, _main_scope)
+	var basis := _track_values(scope.mesh.get("basis", {}).get(bone.id, []), scope.time, true)
 	if not basis.is_empty():
 		var axis := Vector2.from_angle(deg_to_rad(pose.rotation))
 		var scale_x: float = pose.scale.x * (basis[2] if basis.size()==4 else 1.0)
@@ -1071,7 +1082,7 @@ func _refresh_image(layer: Dictionary, node: Polygon2D, keys: Array, time: float
 
 
 func _effective_appearance(base: String) -> String:
-	return _wardrobe.appearance if not _wardrobe.get("appearance", "").is_empty() else _active_animation.get("appearance", base)
+	return _main_scope.wardrobe.appearance if not _main_scope.wardrobe.get("appearance", "").is_empty() else _active_animation.get("appearance", base)
 
 
 func _track_values(keys: Array, time: float, basis: bool = false) -> Array:
@@ -1091,11 +1102,11 @@ func _track_values(keys: Array, time: float, basis: bool = false) -> Array:
 	return values
 
 
-func _indexed_vertices(layer: Dictionary, time: float) -> PackedVector2Array:
+func _indexed_vertices(layer: Dictionary, scope: Dictionary) -> PackedVector2Array:
 	var surf: Dictionary = layer.surface
 	var bind: Array = surf.bind
 	var origin: Array = surf.get("origin",[0.0,0.0])
-	var offsets := _track_values(_mesh.get("deform",{}).get(layer.id,[]),time)
+	var offsets := _track_values(scope.mesh.get("deform",{}).get(layer.id,[]),scope.time)
 	var slot: Transform2D = _world_transforms[layer.bone]
 	var parent: Transform2D = _world_transforms[_bones[layer.bone].parent]
 	var correction := Transform2D.IDENTITY if slot == parent or absf(parent.determinant())<1e-12 else slot * parent.affine_inverse()
@@ -1149,17 +1160,18 @@ void fragment(){
 }"""
 
 
-func _layer_material(layer: Dictionary, node: Polygon2D, time: float) -> void:
+func _layer_material(layer: Dictionary, node: Polygon2D, scope: Dictionary) -> void:
+	var time: float = scope.time
 	var surface: Dictionary = layer.get("surface", {})
-	var values := _track_values(_active_animation.get("materials",{}).get(layer.id,[]),time)
+	var values := _track_values(scope.clip.get("materials",{}).get(layer.id,[]),time)
 	if values.is_empty():
 		values = layer.get("material", [])
-	var tint := _track_values(_mesh.get("tint",{}).get(layer.bone,[]),time)
-	var mask: Dictionary = surface.get("mask",{}) if _order.is_empty() else {}
-	var index: int = _slots.get(layer.id,-1)
-	for span: Dictionary in _order.get("ranges",[]):
+	var tint := _track_values(scope.mesh.get("tint",{}).get(layer.bone,[]),time)
+	var mask: Dictionary = surface.get("mask",{}) if scope.order.is_empty() else {}
+	var index: int = scope.slots.get(layer.id,-1)
+	for span: Dictionary in scope.order.get("ranges",[]):
 		if index >= span.from and index < span.to:
-			var shape: Dictionary = _mesh.masks[int(span.mask)]
+			var shape: Dictionary = scope.mesh.masks[int(span.mask)]
 			mask = {"bone":shape.bone,"points":_track_values(shape.keys,time)}
 	var mode: String = "add" if surface.get("additive",false) else surface.get("blend","mix")
 	if mode=="mix" and values.is_empty() and tint.is_empty() and not surface.has("tint") and mask.is_empty():
@@ -1219,15 +1231,17 @@ func _apply_layer_pose() -> void:
 		if layer.get("_texture_id") != _layer_texture_id(layer, _appearance_name):
 			_apply_layer_textures(_appearance_name, "", [layer])
 		var swap: Dictionary = _active_animation.get("layerSwaps", {}).get(layer_id, {})
-		var exposure: Dictionary = _wardrobe.get("layers", {}).get(layer_id, {})
-		node.visible = swap.get("visible", layer.get("visible", true)) and alpha > 0 and exposure.get("show", true) and (not layer.has("appearanceIds") or _effective_appearance(_appearance_name) in layer.appearanceIds)
-		layer._depth = exposure.get("z",layer.get("z",0) if exposure.get("show",false) else _slots.get(layer_id,layer.get("z",0)))
-		_layer_material(layer,node,time)
+		var scope: Dictionary = _linked.layers.get(layer_id, _main_scope)
+		var exposure: Dictionary = scope.wardrobe.get("layers", {}).get(layer_id, {})
+		node.visible = swap.get("visible", layer.get("visible", true)) and alpha > 0 and exposure.get("show", true) and (not layer.has("appearanceIds") or (get_current_appearance(layer.appearanceRoot) if scope.has("layout") else _effective_appearance(_appearance_name)) in layer.appearanceIds)
+		var depth: float = scope.layout.depths[layer_id] if scope.has("layout") else layer.get("z",0)
+		layer._depth = exposure.get("z",depth if exposure.get("show",false) else scope.slots.get(layer_id,depth))
+		_layer_material(layer,node,scope)
 		var corners := PackedVector2Array()
 		if layer.has("surface"):
-			var show: bool = layer.surface.active if _order.is_empty() else _slots.has(layer_id)
+			var show: bool = layer.surface.active if scope.order.is_empty() else scope.slots.has(layer_id)
 			node.visible = node.visible and exposure.get("show",show)
-			var vertices := _indexed_vertices(layer,time)
+			var vertices := _indexed_vertices(layer,scope)
 			node.polygon = vertices
 			_layer_vertices[layer_id] = vertices
 			corners = vertices.slice(0,int(layer.surface.hull))
@@ -1249,19 +1263,31 @@ func _apply_layer_pose() -> void:
 		_layer_corners[layer_id] = corners
 		if node.visible:
 			_positions.append_array(corners)
-	if not _order.is_empty() or not _wardrobe.is_empty() or _last_order != "":
+	if not _main_scope.order.is_empty() or not _main_scope.wardrobe.is_empty() or not _linked.signature.is_empty() or _last_order != "":
 		_sort_exposures()
 
 
 var _last_order := ""
 func _sort_exposures() -> void:
-	var signature := str(_active_animation.get("id", "")) + "/" + str(_wardrobe.get("time", -1)) + "/" + str(_order.get("time",-1))
+	var signature := str(_active_animation.get("id", "")) + "/" + str(_main_scope.wardrobe.get("time", -1)) + "/" + str(_main_scope.order.get("time",-1)) + "/" + str(_linked.signature)
 	if signature == _last_order:
 		return
-	_last_order = signature if not _wardrobe.is_empty() or not _order.is_empty() else ""
+	_last_order = signature if not _main_scope.wardrobe.is_empty() or not _main_scope.order.is_empty() or not _linked.signature.is_empty() else ""
 	var order := []
+	var bands := {}
 	for layer: Dictionary in _layers:
-		order.append({"node":_layer_nodes[layer.id], "depth":layer.get("_depth", layer.get("z",0)), "index":layer._source_order})
+		var item := {"node":_layer_nodes[layer.id], "depth":layer.get("_depth", layer.get("z",0)), "index":layer._source_order}
+		if _linked.layers.has(layer.id):
+			var z: float = _linked.layers[layer.id].layout.z
+			if not bands.has(z):
+				bands[z] = []
+			bands[z].append(item)
+		order.append(item)
+	for z: float in bands:
+		var group: Array = bands[z]
+		group.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.index < b.index if a.depth == b.depth else a.depth < b.depth)
+		for i in group.size():
+			group[i].depth = z + (i+1.0)/(group.size()+1.0)
 	for id: String in _effect_nodes:
 		var bone: Dictionary = _bones[id]
 		order.append({"node":_effect_nodes[id],"depth":_fx_config(bone,bone.kind).z,"index":order.size()})
@@ -1401,6 +1427,9 @@ func _validate_document(data: Dictionary) -> String:
 	if not data.get("subClips", {}) is Dictionary:
 		return "Invalid sub-clip library."
 	var children: Dictionary = data.get("subClips", {})
+	var layer_bones := {}
+	for layer: Dictionary in data.layers:
+		layer_bones[layer.id] = layer.bone
 	for animation: Variant in data.animations + children.values():
 		if not animation is Dictionary or not _finite_number(animation.get("duration")) or float(animation["duration"]) <= 0.0:
 			return "Every animation needs a positive duration."
@@ -1411,6 +1440,16 @@ func _validate_document(data: Dictionary) -> String:
 				return "Invalid clip placement or segments."
 			if not _finite_number(track.get("x")) or not _finite_number(track.get("y")) or not _finite_number(track.get("scale")) or track.scale <= 0:
 				return "Invalid clip transform."
+			if track.has("scope"):
+				var layout: Variant = track.scope
+				if not layout is Dictionary or not layout.get("nodes") is Array or not layout.get("depths") is Dictionary or not _finite_number(layout.get("z")):
+					return "Malformed child drawing scope."
+				for id: Variant in layout.nodes:
+					if not ids.has(id):
+						return "Unknown child motion bone."
+				for id: Variant in layout.depths:
+					if not _finite_number(layout.depths[id]) or not layer_bones.has(id) or layer_bones[id] not in layout.nodes:
+						return "Unknown child motion layer."
 			var previous := -1.0
 			var segment_ids := {}
 			for seg: Variant in track.segments:
@@ -2147,7 +2186,8 @@ func _fx_snapshot(time: float) -> Dictionary:
 		var s: float = sin(angle)
 		var sx: float = pose[3]
 		var sy: float = pose[4]
-		var basis := _track_values(_mesh.get("basis",{}).get(id,[]),time,true)
+		var scope: Dictionary = frame.nodes.get(id, {})
+		var basis := _track_values(scope.get("mesh",_main_scope.mesh).get("basis",{}).get(id,[]),scope.get("time",time),true)
 		var shear := 0.0
 		if not basis.is_empty():
 			shear = basis[0]

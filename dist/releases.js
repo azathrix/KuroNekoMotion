@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.76.0',kind:'feature',title:'Godot 播放链接实例中的自由网格',changes:[
+    '分别映射实例的骨骼、附件、顶点与裁剪顺序，导出前定位无效映射。'
+  ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},
   {version:'0.75.0',kind:'feature',title:'链接带网格、插槽与变形的子场景',changes:[
     '支持一层链接，同一来源可重复实例化，分别保留变换、外观与 Clip 时间。阻止循环和会丢失变形的解除引用。'
   ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},
