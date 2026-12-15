@@ -7,6 +7,7 @@
 }
 .dcc-inspector [hidden]{display:none!important}
 .right-content:has(.inspector-properties-scroll),.scene-node-properties:has(>.inspector-properties-scroll){display:flex;flex-direction:column;overflow:hidden}
+.dcc-inspector:has(.inspector-properties-scroll){container-type:size}
 .scene-node-properties:has(>.inspector-properties-scroll),.inspector-properties-scroll{flex:1;min-height:0;min-width:0}
 .inspector-properties-scroll{overflow:auto;overscroll-behavior:contain}
 .inspector-node-header,.inspector-properties-scroll~.image-preview{flex:none}

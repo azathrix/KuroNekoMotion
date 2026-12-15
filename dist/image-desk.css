@@ -43,8 +43,11 @@
 #rightContent .image-object select.input { width:0; flex:1; background:transparent; border:0; padding:0 2px; text-overflow:ellipsis; cursor:pointer; outline:0 }
 .image-object select option { background:var(--panel); color:var(--text) }
 .image-preview canvas,.image-object canvas { background:repeating-conic-gradient(#2c2d31 0 25%,#242528 0 50%) 0/12px 12px }
-.dcc-inspector .image-preview { border-top:1px solid var(--line); border-bottom:0 }
-.image-preview>canvas { display:block; width:100%; height:clamp(56px,26vh,180px); object-fit:contain; border:1px solid var(--line); border-radius:2px }
-.image-preview>div { display:flex; align-items:baseline; gap:6px; margin-top:5px; font-size:12px }
+.dcc-inspector .image-preview { position:relative; border-top:1px solid var(--line); border-bottom:0 }
+.image-preview-resize { position:absolute; inset:-4px 0 auto; height:9px; cursor:ns-resize; touch-action:none; z-index:1 }
+.image-preview-resize:is(:hover,:focus-visible) { background:var(--accent); outline:0; opacity:.7 }
+.image-preview .dcc-section-heading label { cursor:pointer }
+.image-preview canvas { display:block; width:100%; height:min(var(--image-preview-height,180px),44cqh); object-fit:contain; border:1px solid var(--line); border-radius:2px }
+.image-preview-meta { display:flex; align-items:baseline; gap:6px; margin-top:5px; font-size:12px }
 .image-preview #imageFrameName { white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
 .image-preview small { margin-left:auto; white-space:nowrap; font-weight:400 }

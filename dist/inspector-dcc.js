@@ -100,7 +100,7 @@ export function createInspectorPresentation({root,storage,storageKey=preferenceK
 
   function decorateGroups(){
     for(const section of root.querySelectorAll('.panel-section')){
-      if(section.tagName==='DETAILS'||section.closest('#motionAiHost'))continue;
+      if(section.tagName==='DETAILS'||section.matches('[data-dcc-static]')||section.closest('#motionAiHost'))continue;
       const heading=headingOf(section);if(!heading)continue;
       let record=groups.get(section);
       if(!record){
@@ -163,9 +163,11 @@ export function createInspectorPresentation({root,storage,storageKey=preferenceK
   function destroy(){
     if(destroyed)return;destroyed=true;observer?.disconnect();
     root.removeEventListener('click',onClick);root.removeEventListener('toggle',onToggle,true);
-    for(const node of root.querySelectorAll('.dcc-section-toggle'))node.remove();
+    for(const node of root.querySelectorAll('[data-dcc-toggle]'))node.remove();
     for(const node of root.querySelectorAll('.dcc-group')){node.classList.remove('dcc-group');delete node.dataset.dccCollapsed;}
-    for(const node of root.querySelectorAll('.dcc-section-heading,.dcc-group-content,.dcc-details'))node.classList.remove('dcc-section-heading','dcc-group-content','dcc-details');
+    for(const node of root.querySelectorAll('.dcc-section-heading,.dcc-group-content,.dcc-details')){
+      if(!node.closest('[data-dcc-static]'))node.classList.remove('dcc-section-heading','dcc-group-content','dcc-details');
+    }
     for(const note of root.querySelectorAll('details.dcc-help')){
       for(const child of children(note))if(child.tagName!=='SUMMARY')note.before(child);
       note.remove();

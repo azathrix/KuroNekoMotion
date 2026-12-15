@@ -70,6 +70,51 @@ def preview_layout(p):
     p.click('[data-bone="silk2"] .tree-name')
 
 
+def preview_preferences(p, args):
+    p.set_viewport_size({'width': 1440, 'height': 900})
+    toggle = p.locator('#imagePreviewToggle')
+    scroll = p.locator('.inspector-properties-scroll')
+    canvas = p.locator('.image-preview canvas')
+    grip = p.locator('.image-preview-resize')
+    initial_height = canvas.bounding_box()['height']
+    initial_scroll = scroll.bounding_box()['height']
+    toggle.click()
+    assert toggle.get_attribute('aria-expanded') == 'false' and not canvas.is_visible()
+    assert scroll.bounding_box()['height'] > initial_scroll
+    toggle.click()
+    assert canvas.bounding_box()['height'] == initial_height
+
+    def resize(cancel):
+        box = grip.bounding_box()
+        x, y = box['x'] + box['width']/2, box['y'] + box['height']/2
+        p.mouse.move(x, y)
+        p.mouse.down()
+        p.mouse.move(x, y - 35, steps=5)
+        assert canvas.bounding_box()['height'] > initial_height
+        if cancel:
+            p.keyboard.press('Escape')
+        p.mouse.up()
+
+    saved_scene(p)
+    resize(True)
+    assert canvas.bounding_box()['height'] == initial_height
+    resize(False)
+    grown_height = canvas.bounding_box()['height']
+    assert grown_height == initial_height + 35
+    assert p.locator('#saveState').inner_text() == '已保存到项目'
+
+    p.set_viewport_size({'width': 1024, 'height': 680})
+    p.reload(wait_until='networkidle')
+    p.locator('[data-pm-open]').first.dblclick()
+    p.wait_for_selector('#app:not([inert]) #canvasWrap.is-ready')
+    p.fill('#layerSearch', '风 3')
+    p.click('[data-bone="silk2"] .tree-name')
+    assert grip.get_attribute('aria-valuenow') == str(int(grown_height))
+    assert canvas.bounding_box()['height'] <= grown_height
+    assert scroll.bounding_box()['height'] > 0
+    p.set_viewport_size({'width': 1440, 'height': 900})
+
+
 def moonbell(browser, args):
     p = open_example(browser, 'Demo', args)
     if p.get_attribute('#togglePhases', 'aria-expanded') != 'true':
@@ -111,6 +156,7 @@ def moonbell(browser, args):
     assert p.evaluate('rightContent.scrollWidth<=rightContent.clientWidth')
     capture(p, args, 'Inspector-Narrow')
     preview_layout(p)
+    preview_preferences(p, args)
     p.set_viewport_size({'width':1440,'height':900})
     width = float(p.input_value('#imageKeyWidth'))
     p.click('#autoKeyBtn')

@@ -14,6 +14,9 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const option=(id,name)=>`<option value="${esc(id)}">${esc(name)}</option>`;
 const numberField=(id,name,min='')=>`<label class="field"><span>${name}</span><input type="number" id="${id}" class="input" step="any" ${min===''?'':'min="'+min+'"'}></label>`;
 const anchors=['左上','上中','右上','左中','中心','右中','左下','下中','右下'];
+const previewPreferenceKey='atelier-motion-image-preview';
+const defaultPreviewHeight=180,minPreviewHeight=48,maxPreviewHeight=600;
+const previewHeight=value=>Number.isFinite(value)?Math.max(minPreviewHeight,Math.min(maxPreviewHeight,Math.round(value))):defaultPreviewHeight;
 
 function target(doc,nodeId,layerId){
   const node=assertEditableNode(doc,nodeId);
@@ -134,9 +137,74 @@ export function insertImageSequence(project,{nodeId,layerId,animationId,time,int
 export function createImageDesk({project,animation,state,step,canEdit,commit,stop,seek,ensureAnimationContext,refresh,bindNumeric,prepareEdit,displayedPose,
   captureContext,contextIsCurrent,imageFile,fileData,loadImage,install,selectNodes,showInspector,getProjectTexture,droppedAssetId,toast,getTextureImage}){
   let hold=1,actualSize=false,panel=null;
+  const view=document.defaultView;
+  let previewPreferences={height:defaultPreviewHeight,collapsed:false},resize=null;
+  try{
+    const saved=JSON.parse(view.localStorage.getItem(previewPreferenceKey));
+    previewPreferences={height:previewHeight(saved?.height),collapsed:saved?.collapsed===true};
+  }catch(_){/* Inspector preferences remain available for the session. */}
+
+  function renderPreviewPreferences(preview,height=previewPreferences.height){
+    const collapsed=previewPreferences.collapsed,toggle=preview.querySelector('#imagePreviewToggle'),grip=preview.querySelector('.image-preview-resize');
+    preview.style.setProperty('--image-preview-height',`${height}px`);
+    preview.querySelector('#imagePreviewBody').hidden=grip.hidden=collapsed;
+    toggle.setAttribute('aria-expanded',String(!collapsed));
+    grip.setAttribute('aria-valuenow',String(height));
+  }
+  function setPreviewPreferences(preferences){
+    cancelPreviewResize();
+    previewPreferences={height:previewHeight(preferences?.height),collapsed:preferences?.collapsed===true};
+    try{view.localStorage.setItem(previewPreferenceKey,JSON.stringify(previewPreferences));}catch(_){/* Storage is optional. */}
+    if(panel?.preview?.isConnected)renderPreviewPreferences(panel.preview);
+  }
+  function onResizeEscape(event){
+    if(event.key==='Escape'&&resize){event.preventDefault();event.stopImmediatePropagation();cancelPreviewResize();}
+  }
+  function finishPreviewResize(commitHeight=false){
+    if(!resize)return;
+    const {grip,preview,id,start,height}=resize;
+    resize=null;
+    document.removeEventListener('keydown',onResizeEscape,true);
+    view.removeEventListener('blur',cancelPreviewResize);
+    if(grip.hasPointerCapture(id))grip.releasePointerCapture(id);
+    if(commitHeight&&height!==start&&preview.isConnected)setPreviewPreferences({...previewPreferences,height});
+    else renderPreviewPreferences(preview);
+  }
+  function cancelPreviewResize(){finishPreviewResize();}
+  function bindPreview(preview){
+    const grip=preview.querySelector('.image-preview-resize'),canvas=preview.querySelector('canvas');
+    const visibleHeight=()=>Math.round(canvas.getBoundingClientRect().height);
+    preview.querySelector('#imagePreviewToggle').onclick=()=>setPreviewPreferences({...previewPreferences,collapsed:!previewPreferences.collapsed});
+    grip.onpointerdown=event=>{
+      if(event.button!==0||!event.isPrimary||resize)return;
+      event.preventDefault();
+      const start=visibleHeight();
+      resize={grip,preview,id:event.pointerId,y:event.clientY,start,height:start};
+      grip.focus({preventScroll:true});grip.setPointerCapture(event.pointerId);
+      document.addEventListener('keydown',onResizeEscape,true);
+      view.addEventListener('blur',cancelPreviewResize);
+    };
+    grip.onpointermove=event=>{
+      if(resize?.id!==event.pointerId||resize.grip!==grip)return;
+      renderPreviewPreferences(preview,previewHeight(resize.start+resize.y-event.clientY));
+      resize.height=visibleHeight();
+    };
+    for(const type of ['pointerup','pointercancel','lostpointercapture'])grip.addEventListener(type,event=>{
+      if(resize?.id===event.pointerId&&resize.grip===grip)finishPreviewResize(type==='pointerup');
+    });
+    grip.onkeydown=event=>{
+      if(!['ArrowUp','ArrowDown'].includes(event.key)||event.altKey||event.ctrlKey||event.metaKey)return;
+      event.preventDefault();event.stopPropagation();
+      const start=visibleHeight();
+      renderPreviewPreferences(preview,previewHeight(start+(event.key==='ArrowUp'?12:-12)));
+      const height=visibleHeight();
+      if(height!==start)setPreviewPreferences({...previewPreferences,height});else renderPreviewPreferences(preview);
+    };
+    renderPreviewPreferences(preview);
+  }
   function tick(){
     if(panel?.root.isConnected)panel.update();
-    else panel=null;
+    else{cancelPreviewResize();panel=null;}
   }
   function select(layerId,time){
     const layer=project().layers.find(l=>l.id===layerId);
@@ -207,6 +275,7 @@ export function createImageDesk({project,animation,state,step,canEdit,commit,sto
   }
 
   function mount(host,node,layers,{attachment=false,hidden=false}={}){
+    cancelPreviewResize();
     if(state.stage==='rig')return;
     const doc=project(),usable=layers.filter(ordinary);
     const layer=usable.find(l=>l.id===state.selectedLayer)||usable[0];
@@ -214,8 +283,11 @@ export function createImageDesk({project,animation,state,step,canEdit,commit,sto
     const previewOnly=existing&&(node.instanceOwner||isSceneInstance(node)||!layer||!ordinary(existing)&&state.selectedLayer===existing.id);
     if(!previewOnly&&(node.instanceOwner||isSceneInstance(node)||!layer&&(attachment||node.kind!=='group'&&node.kind!=='sprite')))return;
     const preview=document.createElement('section');
-    preview.className='panel-section image-preview';preview.dataset.dccKey='image-preview';
-    preview.innerHTML='<h3 class="section-title">当前图片<small id="imageFrameTime"></small></h3><canvas width="640" height="420" aria-label="当前图片帧"></canvas><div><span id="imageFrameName"></span><small id="imageFrameSize"></small></div>';
+    preview.className='panel-section image-preview';preview.dataset.dccStatic='';
+    preview.innerHTML=`<div class="image-preview-resize" role="separator" aria-orientation="horizontal" aria-label="调整当前图片高度" aria-valuemin="${minPreviewHeight}" aria-valuemax="${maxPreviewHeight}" aria-controls="imagePreviewBody" tabindex="0"></div>
+      <h3 class="section-title dcc-section-heading"><button id="imagePreviewToggle" class="dcc-section-toggle" type="button" aria-controls="imagePreviewBody" aria-label="当前图片"></button><label for="imagePreviewToggle">当前图片</label><small id="imageFrameTime"></small></h3>
+      <div id="imagePreviewBody"><canvas width="640" height="420" aria-label="当前图片帧"></canvas><div class="image-preview-meta"><span id="imageFrameName"></span><small id="imageFrameSize"></small></div></div>`;
+    bindPreview(preview);
     const paint=(key,context)=>{
       const id=key.textureOverrides?.[context.id]||key.texture,t=doc.textures[id],r=key.rect||full(t);
       const image=getTextureImage(id);
@@ -234,7 +306,7 @@ export function createImageDesk({project,animation,state,step,canEdit,commit,sto
         if(last===key)return;last=key;
         paint(key||baseKey(doc,existing),getLayerAppearance(doc,existing,state.stage!=='assets'&&animation().appearance||doc.appearance));
       };
-      panel={root:preview,update};update();return;
+      panel={root:preview,preview,update};update();return;
     }
     const root=document.createElement('section');
     root.className='panel-section image-desk';root.dataset.dccKey='image-desk';
@@ -409,8 +481,8 @@ export function createImageDesk({project,animation,state,step,canEdit,commit,sto
       el('imageKeyAnchor').value=anchor<0?'':String(anchor);
       for(const id of ['imageKeyFull','imageKeyOriginal','imageKeyAnchor'])el(id).disabled=!!t.placeholder;
     };
-    panel={root,layerId:layer.id,update,hint};update();
+    panel={root,preview,layerId:layer.id,update,hint};update();
   }
   document.getElementById('gridFps')?.addEventListener('change',()=>panel?.hint?.());
-  return {mount,drop,select,tick};
+  return {mount,drop,select,tick,getPreviewPreferences:()=>({...previewPreferences}),setPreviewPreferences,cancelPreviewResize};
 }

@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.80.2',kind:'feature',title:'调整与折叠图片预览',changes:[
+    '拖动分隔线调整高度，按 Esc 放弃拖动。本机记录展开状态与高度，不修改工程。'
+  ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},
   {version:'0.80.1',kind:'feature',title:'固定检查器标题和底部图片预览',changes:[
     '当前图片贴近检查器底部，中间属性区可独立滚动。无图节点释放预览位置。'
   ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},
