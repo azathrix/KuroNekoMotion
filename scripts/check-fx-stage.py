@@ -40,7 +40,7 @@ def fixture(page):
         fx.animations=[{id:'sweep',name:'横扫',duration:.9,loop:false,tracks:{},effects,events:[{time:.2,name:'contact'}]},
             {id:'block',name:'格挡',duration:.3,loop:false,tracks:{[node.id]:[{time:0,opacity:0}]},effects:{spark:[{start:0,end:.06}]},events:[{time:0,name:'block'}]},
             {id:'clash',name:'拼刀',duration:.5,loop:false,tracks:{[node.id]:[{time:0,opacity:0}]},effects:{spark:[{start:0,end:.1}]},events:[{time:0,name:'clash'}]}];
-        const p=addPreset(createProject(actor,{name:'联合预览验收',assetId:'actor'}),fx,{assetId:'effect',open:false});
+        const p=addPreset(createProject(actor,{name:'联合预览验收',assetId:'actor'}),fx,{assetId:'effect',path:'演出/粒子/效果.atelier.json',open:false});
         await saveProjectWorkspace(p);
         return JSON.stringify(p.assets.actor.scene);
     }''')
@@ -83,9 +83,30 @@ def check(page, level):
         page.mouse.up()
 
     seek(.3)
+    field('material').select_option('gold')
     gold = image()
+    for role in ('character','effect','material'):
+        field(role).locator('..').locator('.resource-browse').click()
+        picker=page.locator('.resource-picker')
+        if role!='material':
+            expect(picker).to_have_attribute('data-kind','preset')
+            picker.get_by_role('button',name='演出',exact=True).click()
+            expect(picker.locator('[role=option]')).to_have_count(1)
+            picker.get_by_role('button',name='粒子',exact=True).click()
+            expect(picker.locator('[role=option]')).to_contain_text('舞台测试特效')
+            page.keyboard.press('Escape')
+            expect(field('effectClip')).to_have_value('sweep')
+            assert image() == gold, 'browsing scenes changed the current preview'
+        else:
+            expect(picker).to_have_attribute('data-kind','material')
+            picker.get_by_text('蓝白',exact=True).dblclick()
+            expect(field('material')).to_have_value('blue')
+            chosen = image()
+    field('material').select_option('gold')
+    assert image() == gold
     field('material').select_option('blue')
     cool = image()
+    assert cool == chosen, 'picker and dropdown rendered different frames'
     assert gold != cool
     seek(.56)
     seek(.3)

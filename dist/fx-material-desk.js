@@ -1,3 +1,4 @@
+import {bindResourcePicker} from './resource-picker.js';
 import {icon} from './icons.js';
 import {copyScene} from './scene-copy.js';
 import {embedded,markEmbedded,releaseEmbedded,copyMaterialSource,resourceField,textureField,saveDialog} from './fx-resource-field.js';
@@ -117,6 +118,7 @@ export function createMaterialDesk(api){
       '<button class="btn primary" type="submit" form="fxm-form">'+(target?'创建并引用':'新建材质')+'</button>');
     const form=document.getElementById('fxm-form'),copy=form.querySelector('#fxm-copy');
     copy.value=copyId;
+    bindResourcePicker(copy,{kind:'material',items:()=>api.materials().filter(item=>item.active).map(item=>({...item,id:item.materialId}))});
     form.onsubmit=e=>{
       e.preventDefault();if(!api.contextIsCurrent(context))return toast('当前场景已切换',true);
       if(commit('新建特效材质',next=>{

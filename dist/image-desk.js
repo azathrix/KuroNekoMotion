@@ -1,3 +1,4 @@
+import {bindResourcePicker,textureChoices} from './resource-picker.js';
 import {fresh,isSpatialNode} from './asset-model.js';
 import {applyEdit,getLayerTextureId} from './engine.js';
 import {assertEditableLayer,assertEditableNode,isSceneInstance} from './scene-guards.js';
@@ -151,7 +152,7 @@ export function insertImageSequence(project,{nodeId,layerId,animationId,time,int
 }
 
 export function createImageDesk({project,animation,state,step,canEdit,commit,stop,seek,ensureAnimationContext,refresh,bindNumeric,prepareEdit,displayedFrame,
-  captureContext,contextIsCurrent,imageFile,fileData,loadImage,install,selectNodes,showInspector,getProjectTexture,droppedAssetId,toast,getTextureImage,menu,saveTexture}){
+  captureContext,contextIsCurrent,imageFile,fileData,loadImage,install,selectNodes,showInspector,getProjectTexture,projectTextures,droppedAssetId,toast,getTextureImage,menu,saveTexture}){
   let hold=1,actualSize=false,panel=null;
   const view=document.defaultView;
   let previewPreferences={height:defaultPreviewHeight,collapsed:false},resize=null;
@@ -394,6 +395,13 @@ export function createImageDesk({project,animation,state,step,canEdit,commit,sto
         input.click();
       };
       button.onclick=create;
+      bindResourcePicker(select,{kind:'texture',host,stop,items:()=>textureChoices(doc,projectTextures()),
+        choose:item=>{
+          if(disabled||!canEdit())return;
+          if(Object.hasOwn(doc.textures,item.id)){
+            select.value=item.id;select.dispatchEvent(new Event('change',{bubbles:true}));
+          }else assign([item],false,isOverride).catch(report);
+        }});
       host.oncontextmenu=e=>{
         if(disabled)return;
         e.preventDefault();e.stopPropagation();

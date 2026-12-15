@@ -75,6 +75,13 @@ async function run(){
     assert.equal(await p.locator('[data-open-attachment]').count(),0);
     assert.equal(await p.locator('#imageAttachTexture option').count(),2);
     await p.selectOption('#imageAttachTexture',{label:'idle'});
+    await p.waitForSelector('#imageKeyTexture');
+    await p.click('#undoBtn');await p.waitForSelector('#imageAttachTexture');
+    await p.click('.image-object .resource-browse');
+    await p.locator('.resource-picker [role=option]').filter({hasText:'idle'}).dblclick();
+    await p.waitForSelector('#imageKeyTexture');
+    assert.equal(await p.innerText('#imageKeyTexture option:checked'),'idle');
+    assert.equal(await p.locator('#imageOverrideField .resource-browse').count(),1);
     await p.click('[data-open-attachment]');await expand('.image-import');await p.click('#imageDetach');
     await p.waitForSelector('#imageAttachTexture');
     assert.equal(await p.locator('[data-open-attachment]').count(),0);
@@ -120,6 +127,9 @@ async function run(){
     await p.setViewportSize({width:1440,height:900});
     await p.locator('[data-open-attachment]').first().click();
     await p.waitForSelector('#replaceLayerBtn');await p.waitForSelector('#imageKeyTexture');
+    await p.locator('.fx-resource-field').filter({has:p.locator('#layerAppearanceOverride')}).locator('.resource-browse').click();
+    await p.waitForSelector('.resource-picker[data-kind=texture]');await p.keyboard.press('Escape');
+    await p.waitForSelector('#replaceLayerBtn');
     await p.click('.inspector-back');await p.click('#addPartBtn');await p.click('[data-node-kind="sprite"]');await p.click('#an-ok');
     await p.waitForFunction(()=>document.querySelector('#rightContent .node-type-caption')?.textContent==='Sprite2D');
     await p.click('[data-open-attachment]');assert.match(await p.innerText('#replaceLayerBtn'),/指定贴图/);

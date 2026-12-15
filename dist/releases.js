@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.27',kind:'feature',title:'资源字段左侧圆点选择器',changes:[
+    '点击圆点按项目目录浏览、搜索和预览匹配类型的资源。双击或回车引用，Esc 取消。保留拖放、下拉与右侧加号。'
+  ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},
   {version:'0.81.26',kind:'feature',title:'弦月、流光和沉月样例细化',changes:[
     '演示加入沿刃流纹、收尖、余锋与分层飞散，保留动作时间和接触点。原有工程不自动改写。'
   ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},

@@ -1,3 +1,4 @@
+import {bindResourcePicker} from './resource-picker.js';
 import {collectBounds,getBoneWorld,inverseMatrix,multiplyMatrices,renderCharacter,sampleEffects,transformPoint} from './engine.js';
 import {sampleEditorPose} from './node-transform.js';
 import {isSpatialNode} from './scene-guards.js';
@@ -120,6 +121,13 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
   const list=[...entries].map(([id,entry])=>[id,entry.name??entry.scene?.name??id]);
   setOptions('character',list,characterId);
   setOptions('effect',list,effectId??list.find(([id])=>id!==fields.character.value)?.[0]);
+  for(const field of [fields.character,fields.effect]){
+    bindResourcePicker(field,{kind:'preset',stop,items:()=>[...entries].map(([id,item])=>({
+      id,kind:'preset',name:item.name??item.scene?.name??id,path:item.path
+    }))});
+  }
+  bindResourcePicker(fields.material,{kind:'material',stop,items:()=>Object.entries(fx?.scene.fxMaterials||{})
+    .filter(([id])=>!fx.scene.fxEmbedded?.[id]).map(([id,m])=>({id,kind:'material',name:m.name||id,color:m.color}))});
   setOptions('mode',modes.filter(([, ,since])=>level>=since));
   setOptions('point',[['auto','就近拖动'],['contact','触点'],['anchor','挂点偏移'],['time','起播偏移']]);
   setOptions('scenario',scenarioNames);

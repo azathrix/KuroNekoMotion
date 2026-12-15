@@ -1,3 +1,4 @@
+import {bindResourcePicker,textureChoices} from './resource-picker.js';
 import {icon} from './icons.js';
 import {addTextureResource,resourceUsage} from './resource-model.js';
 import {remapFxTextures} from './fx-diagnostics.js';
@@ -96,6 +97,9 @@ export function resourceField(api,select,{kind,id,create,choose,clear,save,extra
   add.title='新建内嵌'+label;add.setAttribute('aria-label',add.title);
   box.append(thumb,select,add);
   const blocked=()=>locked||!box.isConnected||!api.canEdit()||select.matches(':disabled');
+  bindResourcePicker(select,{kind,host:box,stop:api.stop,
+    items:()=>material?api.materials().map(item=>item.active?{...item,id:item.materialId}:item):textureChoices(scene,api.textures()),
+    choose:item=>{if(!blocked())choose(item.id);}});
   add.disabled=locked||select.disabled;
   add.onclick=()=>{if(!blocked())create(add);};
   select.title=(local?'内嵌'+label+' · 右键保存到资源库':item?.name||'选择或拖入'+label)+' · ＋ 新建内嵌'+label;

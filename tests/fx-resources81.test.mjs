@@ -1,3 +1,4 @@
+import {textureChoices} from '../dist/resource-picker.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {newAsset,duplicateBranch,duplicateBranches} from '../dist/asset-model.js';
@@ -65,4 +66,16 @@ test('another scene imports dependencies without aliasing resources or losing a 
   bindMaterial(other.scene,'layer',other.layer.id,'');
   releaseEmbedded(other.scene);
   assert.ok(other.scene.fxMaterials[received]);
+});
+
+test('texture picker resolves project paths to local IDs and hides private or incompatible resources',()=>{
+  const scene={textures:{a:{src:'used',name:'本场景'},b:{src:'private'},c:{src:'dummy',placeholder:true},
+    d:{src:'child',instanceOwner:'child'},e:{src:'draft'}},fxEmbedded:{b:true}};
+  const assets=[{id:'texture:s:a',src:'used',kind:'texture',path:'角色/外观/图片'},
+    {id:'texture:t:b',src:'other',kind:'texture',path:'场景/其他'},{id:'m',kind:'material'}];
+  const choices=textureChoices(scene,assets);
+  assert.deepEqual(choices.map(x=>x.id),['a','texture:t:b','e']);
+  assert.equal(choices[0].path,'角色/外观/图片');
+  assert.equal(choices[0].name,'本场景');
+  assert.equal(assets[0].id,'texture:s:a');
 });

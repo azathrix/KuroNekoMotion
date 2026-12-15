@@ -33,6 +33,7 @@ const paths = {
   check: '<path d="m5 12 4 4L19 6"/>',
   folder: '<path d="M2 6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z" fill="currentColor" fill-opacity=".16"/><path d="M2 10h20"/>',
   scene: '<path d="m2 6 18.5-4 1 4.5L3 10.5Z" fill="currentColor" fill-opacity=".18"/><path d="m7 5 3.5 4m3-5.5L17 7.4M3 10.5h18V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
+  solo: '<path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/><circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none"/>',
   node: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.4" fill="currentColor" stroke="none"/>',
   axes: '<path d="M6 15V3m-3.5 4L6 3l3.5 4M9 18h12m-4-3.5 4 3.5-4 3.5"/><circle cx="6" cy="18" r="3" fill="currentColor" fill-opacity=".25"/>',
   hierarchy: '<rect x="3" y="3" width="6" height="6" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><path d="M6 9v6.5a2 2 0 0 0 2 2h6"/>',

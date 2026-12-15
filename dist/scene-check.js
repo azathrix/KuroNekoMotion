@@ -1,3 +1,4 @@
+import {bindResourcePicker} from './resource-picker.js';
 import {samplePose, collectBounds, renderCharacter, getLayerTextureId} from './engine.js';
 import {sampleSparsePose, buildTransitionRenderPlan, renderTransitionPlan, applyLayerSwapsToProject} from './animation-blend.js';
 import {icon} from './icons.js';
@@ -58,8 +59,10 @@ export function paintScene(ctx,project,assets,frame){
   return result;
 }
 
-export function openSceneCheck({project,animationId,time,image,textureImages,appearances,modal,closeDialog,toast}){
+export function openSceneCheck({project,textures=[],animationId,time,image,textureImages,appearances,modal,closeDialog,toast}){
   const refs=(project.references||[]).filter(r=>r?.src);
+  const known=new Set(refs.map(r=>r.src));
+  for(const item of textures)if(item.src&&!known.has(item.src)){refs.push(item);known.add(item.src);}
   const actions=project.animations;
   let clip=actions.find(a=>a.id===animationId)||actions[0];
   if(!clip){toast('请先新建动作。',true);return;}
@@ -235,6 +238,8 @@ export function openSceneCheck({project,animationId,time,image,textureImages,app
       }
     }
   }
+  bindResourcePicker(get('background'),{kind:'texture',stop:()=>play(false),
+    items:()=>refs.map((r,i)=>({...r,id:String(i),kind:'texture',name:r.name||'参考图 '+(i+1)}))});
   get('background').onchange=e=>background(e.target.value);
   get('contain').onchange=e=>{frame.contain=e.target.checked;render();};
   get('upload').onclick=()=>{

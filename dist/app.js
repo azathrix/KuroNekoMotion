@@ -8,7 +8,7 @@ import {importReader} from './import-reader.js';
 import {searchActions} from './action-search.js';
 import {transparent,sealEffect} from './sigil.js';
 import {assetDesk} from './asset-desk.js';
-import {materialItems,saveDialog} from './fx-resource-field.js';
+import {materialItems,saveDialog,textureField} from './fx-resource-field.js';
 import {createMaterialDesk} from './fx-material-desk.js';
 import {openFxStage} from './fx-stage.js';
 import {addArc,mountArc} from './fx-arc.js';
@@ -624,7 +624,7 @@ function renderSceneNodeProperties(){
     solo.type='button';solo.dataset.fxSolo='';solo.className='node-eye';
     solo.title=soloFx?'退出独显 (Esc)':'独显当前节点';
     solo.setAttribute('aria-label',solo.title);solo.setAttribute('aria-pressed',String(!!soloFx));
-    solo.innerHTML=icon('node',16);
+    solo.innerHTML=icon('solo',16);
     solo.onclick=()=>{soloFx=soloFx?null:b.id;refresh();};
     body.querySelector('.selected-heading .node-eye').before(solo);
     if(arcLayer){
@@ -917,7 +917,7 @@ function renderLayerProperties(){
   $('rightContent').innerHTML='<section class="panel-section"><div class="selected-heading" title="内部图层 ID：'+esc(l.id)+'"><span class="selection-icon">'+icon('layers',21)+'</span><div><h2>'+esc(l.name)+'</h2><span class="muted tiny">Sprite2D 贴图附件</span></div><span class="badge">'+(l.locked?'已锁定':'独立图层')+'</span></div><div class="layer-preview-large"><canvas width="250" height="190" data-layer-preview="'+esc(l.id)+'" aria-label="当前图层贴图"></canvas></div><div class="row layer-shortcuts"><button id="isolateLayerBtn" aria-pressed="'+!!state.isolate+'" title="临时单独查看，Esc 退出，不保存到工程" class="btn secondary small">'+icon(state.isolate?'layers':'eye',14)+(state.isolate?'显示全部':'单独查看')+'</button><button id="replaceLayerBtn" class="btn secondary small">'+icon('upload',14)+'替换贴图</button></div></section>'+
     '<section class="panel-section"><div class="mc-layer-actions"><button class="btn primary" id="layerStudio">'+icon('scissors',15)+'精细拆层</button><button class="btn secondary" id="layerRepair">关节补绘</button><button class="btn secondary" id="layerRig">快速绑定</button><button class="btn secondary" id="layerSkin">'+icon('mesh',15)+'柔性蒙皮'+(l.skin?' · '+l.skin.weights.length+' 顶点':'')+'</button></div><button id="cutSelectedLayerBtn" class="btn ghost full">'+icon('scissors',15)+'圈选拆出部件</button>'+(project.layers.some(x=>x.id===state.cutRemainderId&&x.visible!==false)?'<button id="continueSourceCutBtn" class="btn secondary full" style="margin-top:8px">继续拆剩余部分</button>':'')+'<p class="help-text">保留选区和余片的原像素与位置。隐藏区域需要另外补绘。</p><h3 class="section-title">绑定与遮挡</h3><label class="field"><span>图层名称</span><input id="layerName" class="input" value="'+esc(l.name)+'"></label><label class="field"><span>绑定骨骼</span><select id="layerBone" class="input">'+validLayerBones.map(b=>'<option value="'+b.id+'"'+(l.bone===b.id?' selected':'')+'>'+esc(b.name)+'</option>').join('')+'</select></label><div class="layer-order-actions"><button id="forwardLayerBtn" class="btn secondary small">前移一层</button><button id="backwardLayerBtn" class="btn secondary small">后移一层</button><button id="raiseLayerBtn" class="btn secondary small">置于最前</button><button id="lowerLayerBtn" class="btn secondary small">置于最后</button></div><p class="help-text">场景树右上角的“绘制顺序”可查看所有图片的遮挡关系。</p></section>'+
     '<section class="panel-section"><h3 class="section-title">贴图位置 · 绑定姿势</h3><div class="property-grid">'+field('X','layerX',l.x)+field('Y','layerY',l.y)+field('宽度','layerWidth',l.width)+field('高度','layerHeight',l.height)+field('角度 °','layerRotation',l.rotation||0,.5)+field('不透明度 %','layerOpacity',(l.opacity??1)*100)+'</div><p class="help-text">可直接拖动当前图片。这里修改静态贴图位置，会影响该部件的所有动作。</p></section>'+
-    '<section class="panel-section"><h3 class="section-title">当前状态的部件外观</h3><label class="field"><span>'+esc(appearance.catalog[appearance.id]?.name||appearance.id)+'</span><select id="layerAppearanceOverride" class="input"><option value="">'+(linked?'跟随整体外观':'使用独立贴图')+'</option>'+Object.entries(project.textures||{}).map(([id,t])=>'<option value="'+esc(id)+'"'+(override===id?' selected':'')+'>'+esc(project.appearances[id]?.name||t.name||id)+'</option>').join('')+'</select></label><p class="help-text">可以组合不同部位的战损程度，例如让衣摆重损、上衣保持完整。</p></section>'+
+    '<section class="panel-section"><h3 class="section-title">当前状态的部件外观</h3><label class="field"><span>'+esc(appearance.catalog[appearance.id]?.name||appearance.id)+'</span><select id="layerAppearanceOverride" class="input"><option value="">'+(linked?'跟随整体外观':'使用独立贴图')+'</option>'+Object.entries(project.textures||{}).filter(([id,t])=>id===override||!t.placeholder&&!t.instanceOwner).map(([id,t])=>'<option value="'+esc(id)+'"'+(override===id?' selected':'')+'>'+esc(project.appearances[id]?.name||t.name||id)+'</option>').join('')+'</select></label><p class="help-text">可以组合不同部位的战损程度，例如让衣摆重损、上衣保持完整。</p></section>'+
     '<section class="panel-section"><button id="importExtraLayerBtn" class="btn secondary full">'+icon('plus',16)+'导入新的独立图层</button><button id="layerExportBtn" class="btn ghost full">'+icon('download',16)+'导出全部部件 PNG</button></section>';
   drawLayerThumbnails($('rightContent'));
   if(project.textures[l.texture]?.placeholder){$('replaceLayerBtn').innerHTML=icon('image',14)+'指定贴图…';}
@@ -937,7 +937,13 @@ function renderLayerProperties(){
   }
   $('raiseLayerBtn').onclick=()=>orderSelectedLayers({direction:'front'});$('forwardLayerBtn').onclick=()=>orderSelectedLayers({direction:'forward'});
   $('lowerLayerBtn').onclick=()=>orderSelectedLayers({direction:'back'});$('backwardLayerBtn').onclick=()=>orderSelectedLayers({direction:'backward'});
-  $('layerAppearanceOverride').onchange=e=>{const id=e.target.value;changeLayer('组合局部战损',l=>{l.textureOverrides??={};if(id)l.textureOverrides[appearance.id]=id;else delete l.textureOverrides[appearance.id];});};
+  const appearanceField=$('layerAppearanceOverride');
+  appearanceField.disabled=!!(l.locked||l.instanceOwner||bone()?.locked||!canEdit());
+  textureField(materialApi,appearanceField,(doc,id)=>{
+    const item=assertEditableLayer(doc,l.id);
+    if(id)(item.textureOverrides??={})[appearance.id]=id;
+    else if(item.textureOverrides)delete item.textureOverrides[appearance.id];
+  },appearanceField.disabled);
   const stateImport=document.createElement('button');stateImport.className='btn secondary full';stateImport.id='importLayerStateBtn';stateImport.textContent='替换当前状态的部件';
   $('layerAppearanceOverride').closest('.field').after(stateImport);stateImport.onclick=importLayerState;
   imageDesk.mount($('rightContent'),bone(),[l],{attachment:true});
@@ -1869,7 +1875,7 @@ const imageDesk=createImageDesk({project:()=>project,animation,state,step:timeli
   prepareEdit:()=>{stopForDialog();if(!state.autoKey&&isAnimationPreview()){posePreview.clear();state.stage='assets';}},
   displayedFrame:()=>displayedFrame?.project===project&&displayedFrame.animation===animation()&&displayedFrame.time===state.time?displayedFrame:null,
   captureContext,contextIsCurrent,imageFile,fileData,loadImage,install:installResourceChange,selectNodes,showInspector:()=>workspace.showPanel('inspector'),
-  getProjectTexture,droppedAssetId,toast,getTextureImage:id=>textureImages[id],menu:openContextMenu,
+  getProjectTexture,projectTextures:()=>projectController.getBrowserTextures(),droppedAssetId,toast,getTextureImage:id=>textureImages[id],menu:openContextMenu,
   saveTexture:id=>saveDialog({project:()=>project,stop:stopForDialog,modal,closeDialog,captureContext,contextIsCurrent,commit,toast,reveal:revealFxResource},'texture',id)});
 const desk=assetDesk({project:()=>project,state,modal,closeDialog,beginProjectLoad,replaceProject,prepareImages,
   commit,refresh,fit,toast,fileData,loadImage,animation,stop:stopForDialog,creationDialog,captureContext,getSelectedIds:selectedNodeIds,selectNodes,
@@ -1886,10 +1892,11 @@ function revealFxResource(kind,id){
     workspace.focusPanel('resources');projectUI.focusAsset(item.id,{inspect:false});
   }
 }
-const materialDesk=createMaterialDesk({state,animation,seek,preview:isAnimationPreview,hidden:id=>hiddenNodeIds(project).has(id),
+const materialApi={state,animation,seek,preview:isAnimationPreview,hidden:id=>hiddenNodeIds(project).has(id),
   project:()=>project,esc,commit,modal,closeDialog,toast,stop:stopForDialog,captureContext,contextIsCurrent,canEdit,refresh,
   menu:openContextMenu,drag:()=>projectUI?.getDrag(),materials:fxMaterialItems,workspace:()=>projectController.getProject(),
-  textures:()=>projectController?.getBrowserTextures()||[],install:installResourceChange,fileData,loadImage,reveal:revealFxResource});
+  textures:()=>projectController?.getBrowserTextures()||[],install:installResourceChange,fileData,loadImage,reveal:revealFxResource};
+const materialDesk=createMaterialDesk(materialApi);
 const fx=createFxDesk({project:()=>project,state,animation,commit,refresh,modal,closeDialog,toast,onAnimateProperty:openPropertyAnimation,bindNumeric,
   stop:stopForDialog,focus:(id)=>desk.focus(id),openLegacy:()=>desk.effectDialog()});
 const legacyScenes=createSceneDesk({project:()=>project,state,animation,modal,closeDialog,commit,refresh,toast,
@@ -2303,11 +2310,11 @@ const desktopShell=createDesktopShell({workspace,canEdit,toast,modal,closeDialog
   {id:'editor.fx-stage',label:'角色与特效联合预览…',group:'工具',section:1,run:()=>{
     stopForDialog();
     const workspace=projectController.getProject(),active=projectController.getDocument(),id=active?.assetId||'current';
-    const scenes=[{id,name:project.name+' · 当前',scene:project}];
+    const scenes=[{id,name:project.name+' · 当前',path:workspace.assets[id]?.path,scene:project}];
     for(const asset of Object.values(workspace.assets)){
       if(asset.id===id||asset.kind==='texture')continue;
       const tab=Object.values(workspace.documents).find(d=>d.assetId===asset.id);
-      scenes.push({id:asset.id,name:asset.name,scene:tab?.scene||asset.scene,load:()=>projectController.previewAsset(asset.id)});
+      scenes.push({id:asset.id,name:asset.name,path:asset.path,scene:tab?.scene||asset.scene,load:()=>projectController.previewAsset(asset.id)});
     }
     const sample=newPreset('effect','月牙弧面 · 内置',512,512,null,{rootKind:'group'});
     addArc(sample);
@@ -3150,7 +3157,7 @@ $('topRig').onclick=startQuickRig;
 $('topSeeds').onclick=startMotionSeeds;
 function stopForDialog(){state.playing=false;updateTransport();}
 $('sceneCheckBtn').onclick=()=>{
-  stopForDialog();disposeScenePreview=openSceneCheck({project,animationId:animation().id,time:state.time,image,textureImages,appearances,modal,closeDialog,toast});
+  stopForDialog();disposeScenePreview=openSceneCheck({project,textures:projectController.getBrowserTextures(),animationId:animation().id,time:state.time,image,textureImages,appearances,modal,closeDialog,toast});
 };
 function openProjectShelf(){
   stopForDialog();
