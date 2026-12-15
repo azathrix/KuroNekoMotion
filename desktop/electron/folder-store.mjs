@@ -22,11 +22,17 @@ function names(items,dir,ext) {
     return {id,file:`${dir}/${label}.${ext}`};
   });
 }
-const encoded=value=>fileData(JSON.stringify(value,null,2)+'\n');
 const partPath=(scene,name)=>name==='scene'?scene:path.posix.dirname(scene)+'/'+name;
 
 function createCodec() {
-  const scenes=new WeakMap(), clips=new WeakMap(), meshes=new WeakMap(), rigs=new WeakMap(), images=new Map();
+  const scenes=new WeakMap(), clips=new WeakMap(), meshes=new WeakMap(), rigs=new WeakMap(), appearanceFiles=new WeakMap();
+  const descriptors=new WeakMap(),images=new Map();
+  let serializedBytes=0;
+  function encodeText(text) {
+    const result=fileData(text+'\n');
+    serializedBytes+=result.data.length;
+    return result;
+  }
   function encode(value) {
     const textures=new Map();
     const json=JSON.stringify(value,(key,item)=>{
@@ -39,6 +45,7 @@ function createCodec() {
         const match=imageURL.exec(item);
         check(match,'请使用 PNG、JPEG 或 WebP 贴图。');
         const data=fileData(Buffer.from(match[2],'base64'));
+        serializedBytes+=data.data.length;
         const ext=match[1].toLowerCase().replace('jpeg','jpg');
         image={name:data.hash+'.'+ext,data,type:match[1]};
         if (images.size>=64) images.delete(images.keys().next().value);
@@ -47,7 +54,7 @@ function createCodec() {
       textures.set(image.name,image.data);
       return {$kuroImage:image.name,type:image.type};
     },2);
-    return {...fileData(json+'\n'),textures};
+    return {...encodeText(json),textures};
   }
   function cached(cache,key,value,extra) {
     if (!cache.has(key) || cache.get(key).extra!==extra) cache.set(key,{extra,file:encode(value)});
@@ -61,15 +68,44 @@ function createCodec() {
     const states=Object.entries(appearances || {});
     const skins=names(states.map(([id,skin])=>({id,name:skin.name})),'Skins','skin');
     const descriptor={format:'kuro-scene',version:1,data,rig:'Skeleton.rig',mesh:'Body.mesh',actions,...(appearances?{skins}:{})};
-    parts.set('scene',encode(descriptor));
+    const previous=descriptors.get(bones);
+    const sameFiles=(a,b)=>a?.length===b?.length&&(!a||a.every((item,i)=>item.id===b[i].id&&item.file===b[i].file));
+    const keys=Object.keys(data);
+    const reusable=previous&&keys.length===previous.keys&&keys.every(key=>Object.hasOwn(previous.data,key)&&Object.is(data[key],previous.data[key]))&&
+      sameFiles(previous.actions,actions)&&sameFiles(previous.skins,descriptor.skins);
+    const header=reusable?previous.header:encode(descriptor);
+    if(!reusable)descriptors.set(bones,{data,keys:keys.length,actions,skins:descriptor.skins,header});
+    parts.set('scene',header);
     parts.set(descriptor.rig,cached(rigs,bones,{bones,rig},rig));
     parts.set(descriptor.mesh,cached(meshes,layers,{layers,mesh},mesh));
     actions.forEach(({file},i)=>parts.set(file,cached(clips,animations[i],animations[i])));
-    skins.forEach(({file},i)=>parts.set(file,encode(states[i][1])));
+    skins.forEach(({file},i)=>{const skin=states[i][1];parts.set(file,cached(appearanceFiles,skin,skin));});
     scenes.set(scene,parts);
     return parts;
   }
-  return {split,encode};
+  return {split,encode,encodeManifest:value=>encodeText(JSON.stringify(value,null,2)),get serializedBytes(){return serializedBytes;}};
+}
+
+function createOwnedSignatureCache() {
+  const layouts=new WeakMap();
+  const budget=16*1024*1024;
+  let retained=0;
+  return scene=>{
+    if(Object.keys(scene.sceneLibrary||{}).length)return documentSignature(scene);
+    // Only detached, immutable folder snapshots enter this cache. Authorship
+    // filtering depends on both node and layer identity.
+    if(!layouts.has(scene.bones))layouts.set(scene.bones,new WeakMap());
+    const layers=layouts.get(scene.bones);
+    if(!layers.has(scene.layers))layers.set(scene.layers,new WeakMap());
+    const clips=layers.get(scene.layers);
+    return documentSignature(scene,{
+      get:clip=>clips.get(clip),
+      set(clip,entry){
+        const bytes=entry.text.length*2;
+        if(retained+bytes<=budget){clips.set(clip,entry);retained+=bytes;}
+      }
+    });
+  };
 }
 
 // Project metadata is stable during key edits. Keep volatile revisions and
@@ -115,7 +151,7 @@ function layout(project,codec,deferred) {
     }
     documents[id]={...doc,...(doc.dirty?{overrides,base:savedSignature}:{})};
   }
-  put(manifest,encoded({format:'kuro-project',version:1,workspaceVersion:project.version,id:project.id,name:project.name,folders:project.folders,assets}));
+  put(manifest,codec.encodeManifest({format:'kuro-project',version:1,workspaceVersion:project.version,id:project.id,name:project.name,folders:project.folders,assets}));
   put(workspace,codec.encode({version:1,project:project.id,revisions,documents,openTabIds:project.openTabIds,
     activeDocumentId:project.activeDocumentId,session:project.session}),true);
   return {files,directories,paths};
@@ -123,7 +159,8 @@ function layout(project,codec,deferred) {
 
 export async function openFolderStore(directory,options={}) {
   const disk=await openFiles(directory,options),codec=createCodec(),verified=new WeakMap(),deferred=new Map();
-  let current=null,committed={files:new Map()},writing=false;
+  const signature=createOwnedSignatureCache();
+  let current=null,committed={files:new Map()},writing=false,saveStats=null;
   const textures=new Map();
   const prefetchedActions=new Map();
   // Reuse the already decoded base files of a dirty tab during this load only.
@@ -227,7 +264,7 @@ export async function openFolderStore(directory,options={}) {
     return scene;
   }
   function validate(project) {
-    const errors=validateProjectWorkspace(project,verified);
+    const errors=validateProjectWorkspace(project,verified,signature);
     if (errors.length) throw Error('文件夹工程校验失败 · '+errors[0]);
   }
   async function load() {
@@ -379,11 +416,17 @@ export async function openFolderStore(directory,options={}) {
   async function save(packet) {
     check(!writing,'请等待上一次工程写入完成。');writing=true;
     try {
+      const validateStart=performance.now();
       const project=applyFolderDelta(packet,current);
       check(!current || project.id===current.id,'写入目标与当前工程不匹配。');
       validate(project);
+      const serializeStart=performance.now(),bytesBefore=codec.serializedBytes;
       const next=layout(project,codec,deferred);
+      const writeStart=performance.now();
       const changed=await disk.commit(committed.files,next.files,next.directories,committed.directories);
+      saveStats={validationMs:serializeStart-validateStart,serializationMs:writeStart-serializeStart,
+        writeMs:performance.now()-writeStart,serializedBytes:codec.serializedBytes-bytesBefore,
+        writtenBytes:changed.reduce((bytes,name)=>bytes+(next.files.get(name)?.data?.length||0),0),changedFiles:changed.length};
       current=project;committed=next;
       return changed;
     } finally {writing=false;}
@@ -406,5 +449,5 @@ export async function openFolderStore(directory,options={}) {
     const target=await disk.locate(file,{folder:item.kind==='folder'});
     await access(target);return target;
   }
-  return {root:disk.root,load,hydrate,save,resolveItem,get project(){return current;}};
+  return {root:disk.root,load,hydrate,save,resolveItem,get project(){return current;},get saveStats(){return saveStats;}};
 }

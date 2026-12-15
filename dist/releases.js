@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.82.12',kind:'feature',title:'增量保存复用未变的动作数据',changes:[
+    '目录存储复用独立快照的校验和序列化结果，记录写盘字节及分段耗时。对外部改动和异常签名继续报错。'
+  ],compatibility:'沿用现有工程格式，性能数据以同机实测为准。'},
   {version:'0.82.11',kind:'feature',title:'多层特效按挂点层级采样历史姿势',changes:[
     '普通特效逐帧复用轨道排序，只计算发射器、拖尾和父级的历史姿势。保留完整 IK、网格、链接场景和外部姿势采样，并补齐曲线离线依赖。'
   ],compatibility:'沿用现有工程格式，性能数据以同机实测为准。'},

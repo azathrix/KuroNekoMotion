@@ -122,8 +122,8 @@ export function authoredProjectScene(scene) {
 }
 
 /** A dependency refresh is not an edit to the containing document. */
-export function documentSignature(scene) {
-  return fingerprint(scene);
+export function documentSignature(scene, animationCache) {
+  return fingerprint(scene, animationCache);
 }
 export function installHydratedAsset(project, id, scene) {
   const asset=project.assets[id],next=shallowProject(project);
@@ -1027,7 +1027,7 @@ export function extractAndReplaceBranch(project, targetDocumentId, nodeIds, {nam
  * never DOM nodes, decoded images, class instances, or callbacks. */
 // Only the storage worker owns immutable scene snapshots across calls. Normal
 // callers, imports and disk reads always validate against the actual data.
-export function validateProjectWorkspace(project, verified = null) {
+export function validateProjectWorkspace(project, verified = null, ownedSignature = documentSignature) {
   const errors = [];
   const inspect = (scene, label) => {
     if (verified?.has(scene)) return;
@@ -1037,7 +1037,7 @@ export function validateProjectWorkspace(project, verified = null) {
   const signature = scene => {
     const entry = verified?.get(scene);
     if (!entry) return documentSignature(scene);
-    return entry.signature ??= documentSignature(scene);
+    return entry.signature ??= ownedSignature(scene);
   };
   try {
     requireProject(project); check(validId(project.id), '项目 ID 无效。'); named(project.name);
