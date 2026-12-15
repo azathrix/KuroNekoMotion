@@ -64,3 +64,66 @@ func _initialize():
  quit()
 `,result=>compare(result,expected));
 });
+test('local, asset and world particles have separate transform ownership during rotation and movement',()=>{
+  const matrixAt=time=>{
+    const a=Math.PI*time/2,c=Math.cos(a),s=Math.sin(a);
+    return [c,s,-s,c,time*20,time*-10];
+  };
+  const place=(p,time)=>{
+    const [a,b,c,d,x,y]=matrixAt(time);
+    return [a*p.x+c*p.y+x,b*p.x+d*p.y+y,a*p.a+c*p.b,b*p.a+d*p.b];
+  };
+  const project=fixture({space:'world'});
+  project.animations[0].tracks.fx=[{time:0,x:0,y:0,rotation:0},{time:1,x:30,y:0,rotation:180}];
+  const sample=(space,time)=>{
+    project.bones[1].emitter.space=space;
+    return sampleEffects(project,'move',time,{effectWorldTransformAt:matrixAt}).particles[0];
+  };
+  compare(place(sample('world',.5),.5),[5,0,1,0]);
+  const asset=sample('asset',.5),local=sample('local',.5);
+  compare([asset.x,asset.y],[5,0]);
+  compare([local.x,local.y,local.a,local.b],[15,-5,0,-1]);
+  const clock=createEffectPlayback(),options={effectWorldTransformAt:matrixAt,effectPlayback:clock};
+  project.bones[1].emitter.space='world';
+  sampleEffects(project,'move',.5,options);
+  clock.interrupt();clock.advance(.25);
+  compare(place(sampleEffects(project,'idle',.75,options).particles[0],.75),[7.5,0,1,0]);
+});
+
+test('Godot world particles retain their birth position and basis after host movement, rotation and stop',async t=>{
+  const project=fixture({space:'world'}),motion=exportRuntime(project);
+  await nativeCheck(t,{'motion_player.gd':player,'motion.json':motion},`
+func _initialize():
+ run.call_deferred()
+
+func measure(p: Node2D) -> Array:
+ var particle: Dictionary = p.get_effect_frame().particles[0]
+ var location: Vector2 = p.to_global(Vector2(particle.x,particle.y))
+ var axis: Vector2 = p.global_transform.basis_xform(Vector2(particle.a,particle.b))
+ return [location.x,location.y,axis.x,axis.y]
+
+func run():
+ var host := Node2D.new()
+ root.add_child(host)
+ var p = Player.new()
+ host.add_child(p)
+ assert(p.load_asset("res://motion.json") == OK)
+ host.position = Vector2(3,4)
+ assert(p.play_animation("move", 0, false, false) == OK)
+ var report = [measure(p)]
+ host.position = Vector2(33,44)
+ host.rotation = PI * 0.5
+ p._advance(0.5)
+ report.append(measure(p))
+ p.pause()
+ host.position += Vector2(6,9)
+ p._process(0.1)
+ report.append(measure(p))
+ assert(p.play_animation("idle", 0, true, false) == OK)
+ p._advance(0.2)
+ report.append(measure(p))
+ print("RESULT ", JSON.stringify(report))
+ host.free()
+ quit()
+`,result=>compare(result,[[3,4,1,0],[8,4,1,0],[8,4,1,0],[10,4,1,0]]));
+});

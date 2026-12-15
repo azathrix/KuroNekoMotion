@@ -57,6 +57,9 @@ var _fx_scope: Dictionary = {}
 var _stage_emission_end: float = INF
 var _stage_seed: int = -1
 var _stage_transform_at: Callable
+var _has_world_particles := false
+var _effect_host_history: Array = []
+var _effect_host_transform := Transform2D.IDENTITY
 const EPS := 1e-9
 
 
@@ -73,6 +76,8 @@ func _process(delta: float) -> void:
 		_advance(delta * maxf(playback_speed, 0.0), delta)
 	elif not _tails.is_empty() and not _active_animation.is_empty() and not _active_animation.get("loop", false) and _playhead >= _active_animation.duration:
 		_age_tails(delta)
+		_apply_effect_pose()
+	elif _has_world_particles and not _effect_host_transform.is_equal_approx(global_transform):
 		_apply_effect_pose()
 
 
@@ -505,6 +510,7 @@ func _reset_clocks() -> void:
 	_tails = []
 	_live_births = []
 	_fx_scope = {}
+	_effect_host_history.clear()
 
 
 func get_clip_states() -> Dictionary:
@@ -2745,6 +2751,7 @@ func _clear_effect_nodes() -> void:
 		remove_child(node)
 		node.queue_free()
 	_effect_nodes.clear()
+	_has_world_particles = false
 	_effect_frame.clear()
 	_effect_cache.clear()
 
@@ -2761,6 +2768,7 @@ func _create_effect_nodes() -> void:
 		if kind != "emitter" and kind != "trail":
 			continue
 		var config: Dictionary = bone.get(kind, {})
+		_has_world_particles = _has_world_particles or kind == "emitter" and config.get("space", "asset") == "world"
 		var node := EffectCanvas.new()
 		node.glow_texture = _effect_glow
 		node.artwork = _atlas_textures.get(config.get("texture", ""))
@@ -3145,7 +3153,7 @@ func _validate_effect_config(kind: String, values: Dictionary) -> String:
 		"width":[0.0,2000.0], "endWidth":[0.0,2000.0], "samples":[2.0,64.0],
 		"offsetX":[-100000.0,100000.0], "offsetY":[-100000.0,100000.0]
 	}
-	var choices: Dictionary = {"blend":["normal","add"], "shape":["circle","glow","spark"], "space":["asset","local"], "point":["pivot","tip"]}
+	var choices: Dictionary = {"blend":["normal","add"], "shape":["circle","glow","spark"], "space":["asset","local","world"], "point":["pivot","tip"]}
 	var hex := RegEx.new()
 	hex.compile("^#[0-9a-fA-F]{6}$")
 	for key: Variant in values:
@@ -3218,8 +3226,47 @@ func _life_value(values: Array, u: float, fallback: float) -> float:
 	return lerpf(values[i], values[mini(i+1,values.size()-1)], t-i)
 
 
+func _record_effect_host(time: float) -> void:
+	_effect_host_transform = global_transform
+	if not _has_world_particles or _stage_transform_at.is_valid():
+		return
+	if not _effect_host_history.is_empty():
+		var previous: Array = _effect_host_history.back()
+		if time < float(previous[0]) - EPS:
+			_effect_host_history.clear()
+		elif time <= float(previous[0]) + EPS:
+			return
+	_effect_host_history.append([time, _effect_host_transform])
+	# Bound history even when a child plays much slower than the host.
+	if _effect_host_history.size() > 4096:
+		_effect_host_history.pop_front()
+
+
+func _effect_host_at(time: float) -> Transform2D:
+	if _effect_host_history.is_empty():
+		return _effect_host_transform
+	var lo := 0
+	var hi := _effect_host_history.size() - 1
+	while lo < hi:
+		var middle := (lo + hi) >> 1
+		if float(_effect_host_history[middle][0]) < time:
+			lo = middle + 1
+		else:
+			hi = middle
+	var right: Array = _effect_host_history[lo]
+	var left: Array = _effect_host_history[maxi(0, lo - 1)]
+	if right[0] == left[0]:
+		return right[1]
+	var before: Transform2D = left[1]
+	return before.interpolate_with(right[1], clampf((time - left[0]) / (right[0] - left[0]), 0.0, 1.0))
+
+
+func _effect_transform_array(m: Transform2D) -> Array:
+	return [m.x.x, m.x.y, m.y.x, m.y.y, m.origin.x, m.origin.y]
+
+
 func _fx_emit(frame: Dictionary, box: Array, node: Dictionary, config: Dictionary, kind: String, n: int,
-		birth: float, time: float, window_index: int, current: Dictionary, inherited: float, tail: bool = false, saved_seed: int = -1) -> bool:
+		birth: float, time: float, window_index: int, current: Dictionary, inherited: float, tail: bool = false, saved_seed: int = -1, world_matrix: Array = []) -> bool:
 	var age: float = time - birth
 	var life: float = float(config["life"])
 	if age < -0.000000001 or age >= life - 0.000000001:
@@ -3239,6 +3286,11 @@ func _fx_emit(frame: Dictionary, box: Array, node: Dictionary, config: Dictionar
 	if not snapshot["matrices"].has(node["id"]):
 		return false
 	var matrix: Array = snapshot["matrices"][node["id"]]
+	if config.space == "world" and not _stage_transform_at.is_valid():
+		if not tail:
+			world_matrix = _fx_multiply(_effect_transform_array(_effect_host_at(_fx_parent_time(birth))), matrix)
+		if not world_matrix.is_empty() and absf(_effect_host_transform.determinant()) > EPS:
+			matrix = _fx_multiply(_effect_transform_array(_effect_host_transform.affine_inverse()), world_matrix)
 	var gravity_x: float = float(config["gravityX"])
 	var gravity_y: float = float(config["gravityY"])
 	var bind_x: float = float(node["x"]) + cos(disk) * radius + vx * age + 0.5 * gravity_x * age * age
@@ -3265,6 +3317,8 @@ func _fx_emit(frame: Dictionary, box: Array, node: Dictionary, config: Dictionar
 		var record := {"age":age,"node":node,"config":config,"kind":kind,"n":n,"wi":window_index,"matrix":matrix,"inherited":inherited,"rate":_fx_scope.get("rate", 1.0),"limit":minf(life, _fx_scope.get("cutoff", INF) - birth),"seed":seed}
 		if _fx_scope.has("chain"):
 			record.owner = _fx_scope.chain
+		if not world_matrix.is_empty():
+			record.world_matrix = world_matrix
 		if not style.is_empty():
 			record.fx = style
 		_live_births.append(record)
@@ -3417,6 +3471,7 @@ func _sample_effects() -> Dictionary:
 	var frame: Dictionary = {"time":time, "particles":[], "ribbons":[], "bounds":null, "truncated":false}
 	if _active_animation.is_empty() or _effect_nodes.is_empty():
 		return frame
+	_record_effect_host(time)
 	var box: Array = [INF, INF, -INF, -INF]
 	var current: Dictionary = _fx_snapshot(time)
 	var total_points: int = 0
@@ -3510,7 +3565,7 @@ func _sample_effects() -> Dictionary:
 		_effect_particle_work += 1
 		var snapshot := {"matrices":{birth.node.id:birth.matrix}}
 		_fx_scope.material_style = {"params":birth.fx.params, "time":birth.fx.time + birth.get("fx_elapsed", 0.0)} if birth.has("fx") else {}
-		_fx_emit(frame, box, birth.node, birth.config, birth.kind, birth.n, 0, birth.age, birth.wi, snapshot, birth.inherited, true, birth.seed)
+		_fx_emit(frame, box, birth.node, birth.config, birth.kind, birth.n, 0, birth.age, birth.wi, snapshot, birth.inherited, true, birth.seed, birth.get("world_matrix", []))
 	_fx_scope = {}
 	if box[0] != INF:
 		frame["bounds"] = {"x":box[0], "y":box[1], "width":box[2] - box[0], "height":box[3] - box[1], "minX":box[0], "minY":box[1], "maxX":box[2], "maxY":box[3]}

@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.52',kind:'feature',title:'粒子世界空间和宿主轨迹',changes:[
+    '保留节点空间与资产空间，新增世界空间。宿主移动、旋转时已发射粒子按出生变换独立运动，外部轨迹回放需提供位置历史。'
+  ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},
   {version:'0.81.51',kind:'feature',title:'逐粒子生命周期材质控制',changes:[
     '单独绑定每颗粒子的主图偏移、溶解增量、染色和亮度倍率曲线。固定种子重放随机倍率，保留 UV2。'
   ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},

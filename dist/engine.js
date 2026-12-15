@@ -260,17 +260,25 @@ export function sampleEffects(project,animationId,time=0,options=null){
   const t=animation?.loop?mod(finite(time),duration):clamp(finite(time),0,duration);
   const playback=options?.effectPlayback,poses=new Map(),budget={points:0,particles:0,hidden:hiddenNodeIds(project),
     emissionEnd:options?.effectEmissionEnd,seed:options?.effectSeed};
-  if(playback?.stopped)return playback.finish({time:t,particles:[],ribbons:[],bounds:null,truncated:false},budget.hidden);
+  // An optional host trajectory is expressed in the outside canvas. Keep
+  // effect samples in the same current asset coordinates as the other layers.
+  const worldAt=options?.effectWorldTransformAt,currentWorld=worldAt?.(t);
+  const determinant=currentWorld?currentWorld[0]*currentWorld[3]-currentWorld[1]*currentWorld[2]:0;
+  const fromWorld=Math.abs(determinant)>1e-9?inverseMatrix(currentWorld):null;
+  const projectWorld=fromWorld?matrix=>multiplyMatrices(fromWorld,matrix):null;
+  if(playback?.stopped)return playback.finish({time:t,particles:[],ribbons:[],bounds:null,truncated:false},budget.hidden,projectWorld);
   const evaluateAt=at=>{
     if(!poses.has(at)){
       const pose=options?.effectPoseAt?.(at)??samplePose(project,animation,at,options);
       const opacity=Object.create(null),matrices=computeBoneMatrices(project,pose,opacity);
       const transform=options?.effectTransformAt?.(at);
       if(transform)for(const id of Object.keys(matrices))if(matrices[id]!==hiddenMatrix)matrices[id]=multiplyMatrices(transform,matrices[id]);
-      poses.set(at,{matrices,opacity});
+      poses.set(at,{matrices,opacity,world:fromWorld?worldAt(at):null});
     }
     return poses.get(at);
   };
+  budget.projectWorld=projectWorld;
+  budget.toWorld=multiplyMatrices;
   const evaluateEffectsFn=(...args)=>evaluateEffects(...args,budget);
   const frame=evaluateEffectsFn(project,animation,t,evaluateAt,playback,null);
   if(animation?.clipTracks||project.sceneLibrary){
@@ -286,7 +294,7 @@ export function sampleEffects(project,animationId,time=0,options=null){
       frame.bounds={minX,minY,maxX,maxY,x:minX,y:minY,width:maxX-minX,height:maxY-minY};
     }
   }
-  return playback?playback.finish(frame,budget.hidden):frame;
+  return playback?playback.finish(frame,budget.hidden,projectWorld):frame;
 }
 
 export function getBoneWorld(project, pose, id, matrices = null) {

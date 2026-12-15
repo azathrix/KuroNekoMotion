@@ -77,7 +77,7 @@ export function createFxDesk(api){
     const render=select('blend','混合方式',[['normal','普通透明'],['add','发光叠加']])+param('z','绘制层级 Z');
     return `<section class="panel-section fx-panel" data-fx-owner="${esc(b.id)}" aria-label="特效参数"><h3 class="section-title">${nodeClassName(b)}<span class="fx-live badge" ${hidden?'':'id="fxLive"'}>${hidden?'已隐藏':''}</span></h3><fieldset ${editable?'':'disabled'}>
       ${b.instanceOwner?'':windowBody}
-      ${emitter?details('basic','模拟',param('life','粒子寿命 s')+param('seed','随机种子','相同种子在同一时刻得到相同结果。')+select('space','模拟空间',[['asset','预设空间 · 脱离发射点'],['local','节点空间 · 跟随挂点']],'预设空间中的粒子离开发射点后仍随整个预设移动。'))+
+      ${emitter?details('basic','模拟',param('life','粒子寿命 s')+param('seed','随机种子','相同种子在同一时刻得到相同结果。')+select('space','模拟空间',[['asset','预设空间 · 跟随预设'],['local','节点空间 · 跟随发射器'],['world','世界空间 · 锁定出生变换']],'世界空间会保留粒子出生时的预设变换。'))+
         details('emission','发射',param('rate','每秒发射数')+param('burst','瞬时发射数','开始与停止时间相同可制作一次爆发。速率设为 0 可只保留瞬时发射。')+param('radius','发射半径 px'))+
         details('motion','运动',param('speed','初速度 px/s')+param('speedRandom','速度随机 0–1')+param('direction','方向 °')+param('spread','散射角 °')+param('gravityX','水平加速度 px/s²')+param('gravityY','竖直加速度 px/s²'))+
         details('appearance','外观',param('size','出生尺寸 px')+param('endSize','结束尺寸 px')+color('color','出生颜色')+color('endColor','结束颜色')+param('opacity','不透明度 0–1')+select('shape','粒子形状',[['circle','圆点'],['glow','柔光'],['spark','菱形']])+render)+

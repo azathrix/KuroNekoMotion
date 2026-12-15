@@ -129,13 +129,13 @@ test('inherited effects show their values without offering local timing or key a
   }
 });
 
-test('parameter modules edit the real emitter, distinguish the two supported spaces and reject invalid transactions',t=>{
+test('parameter modules edit the real emitter, distinguish the three supported spaces and reject invalid transactions',t=>{
   const ui=harness(t);ui.desk.addDialog();ui.control('fxCreate').onclick();const id=ui.state.selected,html=ui.panel(id);
   for(const section of ['basic','emission','motion','appearance','atlas'])assert.match(html,new RegExp('data-fx-section="'+section+'"'));
   assert.match(html,/class="fx-schedule".*发射时段/s);
   assert.doesNotMatch(html,/fx-note|fx-module-note|动作时段/);
-  assert.match(ui.control('fx-param-space').innerHTML,/预设空间 · 脱离发射点/);
-  assert.match(ui.control('fx-param-space').innerHTML,/节点空间 · 跟随挂点/);assert.doesNotMatch(ui.control('fx-param-space').innerHTML,/value="world"/);
+  assert.match(ui.control('fx-param-space').innerHTML,/预设空间 · 跟随预设/);
+  assert.match(ui.control('fx-param-space').innerHTML,/节点空间 · 跟随发射器/);assert.match(ui.control('fx-param-space').innerHTML,/世界空间 · 锁定出生变换/);
   ui.change('fx-param-rate',45);ui.change('fx-param-space','local');
   let node=ui.project().bones.find(n=>n.id===id);assert.equal(node.emitter.rate,45);assert.equal(node.emitter.space,'local');
   const previous=structuredClone(ui.project()),count=ui.writes.length;ui.change('fx-param-life',-1);

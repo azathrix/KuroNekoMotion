@@ -40,7 +40,7 @@ export function validateEffects(project){
   if(nodes.length>effectLimits.nodes)errors.push('At most 64 particle or ribbon nodes are supported.');
   if(nodes.length&&project.version!==2)errors.push('Particle and ribbon nodes require version 2.');
   const ranges={seed:[0,2147483647,true],rate:[0,240],burst:[0,512,true],life:[.01,10],speed:[0,5000],speedRandom:[0,1],direction:[-360,360],spread:[0,360],gravityX:[-10000,10000],gravityY:[-10000,10000],radius:[0,2000],size:[0,2000],endSize:[0,2000],opacity:[0,1],z:[-100000,100000],width:[0,2000],endWidth:[0,2000],samples:[2,64,true],offsetX:[-100000,100000],offsetY:[-100000,100000]};
-  const choices={blend:['normal','add'],shape:['glow','circle','spark'],space:['asset','local'],point:['pivot','tip']};
+  const choices={blend:['normal','add'],shape:['glow','circle','spark'],space:['asset','local','world'],point:['pivot','tip']};
   for(const node of nodes){
     const key=node.kind==='emitter'?'emitter':'trail',defaults=key==='emitter'?emitterDefaults:trailDefaults,config=node[key];
     if(!object(config)){errors.push(`Missing ${key} configuration: ${node.id}.`);continue;}
@@ -212,9 +212,14 @@ export function evaluateEffects(project,animation,time,evaluate,playback=null,so
           const angle=(initialCfg.direction+(effectRandom(seed,index,2)-.5)*initialCfg.spread)*DEG;
           const speed=initialCfg.speed*(1-initialCfg.speedRandom+2*initialCfg.speedRandom*effectRandom(seed,index,3));
           const vx=Math.cos(angle)*speed,vy=Math.sin(angle)*speed;
-          const matrix=(cfg.space==='local'?current:at(birth)).matrices[node.id];
+          const pose=cfg.space==='local'?current:at(birth);
+          let matrix=pose.matrices[node.id],worldMatrix;
           if(!matrix)return;
-          const data={node:node.id,id:`${node.id}:${wi}:${kind}:${n}`,matrix,x:node.x+Math.cos(disk)*radius,y:node.y+Math.sin(disk)*radius,vx,vy,initial:initialCfg,cfg,from,to,inherited,fx,seed,index};
+          if(cfg.space==='world'&&pose.world){
+            worldMatrix=budget.toWorld(pose.world,matrix);
+            matrix=budget.projectWorld(worldMatrix);
+          }
+          const data={node:node.id,id:`${node.id}:${wi}:${kind}:${n}`,matrix,x:node.x+Math.cos(disk)*radius,y:node.y+Math.sin(disk)*radius,vx,vy,initial:initialCfg,cfg,from,to,inherited,fx,seed,index,worldMatrix};
           const p=particleAt(data,age);
           if(!p)return;
           frame.particles.push(p);
@@ -297,7 +302,7 @@ export function createEffectPlayback(){
     next.set(node,group);
     return group.items;
   }
-  function finish(frame,hidden){
+  function finish(frame,hidden,projectWorld){
     for(const [node,group] of active)if(!hidden?.has(node)&&next.get(node)?.owner!==group.owner)retire(group);
     active=next;next=new Map();
     if(!tails.length)return frame;
@@ -326,7 +331,8 @@ export function createEffectPlayback(){
         frame.ribbons.push(ribbon);points+=path.length;counts.set(node,n+path.length);
       }else{
         if(n>=effectLimits.particlesPerNode||frame.particles.length>=effectLimits.particles){frame.truncated=true;continue;}
-        const p=particleAt(fx?{...data,fx}:data,item.age+dt);
+        const matrix=data.worldMatrix&&projectWorld?projectWorld(data.worldMatrix):data.matrix;
+        const p=particleAt({...data,fx,matrix},item.age+dt);
         if(!p)continue;
         p.id=prefix+p.id;frame.particles.push(p);counts.set(node,n+1);particleBounds(p,bound);
       }

@@ -210,7 +210,7 @@ test('effect edits validate atomically, respect locks, retime windows and surviv
   assert.deepEqual(stretched.animations[0].effects.fx,[{start:1,end:1,cutoff:4}]);
   const runtime=exportRuntime(stretched);assert.deepEqual(runtime.bones[1].emitter,stretched.bones[1].emitter);
   assert.deepEqual(runtime.animations[0].effects,stretched.animations[0].effects);
-  assert.throws(()=>applyEdit(p,{...base,type:'set_emitter',values:{space:'world'}}),/Invalid emitter space/);
+  assert.throws(()=>applyEdit(p,{...base,type:'set_emitter',values:{space:'invalid'}}),/Invalid emitter space/);
   assert.throws(()=>applyEdit(p,{...base,type:'set_emitter',values:{remoteCode:'bad'}}),/Invalid emitter patch/);
   assert.throws(()=>applyEdit(p,{...base,type:'set_trail',values:{width:10}}),/Expected trail/);
   assert.throws(()=>applyEdit(p,{...base,type:'set_effect_window',windows:[{start:2,end:1}]}),/Invalid effect window/);

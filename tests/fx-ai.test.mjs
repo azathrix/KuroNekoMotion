@@ -41,7 +41,7 @@ test('FX candidates enforce selected node, timeline boundaries, locks, node kind
 });
 test('FX parameters reject malformed types, invalid enumerations and values beyond renderer limits',()=>{
   const p=fixture(),before=structuredClone(p);
-  const invalid=[{rate:241},{rate:-1},{seed:1.5},{burst:513},{life:0},{speed:5001},{speedRandom:1.1},{direction:361},{spread:361},{gravityX:10001},{radius:2001},{size:-1},{opacity:1.1},{color:'#fff'},{endColor:'red'},{blend:'multiply'},{space:'world'},{shape:'script'},{z:100001},{rate:'30'},{rate:undefined},{rate:NaN}];
+  const invalid=[{rate:241},{rate:-1},{seed:1.5},{burst:513},{life:0},{speed:5001},{speedRandom:1.1},{direction:361},{spread:361},{gravityX:10001},{radius:2001},{size:-1},{opacity:1.1},{color:'#fff'},{endColor:'red'},{blend:'multiply'},{space:'invalid'},{shape:'script'},{z:100001},{rate:'30'},{rate:undefined},{rate:NaN}];
   for(const values of invalid)assert.throws(()=>accept(p,[param('emitter','sparks',values)]),undefined,JSON.stringify(values));
   for(const values of [{samples:1},{samples:65},{samples:2.5},{life:5.1},{offsetX:100001},{point:'other'},{width:-1}])assert.throws(()=>accept(p,[param('trail','slash',values)],'selected','slash'));
   for(const values of [null,[],{},'bad'])assert.throws(()=>accept(p,[param('emitter','sparks',values)]));
