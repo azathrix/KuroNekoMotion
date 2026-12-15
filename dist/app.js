@@ -8,6 +8,7 @@ import {importReader} from './import-reader.js';
 import {searchActions} from './action-search.js';
 import {transparent,sealEffect} from './sigil.js';
 import {assetDesk} from './asset-desk.js';
+import {createMaterialDesk} from './fx-material-desk.js';
 import {addArc,mountArc} from './fx-arc.js';
 import {createFxDesk} from './fx-desk.js';
 import {createSceneDesk,instanceOverrides,resetInstanceOverride} from './scene-desk.js';
@@ -616,6 +617,7 @@ function renderSceneNodeProperties(){
   const arcLayer=own.find(layer=>layer.fxArc);
   if(arcLayer)mountArc(body,arcLayer,b,{commit,canEdit,refresh,debug:arcDebug,inspect:value=>{arcDebug=value;draw();}});
   else if(isLayered())imageDesk.mount(body,b,own,{hidden:b.hidden||inherited});
+  materialDesk.mount(body,b,own,readonly);
   const alpha=$('nodeSceneOpacity');alpha.disabled=positionReadonly||!recording;
   bindNumeric(alpha,{min:0,max:100,keysOnly:true,label:'记录动画透明度',prepare:prepareTransformEdit,apply:(p,v)=>setOpacityKey(p,b.id,state.animation,state.time,v/100)});
   for(const [id,key]of [['nodeSceneX','x'],['nodeSceneY','y'],['nodeSceneRotation','rotation'],['nodeSceneSx','sx'],['nodeSceneSy','sy']]){
@@ -1852,6 +1854,7 @@ const desk=assetDesk({project:()=>project,state,modal,closeDialog,beginProjectLo
   onRevealSource:id=>{workspace.focusPanel('resources');projectUI.focusAsset(id);},onRelink:id=>projectController.relink(id),
   sceneAction:(action,id)=>{const node=project.bones.find(item=>item.id===id),root=node&&scenes.owner(node);if(!root)return;if(action==='settings')scenes.instanceDialog(root.sceneInstance.resourceId,root.id);else if(action==='source')scenes.openSource(root.sceneInstance.resourceId);},
   recordNew:(next,context,host,label)=>insertLayers(next,label,context,host,null,{preserveContext:true})});
+const materialDesk=createMaterialDesk({project:()=>project,esc,commit,modal,closeDialog,toast,stop:stopForDialog,captureContext,contextIsCurrent,canEdit,refresh});
 const fx=createFxDesk({project:()=>project,state,animation,commit,refresh,modal,closeDialog,toast,onAnimateProperty:openPropertyAnimation,bindNumeric,
   stop:stopForDialog,focus:(id)=>desk.focus(id),openLegacy:()=>desk.effectDialog()});
 const legacyScenes=createSceneDesk({project:()=>project,state,animation,modal,closeDialog,commit,refresh,toast,
@@ -2432,7 +2435,7 @@ projectController=createProjectController({folders:folderHost,getScene:()=>motio
   onDocumentClosed:docId=>toolSessionStore.deleteDocument(docId),
   newPreset:(name,rootKind,opts={})=>newPreset(opts.type||'generic',name,opts.width||1024,opts.height||1024,transparent(),{rootKind,rootName:opts.rootName,rootOrigin:opts.rootOrigin??{x:0,y:0}}),getAnimation:animation,getSelectedIds:selectedNodeIds,
   getSelectedNode:placementParent,hasPoseDraft:()=>posePreview.has(poseContext()),download});
-projectUI=createProjectUI({tabsHost:$('documentTabs'),resourcesHost:$('projectAssets'),getProject:projectController.getProject,getActiveScene:()=>project,getAssetItems:projectController.getBrowserTextures,
+projectUI=createProjectUI({onMaterial:()=>materialDesk.library(),tabsHost:$('documentTabs'),resourcesHost:$('projectAssets'),getProject:projectController.getProject,getActiveScene:()=>project,getAssetItems:projectController.getBrowserTextures,
   cover:idleCovers(item=>sceneCover(item.scene,item.cover,prepareImages)),
   async onPreview(id){
     stopForDialog();const scene=await projectController.previewAsset(id);if(!scene)return;

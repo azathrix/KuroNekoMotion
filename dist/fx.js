@@ -3,6 +3,7 @@
  */
 import {createPropertySampler} from './property-animation.js';
 import {hiddenNodeIds} from './scene-guards.js';
+import {drawFxMesh,fxComposite,fxQuad,fxShader,sampleFxMaterial} from './fx-render.js';
 export const emitterDefaults=Object.freeze({seed:51,rate:30,burst:0,life:1.2,speed:80,speedRandom:.35,direction:-90,spread:40,gravityX:0,gravityY:-10,radius:10,size:10,endSize:0,opacity:.9,color:'#ffc778',endColor:'#ee6e42',blend:'add',shape:'glow',space:'asset',z:20});
 export const trailDefaults=Object.freeze({life:.22,width:42,endWidth:0,samples:24,opacity:.8,color:'#ffdf9b',endColor:'#b96dff',blend:'add',point:'pivot',offsetX:0,offsetY:0,z:19});
 export const effectLimits=Object.freeze({nodes:64,windows:512,particlesPerNode:512,particles:4096,pointsPerNode:256,points:4096});
@@ -82,7 +83,7 @@ export function validateEffects(project){
   return errors;
 }
 
-function particleAt({id,node,matrix,x,y,vx,vy,initial,cfg,from,to,inherited},age){
+function particleAt({id,node,matrix,x,y,vx,vy,initial,cfg,from,to,inherited,fx},age){
   if(age>=cfg.life-EPS)return null;
   const xy=point(matrix,x+vx*age+.5*initial.gravityX*age*age,y+vy*age+.5*initial.gravityY*age*age);
   const u=age/cfg.life,alpha=cfg.opacity*lifeSample(cfg.alphaCurve,u,(1-u)*(1-u))*inherited,size=lerp(initial.size,initial.endSize,lifeSample(cfg.sizeCurve,u,u));
@@ -91,11 +92,11 @@ function particleAt({id,node,matrix,x,y,vx,vy,initial,cfg,from,to,inherited},age
   const a=matrix[0]*c+matrix[2]*s,b=matrix[1]*c+matrix[3]*s,c2=-matrix[0]*s+matrix[2]*c,d=-matrix[1]*s+matrix[3]*c;
   const columns=cfg.columns||1,rows=cfg.rows||1,count=columns*rows;
   const frame=cfg.fps?Math.floor(age*cfg.fps+EPS)%count:Math.min(count-1,Math.floor(u*count));
-  return {node,id,age,x:xy.x,y:xy.y,a,b,c:c2,d,size,color:rgba(from,to,u,alpha),shape:cfg.shape,blend:cfg.blend,z:cfg.z,...(cfg.texture?{texture:cfg.texture,columns,rows,frame}:{})};
+  return {node,id,age,x:xy.x,y:xy.y,a,b,c:c2,d,size,color:rgba(from,to,u,alpha),shape:cfg.shape,blend:cfg.blend,z:cfg.z,...(cfg.texture?{texture:cfg.texture,columns,rows,frame}:{}),...(fx?{fx}:{})};
 }
 
-function particleBounds({x,y,size,a,b,c,d,shape,texture},bound){
-  if(texture){
+function particleBounds({x,y,size,a,b,c,d,shape,texture,fx},bound){
+  if(texture||fx?.params.mainTexture){
     const rx=(Math.abs(a)+Math.abs(c))*size/2,ry=(Math.abs(b)+Math.abs(d))*size/2;bound(x-rx,y-ry);bound(x+rx,y+ry);
   }else if(shape==='spark'){
     for(const [dx,dy] of [[-size/2,0],[0,-size*.12],[size/2,0],[0,size*.12]])bound(x+a*dx+c*dy,y+b*dx+d*dy);
@@ -105,7 +106,7 @@ function particleBounds({x,y,size,a,b,c,d,shape,texture},bound){
   }
 }
 
-function ribbonAt(node,id,cfg,points,bound,time){
+function ribbonAt(node,id,cfg,points,bound,time,fx){
   if(points.length<2||points.every(p=>p.width<=0||p.color[3]<=0))return null;
   const sides=[];
   for(let i=0;i<points.length;i++){
@@ -121,16 +122,19 @@ function ribbonAt(node,id,cfg,points,bound,time){
     for(const p of q.points)bound(p.x,p.y);
     quads.push(q);
   }
-  if(cfg.texture){
+  if(cfg.texture||fx){
     let length=0;
     for(let i=0;i<points.length;i++){
       if(i)length+=Math.hypot(points[i].x-points[i-1].x,points[i].y-points[i-1].y);
       points[i].u=length;
     }
     const phase=(time*(cfg.scroll||0))%1;
-    for(const p of points)p.u=p.u/(cfg.tileLength||length||1)+phase;
+    for(const p of points){
+      if(fx)p.baseU=p.u/(length||1);
+      p.u=p.u/(cfg.tileLength||length||1)+phase;
+    }
   }
-  return {node,id,blend:cfg.blend,z:cfg.z,points,quads,...(cfg.texture?{texture:cfg.texture}:{})};
+  return {node,id,blend:cfg.blend,z:cfg.z,points,quads,...(cfg.texture?{texture:cfg.texture}:{}),...(fx?{fx,sides}:{})};
 }
 
 // evaluate(time) -> {matrices: {[nodeId]: affine6}, opacity:{[nodeId]:number}}
@@ -155,11 +159,15 @@ export function evaluateEffects(project,animation,time,evaluate,playback=null,so
     const baseConfig={...(node.kind==='emitter'?emitterDefaults:trailDefaults),...node[node.kind]};
     const cfg=properties?properties.apply(baseConfig,time,'current'):baseConfig;
     if(cfg.opacity<=0)continue;
+    const target='node:'+node.id;
+    const fx=node.fxMaterial||animation.fxKeys?.[target]?{params:sampleFxMaterial(project,node.fxMaterial,animation,target,time),time}:null;
     const from=colorValue(cfg.color),to=colorValue(cfg.endColor);
     let nodeParticles=0,nodePoints=0;
     for(let wi=0;wi<windows.length;wi++){
-      const w=windows[wi],cutoff=w.cutoff??animation.duration;
-      if(time<w.start-EPS||time>=cutoff-EPS)continue;
+      const window=windows[wi],cutoff=window.cutoff??animation.duration;
+      const stop=Number.isFinite(budget.emissionEnd)?budget.emissionEnd:Infinity;
+      if(time<window.start-EPS||time>=cutoff-EPS||window.start>=stop)continue;
+      const w=window.end>stop?{...window,end:stop}:window;
       if(node.kind==='emitter'){
         const capacity=()=>Math.max(0,Math.min(effectLimits.particlesPerNode-nodeParticles,effectLimits.particles-budget.particles));
         const emit=(kind,n,birth)=>{
@@ -174,13 +182,14 @@ export function evaluateEffects(project,animation,time,evaluate,playback=null,so
           // opacity key fades all currently living particles together.
           const initialCfg=properties?properties.apply(cfg,birth,'birth'):cfg;
           const index=kind==='burst'?n+1048576:n;
-          const disk=effectRandom(cfg.seed,index,0)*TAU,radius=initialCfg.radius*Math.sqrt(effectRandom(cfg.seed,index,1));
-          const angle=(initialCfg.direction+(effectRandom(cfg.seed,index,2)-.5)*initialCfg.spread)*DEG;
-          const speed=initialCfg.speed*(1-initialCfg.speedRandom+2*initialCfg.speedRandom*effectRandom(cfg.seed,index,3));
+          const seed=Number.isFinite(budget.seed)?budget.seed:cfg.seed;
+          const disk=effectRandom(seed,index,0)*TAU,radius=initialCfg.radius*Math.sqrt(effectRandom(seed,index,1));
+          const angle=(initialCfg.direction+(effectRandom(seed,index,2)-.5)*initialCfg.spread)*DEG;
+          const speed=initialCfg.speed*(1-initialCfg.speedRandom+2*initialCfg.speedRandom*effectRandom(seed,index,3));
           const vx=Math.cos(angle)*speed,vy=Math.sin(angle)*speed;
           const matrix=(cfg.space==='local'?current:at(birth)).matrices[node.id];
           if(!matrix)return;
-          const data={node:node.id,id:`${node.id}:${wi}:${kind}:${n}`,matrix,x:node.x+Math.cos(disk)*radius,y:node.y+Math.sin(disk)*radius,vx,vy,initial:initialCfg,cfg,from,to,inherited};
+          const data={node:node.id,id:`${node.id}:${wi}:${kind}:${n}`,matrix,x:node.x+Math.cos(disk)*radius,y:node.y+Math.sin(disk)*radius,vx,vy,initial:initialCfg,cfg,from,to,inherited,fx};
           const p=particleAt(data,age);
           if(!p)return;
           frame.particles.push(p);
@@ -226,10 +235,10 @@ export function evaluateEffects(project,animation,time,evaluate,playback=null,so
           points.push(next);
           history?.push({...p,age:time-t,width:initialCfg.width*scale,endWidth:initialCfg.endWidth*scale});
         }
-        const ribbon=ribbonAt(node.id,`${node.id}:${wi}`,cfg,points,bound,time);
+        const ribbon=ribbonAt(node.id,`${node.id}:${wi}`,cfg,points,bound,time,fx);
         if(!ribbon)continue;
         frame.ribbons.push(ribbon);
-        capture?.push({data:{node:node.id,id:ribbon.id,cfg,from,to,inherited,time},history,remaining:Math.min(cfg.life-history.at(-1).age,(w.cutoff??Infinity)-time)});
+        capture?.push({data:{node:node.id,id:ribbon.id,cfg,from,to,inherited,time,fx},history,remaining:Math.min(cfg.life-history.at(-1).age,(w.cutoff??Infinity)-time)});
       }
     }
   }
@@ -280,18 +289,19 @@ export function createEffectPlayback(){
       const item=tails[i],{data,history,prefix}=item,dt=elapsed(item);
       if(dt>=item.remaining-EPS||hidden?.has(data.node))continue;
       const {node,cfg,from,to,inherited}=data,n=counts.get(node)||0;
+      const fx=data.fx?{...data.fx,time:data.fx.time+dt}:null;
       if(history){
         if(n+history.length>effectLimits.pointsPerNode||points+history.length>effectLimits.points){frame.truncated=true;continue;}
         const path=history.map(p=>{
           const u=clamp((p.age+dt)/cfg.life,0,1);
           return {x:p.x,y:p.y,width:lerp(p.width,p.endWidth,u),color:rgba(from,to,u,cfg.opacity*(1-u)*(1-u)*inherited)};
         });
-        const ribbon=ribbonAt(node,prefix+data.id,cfg,path,bound,data.time+dt);
+        const ribbon=ribbonAt(node,prefix+data.id,cfg,path,bound,data.time+dt,fx);
         if(!ribbon)continue;
         frame.ribbons.push(ribbon);points+=path.length;counts.set(node,n+path.length);
       }else{
         if(n>=effectLimits.particlesPerNode||frame.particles.length>=effectLimits.particles){frame.truncated=true;continue;}
-        const p=particleAt(data,item.age+dt);
+        const p=particleAt(fx?{...data,fx}:data,item.age+dt);
         if(!p)continue;
         p.id=prefix+p.id;frame.particles.push(p);counts.set(node,n+1);particleBounds(p,bound);
       }
@@ -313,7 +323,40 @@ function ribbonTriangle(ctx,pattern,p,q,r,u,v,du,dv,alpha){
   ctx.fillStyle=pattern;ctx.beginPath();ctx.moveTo(u,v);ctx.lineTo(u+du,v);ctx.lineTo(u,v+dv);ctx.closePath();ctx.fill();ctx.restore();
 }
 
-export function drawEffect(ctx,item,images){
+function drawMaterialEffect(ctx,item,images,cache,missing){
+  const {fx,texture}=item;
+  const shape=!item.quads&&!texture&&!fx.params.mainTexture?item.shape:null;
+  const img=images?.[texture];
+  let rect;
+  if(!item.quads&&img&&!fx.params.mainTexture){
+    const w=(img.naturalWidth||img.width)/item.columns,h=(img.naturalHeight||img.height)/item.rows;
+    rect=[(item.frame%item.columns)*w,Math.floor(item.frame/item.columns)*h,w,h];
+  }
+  const key=rect?item.frame:-1;
+  let shaders=cache?.get(fx);
+  if(!shaders&&cache)cache.set(fx,shaders=new Map());
+  if(shaders&&!shaders.has(key))shaders.set(key,fxShader(ctx,images,fx.params,fx.time,{texture,rect,shape,missing}));
+  const shade=shaders?shaders.get(key):fxShader(ctx,images,fx.params,fx.time,{texture,rect,shape,missing});
+  if(!shade)return;
+  ctx.save();ctx.globalCompositeOperation=fxComposite(fx.params.blend);
+  if(item.quads){
+    const uv=[],triangles=[],colors=[];
+    for(const [index,p] of item.points.entries()){
+      uv.push({x:p.baseU,y:0,lengthX:p.u},{x:p.baseU,y:1,lengthX:p.u});
+      colors.push(p.color,p.color);
+      if(index+1<item.points.length){const i=2*index;triangles.push([i,i+1,i+2],[i+1,i+3,i+2]);}
+    }
+    drawFxMesh(ctx,{uv,triangles,colors},item.sides.flat(),shade);
+  }else{
+    const r=item.size/2;
+    ctx.transform(item.a,item.b,item.c,item.d,item.x,item.y);
+    drawFxMesh(ctx,fxQuad,[{x:-r,y:-r},{x:r,y:-r},{x:r,y:r},{x:-r,y:r}],shade,item.color);
+  }
+  ctx.restore();
+}
+
+export function drawEffect(ctx,item,images,cache,missing){
+  if(item.fx){drawMaterialEffect(ctx,item,images,cache,missing);return;}
   ctx.save();ctx.globalCompositeOperation=item.blend==='add'?'lighter':'source-over';
   if(item.quads){
     const img=images?.[item.texture],pattern=item.texture&&img?.width&&ctx.createPattern(img,'repeat');

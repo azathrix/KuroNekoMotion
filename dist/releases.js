@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.3',kind:'feature',title:'共享特效材质资源',changes:[
+    '资源库中新建、复制、引用。两个弧面共用材质，改源同步，分别覆盖颜色后互不影响，清除覆盖重新跟随。旧工程默认关闭新模块。'
+  ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},
   {version:'0.81.2',kind:'feature',title:'弧长 UV 与形状检查',changes:[
     '在轮廓、线框、棋盘格和成片间切换。U 沿弧长、V 跨宽度，整段铺一次或按长度平铺，可反向。镜像与流向分开控制，无裂缝或拉花。'
   ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},

@@ -1,0 +1,114 @@
+import {fxDefaults,sampleFxMaterial} from './fx-render.js';
+
+export function createMaterial(scene,name,copyId){
+  const label=name.trim();
+  if(!label||label.length>80)throw Error('请输入 1 到 80 个字的材质名称。');
+  const library=scene.fxMaterials??={};
+  if(Object.values(library).some(item=>item.name===label))throw Error('已有同名材质，请另取名称。');
+  if(copyId&&!Object.hasOwn(library,copyId))throw Error('原材质已不存在。');
+  const id='mat_'+crypto.randomUUID().replaceAll('-','');
+  library[id]={...library[copyId],name:label};
+  return id;
+}
+
+export function targetOf(doc,kind,id){
+  const layer=kind==='layer',item=(layer?doc.layers:doc.bones).find(entry=>entry.id===id);
+  const owner=layer?doc.bones.find(node=>node.id===item?.bone):item;
+  if(!item||!owner||item.locked||owner.locked||item.instanceOwner||owner.instanceOwner)
+    throw Error('此节点只读或已锁定。');
+  return item;
+}
+export function bindMaterial(scene,kind,id,materialId){
+  const item=targetOf(scene,kind,id);
+  if(materialId&&!Object.hasOwn(scene.fxMaterials||{},materialId))throw Error('找不到特效材质。');
+  if(materialId)item.fxMaterial={id:materialId,overrides:{}};
+  else delete item.fxMaterial;
+}
+const groups=[
+  ['颜色',[['color','颜色'],['alpha','透明度',0,1]]],
+];
+function control(esc,key,label,choices,params,doc){
+  const value=params[key],id='fxm-'+key,type=typeof fxDefaults[key];
+  let field;
+  if(key.endsWith('Texture'))choices=[['','默认'],...Object.entries(doc.textures).filter(([,v])=>!v.placeholder&&!v.instanceOwner).map(([id,v])=>[id,v.name||id])];
+  if(Array.isArray(choices))field='<select class="input" id="'+id+'">'+choices.map(([v,title])=>'<option value="'+esc(v)+'" '+(value===v?'selected':'')+'>'+esc(title)+'</option>').join('')+'</select>';
+  else if(type==='boolean')field='<input type="checkbox" id="'+id+'" '+(value?'checked':'')+'>';
+  else if(type==='number')field='<input class="input" type="number" step="any" id="'+id+'" value="'+Number(value.toFixed(5))+'">';
+  else field='<input class="input" type="color" id="'+id+'" value="'+esc(value)+'">';
+  return '<label class="field"><span>'+label+'</span>'+field+'</label>';
+}
+export function createMaterialDesk(api){
+  const {esc,commit,modal,closeDialog,toast}=api;
+  let editingSource=null,opened=new Set();
+  const choices=doc=>Object.entries(doc.fxMaterials||{}).map(([id,m])=>'<option value="'+esc(id)+'">'+esc(m.name)+'</option>').join('');
+  function library(target=null,copyId=''){
+    api.stop();
+    const doc=api.project(),context=api.captureContext();
+    const initial=copyId?doc.fxMaterials[copyId].name+' 副本':'特效材质 '+(Object.keys(doc.fxMaterials||{}).length+1);
+    modal('特效材质 · '+esc(doc.name),'<form id="fxm-form" class="stack"><label class="field"><span>复制自</span><select id="fxm-copy" class="input"><option value="">空白材质</option>'+choices(doc)+'</select></label>'+
+      '<label class="field"><span>新名称</span><input class="input" id="fxm-name" maxlength="80" required value="'+esc(initial)+'"></label></form>',
+      '<button class="btn primary" type="submit" form="fxm-form">'+(target?'创建并引用':'新建材质')+'</button>');
+    const form=document.getElementById('fxm-form'),copy=form.querySelector('#fxm-copy');
+    copy.value=copyId;
+    form.onsubmit=e=>{
+      e.preventDefault();if(!api.contextIsCurrent(context))return toast('当前场景已切换',true);
+      if(commit('新建特效材质',next=>{
+        const id=createMaterial(next,form.querySelector('#fxm-name').value,copy.value);
+        if(target)bindMaterial(next,...target,id);
+      }))closeDialog();
+    };
+  }
+  function mount(body,node,layers,locked){
+    const targets=layers.filter(l=>l.fxArc).map(l=>['layer',l]);
+    for(const [kind,item] of targets){
+      const doc=api.project(),ref=item.fxMaterial,m=doc.fxMaterials?.[ref?.id];
+      const source=!!m&&editingSource===ref.id;
+      const section=document.createElement('section');
+      const block=locked||item.locked||item.instanceOwner||!api.canEdit();
+      const title='特效材质'+(targets.length>1?' · '+esc(item.name):'');
+      section.className='panel-section';section.dataset.dccKey='fx-material-'+item.id;
+      section.innerHTML='<h3 class="section-title">'+title+'</h3><fieldset class="stack" style="min-width:0;margin:0;border:0;padding:0" '+(block?'disabled':'')+'>'+
+        '<div class="row"><select class="input" data-fxm-ref aria-label="引用特效材质"><option value="">无</option>'+choices(doc)+'</select><button class="btn secondary small" data-fxm-add>'+(m?'复制':'新建')+'</button></div></fieldset>';
+      body.append(section);
+      const $=s=>section.querySelector(s),host=$('fieldset'),select=$('[data-fxm-ref]');
+      select.value=ref?.id||'';
+      select.onchange=()=>{editingSource=null;commit('引用特效材质',next=>bindMaterial(next,kind,item.id,select.value));};
+      $('[data-fxm-add]').onclick=()=>library([kind,item.id],m?ref.id:'');
+      if(!m)continue;
+      const params=sampleFxMaterial(doc,source?{id:ref.id}:ref,null,'',0);
+      host.insertAdjacentHTML('beforeend','<div class="row"><select class="input" data-fxm-mode aria-label="编辑范围"><option value="instance">实例覆盖</option><option value="shared">共享源 · 所有引用</option></select><button class="btn secondary small" data-fxm-reset>清除覆盖</button></div>');
+      const mode=$('[data-fxm-mode]');
+      mode.value=source?'shared':'instance';
+      mode.onchange=()=>{editingSource=mode.value==='shared'?ref.id:null;api.refresh();};
+      $('[data-fxm-reset]').disabled=source||!Object.keys(ref.overrides||{}).length;
+      $('[data-fxm-reset]').onclick=()=>commit('清除实例材质覆盖',p=>{targetOf(p,kind,item.id).fxMaterial.overrides={};});
+      for(const [name,fields] of groups){
+        const html=fields.map(([key,label,choices])=>control(esc,key,label,choices,params,doc)).join('');
+        const box=document.createElement('details');box.className='fxm-group';
+        box.innerHTML='<summary>'+name+'</summary><div class="property-grid">'+html+'</div>';
+        box.open=name==='颜色'||opened.has(name);
+        box.ontoggle=()=>{if(box.isConnected)box.open?opened.add(name):opened.delete(name);};
+        host.append(box);
+        for(const [key,label,min,max] of fields){
+          const input=box.querySelector('#fxm-'+key);
+          if(!source&&Object.hasOwn(ref.overrides||{},key))input.style.borderLeft='2px solid var(--accent)';
+          input.onchange=()=>{
+            const value=input.type==='checkbox'?input.checked:input.type==='number'?input.valueAsNumber:input.value;
+            if(typeof value==='number'&&(!Number.isFinite(value)||value<(min??-8192)||value>(max??8192))){
+              toast(label+' 超出允许范围',true);input.value=params[key];return;
+            }
+            commit(source?'修改共享特效材质':'修改材质实例',next=>{
+              const link=targetOf(next,kind,item.id).fxMaterial;
+              (source?next.fxMaterials[link.id]:(link.overrides??={}))[key]=value;
+            });
+          };
+          if(input.type==='number')input.onkeydown=e=>{
+            if(e.key==='Escape')input.value=params[key];
+            if(['Escape','Enter'].includes(e.key)){e.preventDefault();e.stopPropagation();input.blur();}
+          };
+        }
+      }
+    }
+  }
+  return {mount,library};
+}

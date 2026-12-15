@@ -111,11 +111,17 @@ func get_anchor_names() -> PackedStringArray:
 
 func get_anchor(id: String) -> Vector2:
 	## Current pivot in this player's local canvas. For scene space use to_global(...).
+	return get_anchor_transform(id).origin
+
+
+func get_anchor_transform(id: String) -> Transform2D:
+	## Full affine attachment in the player's local canvas, including shear and reflection.
 	if not has_anchor(id):
-		return Vector2.ZERO
+		return Transform2D.IDENTITY
 	var node: Dictionary = _bones[id]
 	var delta: Transform2D = _world_transforms[id]
-	return delta * Vector2(float(node["x"]), float(node["y"]))
+	delta.origin = delta * Vector2(float(node["x"]), float(node["y"]))
+	return delta
 
 
 func get_layer_opacities() -> Dictionary:
@@ -998,10 +1004,10 @@ func _create_arc_layer(layer: Dictionary, node: Polygon2D, center: Vector2) -> v
 		uv.append(Vector2(t, 1.0))
 		# Each tip shares its position with both sides, so it needs only one triangle.
 		var outer := 2 * i
-		if i < segments - 1:
-			triangles.append(PackedInt32Array([outer, outer + 2, outer + 3]))
 		if i > 0 and i < segments:
-			triangles.append(PackedInt32Array([outer, outer + 3, outer + 1]))
+			triangles.append(PackedInt32Array([outer, outer + 1, outer + 2]))
+		if i < segments - 1:
+			triangles.append(PackedInt32Array([outer + 1, outer + 3, outer + 2]))
 	node.polygon = points
 	node.uv = uv
 	node.polygons = triangles
@@ -1010,28 +1016,6 @@ func _create_arc_layer(layer: Dictionary, node: Polygon2D, center: Vector2) -> v
 		texel.fill(Color.WHITE)
 		_arc_texel = ImageTexture.create_from_image(texel)
 	node.texture = _arc_texel
-	if not _shaders.has("fx_arc"):
-		var shader := Shader.new()
-		shader.code = """shader_type canvas_item;
-render_mode unshaded;
-uniform vec3 arc_color;
-uniform float arc_tiles = 1.0;
-uniform bool arc_reverse = false;
-vec2 length_uv(vec2 base_uv) {
-	return vec2((arc_reverse ? 1.0 - base_uv.x : base_uv.x) * arc_tiles, base_uv.y);
-}
-void fragment() {
-	float v = length_uv(UV).y;
-	COLOR = vec4(mix(arc_color, vec3(1.0), 0.7 * (1.0 - smoothstep(0.0, 0.18, v))), COLOR.a * pow(1.0 - v, 1.3));
-}"""
-		_shaders.fx_arc = shader
-	var material := ShaderMaterial.new()
-	material.shader = _shaders.fx_arc
-	var color := Color.html(arc.color)
-	material.set_shader_parameter("arc_color", Vector3(color.r, color.g, color.b))
-	material.set_shader_parameter("arc_tiles", radius * deg_to_rad(arc.angle) / arc.tile if arc.tile > 0.0 else 1.0)
-	material.set_shader_parameter("arc_reverse", arc.reverse)
-	node.material = material
 
 
 func _create_layer_skin(layer: Dictionary, node: Polygon2D, size: Vector2) -> void:
@@ -1121,6 +1105,8 @@ func _apply_layer_textures(appearance_name: String, preset_root_id: String = "",
 		var size := Vector2(float(rect["width"]), float(rect["height"])) * ratio
 		var node: Polygon2D = _layer_nodes[str(layer["id"])]
 		node.texture = texture
+		var dimensions := texture.get_size()
+		layer._fx_region = Vector4(start.x / dimensions.x, start.y / dimensions.y, size.x / dimensions.x, size.y / dimensions.y)
 		if layer.has("_grid"):
 			var uv := PackedVector2Array()
 			for point: Vector2 in layer["_grid"]:
@@ -1247,8 +1233,266 @@ void fragment(){
 }"""
 
 
+const FX_SPRITE := 0
+const FX_ARC := 1
+const FX_RIBBON := 2
+const FX_PARTICLE := 3
+
+const FX_DEFAULTS := {
+	"color":"#ffffff", "alpha":1.0, "intensity":1.0, "blend":"normal",
+	"mainTexture":"", "mainChannel":"rgba", "maskTexture":"", "maskChannel":"r", "maskInvert":false,
+	"maskStrength":1.0, "maskSoftness":0.0, "dissolve":"off", "progress":0.0, "softness":0.04,
+	"edgeWidth":0.06, "edgeColor":"#fff9df", "edgeIntensity":1.0,
+	"noiseTexture":"", "distort":0.0, "dirX":1.0, "dirY":0.0, "affect":"main",
+	"mainUV":"length", "mainClock":"local", "mainScaleX":1.0, "mainScaleY":1.0, "mainX":0.0,
+	"mainY":0.0, "mainRotation":0.0, "mainSpeedX":0.0, "mainSpeedY":0.0, "mainWrap":"repeat",
+	"maskUV":"length", "maskClock":"local", "maskScaleX":1.0, "maskScaleY":1.0, "maskX":0.0,
+	"maskY":0.0, "maskRotation":0.0, "maskSpeedX":0.0, "maskSpeedY":0.0, "maskWrap":"repeat",
+	"noiseUV":"length", "noiseClock":"local", "noiseScaleX":1.0, "noiseScaleY":1.0, "noiseX":0.0,
+	"noiseY":0.0, "noiseRotation":0.0, "noiseSpeedX":0.0, "noiseSpeedY":0.0, "noiseWrap":"repeat",
+}
+
+const FX_SHADER := """shader_type canvas_item;
+render_mode unshaded, blend_mix;
+uniform int geometry = 0;
+uniform vec4 region = vec4(0.0, 0.0, 1.0, 1.0);
+uniform float arc_tiles = 1.0;
+uniform bool arc_reverse = false;
+uniform vec2 trail_length = vec2(1.0, 0.0);
+uniform vec2 atlas_grid = vec2(1.0);
+uniform bool use_crop = false;
+uniform bool has_main = false;
+uniform bool has_mask = false;
+uniform bool has_noise = false;
+uniform sampler2D main_image : source_color, filter_linear, repeat_disable;
+uniform sampler2D mask_image : filter_linear, repeat_disable;
+uniform sampler2D noise_image : filter_linear, repeat_disable;
+uniform vec4 main_uv_transform;
+uniform vec4 mask_uv_transform;
+uniform vec4 noise_uv_transform;
+uniform vec4 main_uv_options;
+uniform vec4 mask_uv_options;
+uniform vec4 noise_uv_options;
+uniform vec4 tint;
+uniform float intensity = 1.0;
+uniform int main_channel = 0;
+uniform int mask_channel = 0;
+uniform vec3 mask_settings;
+uniform vec3 warp;
+uniform int affect = 0;
+uniform int dissolve_mode = 0;
+uniform vec3 dissolve_settings;
+uniform vec3 edge;
+uniform vec3 legacy_rgb = vec3(1.0);
+uniform vec3 legacy_effects = vec3(0.0);
+varying vec4 vertex_tint;
+void vertex() {
+	vertex_tint = COLOR;
+}
+vec2 effect_uv(vec2 base, vec2 length_uv, vec4 placement, vec4 options) {
+	vec2 relative = ((options.z > 0.5 ? length_uv : base) - 0.5) * placement.xy;
+	return mat2(vec2(options.x, -options.y), vec2(options.y, options.x)) * relative + 0.5 + placement.zw;
+}
+vec2 cell_uv(vec2 uv, vec4 cell, vec2 pixel, bool repeat_uv) {
+	vec2 position = repeat_uv ? fract(uv) : clamp(uv, vec2(0.0), vec2(1.0));
+	vec2 inset = min(pixel * 0.5, cell.zw * 0.5);
+	return cell.xy + clamp(position * cell.zw, inset, cell.zw - inset);
+}
+vec4 premultiplied_pixel(sampler2D image, ivec2 at) {
+	vec4 value = texelFetch(image, at, 0);
+	return vec4(value.rgb * value.a, value.a);
+}
+vec4 sample_input(sampler2D image, vec2 uv, vec4 crop, bool repeat_uv) {
+	vec2 size = vec2(textureSize(image, 0));
+	// Select texel centers in the cell before sampling translucent edges.
+	vec2 first = clamp(ceil(crop.xy * size - 0.50001), vec2(0.0), size - 1.0);
+	vec2 stop = clamp(ceil((crop.xy + crop.zw) * size - 0.50001), first + 1.0, size);
+	vec2 last = stop - 1.0;
+	vec2 position = repeat_uv ? fract(uv) : clamp(uv, vec2(0.0), vec2(1.0));
+	vec2 at = clamp(first + position * (stop - first) - 0.5, first, last);
+	ivec2 a = ivec2(floor(at));
+	ivec2 b = ivec2(min(vec2(a) + 1.0, last));
+	vec2 phase = fract(at);
+	vec4 top = mix(premultiplied_pixel(image, a), premultiplied_pixel(image, ivec2(b.x, a.y)), phase.x);
+	vec4 bottom = mix(premultiplied_pixel(image, ivec2(a.x, b.y)), premultiplied_pixel(image, b), phase.x);
+	vec4 color = mix(top, bottom, phase.y);
+	return vec4(color.a > 0.0 ? color.rgb / color.a : vec3(0.0), color.a);
+}
+void fragment() {
+	vec2 base = UV;
+	vec4 crop = vec4(0.0, 0.0, 1.0, 1.0);
+	if (geometry == 0) {
+		crop = region;
+		base = (UV - crop.xy) / crop.zw;
+	} else if (geometry == 3) {
+		// Each draw command carries its frame index as an integer UV offset.
+		vec2 cell = floor(UV * 0.5);
+		crop = vec4(cell / atlas_grid, 1.0 / atlas_grid);
+		base = UV - 2.0 * cell;
+	}
+	vec2 length_uv = base;
+	if (geometry == 1) {
+		length_uv.x = (arc_reverse ? 1.0 - base.x : base.x) * arc_tiles;
+	} else if (geometry == 2) {
+		length_uv.x = base.x * trail_length.x + trail_length.y;
+	}
+	vec2 nuv = effect_uv(base, length_uv, noise_uv_transform, noise_uv_options);
+	float n;
+	if (has_noise) {
+		n = texture(noise_image, cell_uv(nuv, vec4(0.0, 0.0, 1.0, 1.0), 1.0 / vec2(textureSize(noise_image, 0)), noise_uv_options.w > 0.5)).r;
+	} else {
+		nuv = noise_uv_options.w > 0.5 ? fract(nuv) : clamp(nuv, vec2(0.0), vec2(1.0));
+		n = fract(dot(floor(nuv * 47.0), vec2(0.754877666, 0.569840296)));
+	}
+	vec2 offset = (n - 0.5) * warp.x * warp.yz;
+	vec2 muv = effect_uv(base, length_uv, main_uv_transform, main_uv_options);
+	if (affect != 1) {
+		muv += offset;
+	}
+	vec4 input_color = vec4(1.0);
+	if (has_main) {
+		input_color = sample_input(main_image, muv, use_crop ? crop : vec4(0.0, 0.0, 1.0, 1.0), main_uv_options.w > 0.5);
+	}
+	if (main_channel > 0) {
+		input_color = vec4(vec3(1.0), input_color[main_channel - 1]);
+	}
+	vec4 result = vertex_tint * input_color;
+	if (geometry == 0) {
+		vec2 cell = floor(base * 128.0);
+		if (mod(cell.x * 37.0 + cell.y * 73.0 + cell.x * cell.y * 17.0, 251.0) < legacy_effects.z * 251.0) discard;
+		float gray = dot(result.rgb, vec3(0.2126, 0.7152, 0.0722));
+		result.rgb = mix(mix(result.rgb, vec3(gray), legacy_effects.x) * legacy_rgb, vec3(1.0), legacy_effects.y);
+	}
+	vec3 fx_tint = tint.rgb;
+	if (geometry == 1) {
+		result.a *= pow(1.0 - clamp(base.y, 0.0, 1.0), 1.3);
+		fx_tint = mix(fx_tint, vec3(1.0), 0.7 * (1.0 - smoothstep(0.0, 0.18, base.y)));
+	}
+	result.rgb *= fx_tint * intensity;
+	result.a *= tint.a;
+	if (has_mask) {
+		vec2 uv = effect_uv(base, length_uv, mask_uv_transform, mask_uv_options);
+		if (affect != 0) {
+			uv += offset;
+		}
+		vec4 sample_mask = texture(mask_image, cell_uv(uv, vec4(0.0, 0.0, 1.0, 1.0), 1.0 / vec2(textureSize(mask_image, 0)), mask_uv_options.w > 0.5));
+		float m = mask_channel == 0 ? sample_mask.r : sample_mask.a;
+		if (mask_settings.z > 0.5) {
+			m = 1.0 - m;
+		}
+		if (mask_settings.y > 0.0) {
+			m = smoothstep(0.5 - mask_settings.y, 0.5 + mask_settings.y, m);
+		}
+		result.a *= mix(1.0, m, mask_settings.x);
+	}
+	float progress = dissolve_settings.x;
+	if (dissolve_mode != 0 && progress >= 1.0) {
+		discard;
+	}
+	if (dissolve_mode != 0 && progress > 0.0) {
+		float softness = dissolve_settings.y;
+		float delta = (dissolve_mode == 1 ? base.x : n) - mix(-softness, 1.0 + softness, progress);
+		result.a *= smoothstep(-max(0.00001, softness), max(0.00001, softness), delta);
+		float width = dissolve_settings.z;
+		if (width > 0.0) {
+			result.rgb += edge * (1.0 - smoothstep(0.0, max(0.00001, width), abs(delta)));
+		}
+	}
+	COLOR = result;
+}"""
+
+
+func _fx_parameters(reference: Dictionary, target: String, clip: Dictionary, time: float, color: String = "#ffffff") -> Dictionary:
+	var params := FX_DEFAULTS.duplicate()
+	if reference.is_empty():
+		params.color = color
+	else:
+		params.merge(_document.fxMaterials[reference.id], true)
+		params.merge(reference.get("overrides", {}), true)
+	var lanes: Dictionary = clip.get("fxKeys", {}).get(target, {})
+	for name: String in lanes:
+		var keys: Array = lanes[name]
+		var index := _upper_key(keys, time)
+		if index == 0 or index == keys.size():
+			params[name] = keys[maxi(0, index - 1)].value
+			continue
+		var left: Dictionary = keys[index - 1]
+		var right: Dictionary = keys[index]
+		var amount := _easing_progress(left, (time - left.time) / (right.time - left.time))
+		if left.value is String:
+			var tint := Color.html(left.value).lerp(Color.html(right.value), amount)
+			params[name] = Color8(roundi(tint.r * 255.0), roundi(tint.g * 255.0), roundi(tint.b * 255.0))
+		else:
+			params[name] = lerpf(left.value, right.value, amount)
+	return params
+
+
+func _fx_canvas_material(node: CanvasItem, params: Dictionary, time: float, input: Texture2D = null) -> ShaderMaterial:
+	var blend: String = params.blend
+	var shader_id := "fx_" + blend
+	if not _shaders.has(shader_id):
+		var shader := Shader.new()
+		var code := FX_SHADER
+		if blend == "add":
+			code = code.replace("blend_mix", "blend_add")
+		elif blend == "premul":
+			code = code.replace("blend_mix", "blend_premul_alpha").replace("COLOR = result;", "COLOR = vec4(result.rgb * result.a, result.a);")
+		shader.code = code
+		_shaders[shader_id] = shader
+	if not node.material is ShaderMaterial:
+		node.material = ShaderMaterial.new()
+	var mat: ShaderMaterial = node.material
+	if mat.shader != _shaders[shader_id]:
+		mat.shader = _shaders[shader_id]
+	var tint: Color = Color.html(params.color) if params.color is String else params.color
+	mat.set_shader_parameter("tint", Vector4(tint.r, tint.g, tint.b, params.alpha))
+	mat.set_shader_parameter("intensity", params.intensity)
+	mat.set_shader_parameter("main_channel", ["rgba", "r", "g", "b", "a"].find(params.mainChannel))
+	mat.set_shader_parameter("mask_channel", int(params.maskChannel == "a"))
+	mat.set_shader_parameter("mask_settings", Vector3(params.maskStrength, params.maskSoftness, float(params.maskInvert)))
+	mat.set_shader_parameter("warp", Vector3(params.distort, params.dirX, params.dirY))
+	mat.set_shader_parameter("affect", ["main", "mask", "both"].find(params.affect))
+	mat.set_shader_parameter("dissolve_mode", ["off", "direction", "noise"].find(params.dissolve))
+	mat.set_shader_parameter("dissolve_settings", Vector3(params.progress, params.softness, params.edgeWidth))
+	var edge: Color = Color.html(params.edgeColor) if params.edgeColor is String else params.edgeColor
+	mat.set_shader_parameter("edge", Vector3(edge.r, edge.g, edge.b) * params.edgeIntensity)
+	mat.set_shader_parameter("use_crop", params.mainTexture.is_empty())
+	for channel: String in ["main", "mask", "noise"]:
+		var texture: Texture2D = _atlas_textures.get(params[channel + "Texture"])
+		if channel == "main" and texture == null:
+			texture = input
+		mat.set_shader_parameter("has_" + channel, texture != null)
+		mat.set_shader_parameter(channel + "_image", texture)
+		var rotation := deg_to_rad(params[channel + "Rotation"])
+		var phase := time if params[channel + "Clock"] == "local" else 0.0
+		var x: float = params[channel + "X"] + params[channel + "SpeedX"] * phase
+		var y: float = params[channel + "Y"] + params[channel + "SpeedY"] * phase
+		mat.set_shader_parameter(channel + "_uv_transform", Vector4(params[channel + "ScaleX"], params[channel + "ScaleY"], x, y))
+		mat.set_shader_parameter(channel + "_uv_options", Vector4(cos(rotation), sin(rotation), float(params[channel + "UV"] == "length"), float(params[channel + "Wrap"] == "repeat")))
+	return mat
+
+
+func _has_fx_material(item: Dictionary, clip: Dictionary, target: String) -> bool:
+	return item.has("fxMaterial") or clip.get("fxKeys", {}).has(target)
+
+
 func _layer_material(layer: Dictionary, node: Polygon2D, scope: Dictionary) -> void:
-	if layer.has("fxArc"):
+	var target: String = "layer:" + layer.id
+	if layer.has("fxArc") or _has_fx_material(layer, scope.clip, target):
+		var arc: Dictionary = layer.get("fxArc", {})
+		var params := _fx_parameters(layer.get("fxMaterial", {}), target, scope.clip, scope.time, arc.get("color", "#ffffff"))
+		var mat := _fx_canvas_material(node, params, scope.time, node.texture if arc.is_empty() else null)
+		mat.set_shader_parameter("geometry", FX_SPRITE if arc.is_empty() else FX_ARC)
+		mat.set_shader_parameter("region", layer.get("_fx_region", Vector4(0, 0, 1, 1)))
+		if not arc.is_empty():
+			mat.set_shader_parameter("arc_tiles", arc.radius * deg_to_rad(arc.angle) / arc.tile if arc.tile > 0.0 else 1.0)
+			mat.set_shader_parameter("arc_reverse", arc.reverse)
+		else:
+			var legacy := _track_values(scope.clip.get("materials", {}).get(layer.id, []), scope.time)
+			if legacy.is_empty():
+				legacy = layer.get("material", [1, 1, 1, 0, 0, 0])
+			mat.set_shader_parameter("legacy_rgb", Vector3(legacy[0], legacy[1], legacy[2]))
+			mat.set_shader_parameter("legacy_effects", Vector3(legacy[3], legacy[4], legacy[5]))
 		return
 	var time: float = scope.time
 	var surface: Dictionary = layer.get("surface", {})
@@ -1519,6 +1763,9 @@ func _validate_document(data: Dictionary) -> String:
 	var layer_bones := {}
 	for layer: Dictionary in data.layers:
 		layer_bones[layer.id] = layer.bone
+	var fx_error := _validate_fx_materials(data, ids)
+	if not fx_error.is_empty():
+		return fx_error
 	for animation: Variant in data.animations + children.values():
 		if not animation is Dictionary or not _finite_number(animation.get("duration")) or float(animation["duration"]) <= 0.0:
 			return "Every animation needs a positive duration."
@@ -1911,6 +2158,94 @@ func _fx_hex(value: Variant) -> bool:
 	return value is String and value.length() == 7 and value.begins_with("#") and Color.html_is_valid(value)
 
 
+func _valid_fx_value(name: String, value: Variant, textures: Dictionary) -> bool:
+	if not FX_DEFAULTS.has(name):
+		return false
+	var fallback: Variant = FX_DEFAULTS[name]
+	if fallback is float:
+		if not _finite_number(value):
+			return false
+		if name in ["alpha", "progress", "maskStrength"]:
+			return value >= 0.0 and value <= 1.0
+		if name in ["softness", "edgeWidth", "edgeIntensity", "intensity", "maskSoftness"]:
+			return value >= 0.0
+		return true
+	if fallback is bool:
+		return value is bool
+	if not value is String:
+		return false
+	if name.ends_with("Texture"):
+		return value.is_empty() or textures.has(value)
+	if name in ["color", "edgeColor"]:
+		return _fx_hex(value)
+	if name.ends_with("UV"):
+		return value in ["base", "length"]
+	if name.ends_with("Clock"):
+		return value in ["local", "fixed"]
+	if name.ends_with("Wrap"):
+		return value in ["repeat", "clamp"]
+	match name:
+		"blend": return value in ["normal", "add", "premul"]
+		"mainChannel": return value in ["rgba", "r", "g", "b", "a"]
+		"maskChannel": return value in ["r", "a"]
+		"dissolve": return value in ["off", "direction", "noise"]
+		"affect": return value in ["main", "mask", "both"]
+	return false
+
+
+func _validate_fx_materials(data: Dictionary, ids: Dictionary) -> String:
+	var library: Variant = data.get("fxMaterials", {})
+	if not library is Dictionary:
+		return "Invalid FX material library."
+	var textures: Dictionary = data.textures
+	for id: Variant in library:
+		var entry: Variant = library[id]
+		if not id is String or id.is_empty() or not entry is Dictionary or not entry.get("name", id) is String:
+			return "Invalid FX material definition."
+		for name: Variant in entry:
+			if name != "name" and (not name is String or not _valid_fx_value(name, entry[name], textures)):
+				return "Invalid FX material field %s in %s." % [name, id]
+	var targets := {}
+	for item: Dictionary in data.layers + ids.values():
+		var layer: bool = item.has("bone")
+		var target: String = ("layer:" if layer else "node:") + item.id
+		var supported: bool = not item.has("skin") and not item.has("surface") if layer else item.kind in ["emitter", "trail"]
+		if supported:
+			targets[target] = true
+		if not item.has("fxMaterial"):
+			continue
+		if not supported:
+			return "Unsupported FX material target: " + target
+		var ref: Variant = item.fxMaterial
+		if not ref is Dictionary or not ref.get("id") is String or not library.has(ref.id) or not ref.get("overrides", {}) is Dictionary:
+			return "Missing or invalid FX material reference for " + target
+		for name: Variant in ref.get("overrides", {}):
+			if not name is String or not _valid_fx_value(name, ref.overrides[name], textures):
+				return "Invalid FX material override %s for %s." % [name, target]
+	for clip: Variant in data.animations + data.get("subClips", {}).values():
+		if not clip is Dictionary or not _finite_number(clip.get("duration")):
+			return "Every animation needs a positive duration."
+		var keyed: Variant = clip.get("fxKeys", {})
+		if not keyed is Dictionary:
+			return "Invalid FX material key groups."
+		for target: Variant in keyed:
+			if not targets.has(target) or not keyed[target] is Dictionary:
+				return "Unknown FX material key target: " + str(target)
+			for name: Variant in keyed[target]:
+				var lane: Variant = keyed[target][name]
+				if not name is String or not (FX_DEFAULTS.get(name) is float or name in ["color", "edgeColor"]) or not lane is Array or lane.is_empty():
+					return "Invalid FX material lane %s for %s." % [name, target]
+				var previous := -1.0
+				for point: Variant in lane:
+					if not point is Dictionary or not _valid_key_time(point, clip.duration) or point.time <= previous or not _valid_fx_value(name, point.get("value"), textures):
+						return "Invalid FX material key for %s in %s." % [name, target]
+					var easing: Variant = point.get("easing", "linear")
+					if easing not in ["linear", "smooth", "step", "bezier"] or (easing == "bezier" and not _numbers(point.get("curve"), 4, true)):
+						return "Invalid FX material key easing for %s in %s." % [name, target]
+					previous = point.time
+	return ""
+
+
 func _numbers(values: Variant, count: int, unit: bool = false) -> bool:
 	if not values is Array or values.size() != count:
 		return false
@@ -2093,11 +2428,18 @@ class EffectCanvas:
 	var ribbons: Array = []
 	var glow_texture: Texture2D
 	var artwork: Texture2D
+	var base_material: CanvasItemMaterial
+	var fx := false
+	var fx_main_override := false
+	var fx_windows: Array[EffectCanvas] = []
 
 	func _rgba(values: Array) -> Color:
 		return Color(float(values[0]), float(values[1]), float(values[2]), float(values[3]))
 
 	func _draw() -> void:
+		if fx:
+			_draw_material_fx()
+			return
 		for particle: Dictionary in particles:
 			var color: Color = _rgba(particle["color"])
 			var radius: float = float(particle["size"]) * 0.5
@@ -2144,6 +2486,51 @@ class EffectCanvas:
 						else:
 							draw_polygon(positions, PackedColorArray([colors[indices[0]], colors[indices[1]], colors[indices[2]]]))
 
+	func _draw_material_fx() -> void:
+		for particle: Dictionary in particles:
+			var radius: float = particle.size * 0.5
+			var color := _rgba(particle.color)
+			draw_set_transform_matrix(Transform2D(Vector2(particle.a, particle.b), Vector2(particle.c, particle.d), Vector2(particle.x, particle.y)))
+			var points := PackedVector2Array()
+			var uv := PackedVector2Array()
+			var input := artwork
+			var cell := Vector2.ZERO
+			if artwork != null:
+				cell = Vector2(int(particle.frame) % int(particle.columns), floorf(float(particle.frame) / particle.columns))
+			elif particle.shape == "glow" and not fx_main_override:
+				input = glow_texture
+			if input != null or fx_main_override:
+				points = PackedVector2Array([Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)])
+			elif particle.shape == "spark":
+				points = PackedVector2Array([Vector2(-1, 0), Vector2(0, -0.24), Vector2(1, 0), Vector2(0, 0.24)])
+			else:
+				for i in range(32):
+					points.append(Vector2.from_angle(TAU * i / 32.0))
+			for i in points.size():
+				uv.append(points[i] * 0.5 + Vector2(0.5, 0.5) + cell * 2.0)
+				points[i] *= radius
+			draw_polygon(points, PackedColorArray([color]), uv, input)
+		draw_set_transform_matrix(Transform2D.IDENTITY)
+		for ribbon: Dictionary in ribbons:
+			for quad: Dictionary in ribbon.quads:
+				var a := Vector2(quad.points[0].x, quad.points[0].y)
+				var points := PackedVector2Array()
+				for point: Dictionary in quad.points:
+					points.append(Vector2(point.x, point.y) - a)
+				draw_set_transform(a)
+				for indices: Array in [[0, 1, 3], [1, 2, 3]]:
+					var p: Vector2 = points[indices[0]]
+					var q: Vector2 = points[indices[1]]
+					var r: Vector2 = points[indices[2]]
+					if absf((q - p).cross(r - p)) <= 0.00001:
+						continue
+					var uv := PackedVector2Array()
+					var colors := PackedColorArray()
+					for i: int in indices:
+						uv.append(Vector2(quad.base0 if i < 2 else quad.base1, 1 if i in [1, 2] else 0))
+						colors.append(_rgba(quad.colors[i]))
+					draw_polygon(PackedVector2Array([p, q, r]), colors, uv, artwork)
+
 
 func _clear_effect_nodes() -> void:
 	for node: EffectCanvas in _effect_nodes.values():
@@ -2175,6 +2562,7 @@ func _create_effect_nodes() -> void:
 		node.name = "Effect_%03d" % index
 		var material := CanvasItemMaterial.new()
 		material.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD if config.get("blend", "add") == "add" else CanvasItemMaterial.BLEND_MODE_MIX
+		node.base_material = material
 		node.material = material
 		add_child(node)
 		_effect_nodes[bone["id"]] = node
@@ -2193,9 +2581,60 @@ func _apply_effect_pose() -> void:
 		_effect_nodes[particle["node"]].particles.append(particle)
 	for ribbon: Dictionary in _effect_frame.get("ribbons", []):
 		_effect_nodes[ribbon["node"]].ribbons.append(ribbon)
-	for node: EffectCanvas in _effect_nodes.values():
+	for id: String in _effect_nodes:
+		var node: EffectCanvas = _effect_nodes[id]
 		node.visible = not node.particles.is_empty() or not node.ribbons.is_empty()
+		if node.visible or node.fx:
+			_update_fx_effect(id, node)
 		node.queue_redraw()
+
+
+func _update_fx_effect(id: String, node: EffectCanvas) -> void:
+	var bone: Dictionary = _bones[id]
+	var scope: Dictionary = _linked.effects.get(id, _main_scope)
+	var target_id := "node:" + id
+	for extra: EffectCanvas in node.fx_windows:
+		extra.visible = false
+	if not _has_fx_material(bone, scope.clip, target_id):
+		if node.fx:
+			node.fx = false
+			node.material = node.base_material
+		return
+	node.fx = true
+	if not node.visible:
+		return
+	var time: float = scope.time
+	var params := _fx_parameters(bone.get("fxMaterial", {}), target_id, scope.clip, time)
+	if bone.kind == "emitter":
+		var config: Dictionary = bone.get("emitter", {})
+		var input := node.artwork
+		if input == null and node.particles[0].shape == "glow":
+			input = node.glow_texture
+		var material := _fx_canvas_material(node, params, time, input)
+		node.fx_main_override = not params.mainTexture.is_empty()
+		material.set_shader_parameter("geometry", FX_PARTICLE)
+		material.set_shader_parameter("atlas_grid", Vector2(config.get("columns", 1), config.get("rows", 1)) if node.artwork != null else Vector2.ONE)
+		return
+	# A window's length multiplier depends on its own samples. Reuse one child
+	# item per additional visible window to keep that multiplier independent.
+	var ribbons := node.ribbons
+	node.ribbons = [ribbons[0]]
+	for i in ribbons.size():
+		var target := node
+		if i > 0:
+			if i > node.fx_windows.size():
+				var extra := EffectCanvas.new()
+				extra.fx = true
+				extra.artwork = node.artwork
+				node.add_child(extra)
+				node.fx_windows.append(extra)
+			target = node.fx_windows[i - 1]
+			target.ribbons = [ribbons[i]]
+			target.visible = true
+			target.queue_redraw()
+		var material := _fx_canvas_material(target, params, time, node.artwork)
+		material.set_shader_parameter("geometry", FX_RIBBON)
+		material.set_shader_parameter("trail_length", ribbons[i].fx_length)
 
 const EMITTER_DEFAULTS: Dictionary = {
 	"seed":51, "rate":30.0, "burst":0, "life":1.2, "speed":80.0, "speedRandom":0.35,
@@ -2621,18 +3060,28 @@ func _fx_ribbon(node: Dictionary, config: Dictionary, start: float, end: float, 
 			_fx_bound(box, point["x"], point["y"])
 		quads.append(quad)
 	var result := {"node":node["id"], "id":"%s:%d" % [node["id"], wi], "blend":config["blend"], "z":config["z"], "points":points, "quads":quads}
-	if config.texture != "":
-		result.texture = config.texture
+	var has_material := _has_fx_material(node, _fx_scope.get("clip", _active_animation), "node:" + node.id)
+	if config.texture != "" or has_material:
 		var distance := 0.0
+		var distances := PackedFloat64Array()
 		for i in points.size():
 			if i > 0:
 				distance += sqrt(pow(points[i].x-points[i-1].x,2)+pow(points[i].y-points[i-1].y,2))
-			points[i].u = distance
-		for point: Dictionary in points:
-			point.u = point.u / (config.tileLength if config.tileLength > 0 else distance) + fmod(time*config.scroll,1.0)
-		for i in quads.size():
-			quads[i].u0 = points[i].u
-			quads[i].u1 = points[i+1].u
+			distances.append(distance)
+		var tile: float = config.tileLength if config.tileLength > 0 else distance
+		var offset: float = fmod(time * config.scroll, 1.0)
+		if config.texture != "":
+			result.texture = config.texture
+			for i in points.size():
+				points[i].u = distances[i] / tile + offset
+			for i in quads.size():
+				quads[i].u0 = points[i].u
+				quads[i].u1 = points[i+1].u
+		if has_material:
+			result.fx_length = Vector2(distance / tile, offset)
+			for i in quads.size():
+				quads[i].base0 = distances[i] / distance
+				quads[i].base1 = distances[i+1] / distance
 	return result
 
 

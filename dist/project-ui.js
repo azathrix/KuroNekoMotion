@@ -143,6 +143,7 @@ export function createProjectUI(api={}){
   function newItems(targetFolder=folderId){
     const items=[];
     if(api.onNew)items.push({label:'新建场景…',disabled:!writable(),action:()=>run(api.onNew,{folderId:targetFolder,saveInResources:true})});
+    if(api.onMaterial)items.push({label:'特效材质…',disabled:!writable(),action:()=>api.onMaterial()});
     if(api.onNewFolder)items.push({label:'新建文件夹…',disabled:!writable(),action:()=>run(api.onNewFolder,targetFolder)});
     return items;
   }

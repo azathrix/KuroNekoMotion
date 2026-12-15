@@ -9,7 +9,7 @@ import {applyTargets,bakeTargets,checkTargets} from './kinematics.js';
 import {sampleMaterials,materialFrame} from './mesh-motion.js';
 import {compileRuntimeClips} from './runtime-clips.js';
 import {evaluateEffects,drawEffect,validateEffects,emitterDefaults,trailDefaults} from './fx.js';
-import {arcMesh,drawFxArc} from './fx-render.js';
+import {arcMesh,drawFxArc,drawFxMesh,fxComposite,fxQuad as quad,fxShader,sampleFxMaterial} from './fx-render.js';
 import {assertEditableNode,assertEditableLayer,assertCanRetime,assertCanChangeLoop,hasLockedTiming,isSceneInstance,validateSceneStructure,isSpatialNode,VALID_NODE_KINDS,hiddenNodeIds} from './scene-guards.js';
 import {validateSceneCache} from './scene-cache.js';
 import {EASING_TYPES,validCurve,evaluateEasing} from './easing.js';
@@ -144,6 +144,7 @@ export function createTrackSampler(project, animation, id) {
     duration, animation.loop, animation.meshMotion);
 }
 
+const fxPose=Symbol('effect material time');
 export function samplePose(project, animationId, time = 0, options = null) {
   const animation = typeof animationId === 'object' ? animationId : project.animations?.find(a => a.id === animationId);
   const duration = Math.max(EPS, finite(animation?.duration, 1));
@@ -157,6 +158,7 @@ export function samplePose(project, animationId, time = 0, options = null) {
   if(costume)basePose[wardrobeFrame]=costume;
   if(animation?.meshMotion)basePose[surfaceFrame]=sampleMeshMotion(animation.meshMotion,t,hidden,hiddenLayers,costume);
   if(animation?.imageTracks)sampleImageTracks(animation,t,basePose,hiddenLayers);
+  if(animation&&(project.fxMaterials||animation.fxKeys))basePose[fxPose]={animation,time:t};
   sampleMaterials(project,animation,t,basePose);
   if (animation?.clipTracks || project.sceneLibrary) {
     applyClipTracksToPose(project, animation, t, basePose, {
@@ -247,12 +249,15 @@ export function sampleEffects(project,animationId,time=0,options=null){
   const animation=typeof animationId==='object'?animationId:project.animations?.find(a=>a.id===animationId);
   const duration=Math.max(EPS,finite(animation?.duration,1));
   const t=animation?.loop?mod(finite(time),duration):clamp(finite(time),0,duration);
-  const playback=options?.effectPlayback,poses=new Map(),budget={points:0,particles:0,hidden:hiddenNodeIds(project)};
+  const playback=options?.effectPlayback,poses=new Map(),budget={points:0,particles:0,hidden:hiddenNodeIds(project),
+    emissionEnd:options?.effectEmissionEnd,seed:options?.effectSeed};
   if(playback?.stopped)return playback.finish({time:t,particles:[],ribbons:[],bounds:null,truncated:false},budget.hidden);
   const evaluateAt=at=>{
     if(!poses.has(at)){
       const pose=options?.effectPoseAt?.(at)??samplePose(project,animation,at,options);
       const opacity=Object.create(null),matrices=computeBoneMatrices(project,pose,opacity);
+      const transform=options?.effectTransformAt?.(at);
+      if(transform)for(const id of Object.keys(matrices))if(matrices[id]!==hiddenMatrix)matrices[id]=multiplyMatrices(transform,matrices[id]);
       poses.set(at,{matrices,opacity});
     }
     return poses.get(at);
@@ -490,7 +495,6 @@ function samplePixel(data,width,height,u,v,smooth,out,i) {
   for (let ch=0;ch<3;ch++) out[i+ch]=(wa*data[a+ch]+wb*data[b+ch]+wc*data[c+ch]+wd*data[d+ch])*inv;
 }
 
-const quad={triangles:[[0,1,2],[0,2,3]],uv:[{x:0,y:0},{x:1,y:0},{x:1,y:1},{x:0,y:1}]};
 function drawSkin(ctx,grid,vertices,pixels,tint=null,material=null) {
   const {uv,triangles}=grid;
   const {width,height,data}=pixels;
@@ -579,28 +583,39 @@ function renderLayers(ctx, project, pose, opts) {
     .filter(({alpha,z}) => z!==null && alpha > 0)
     .sort((a,b) => finite(a.z) - finite(b.z) || a.index - b.index);
   const vertices = [], missingTextures = new Set();
+  const clip=opts.animationId===undefined?pose[fxPose]?.animation:typeof opts.animationId==='object'?opts.animationId:project.animations?.find(a=>a.id===opts.animationId);
+  const time=opts.time===undefined?pose[fxPose]?.time??0:clip?.loop?mod(finite(opts.time),clip.duration):clip?clamp(finite(opts.time),0,clip.duration):finite(opts.time);
   const effects=opts.effects===false?null:opts.fxFrame||(opts.animationId!==undefined?sampleEffects(project,opts.animationId,opts.time??0,opts):null);
   const order=new Map(project.bones.map((n,i)=>[n.id,i]));
   const effectItems=effects?[...effects.particles,...effects.ribbons].filter(item=>!solo||solo.has(item.node)).sort((a,b)=>a.z-b.z||(order.get(a.node)??0)-(order.get(b.node)??0)):[];
   let effectIndex=0;
-  let layersDrawn = 0, trianglesDrawn = 0;
+  let layersDrawn=0,trianglesDrawn=0,particlesDrawn=0,ribbonsDrawn=0;
+  const effectShaders=new Map();
+  const drawItem=item=>{
+    drawEffect(ctx,item,opts.textureImages,effectShaders,missingTextures);
+    if(item.quads)ribbonsDrawn++;else particlesDrawn++;
+  };
   ctx.save(); ctx.globalAlpha *= clamp(finite(opts.opacity,1),0,1); ctx.imageSmoothingEnabled = opts.smoothing !== false;
   for (const {layer,alpha,z} of layers) {
-    while(effectIndex<effectItems.length&&effectItems[effectIndex].z<z)drawEffect(ctx,effectItems[effectIndex++],opts.textureImages);
+    while(effectIndex<effectItems.length&&effectItems[effectIndex].z<z)drawItem(effectItems[effectIndex++]);
     const matrix = layerMatrix(layer,matrices[layer.bone]); layerMatrices[layer.id] = matrix;
     const points = layerVertices(layer,matrices,project);
     vertices.push(...points);
+    const target='layer:'+layer.id;
+    const fx=layer.fxMaterial||clip?.fxKeys?.[target]?sampleFxMaterial(project,layer.fxMaterial??{overrides:{color:layer.fxArc?.color}},clip,target,time):null;
     if(layer.fxArc){
       const mesh=arcMesh(layer.fxArc),mode=opts.fxDebug?.layerId===layer.id?opts.fxDebug.mode:null;
       ctx.save();ctx.globalAlpha*=alpha;
-      drawFxArc(ctx,layer.fxArc,mesh,points,mode);
+      if(fx&&ctx.globalCompositeOperation==='source-over')ctx.globalCompositeOperation=fxComposite(fx.blend);
+      const shader=fx&&!mode?fxShader(ctx,opts.textureImages,fx,time,{arc:true,missing:missingTextures}):null;
+      if(!fx||mode||shader)drawFxArc(ctx,layer.fxArc,mesh,points,mode,shader);
       ctx.restore();layersDrawn++;trianglesDrawn+=mesh.triangles.length;
       continue;
     }
     const textureId = getLayerTextureId(project,layer,appearance), texture = project.textures?.[textureId], image = opts.textureImages?.[textureId];
-    if (!texture || !image || !(image.naturalWidth || image.width) || image.complete === false) { missingTextures.add(textureId); continue; }
-    const width = image.naturalWidth || image.width, height = image.naturalHeight || image.height;
-    const scaleX = width / texture.width, scaleY = height / texture.height, rect = layer.rect;
+    if (!fx?.mainTexture&&(!texture || !image || !(image.naturalWidth || image.width) || image.complete === false)) { missingTextures.add(textureId); continue; }
+    const width = image?.naturalWidth || image?.width, height = image?.naturalHeight || image?.height;
+    const scaleX = width / texture?.width, scaleY = height / texture?.height, rect = layer.rect;
     const sx=rect.x*scaleX, sy=rect.y*scaleY, sw=rect.width*scaleX, sh=rect.height*scaleY;
     ctx.save(); ctx.globalAlpha *= alpha;
     const mask=layerMask(layer,pose,matrices);
@@ -609,13 +624,18 @@ function renderLayers(ctx, project, pose, opts) {
       ctx.closePath();ctx.clip('evenodd');
     }
     if(ctx.globalCompositeOperation==='source-over'){
-      if(layer.surface?.additive)ctx.globalCompositeOperation='lighter';
+      if(fx)ctx.globalCompositeOperation=fxComposite(fx.blend);
+      else if(layer.surface?.additive)ctx.globalCompositeOperation='lighter';
       else if(layer.surface?.blend)ctx.globalCompositeOperation=layer.surface.blend;
     }
     const material=pose[materialFrame]?.get(layer.id)??layer.material;
-    const grid = layer.surface || (layer.skin && gridFor(layer.skin)) || (material&&quad);
+    const grid = layer.surface || (layer.skin && gridFor(layer.skin)) || ((material||fx)&&quad);
     // Preserve exact source pixels in bind pose, including during layer splits.
-    if (!grid || !material&&!layer.surface&&points.every((p,i)=>{
+    if(fx){
+      const shade=fxShader(ctx,opts.textureImages,fx,time,{texture:textureId,rect:[sx,sy,sw,sh],missing:missingTextures});
+      if(shade)drawFxMesh(ctx,grid,points,shade);
+      trianglesDrawn+=grid.triangles.length;
+    }else if (!grid || !material&&!layer.surface&&points.every((p,i)=>{
       const uv=grid.uv[i], bind=transformPoint(matrix,{x:uv.x*layer.width,y:uv.y*layer.height});
       return Math.abs(p.x-bind.x)<EPS && Math.abs(p.y-bind.y)<EPS;
     })) {
@@ -640,14 +660,14 @@ function renderLayers(ctx, project, pose, opts) {
       ctx.stroke();ctx.restore();
     }
   }
-  while(effectIndex<effectItems.length)drawEffect(ctx,effectItems[effectIndex++],opts.textureImages);
+  while(effectIndex<effectItems.length)drawItem(effectItems[effectIndex++]);
   ctx.restore(); drawBoneOverlay(ctx,project,matrices,opts);
   const boundsPoints=effects?.bounds?[...vertices,{x:effects.bounds.minX,y:effects.bounds.minY},{x:effects.bounds.maxX,y:effects.bounds.maxY}]:vertices;
   // A fully faded frame is valid and must export as transparent pixels.
   return {ready:(layersDrawn>0 || !layers.length) && missingTextures.size===0,layersDrawn,trianglesDrawn,vertices,matrices,layerMatrices,
     bounds:boundsPoints.length?collectBounds(boundsPoints):collectBounds(project,pose),appearance,effects,
-    particlesDrawn:effects?.particles.length??0,ribbonsDrawn:effects?.ribbons.length??0,
-    appearanceAvailable:layers.every(({layer}) => layer.fxArc||Boolean(project.textures?.[getLayerTextureId(project,layer,appearance)]?.src)),
+    particlesDrawn,ribbonsDrawn,
+    appearanceAvailable:layers.every(({layer}) => Boolean(layer.fxArc||project.textures?.[getLayerTextureId(project,layer,appearance)]?.src)),
     missingTextures:[...missingTextures]};
 }
 
