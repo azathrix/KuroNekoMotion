@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.51',kind:'feature',title:'逐粒子生命周期材质控制',changes:[
+    '单独绑定每颗粒子的主图偏移、溶解增量、染色和亮度倍率曲线。固定种子重放随机倍率，保留 UV2。'
+  ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},
   {version:'0.81.50',kind:'feature',title:'各材质贴图独立选择 UV 通道',changes:[
     '主图、附加图、遮罩与噪声可各自选第二套 UV。主图滚动时遮罩可以保持固定。'
   ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},

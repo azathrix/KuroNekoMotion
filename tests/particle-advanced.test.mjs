@@ -1,0 +1,66 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {exportRuntime,sampleEffects,validateProject} from '../dist/engine.js';
+import {createEffectPlayback} from '../dist/fx.js';
+import {nativeCheck,compare} from './helpers/godot-run.mjs';
+import {presetFixture} from './helpers/preset-fixture.mjs';
+
+const player=await readFile(new URL('../runtime/godot/motion_player.gd',import.meta.url));
+const transparent='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAABHNCSVQICAgIfAhkiAAAAAFzUkdCAK7OHOkAAAALSURBVAiZY2AAAgAABQABYlUyiAAAAABJRU5ErkJggg==';
+const node=(id,kind,parent)=>({id,kind,parent,x:0,y:0,tipX:0,tipY:0});
+const life=()=>({mainX:{random:[.2,1],curve:[0,1]},mainY:{curve:[0,-1]},progress:{curve:[0,1]},
+  color:{curve:[0,1]},intensity:{curve:[1,3]}});
+function fixture(config={}){
+  return presetFixture({format:'atelier-motion',version:2,renderMode:'layers',canvas:{width:64,height:64},
+    textures:{blank:{src:transparent,width:1,height:1}},appearances:{normal:{texture:'blank'}},appearance:'normal',
+    bones:[node('root','group',null),{...node('fx','emitter','root'),emitter:{rate:0,burst:2,life:1,seed:74,
+      speed:10,speedRandom:0,direction:0,spread:0,gravityX:0,gravityY:0,radius:0,size:10,endSize:10,
+      opacity:1,color:'#201060',endColor:'#201060',blend:'normal',...config}}],
+    layers:[{id:'carrier',bone:'root',visible:false,z:-10,texture:'blank',x:0,y:0,width:64,height:64,rect:{x:0,y:0,width:1,height:1}}],
+    animations:[{id:'move',duration:3,loop:false,tracks:{},effects:{fx:[{start:0,end:0}]}},
+      {id:'idle',duration:3,loop:false,tracks:{}}]},'effect');
+}
+
+test('particle controls use lifetime, seed and a stable independent channel per particle and survive interruption',()=>{
+  const project=fixture({particleLife:life()});
+  assert.deepEqual(validateProject(project),[]);
+  const clock=createEffectPlayback(),options={effectPlayback:clock,effectSeed:42};
+  const before=sampleEffects(project,'move',.5,options).particles;
+  assert.notEqual(before[0].controls.mainX,before[1].controls.mainX);
+  assert.equal(before[0].controls.mainY,-.5);
+  assert.equal(before[0].controls.intensity,2);
+  assert.equal(before[0].controls.progress,.5);
+  assert.ok(before[0].color[0]>.5 && before[0].color[0]<.6);
+  const reloaded=JSON.parse(JSON.stringify(exportRuntime(project)));
+  assert.deepEqual(sampleEffects(reloaded,'move',.5,{effectSeed:42}).particles,before);
+  const differentlySeeded=sampleEffects(project,'move',.5,{effectSeed:43}).particles;
+  assert.notEqual(differentlySeeded[0].controls.mainX,before[0].controls.mainX);
+  assert.equal(differentlySeeded[0].x,before[0].x);
+  clock.interrupt();clock.advance(.25);
+  const tails=sampleEffects(project,'idle',.25,options).particles;
+  assert.deepEqual(tails.sort((a,b)=>a.id.localeCompare(b.id)).map(p=>p.controls),sampleEffects(project,'move',.75,{effectSeed:42}).particles.map(p=>p.controls));
+  project.bones[1].emitter.particleLife.mainY.curve=[0,5];
+  assert.match(validateProject(project).join(' '),/逐粒子生命周期/);
+});
+
+test('Godot samples exported life controls with the same values as the WebUI',async t=>{
+  const project=fixture({particleLife:life()}),motion=exportRuntime(project),bad=structuredClone(motion);
+  bad.bones[1].emitter.particleLife.mainX.random=[.8,.2];
+  const expected=[.8,.25,.5].map(time=>sampleEffects(project,'move',time,{effectSeed:42}).particles.map(({controls,color,x,y})=>({controls,color,x,y})));
+  await nativeCheck(t,{'motion_player.gd':player,'motion.json':motion,'bad.json':bad},`
+func _initialize():
+ var p = Player.new()
+ root.add_child(p)
+ assert(p.load_asset("res://motion.json") == OK)
+ assert(p.load_asset("res://bad.json") != OK)
+ assert(p.play_animation("move") == OK)
+ var report: Array = []
+ for time in [0.8, 0.25, 0.5]:
+  p.sample_effect_time(time, INF, 42)
+  report.append(p.get_effect_frame().particles)
+ print("RESULT ", JSON.stringify(report))
+ p.free()
+ quit()
+`,result=>compare(result,expected));
+});

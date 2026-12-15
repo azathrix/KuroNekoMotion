@@ -2,7 +2,7 @@ import {bindLifeCurve} from './fx-life-curve.js';
 import {icon} from './icons.js';
 import {nodeOf,nodeCreationSupport,sceneOrigin} from './asset-model.js';
 import {nodeClassName} from './scene-guards.js';
-import {emitterDefaults,trailDefaults,fxImageRanges,trailImageRanges} from './fx.js';
+import {emitterDefaults,trailDefaults,fxImageRanges,trailImageRanges,particleLifeChannels} from './fx.js';
 import {fxPresets,attachFx} from './fx-presets.js';
 import {getPropertyDescriptor} from './property-registry.js';
 import {getPropertyTrack,sampleProperty,upsertPropertyKey} from './property-animation.js';
@@ -42,6 +42,11 @@ export function createFxDesk(api){
     const kind=b.kind,c={...defaultsFor(kind),...b[kind]},windows=a.effects?.[b.id]||[];
     const textures=[['','无 · 程序形状'],...Object.entries(project?.()?.textures||{}).filter(([id,t])=>id===c.texture||!t.placeholder&&!t.instanceOwner).map(([id,t])=>[id,t.name||id])];
     const curve=(id,label)=>`<label class="field" title="用空格分隔 2–32 个等时采样值，范围 0–1。留空恢复默认。"><span>${label}</span><input class="input" type="text" data-life="${id}" value="${esc(c[id]?.join(' ')||'')}" placeholder="0 0.5 1"></label>`;
+    const particleLife=Object.entries(particleLifeChannels).map(([key,[label,min,max]])=>{
+      const binding=c.particleLife?.[key],limits=binding?.random??[1,1];
+      return `<label class="field" title="用空格分隔 2–32 个等时采样值。留空解除绑定。"><span>${label} ${min}–${max}</span><input class="input" type="text" data-particle-life="${key}" value="${esc(binding?.curve.join(' ')||'')}"></label>
+        <label class="field" title="出生时在两个 0–1 值之间随机采样，乘到整条曲线上。"><span>${label}随机倍率</span><input class="input" type="text" data-particle-random="${key}" value="${esc(limits.join(' '))}" ${binding?'':'disabled'}></label>`;
+    }).join('');
     const editable=!b.instanceOwner&&!b.locked;
     const param=(key,label,help='')=>{
       const id=kind+'.'+key,property=getPropertyDescriptor(id,b),recorded=editable&&recording()&&property;
@@ -76,7 +81,7 @@ export function createFxDesk(api){
         details('emission','发射',param('rate','每秒发射数')+param('burst','瞬时发射数','开始与停止时间相同可制作一次爆发。速率设为 0 可只保留瞬时发射。')+param('radius','发射半径 px'))+
         details('motion','运动',param('speed','初速度 px/s')+param('speedRandom','速度随机 0–1')+param('direction','方向 °')+param('spread','散射角 °')+param('gravityX','水平加速度 px/s²')+param('gravityY','竖直加速度 px/s²'))+
         details('appearance','外观',param('size','出生尺寸 px')+param('endSize','结束尺寸 px')+color('color','出生颜色')+color('endColor','结束颜色')+param('opacity','不透明度 0–1')+select('shape','粒子形状',[['circle','圆点'],['glow','柔光'],['spark','菱形']])+render)+
-        details('atlas','贴图与曲线',select('texture','粒子贴图',textures)+param('columns','图集列数')+param('rows','图集行数')+param('fps','帧率','设为 0 时在粒子寿命内播放一遍。')+param('spin','旋转 °/s')+curve('sizeCurve','尺寸进度')+curve('alphaCurve','透明度倍率')):
+        details('atlas','贴图与曲线',select('texture','粒子贴图',textures)+param('columns','图集列数')+param('rows','图集行数')+param('fps','帧率','设为 0 时在粒子寿命内播放一遍。')+param('spin','旋转 °/s')+curve('sizeCurve','尺寸进度')+curve('alphaCurve','透明度倍率'))+details('particle-life','逐粒子生命周期',particleLife):
         details('basic','轨迹',param('life','保留时间 s','光带停止采样后可按此时长逐渐消散。')+param('samples','采样点数','采样点影响轨迹的细节和密度。')+select('point','挂点位置',[['pivot','当前节点轴心'],['tip','当前节点末端']],'拖尾采样预设内部的挂点运动。')+param('offsetX','偏移 X px')+param('offsetY','偏移 Y px'))+
         details('appearance','外观',param('width','头部宽度 px')+param('endWidth','尾部宽度 px')+color('color','头部颜色')+color('endColor','尾部颜色')+param('opacity','不透明度 0–1')+render)+
         details('atlas','贴图',select('texture','拖尾纹理',textures)+param('tileLength','平铺长度 px','设为 0 时铺满整条轨迹。')+param('scroll','滚动 周/s','正负速度改变纹理流动方向。'))}
@@ -114,6 +119,15 @@ export function createFxDesk(api){
       const label=input.closest?.('label.field')?.querySelector?.(':scope > span');
       if(label&&input.title)label.title=input.title+' 拖动调整 · Shift 精调 · Esc 取消 · 单击输入';
     };
+    for(const input of host.querySelectorAll('[data-particle-life], [data-particle-random]'))input.onchange=()=>edit('调整逐粒子生命周期',doc=>{
+      const config=editableNode(doc).emitter,bindings=config.particleLife??={};
+      const {particleLife,particleRandom}=input.dataset,text=input.value.trim(),values=text?text.split(/[\s,，]+/).map(Number):[];
+      if(particleLife){
+        if(values.length)bindings[particleLife]={...bindings[particleLife],curve:values};
+        else delete bindings[particleLife];
+      }else bindings[particleRandom].random=values;
+      if(!Object.keys(bindings).length)delete config.particleLife;
+    },host);
     for(const input of host.querySelectorAll('[data-life]'))input.onchange=()=>edit('调整生命周期曲线',doc=>{
       const n=editableNode(doc),text=input.value.trim();
       if(text)n.emitter[input.dataset.life]=text.split(/[\s,，]+/).map(Number);else delete n.emitter[input.dataset.life];

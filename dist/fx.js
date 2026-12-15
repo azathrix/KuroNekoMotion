@@ -3,12 +3,17 @@
  */
 import {createPropertySampler} from './property-animation.js';
 import {hiddenNodeIds} from './scene-guards.js';
-import {drawFxMesh,fxComposite,fxQuad,fxShader,sampleFxMaterial} from './fx-render.js';
+import {drawFxMesh,fxComposite,fxDefaults,fxQuad,fxShader,sampleFxMaterial} from './fx-render.js';
 export const emitterDefaults=Object.freeze({seed:51,rate:30,burst:0,life:1.2,speed:80,speedRandom:.35,direction:-90,spread:40,gravityX:0,gravityY:-10,radius:10,size:10,endSize:0,opacity:.9,color:'#ffc778',endColor:'#ee6e42',blend:'add',shape:'glow',space:'asset',z:20});
 export const trailDefaults=Object.freeze({life:.22,width:42,endWidth:0,samples:24,opacity:.8,color:'#ffdf9b',endColor:'#b96dff',blend:'add',point:'pivot',offsetX:0,offsetY:0,z:19});
 export const effectLimits=Object.freeze({nodes:64,windows:512,particlesPerNode:512,particles:4096,pointsPerNode:256,points:4096});
 export const fxImageRanges={columns:[1,64,1],rows:[1,64,1],fps:[0,240,1],spin:[-3600,3600,1]};
 export const trailImageRanges={tileLength:[0,8192,1],scroll:[-100,100,.01]};
+// Channels 0–3 drive motion. Keep these channel indices stable across saves.
+export const particleLifeChannels=Object.freeze({
+  mainX:['主图 U 偏移',-4,4,4],mainY:['主图 V 偏移',-4,4,5],
+  progress:['溶解增量',-1,1,6],color:['粒子染色强度',0,1,7],intensity:['亮度倍率',0,8,8]
+});
 export function lifeSample(values,u,base){
   if(!values)return base;
   const index=clamp(u,0,1)*(values.length-1),i=Math.floor(index);
@@ -42,6 +47,15 @@ export function validateEffects(project){
     for(const [k,v] of Object.entries(config)){
       if(k==='texture'){
         if(v!==''&&(typeof v!=='string'||!Object.hasOwn(project.textures||{},v)))errors.push(`特效贴图不存在 · ${node.id}`);
+        continue;
+      }
+      if(key==='emitter'&&k==='particleLife'){
+        if(!object(v)||Object.entries(v).some(([target,binding])=>{
+          if(!Object.hasOwn(particleLifeChannels,target)||!object(binding)||Object.keys(binding).some(key=>key!=='random'&&key!=='curve'))return true;
+          const [,min,max]=particleLifeChannels[target],{random=[1,1],curve}=binding;
+          return !Array.isArray(random)||random.length!==2||!random.every(n=>Number.isFinite(n)&&n>=0&&n<=1)||random[0]>random[1]||
+            !Array.isArray(curve)||curve.length<2||curve.length>32||!curve.every(n=>Number.isFinite(n)&&n>=min&&n<=max);
+        }))errors.push(`逐粒子生命周期参数无效 · ${node.id}`);
         continue;
       }
       if(key==='emitter'&&['sizeCurve','alphaCurve'].includes(k)){
@@ -83,7 +97,7 @@ export function validateEffects(project){
   return errors;
 }
 
-function particleAt({id,node,matrix,x,y,vx,vy,initial,cfg,from,to,inherited,fx},age){
+function particleAt({id,node,matrix,x,y,vx,vy,initial,cfg,from,to,inherited,fx,seed,index},age){
   if(age>=cfg.life-EPS)return null;
   const xy=point(matrix,x+vx*age+.5*initial.gravityX*age*age,y+vy*age+.5*initial.gravityY*age*age);
   const u=age/cfg.life,alpha=cfg.opacity*lifeSample(cfg.alphaCurve,u,(1-u)*(1-u))*inherited,size=lerp(initial.size,initial.endSize,lifeSample(cfg.sizeCurve,u,u));
@@ -92,7 +106,18 @@ function particleAt({id,node,matrix,x,y,vx,vy,initial,cfg,from,to,inherited,fx},
   const a=matrix[0]*c+matrix[2]*s,b=matrix[1]*c+matrix[3]*s,c2=-matrix[0]*s+matrix[2]*c,d=-matrix[1]*s+matrix[3]*c;
   const columns=cfg.columns||1,rows=cfg.rows||1,count=columns*rows;
   const frame=cfg.fps?Math.floor(age*cfg.fps+EPS)%count:Math.min(count-1,Math.floor(u*count));
-  return {node,id,age,x:xy.x,y:xy.y,a,b,c:c2,d,size,color:rgba(from,to,u,alpha),shape:cfg.shape,blend:cfg.blend,z:cfg.z,...(cfg.texture?{texture:cfg.texture,columns,rows,frame}:{}),...(fx?{fx}:{})};
+  const color=rgba(from,to,u,alpha);
+  let controls;
+  if(cfg.particleLife&&Object.keys(cfg.particleLife).length){
+    controls={};
+    for(const [key,binding] of Object.entries(cfg.particleLife)){
+      const [min,max]=binding.random??[1,1];
+      controls[key]=lifeSample(binding.curve,u,0)*lerp(min,max,effectRandom(seed,index,particleLifeChannels[key][3]));
+    }
+    if(controls.color!==undefined)for(let i=0;i<3;i++)color[i]=lerp(1,color[i],controls.color);
+    if(!fx)fx={params:{...fxDefaults,blend:cfg.blend},time:age};
+  }
+  return {node,id,age,x:xy.x,y:xy.y,a,b,c:c2,d,size,color,shape:cfg.shape,blend:cfg.blend,z:cfg.z,...(cfg.texture?{texture:cfg.texture,columns,rows,frame}:{}),...(fx?{fx}:{}),...(controls?{controls}:{})};
 }
 
 function particleBounds({x,y,size,a,b,c,d,shape,texture,fx},bound){
@@ -189,7 +214,7 @@ export function evaluateEffects(project,animation,time,evaluate,playback=null,so
           const vx=Math.cos(angle)*speed,vy=Math.sin(angle)*speed;
           const matrix=(cfg.space==='local'?current:at(birth)).matrices[node.id];
           if(!matrix)return;
-          const data={node:node.id,id:`${node.id}:${wi}:${kind}:${n}`,matrix,x:node.x+Math.cos(disk)*radius,y:node.y+Math.sin(disk)*radius,vx,vy,initial:initialCfg,cfg,from,to,inherited,fx};
+          const data={node:node.id,id:`${node.id}:${wi}:${kind}:${n}`,matrix,x:node.x+Math.cos(disk)*radius,y:node.y+Math.sin(disk)*radius,vx,vy,initial:initialCfg,cfg,from,to,inherited,fx,seed,index};
           const p=particleAt(data,age);
           if(!p)return;
           frame.particles.push(p);
@@ -332,11 +357,19 @@ function drawMaterialEffect(ctx,item,images,cache,missing){
     const w=(img.naturalWidth||img.width)/item.columns,h=(img.naturalHeight||img.height)/item.rows;
     rect=[(item.frame%item.columns)*w,Math.floor(item.frame/item.columns)*h,w,h];
   }
+  let params=fx.params;
+  const controls=item.controls;
+  if(controls){
+    const {mainX=0,mainY=0,intensity=1,progress=0}=controls;
+    params={...params,mainX:params.mainX+mainX,mainY:params.mainY+mainY,intensity:params.intensity*intensity,
+      progress:clamp(params.progress+progress,0,1),dissolve:params.dissolve==='off'&&progress>0?'direction':params.dissolve};
+    cache=null;
+  }
   const key=rect?item.frame:-1;
   let shaders=cache?.get(fx);
   if(!shaders&&cache)cache.set(fx,shaders=new Map());
   if(shaders&&!shaders.has(key))shaders.set(key,fxShader(ctx,images,fx.params,fx.time,{texture,rect,shape,missing}));
-  const shade=shaders?shaders.get(key):fxShader(ctx,images,fx.params,fx.time,{texture,rect,shape,missing});
+  const shade=shaders?shaders.get(key):fxShader(ctx,images,params,fx.time,{texture,rect,shape,missing});
   if(!shade)return 0;
   ctx.save();ctx.globalCompositeOperation=fxComposite(fx.params.blend);
   let submitted;

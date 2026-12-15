@@ -1340,6 +1340,8 @@ uniform bool arc_reverse = false;
 uniform vec2 trail_length = vec2(1.0, 0.0);
 uniform vec2 atlas_grid = vec2(1.0);
 uniform int particle_shape = 0;
+uniform bool has_particle_controls = false;
+uniform sampler2D particle_controls : filter_nearest, repeat_disable;
 uniform bool use_crop = false;
 uniform bool has_main = false;
 uniform bool has_mask = false;
@@ -1376,9 +1378,18 @@ uniform bool use_mesh_uv2 = false;
 uniform sampler2D mesh_uv2 : filter_nearest;
 varying vec2 secondary_uv;
 varying vec4 vertex_tint;
+varying vec2 effect_input_uv;
+varying flat int particle_index;
 void vertex() {
 	secondary_uv = use_mesh_uv2 ? texelFetch(mesh_uv2, ivec2(VERTEX_ID, 0), 0).rg : UV;
 	vertex_tint = COLOR;
+	effect_input_uv = UV;
+	particle_index = 0;
+	if (geometry == 3 && has_particle_controls) {
+		// Independent from both the base/atlas UV and a mesh's UV2.
+		particle_index = int(floor(UV.x / 128.0));
+		effect_input_uv.x -= float(particle_index) * 128.0;
+	}
 }
 vec2 effect_uv(vec2 base, vec2 length_uv, vec4 placement, vec4 options) {
 	vec2 relative = ((options.z > 1.5 ? secondary_uv : options.z > 0.5 ? length_uv : base) - 0.5) * placement.xy;
@@ -1405,16 +1416,20 @@ vec4 sample_input(sampler2D image, vec2 uv, vec4 crop, bool repeat_uv) {
 	return vec4(color.a > 0.0 ? color.rgb / color.a : vec3(0.0), color.a);
 }
 void fragment() {
-	vec2 base = UV;
+	vec2 base = effect_input_uv;
+	vec4 controls = vec4(0.0, 0.0, 0.0, 1.0);
+	if (geometry == 3 && has_particle_controls) {
+		controls = texelFetch(particle_controls, ivec2(particle_index, 0), 0);
+	}
 	vec4 crop = vec4(0.0, 0.0, 1.0, 1.0);
 	if (geometry == 0) {
 		crop = region;
 		base = (UV - crop.xy) / crop.zw;
 	} else if (geometry == 3) {
 		// Each draw command carries its frame index as an integer UV offset.
-		vec2 cell = floor(UV * 0.5);
+		vec2 cell = floor(base * 0.5);
 		crop = vec4(cell / atlas_grid, 1.0 / atlas_grid);
-		base = UV - 2.0 * cell;
+		base -= 2.0 * cell;
 	}
 	vec2 length_uv = base;
 	if (geometry == 1) {
@@ -1431,7 +1446,7 @@ void fragment() {
 		n = fract(dot(floor(nuv * 47.0), vec2(0.754877666, 0.569840296)));
 	}
 	vec2 offset = (n - 0.5) * warp.x * warp.yz;
-	vec2 muv = effect_uv(base, length_uv, main_uv_transform, main_uv_options);
+	vec2 muv = effect_uv(base, length_uv, main_uv_transform, main_uv_options) + controls.xy;
 	if (affect != 1) {
 		muv += offset;
 	}
@@ -1478,7 +1493,7 @@ void fragment() {
 		result.a *= pow(1.0 - clamp(base.y, 0.0, 1.0), 1.3);
 		fx_tint = mix(fx_tint, vec3(1.0), 0.7 * (1.0 - smoothstep(0.0, 0.18, base.y)));
 	}
-	result.rgb *= fx_tint * intensity;
+	result.rgb *= fx_tint * intensity * controls.w;
 	result.a *= tint.a;
 	if (has_mask) {
 		vec2 uv = effect_uv(base, length_uv, mask_uv_transform, mask_uv_options);
@@ -1495,13 +1510,14 @@ void fragment() {
 		}
 		result.a *= mix(1.0, m, mask_settings.x);
 	}
-	float progress = dissolve_settings.x;
-	if (dissolve_mode != 0 && progress >= 1.0) {
+	float progress = clamp(dissolve_settings.x + controls.z, 0.0, 1.0);
+	int active_dissolve = dissolve_mode == 0 && controls.z > 0.0 ? 1 : dissolve_mode;
+	if (active_dissolve != 0 && progress >= 1.0) {
 		discard;
 	}
-	if (dissolve_mode != 0 && progress > 0.0) {
+	if (active_dissolve != 0 && progress > 0.0) {
 		float softness = dissolve_settings.y;
-		float delta = (dissolve_mode == 1 ? base.x : n) - mix(-softness, 1.0 + softness, progress);
+		float delta = (active_dissolve == 1 ? base.x : n) - mix(-softness, 1.0 + softness, progress);
 		result.a *= smoothstep(-max(0.00001, softness), max(0.00001, softness), delta);
 		float width = dissolve_settings.z;
 		if (width > 0.0) {
@@ -2685,8 +2701,11 @@ class EffectCanvas:
 						else:
 							draw_polygon(positions, PackedColorArray([colors[indices[0]], colors[indices[1]], colors[indices[2]]]))
 
+	var particle_control_texture: ImageTexture
+
 	func _draw_material_fx() -> void:
-		for particle: Dictionary in particles:
+		for index: int in range(particles.size()):
+			var particle: Dictionary = particles[index]
 			var radius: float = particle.size * 0.5
 			var color := _rgba(particle.color)
 			draw_set_transform_matrix(Transform2D(Vector2(particle.a, particle.b), Vector2(particle.c, particle.d), Vector2(particle.x, particle.y)))
@@ -2696,7 +2715,7 @@ class EffectCanvas:
 			if artwork != null:
 				cell = Vector2(int(particle.frame) % int(particle.columns), floorf(float(particle.frame) / particle.columns))
 			for corner: Vector2 in [Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN]:
-				uv.append(corner + cell * 2.0)
+				uv.append(corner + cell * 2.0 + Vector2(index * 128, 0) if particle_control_texture != null else corner + cell * 2.0)
 				points.append((2.0 * corner - Vector2.ONE) * radius)
 			draw_polygon(points, PackedColorArray([color]), uv, uv_texel)
 		draw_set_transform_matrix(Transform2D.IDENTITY)
@@ -2854,7 +2873,27 @@ func _apply_particle_fx(node: EffectCanvas) -> void:
 		var shape := 0 if node.artwork != null or not params.mainTexture.is_empty() else ["", "circle", "spark", "glow"].find(particle.shape)
 		material.set_shader_parameter("particle_shape", shape)
 		material.set_shader_parameter("atlas_grid", Vector2(particle.get("columns", 1), particle.get("rows", 1)))
+		var has_controls: bool = batch.particles.any(func(item: Dictionary) -> bool: return item.has("controls"))
+		material.set_shader_parameter("has_particle_controls", has_controls)
+		if has_controls:
+			var values := Image.create_empty(batch.particles.size(), 1, false, Image.FORMAT_RGBAF)
+			for index: int in range(batch.particles.size()):
+				var controls: Dictionary = batch.particles[index].get("controls", {})
+				values.set_pixel(index, 0, Color(controls.get("mainX", 0.0), controls.get("mainY", 0.0), controls.get("progress", 0.0), controls.get("intensity", 1.0)))
+			if target.particle_control_texture == null or target.particle_control_texture.get_width() != values.get_width():
+				target.particle_control_texture = ImageTexture.create_from_image(values)
+			else:
+				target.particle_control_texture.update(values)
+			material.set_shader_parameter("particle_controls", target.particle_control_texture)
+		else:
+			target.particle_control_texture = null
+			material.set_shader_parameter("particle_controls", null)
 
+# The channel ids are stable across authored edits and match the web sampler.
+const PARTICLE_LIFE: Dictionary = {
+	"mainX":[-4.0, 4.0, 4], "mainY":[-4.0, 4.0, 5], "progress":[-1.0, 1.0, 6],
+	"color":[0.0, 1.0, 7], "intensity":[0.0, 8.0, 8]
+}
 const EMITTER_DEFAULTS: Dictionary = {
 	"seed":51, "rate":30.0, "burst":0, "life":1.2, "speed":80.0, "speedRandom":0.35,
 	"direction":-90.0, "spread":40.0, "gravityX":0.0, "gravityY":-10.0, "radius":10.0,
@@ -3110,6 +3149,24 @@ func _validate_effect_config(kind: String, values: Dictionary) -> String:
 	var hex := RegEx.new()
 	hex.compile("^#[0-9a-fA-F]{6}$")
 	for key: Variant in values:
+		if kind == "emitter" and key == "particleLife":
+			if not values[key] is Dictionary:
+				return "Invalid particle life controls."
+			for channel: Variant in values[key]:
+				var binding: Variant = values[key][channel]
+				if not PARTICLE_LIFE.has(channel) or not binding is Dictionary:
+					return "Invalid particle life channel."
+				for field: Variant in binding:
+					if field not in ["random", "curve"]:
+						return "Unknown particle life field."
+				var random: Variant = binding.get("random", [1.0, 1.0])
+				var curve: Variant = binding.get("curve")
+				if not random is Array or random.size() != 2 or not random.all(func(v: Variant) -> bool: return _finite_number(v) and v >= 0.0 and v <= 1.0) or random[0] > random[1]:
+					return "Invalid particle random multiplier."
+				var limits: Array = PARTICLE_LIFE[channel]
+				if not curve is Array or curve.size() < 2 or curve.size() > 32 or not curve.all(func(v: Variant) -> bool: return _finite_number(v) and v >= limits[0] and v <= limits[1]):
+					return "Invalid particle life curve."
+			continue
 		if kind == "emitter" and key in ["alphaCurve","sizeCurve"]:
 			if not values[key] is Array or values[key].size() < 2 or values[key].size() > 32:
 				return "Invalid lifetime curve."
@@ -3162,7 +3219,7 @@ func _life_value(values: Array, u: float, fallback: float) -> float:
 
 
 func _fx_emit(frame: Dictionary, box: Array, node: Dictionary, config: Dictionary, kind: String, n: int,
-		birth: float, time: float, window_index: int, current: Dictionary, inherited: float, tail: bool = false) -> bool:
+		birth: float, time: float, window_index: int, current: Dictionary, inherited: float, tail: bool = false, saved_seed: int = -1) -> bool:
 	var age: float = time - birth
 	var life: float = float(config["life"])
 	if age < -0.000000001 or age >= life - 0.000000001:
@@ -3171,7 +3228,7 @@ func _fx_emit(frame: Dictionary, box: Array, node: Dictionary, config: Dictionar
 	if not tail:
 		config = _sample_properties(config, node.id, birth, false)
 	var index: int = n + 1048576 if kind == "burst" else n
-	var seed: int = _stage_seed if _stage_seed >= 0 else int(config["seed"])
+	var seed: int = saved_seed if saved_seed >= 0 else (_stage_seed if _stage_seed >= 0 else int(config["seed"]))
 	var disk: float = _fx_random(seed, index, 0) * TAU
 	var radius: float = float(config["radius"]) * sqrt(_fx_random(seed, index, 1))
 	var angle: float = deg_to_rad(float(config["direction"]) + (_fx_random(seed, index, 2) - 0.5) * float(config["spread"]))
@@ -3195,8 +3252,17 @@ func _fx_emit(frame: Dictionary, box: Array, node: Dictionary, config: Dictionar
 	if alpha <= 0.0 or size <= 0.0:
 		return false
 	var style: Dictionary = _fx_scope.get("material_style", {})
+	var controls: Dictionary = {}
+	for channel: String in config.get("particleLife", {}):
+		var binding: Dictionary = config.particleLife[channel]
+		var random: Array = binding.get("random", [1.0, 1.0])
+		controls[channel] = _life_value(binding.curve, u, 0.0) * lerpf(random[0], random[1], _fx_random(seed, index, PARTICLE_LIFE[channel][2]))
+	if not controls.is_empty() and style.is_empty():
+		var params := FX_DEFAULTS.duplicate()
+		params.blend = config.blend
+		style = {"params":params, "time":0.0}
 	if not tail:
-		var record := {"age":age,"node":node,"config":config,"kind":kind,"n":n,"wi":window_index,"matrix":matrix,"inherited":inherited,"rate":_fx_scope.get("rate", 1.0),"limit":minf(life, _fx_scope.get("cutoff", INF) - birth)}
+		var record := {"age":age,"node":node,"config":config,"kind":kind,"n":n,"wi":window_index,"matrix":matrix,"inherited":inherited,"rate":_fx_scope.get("rate", 1.0),"limit":minf(life, _fx_scope.get("cutoff", INF) - birth),"seed":seed}
 		if _fx_scope.has("chain"):
 			record.owner = _fx_scope.chain
 		if not style.is_empty():
@@ -3210,11 +3276,17 @@ func _fx_emit(frame: Dictionary, box: Array, node: Dictionary, config: Dictionar
 	var b: float = matrix[1] * cosine + matrix[3] * sine
 	var c: float = -matrix[0] * sine + matrix[2] * cosine
 	var d: float = -matrix[1] * sine + matrix[3] * cosine
+	var color := _fx_color(config["color"], config["endColor"], u, alpha)
+	if controls.has("color"):
+		for i: int in range(3):
+			color[i] = lerpf(1.0, color[i], controls.color)
 	frame["particles"].append({"node":node["id"], "id":"%s:%d:%s:%d" % [node["id"], window_index, kind, n], "age":age,
 		"x":x, "y":y, "a":a, "b":b, "c":c, "d":d, "size":size,
-		"color":_fx_color(config["color"], config["endColor"], u, alpha), "shape":config["shape"], "blend":config["blend"], "z":config["z"]})
+		"color":color, "shape":config["shape"], "blend":config["blend"], "z":config["z"]})
 	if not style.is_empty():
 		frame.particles.back().fx = style
+	if not controls.is_empty():
+		frame.particles.back().controls = controls
 	if config.texture != "":
 		var count := int(config.columns * config.rows)
 		var cell := floori(age * config.fps + 1e-9) % count if config.fps > 0 else mini(count-1, floori(u * count))
@@ -3438,7 +3510,7 @@ func _sample_effects() -> Dictionary:
 		_effect_particle_work += 1
 		var snapshot := {"matrices":{birth.node.id:birth.matrix}}
 		_fx_scope.material_style = {"params":birth.fx.params, "time":birth.fx.time + birth.get("fx_elapsed", 0.0)} if birth.has("fx") else {}
-		_fx_emit(frame, box, birth.node, birth.config, birth.kind, birth.n, 0, birth.age, birth.wi, snapshot, birth.inherited, true)
+		_fx_emit(frame, box, birth.node, birth.config, birth.kind, birth.n, 0, birth.age, birth.wi, snapshot, birth.inherited, true, birth.seed)
 	_fx_scope = {}
 	if box[0] != INF:
 		frame["bounds"] = {"x":box[0], "y":box[1], "width":box[2] - box[0], "height":box[3] - box[1], "minX":box[0], "minY":box[1], "maxX":box[2], "maxY":box[3]}
