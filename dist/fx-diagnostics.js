@@ -1,3 +1,4 @@
+import {arcChannels} from './fx-render.js';
 import {EASING_TYPES,validCurve} from './easing.js';
 import {fxDefaults,hasLinkedFx,validGradientStops} from './fx-render.js';
 import {neutralMaterial} from './mesh-motion.js';
@@ -109,6 +110,7 @@ export function fxDataDiagnostics(project,path=project.name||'预设'){
     if(instance!==undefined&&(!record(instance)||!(item.fxMaterial||item.fxArc)||
       Object.entries(instance).some(([key,value])=>!['color','intensity'].includes(key)||valueIssue(key,value,textures)||(key==='intensity'&&value>16))))
       add('invalid-fx-instance',at,`${label} · 实例颜色或强度无效`);
+    if(item.fxArc)targets.set(scopedTarget(kind,item),{...at,label});
     if(item.fxMaterial===undefined)return;
     const ref=item.fxMaterial;
     if(kind==='node'?!['emitter','trail'].includes(item.kind):item.skin||item.surface||item.carrier){
@@ -156,13 +158,16 @@ export function fxDataDiagnostics(project,path=project.name||'预设'){
         add('invalid-fx-keys',{...at,...location},`${where} · 材质参数轨道需要有效的材质引用，解除材质前请先删除参数键`);continue;
       }
       for(const [field,lane] of Object.entries(lanes)){
-        if(!own(fxDefaults,field)||(typeof fxDefaults[field]!=='number'&&!colorFields.has(field))||!Array.isArray(lane)||!lane.length){
+        const layer=layers.find(l=>'layer:'+l.id===target);
+        const shape=own(arcChannels,field)?arcChannels[field]:null;
+        const invalid=shape?!layer?.fxArc:layer&&!layer.fxMaterial||!own(fxDefaults,field)||(typeof fxDefaults[field]!=='number'&&!colorFields.has(field));
+        if(invalid||!Array.isArray(lane)||!lane.length){
           add('invalid-fx-keys',{...at,...location},`${where} · 参数轨道 ${field} 无效`);continue;
         }
         let last=-Infinity;
         for(const key of lane){
           const ease=key?.easing??'linear';
-          if(!record(key)||!Number.isFinite(key.time)||key.time<0||key.time>clip.duration+1e-9||key.time<=last||valueIssue(field,key.value,textures)||
+          if(!record(key)||!Number.isFinite(key.time)||key.time<0||key.time>clip.duration+1e-9||key.time<=last||(shape?(!Number.isFinite(key.value)||key.value<shape[1]||key.value>shape[2]):valueIssue(field,key.value,textures))||
             !EASING_TYPES.includes(ease)||(ease==='bezier'?!validCurve(key.curve):key.curve!==undefined)){
             add('invalid-fx-keys',{...at,...location},`${where} · ${field} 的关键帧时间、取值或缓动无效`);break;
           }

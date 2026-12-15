@@ -1,9 +1,9 @@
 import {EASING_TYPES,DEFAULT_CURVE,validCurve} from './easing.js';
-import {fxDefaults,sampleFxMaterial} from './fx-render.js';
+import {arcChannels,fxDefaults,sampleFxMaterial} from './fx-render.js';
 
 const animatable=key=>Object.hasOwn(fxDefaults,key)&&(typeof fxDefaults[key]==='number'||['color','edgeColor'].includes(key));
 export function writeFxKey(clip,target,key,time,value,options={}){
-  if(!animatable(key)||!Number.isFinite(time)||time<0||time>clip.duration)throw Error('参数或打键位置无效。');
+  if(!(animatable(key)||Object.hasOwn(arcChannels,key))||!Number.isFinite(time)||time<0||time>clip.duration)throw Error('参数或打键位置无效。');
   const lane=clip.fxKeys?.[target]?.[key]||[],index=lane.findIndex(k=>Math.abs(k.time-time)<1e-6);
   if(value===null){
     if(index<0)return;
@@ -14,7 +14,7 @@ export function writeFxKey(clip,target,key,time,value,options={}){
     if(!Object.keys(clip.fxKeys).length)delete clip.fxKeys;
     return;
   }
-  if(typeof fxDefaults[key]==='number'?!Number.isFinite(value):!/^#[0-9a-f]{6}$/i.test(value))throw Error('参数值无效。');
+  if((typeof fxDefaults[key]==='number'||Object.hasOwn(arcChannels,key))?!Number.isFinite(value):!/^#[0-9a-f]{6}$/i.test(value))throw Error('参数值无效。');
   const old=lane[index],easing=options.easing??old?.easing??'linear';
   const next={time:old?.time??time,value,easing};
   if(!EASING_TYPES.includes(easing))throw Error('未知缓动类型。');

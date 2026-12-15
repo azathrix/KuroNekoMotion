@@ -11,6 +11,23 @@ const rgb=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));
 export const arcDefaults=Object.freeze({radius:128,thickness:42,angle:145,direction:-90,color:'#ffe599',
   cx:0,cy:0,bias:.35,tail:1.2,tip:.55,segments:64,tile:0,reverse:false});
 
+export const arcChannels=Object.freeze({
+  'arc.radius':['半径',4,4096],'arc.angle':['开角',1,359],'arc.thickness':['厚度',.1,4096],'arc.direction':['方向',-360,360]
+});
+export function sampleArcLayer(layer,clip,time){
+  if(!layer.fxArc)return layer;
+  const lanes=clip?.fxKeys?.['layer:'+layer.id];
+  if(!lanes)return layer;
+  let arc;
+  for(const field of Object.keys(arcChannels))if(lanes[field]?.length){
+    arc??={...layer.fxArc};
+    arc[field.slice(4)]=fxKeyValue(lanes[field],time);
+  }
+  if(!arc)return layer;
+  const offset=layer.fxArc.radius-arc.radius;
+  return {...layer,fxArc:arc,x:layer.x+offset,y:layer.y+offset,width:arc.radius*2,height:arc.radius*2};
+}
+
 const uvDefaults=prefix=>Object.fromEntries(Object.entries({UV:'length',Clock:'local',ScaleX:1,ScaleY:1,X:0,Y:0,
   Rotation:0,SpeedX:0,SpeedY:0,Wrap:'repeat'}).map(([key,v])=>[prefix+key,v]));
 export const gradientLimit=8;

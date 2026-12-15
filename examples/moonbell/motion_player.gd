@@ -1035,8 +1035,8 @@ func _create_layer_nodes() -> void:
 		_layer_nodes[str(layer["id"])] = node
 
 
-func _create_arc_layer(layer: Dictionary, node: Polygon2D, center: Vector2) -> void:
-	var arc: Dictionary = layer.fxArc
+func _create_arc_layer(layer: Dictionary, node: Polygon2D, center: Vector2, sample: Dictionary = {}) -> void:
+	var arc: Dictionary = layer.fxArc if sample.is_empty() else sample
 	var segments := int(arc.segments)
 	var radius := float(arc.radius)
 	var points := PackedVector2Array()
@@ -1594,6 +1594,15 @@ func _layer_material(layer: Dictionary, node: Polygon2D, scope: Dictionary) -> v
 	if layer.has("fxArc") or _has_fx_material(layer, scope.clip, target):
 		var arc: Dictionary = layer.get("fxArc", {})
 		var params := _fx_parameters(layer.get("fxMaterial", {}), target, scope.clip, scope.time, arc.get("color", "#ffffff"), layer.get("fxInstance", {}))
+		if not arc.is_empty():
+			var shape := arc.duplicate()
+			for field: String in ARC_CHANNELS:
+				if params.has(field):
+					shape[field.substr(4)] = params[field]
+			if shape != layer.get("_last_arc", arc):
+				_create_arc_layer(layer, node, Vector2.ONE * float(arc.radius), shape)
+				layer._last_arc = shape
+			arc = shape
 		var mat := _fx_canvas_material(node, params, scope.time, node.texture if arc.is_empty() else null)
 		mat.set_shader_parameter("geometry", FX_SPRITE if arc.is_empty() else FX_ARC)
 		mat.set_shader_parameter("region", layer.get("_fx_region", Vector4(0, 0, 1, 1)))
@@ -2251,6 +2260,12 @@ func _validate_layers(data: Dictionary, bone_ids: Dictionary) -> String:
 	return ""
 
 
+const ARC_CHANNELS := {"arc.radius":[4,4096],"arc.angle":[1,359],"arc.thickness":[0.1,4096],"arc.direction":[-360,360]}
+
+func _valid_arc_value(field: String, value: Variant) -> bool:
+	return _finite_number(value) and value >= ARC_CHANNELS[field][0] and value <= ARC_CHANNELS[field][1]
+
+
 func _valid_arc_layer(layer: Dictionary) -> bool:
 	var arc: Variant = layer.fxArc
 	if not arc is Dictionary or layer.has("surface") or layer.has("skin"):
@@ -2334,7 +2349,7 @@ func _validate_fx_materials(data: Dictionary, ids: Dictionary) -> String:
 		var target: String = ("layer:" if layer else "node:") + item.id
 		var supported: bool = not item.has("skin") and not item.has("surface") if layer else item.kind in ["emitter", "trail"]
 		if supported:
-			targets[target] = true
+			targets[target] = item
 		if item.has("fxInstance"):
 			var override: Variant = item.fxInstance
 			if not supported or not override is Dictionary or not (item.has("fxMaterial") or item.has("fxArc")):
@@ -2363,11 +2378,12 @@ func _validate_fx_materials(data: Dictionary, ids: Dictionary) -> String:
 				return "Unknown FX material key target: " + str(target)
 			for name: Variant in keyed[target]:
 				var lane: Variant = keyed[target][name]
-				if not name is String or not (FX_DEFAULTS.get(name) is float or name in ["color", "edgeColor"]) or not lane is Array or lane.is_empty():
+				var shape: bool = targets[target].has("fxArc") and ARC_CHANNELS.has(name)
+				if not name is String or not (shape or FX_DEFAULTS.get(name) is float or name in ["color", "edgeColor"]) or not lane is Array or lane.is_empty():
 					return "Invalid FX material lane %s for %s." % [name, target]
 				var previous := -1.0
 				for point: Variant in lane:
-					if not point is Dictionary or not _valid_key_time(point, clip.duration) or point.time <= previous or not _valid_fx_value(name, point.get("value"), textures):
+					if not point is Dictionary or not _valid_key_time(point, clip.duration) or point.time <= previous or not (_valid_arc_value(name, point.get("value")) if shape else _valid_fx_value(name, point.get("value"), textures)):
 						return "Invalid FX material key for %s in %s." % [name, target]
 					var easing: Variant = point.get("easing", "linear")
 					if easing not in ["linear", "smooth", "step", "bezier"] or (easing == "bezier" and not _numbers(point.get("curve"), 4, true)):

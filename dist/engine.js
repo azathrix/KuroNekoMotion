@@ -9,7 +9,7 @@ import {applyTargets,bakeTargets,checkTargets} from './kinematics.js';
 import {sampleMaterials,materialFrame} from './mesh-motion.js';
 import {compileRuntimeClips} from './runtime-clips.js';
 import {evaluateEffects,drawEffect,validateEffects,emitterDefaults,trailDefaults} from './fx.js';
-import {arcMesh,drawFxArc,drawFxMesh,fxComposite,fxQuad as quad,fxShader,sampleFxMaterial} from './fx-render.js';
+import {sampleArcLayer,arcMesh,drawFxArc,drawFxMesh,fxComposite,fxQuad as quad,fxShader,sampleFxMaterial} from './fx-render.js';
 import {fxDataDiagnostics,fxMaterialLinkDiagnostics,nestedFxDiagnostics} from './fx-diagnostics.js';
 import {assertEditableNode,assertEditableLayer,assertCanRetime,assertCanChangeLoop,hasLockedTiming,isSceneInstance,validateSceneStructure,isSpatialNode,VALID_NODE_KINDS,hiddenNodeIds} from './scene-guards.js';
 import {validateSceneCache} from './scene-cache.js';
@@ -146,6 +146,13 @@ export function createTrackSampler(project, animation, id) {
 }
 
 const fxPose=Symbol('effect material time');
+function resolveFxLayer(project,layer,pose,appearance){
+  const resolved=resolveImageLayer(project,layer,pose,appearance);
+  const sample=pose?.[fxPose];
+  const child=pose?.[surfaceFrame]?.linked?.get(layer.id)?.fx;
+  if(resolved.fxArc&&child)return sampleArcLayer(resolved,{fxKeys:{['layer:'+layer.id]:child.keys}},child.time);
+  return resolved.fxArc&&sample?sampleArcLayer(resolved,sample.animation,sample.time):resolved;
+}
 export function samplePose(project, animationId, time = 0, options = null) {
   const animation = typeof animationId === 'object' ? animationId : project.animations?.find(a => a.id === animationId);
   const duration = Math.max(EPS, finite(animation?.duration, 1));
@@ -308,7 +315,7 @@ function layerMatrix(layer, boneMatrix) {
 export function getLayerMatrix(project, pose = {}, layerOrId, matrices = null) {
   const layer = typeof layerOrId === 'string' ? project.layers?.find(item => item.id === layerOrId) : layerOrId;
   if (!layer) return null;
-  return layerMatrix(resolveImageLayer(project,layer,pose), (matrices ?? computeBoneMatrices(project, pose || {}))[layer.bone]);
+  return layerMatrix(resolveFxLayer(project,layer,pose), (matrices ?? computeBoneMatrices(project, pose || {}))[layer.bone]);
 }
 
 // Layer skins use a normalized, row-major grid. Geometry follows edits to the
@@ -369,7 +376,7 @@ function selectVertices(project,pose,layerOrId,subset,matrices) {
   if (!layer) return [];
   matrices??=computeBoneMatrices(project,pose||{});
   if(matrices[layer.bone]===hiddenMatrix)return [];
-  const resolved=resolveImageLayer(project,layer,pose);
+  const resolved=resolveFxLayer(project,layer,pose);
   const vertices = layerVertices(resolved,matrices,project,subset==='corners');
   if(layer.surface&&subset)return vertices.slice(0,layer.surface.hull);
   if(resolved.fxArc&&subset==='outline')return arcMesh(resolved.fxArc).outline.map(i=>vertices[i]);
@@ -395,7 +402,7 @@ export function collectBounds(project, pose = null, padding = 0) {
   else if (project.renderMode === 'layers') {
     const opacity = Object.create(null), matrices = computeBoneMatrices(project, pose || {}, opacity);
     points = (project.layers || []).filter(layer => (pose?.[surfaceFrame]?.linked?.get(layer.id)?.visible??layer.visible !== false) && layerDepth(layer,pose,project.appearance)!==null && finite(layer.opacity,1) * (opacity[layer.bone] ?? 1) > 0)
-      .flatMap(layer => layerVertices(resolveImageLayer(project,layer,pose),matrices,project));
+      .flatMap(layer => layerVertices(resolveFxLayer(project,layer,pose),matrices,project));
   } else throw new Error('只支持当前格式的预设。');
   if (!points.length) {
     const width = project.canvas?.width || 1, height = project.canvas?.height || 1;
@@ -583,7 +590,7 @@ function renderLayers(ctx, project, pose, opts) {
   // A blank exposure hides the whole layer, even if its shader supplies color
   // and alpha from another texture. Material time still follows the clip.
   const images=pose[imageFrame];
-  const layers = (project.layers || []).filter(l=>!images?.get(l.id)?.empty&&(!solo||solo.has(l.bone))&&(pose?.[surfaceFrame]?.linked?.get(l.id)?.visible??l.visible!==false)&&matrices[l.bone]!==hiddenMatrix).map((layer,index) => ({layer:resolveImageLayer(project,layer,pose,appearance),index,z:layerDepth(layer,pose,appearance),
+  const layers = (project.layers || []).filter(l=>!images?.get(l.id)?.empty&&(!solo||solo.has(l.bone))&&(pose?.[surfaceFrame]?.linked?.get(l.id)?.visible??l.visible!==false)&&matrices[l.bone]!==hiddenMatrix).map((layer,index) => ({layer:resolveFxLayer(project,layer,pose,appearance),index,z:layerDepth(layer,pose,appearance),
       alpha:clamp(finite(layer.opacity,1) * (opacity[layer.bone] ?? 1),0,1)}))
     .filter(({alpha,z}) => z!==null && alpha > 0)
     .sort((a,b) => finite(a.z) - finite(b.z) || a.index - b.index);
@@ -611,7 +618,7 @@ function renderLayers(ctx, project, pose, opts) {
     const childFx=pose?.[surfaceFrame]?.linked?.get(layer.id)?.fx;
     const fxTime=childFx?.time??time;
     const fxClip=childFx?{fxKeys:{[target]:childFx.keys}}:clip;
-    const fx=layer.fxMaterial||layer.fxInstance||fxClip?.fxKeys?.[target]?
+    const fx=layer.fxMaterial||layer.fxInstance||(!layer.fxArc&&fxClip?.fxKeys?.[target])?
       sampleFxMaterial(project,layer.fxMaterial??{overrides:{color:layer.fxArc?.color}},fxClip,target,fxTime,layer.fxInstance):null;
     if(layer.fxArc){
       const mesh=arcMesh(layer.fxArc),mode=opts.fxDebug?.layerId===layer.id?opts.fxDebug.mode:null;

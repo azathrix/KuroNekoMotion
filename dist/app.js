@@ -617,7 +617,7 @@ function renderSceneNodeProperties(){
       axisField('缩放','X','nodeSceneSx',setup.sx*100,'%')+axisField('缩放','Y','nodeSceneSy',setup.sy*100,'%')+field('动画透明度 %','nodeSceneOpacity',100,.1)+'</div>'+(positionHelp?'<p class="help-text">'+esc(positionHelp)+'</p>':'')+'</section>');
   $('editNodeBinding')?.addEventListener('click',()=>setStage('rig'));
   const arcLayer=own.find(layer=>layer.fxArc);
-  if(arcLayer)mountArc(body,arcLayer,b,{commit,canEdit,refresh,debug:arcDebug,inspect:value=>{arcDebug=value;draw();}});
+  if(arcLayer)mountArc(body,arcLayer,b,{commit,canEdit,refresh,state,animation,debug:arcDebug,inspect:value=>{arcDebug=value;draw();}});
   else if(isLayered())imageDesk.mount(body,b,own,{hidden:b.hidden||inherited});
   if(arcLayer||fx.isFx(b)||own.some(l=>l.fxMaterial)||soloFx){
     const solo=document.createElement('button');
@@ -1351,6 +1351,7 @@ function draw(){
   updateTransformInputs();
   imageDesk.tick();
   materialDesk.tick();
+  $('arc-handles')?.closest('section')?.syncArc?.();
   fx.updateStats(result.effects);
   playbackMonitor.update(project,activeAnim,state.time,live?preview.renderOptions.clipRuntime:null,result);
   if(state.bones||state.stage==='rig'){

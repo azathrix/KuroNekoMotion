@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.47',kind:'feature',title:'月牙弧面形状动画',changes:[
+    '可用菱形或录制为半径、开角、方向和厚度打键。时间轴、检查器手柄与配套播放器按同一帧采样。'
+  ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},
   {version:'0.81.46',kind:'feature',title:'单层链接子特效独立播放',changes:[
     '通过 Clip 引用含弧面与材质键的子场景，可分别调整时钟、乘色与强度。多层特效链接仍会在导出前提示。'
   ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},

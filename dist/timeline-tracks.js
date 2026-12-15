@@ -1,3 +1,4 @@
+import {arcChannels} from './fx-render.js';
 import {getPropertyDescriptor} from './property-registry.js';
 import {groups as fxFields} from './fx-material-desk.js';
 import {orderedNodes} from './asset-model.js';
@@ -74,7 +75,7 @@ export function boxKeys(rows,{left,right,top,bottom,width,duration},add){
 }
 
 const fxNames=new Map(fxFields.flatMap(([group,fields])=>fields.map(([id,name])=>[id,group+' · '+name])));
-export function fxTrackName(field){return fxNames.get(field)??field;}
+export function fxTrackName(field){return Object.hasOwn(arcChannels,field)?'弧面 · '+arcChannels[field][0]:fxNames.get(field)??field;}
 
 // Node tracks and clip-wide tracks share one index for filtering and navigation.
 // Keep references to authored arrays so nearby subframes remain distinguishable.

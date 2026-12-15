@@ -1,4 +1,5 @@
-import {arcMesh} from './fx-render.js';
+import {writeFxKey} from './fx-keys.js';
+import {arcMesh,arcChannels,sampleArcLayer} from './fx-render.js';
 import {addImageNode,sceneOrigin,presetRoot} from './asset-model.js';
 
 // A single white texel is the neutral RGBA input for procedural surfaces.
@@ -29,7 +30,10 @@ export function addArc(scene,options={},parent=presetRoot(scene).id,at=sceneOrig
 }
 
 export function mountArc(body,layer,node,api){
-  const arc=layer.fxArc,section=document.createElement('section');
+  const clip=api.animation?.(),target='layer:'+layer.id,updates=[];
+  let time=api.state?.time??0;
+  const recording=api.state?.autoKey&&api.state.stage!=='rig';
+  const arc={...sampleArcLayer(layer,clip,time).fxArc},section=document.createElement('section');
   section.className='panel-section';section.dataset.dccKey='fxArc';
   const locked=node.locked||node.instanceOwner||layer.locked||layer.instanceOwner||!api.canEdit();
   section.innerHTML='<h3 class="section-title">月牙弧面</h3><fieldset class="property-grid" style="border:0;padding:0;margin:0;min-width:0" '+(locked?'disabled':'')+'>'+
@@ -39,10 +43,34 @@ export function mountArc(body,layer,node,api){
   const color=section.querySelector('#arc-color');color.value=arc.color;
   function change(values){
     if(locked||!section.isConnected)return;
-    if(!api.commit('编辑月牙弧面',doc=>setArc(doc.layers.find(l=>l.id===layer.id),node,values)))api.refresh();
+    if(!api.commit('编辑月牙弧面',doc=>{
+      const item=doc.layers.find(l=>l.id===layer.id);
+      const base={};
+      for(const [key,value] of Object.entries(values)){
+        const field='arc.'+key;
+        if(recording&&Object.hasOwn(arcChannels,field))writeFxKey(doc.animations.find(a=>a.id===clip.id),target,field,time,value);
+        else base[key]=value;
+      }
+      if(Object.keys(base).length)setArc(item,node,base);
+    }))api.refresh();
   }
   for(const key of Object.keys(limits)){
     const input=section.querySelector('#arc-'+key);
+    const field='arc.'+key;
+    if(Object.hasOwn(arcChannels,field)&&clip){
+      const keyed=()=>clip.fxKeys?.[target]?.[field]?.some(k=>Math.abs(k.time-time)<1e-6);
+      const button=document.createElement('button');
+      button.type='button';button.className='btn small secondary';updates.push(()=>{
+        button.textContent=keyed()?'◆':'◇';
+        button.title=(keyed()?'删除':'记录')+limits[key][0]+'关键帧';
+        if(document.activeElement!==input)input.value=+arc[key].toFixed(5);
+      });
+      updates.at(-1)();
+      input.title=recording?'录制弧面关键帧':'编辑基础值 · 点击菱形记录当前帧';
+      const group=document.createElement('div');group.style.cssText='display:flex;min-width:0;gap:3px';
+      input.replaceWith(group);group.append(input,button);
+      button.onclick=()=>api.commit(button.title,doc=>writeFxKey(doc.animations.find(a=>a.id===clip.id),target,field,time,keyed()?null:arc[key]));
+    }
     input.onchange=()=>change({[key]:input.valueAsNumber});
     input.onkeydown=e=>{
       if(e.key==='Escape')input.value=arc[key];
@@ -55,7 +83,14 @@ export function mountArc(body,layer,node,api){
   reverse.onchange=()=>change({reverse:reverse.checked});
   view.value=api.debug?.layerId===layer.id?api.debug.mode:'';
   view.onchange=()=>api.inspect(view.value?{layerId:layer.id,mode:view.value}:null);
-  arcHandles(section,arc,change,locked);
+  const repaint=arcHandles(section,arc,change,locked);
+  section.syncArc=()=>{
+    if(time===api.state?.time)return;
+    time=api.state.time;
+    Object.assign(arc,sampleArcLayer(layer,clip,time).fxArc);
+    for(const update of updates)update();
+    repaint();
+  };
   color.onchange=()=>change({color:color.value});
 }
 
@@ -65,7 +100,8 @@ function arcHandles(section,arc,change,locked){
   c.style.cssText='display:block;width:100%;background:#191a1e;touch-action:none;border-radius:4px';
   c.title='橙色调整外弧 · 蓝色调整内弧 · 十字调整锚点 · Esc 取消';
   section.querySelector('fieldset').before(c);
-  const ctx=c.getContext('2d'),s=134/arc.radius,origin={x:280,y:165};
+  let s=134/arc.radius;
+  const ctx=c.getContext('2d'),origin={x:280,y:165};
   let pending=null,grips=[];
   function paint(data){
     const {points,outline}=arcMesh(data);
@@ -85,8 +121,9 @@ function arcHandles(section,arc,change,locked){
       if(i===2){ctx.strokeStyle='#fff';line({x:g.x-18,y:g.y},{x:g.x+18,y:g.y});line({x:g.x,y:g.y-18},{x:g.x,y:g.y+18});}
     });
   }
+  const repaint=()=>{if(!pending){s=134/arc.radius;paint(arc);}};
   paint(arc);
-  if(locked)return;
+  if(locked)return repaint;
   const point=e=>{const r=c.getBoundingClientRect();return {x:(e.clientX-r.left)*c.width/r.width,y:(e.clientY-r.top)*c.height/r.height};};
   c.onpointerdown=e=>{
     if(e.button||pending)return;
@@ -114,4 +151,5 @@ function arcHandles(section,arc,change,locked){
   c.onpointerup=e=>{if(pending?.id===e.pointerId)end(true);};
   c.onlostpointercapture=c.onpointercancel=c.onblur=()=>end(false);
   c.onkeydown=e=>{if(e.key==='Escape'&&pending){e.preventDefault();e.stopPropagation();end(false);}};
+  return repaint;
 }

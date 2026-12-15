@@ -111,3 +111,4 @@ with ThreadingHTTPServer(("127.0.0.1",0),partial(static,directory=str(here/"dist
     assert not errors,errors
     print("PASS batch edits/reset/undo, gradient stops, texture detail options, link/copy/cancel, child override/reset/undo and save")
     browser.close()
+    server.shutdown()
