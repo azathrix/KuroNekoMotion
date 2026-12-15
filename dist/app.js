@@ -2276,7 +2276,7 @@ const desktopShell=createDesktopShell({workspace,canEdit,toast,modal,closeDialog
     scenes.push({id:'builtin:arc',name:sample.name,scene:sample});
     const effect=typeOf(project)==='effect';
     const other=scenes.slice(1).find(entry=>entry.scene&&typeOf(entry.scene)===(effect?'character':'effect'));
-    disposeScenePreview=openFxStage({level:15,modal,root:$('dialogRoot'),scenes,prepare:prepareImages,
+    disposeScenePreview=openFxStage({level:16,modal,root:$('dialogRoot'),scenes,prepare:prepareImages,
       characterId:effect?other?.id||scenes[1].id:id,effectId:effect?id:other?.id||'builtin:arc',
       ...(effect?{effectClip:state.animation}:{characterClip:state.animation})});
   }},

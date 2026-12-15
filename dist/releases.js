@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.16',kind:'feature',title:'触发时锁定战场变换',changes:[
+    '接触事件只取一次世界变换。角色继续移动或切动作，旧效果原地独立计时，多次触发互不覆盖。'
+  ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},
   {version:'0.81.15',kind:'feature',title:'持续跟随挂点',changes:[
     '每次采样更新位置、旋转、缩放与镜像。对照父级非均匀缩放和反向动作，无重复变换。'
   ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},

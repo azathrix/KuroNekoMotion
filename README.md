@@ -14,7 +14,7 @@
   <a href="CONTRIBUTING.md">参与开发</a>
 </p>
 
-**0.81.15** · 支持独立属性曲线、双骨骼 IK、自由网格与变形键、换装、动作合成和透明序列导出。查看[制作步骤](docs/PRODUCTION.md)、[各版本改动](CHANGELOG.md)、[验收范围](docs/PREVIEW.md)、[版本规则](docs/VERSIONING.md)和[开发路线](docs/ROADMAP.md)。
+**0.81.16** · 支持独立属性曲线、双骨骼 IK、自由网格与变形键、换装、动作合成和透明序列导出。查看[制作步骤](docs/PRODUCTION.md)、[各版本改动](CHANGELOG.md)、[验收范围](docs/PREVIEW.md)、[版本规则](docs/VERSIONING.md)和[开发路线](docs/ROADMAP.md)。
 
 [Godot Bank](docs/GODOT_BANK.md)支持单场景与项目导出、编辑器检查器预览、增量更新和损坏回退。可用 `node scripts/check-bank-game.mjs` 构建并运行 Windows 双角色示例。
 
