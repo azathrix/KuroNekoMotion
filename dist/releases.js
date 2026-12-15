@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.11',kind:'feature',title:'贴图粒子引用同一材质',changes:[
+    '与弧面共用材质，保留粒子图集、寿命曲线及独立颜色。固定种子倒拖，单元格边界不串色。'
+  ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},
   {version:'0.81.10',kind:'feature',title:'拖尾引用同一材质',changes:[
     '复验路径、宽度、采样、寿命、滚动及停止发射。停发后已有余迹自然消退，新轨迹不跨段连接。'
   ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},
