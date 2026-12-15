@@ -9,6 +9,7 @@ import {applyTargets,bakeTargets,checkTargets} from './kinematics.js';
 import {sampleMaterials,materialFrame} from './mesh-motion.js';
 import {compileRuntimeClips} from './runtime-clips.js';
 import {evaluateEffects,drawEffect,validateEffects,emitterDefaults,trailDefaults} from './fx.js';
+import {arcMesh,drawFxArc} from './fx-render.js';
 import {assertEditableNode,assertEditableLayer,assertCanRetime,assertCanChangeLoop,hasLockedTiming,isSceneInstance,validateSceneStructure,isSpatialNode,VALID_NODE_KINDS,hiddenNodeIds} from './scene-guards.js';
 import {validateSceneCache} from './scene-cache.js';
 import {EASING_TYPES,validCurve,evaluateEasing} from './easing.js';
@@ -329,7 +330,7 @@ export function getLayerTriangles(skin) {
   return gridFor(skin).triangles;
 }
 
-function layerVertices(layer, matrices, project) {
+function layerVertices(layer, matrices, project, corners=false) {
   const {width,height,skin} = layer;
   if(layer.surface){
     const slot=project.bones.find(b=>b.id===layer.bone);
@@ -339,6 +340,7 @@ function layerVertices(layer, matrices, project) {
   }
   if (!skin) {
     const matrix = layerMatrix(layer,matrices[layer.bone]);
+    if(layer.fxArc&&!corners)return arcMesh(layer.fxArc).points.map(p=>transformPoint(matrix,p));
     return [{x:0,y:0},{x:width,y:0},{x:width,y:height},{x:0,y:height}].map(p => transformPoint(matrix,p));
   }
   matrices=skinMatricesForOwner(matrices,layer.bone);
@@ -360,8 +362,10 @@ function selectVertices(project,pose,layerOrId,subset,matrices) {
   if (!layer) return [];
   matrices??=computeBoneMatrices(project,pose||{});
   if(matrices[layer.bone]===hiddenMatrix)return [];
-  const vertices = layerVertices(resolveImageLayer(project,layer,pose),matrices,project);
+  const resolved=resolveImageLayer(project,layer,pose);
+  const vertices = layerVertices(resolved,matrices,project,subset==='corners');
   if(layer.surface&&subset)return vertices.slice(0,layer.surface.hull);
+  if(resolved.fxArc&&subset==='outline')return arcMesh(resolved.fxArc).outline.map(i=>vertices[i]);
   return layer.skin && subset ? gridFor(layer.skin)[subset].map(i=>vertices[i]) : vertices;
 }
 
@@ -569,14 +573,15 @@ function drawRegion(ctx,image,grid,points,sx,sy,sw,sh){
 function renderLayers(ctx, project, pose, opts) {
   const opacity = Object.create(null), matrices = computeBoneMatrices(project, pose, opacity), layerMatrices = Object.create(null);
   const appearance = pose?.[wardrobeFrame]?.appearance || opts.appearance || project.appearance || 'normal';
-  const layers = (project.layers || []).filter(l=>(pose?.[surfaceFrame]?.linked?.get(l.id)?.visible??l.visible!==false)&&matrices[l.bone]!==hiddenMatrix).map((layer,index) => ({layer:resolveImageLayer(project,layer,pose,appearance),index,z:layerDepth(layer,pose,appearance),
+  const solo=opts.fxSolo;
+  const layers = (project.layers || []).filter(l=>(!solo||solo.has(l.bone))&&(pose?.[surfaceFrame]?.linked?.get(l.id)?.visible??l.visible!==false)&&matrices[l.bone]!==hiddenMatrix).map((layer,index) => ({layer:resolveImageLayer(project,layer,pose,appearance),index,z:layerDepth(layer,pose,appearance),
       alpha:clamp(finite(layer.opacity,1) * (opacity[layer.bone] ?? 1),0,1)}))
     .filter(({alpha,z}) => z!==null && alpha > 0)
     .sort((a,b) => finite(a.z) - finite(b.z) || a.index - b.index);
   const vertices = [], missingTextures = new Set();
   const effects=opts.effects===false?null:opts.fxFrame||(opts.animationId!==undefined?sampleEffects(project,opts.animationId,opts.time??0,opts):null);
   const order=new Map(project.bones.map((n,i)=>[n.id,i]));
-  const effectItems=effects?[...effects.particles,...effects.ribbons].sort((a,b)=>a.z-b.z||(order.get(a.node)??0)-(order.get(b.node)??0)):[];
+  const effectItems=effects?[...effects.particles,...effects.ribbons].filter(item=>!solo||solo.has(item.node)).sort((a,b)=>a.z-b.z||(order.get(a.node)??0)-(order.get(b.node)??0)):[];
   let effectIndex=0;
   let layersDrawn = 0, trianglesDrawn = 0;
   ctx.save(); ctx.globalAlpha *= clamp(finite(opts.opacity,1),0,1); ctx.imageSmoothingEnabled = opts.smoothing !== false;
@@ -585,6 +590,13 @@ function renderLayers(ctx, project, pose, opts) {
     const matrix = layerMatrix(layer,matrices[layer.bone]); layerMatrices[layer.id] = matrix;
     const points = layerVertices(layer,matrices,project);
     vertices.push(...points);
+    if(layer.fxArc){
+      const mesh=arcMesh(layer.fxArc),mode=opts.fxDebug?.layerId===layer.id?opts.fxDebug.mode:null;
+      ctx.save();ctx.globalAlpha*=alpha;
+      drawFxArc(ctx,layer.fxArc,mesh,points,mode);
+      ctx.restore();layersDrawn++;trianglesDrawn+=mesh.triangles.length;
+      continue;
+    }
     const textureId = getLayerTextureId(project,layer,appearance), texture = project.textures?.[textureId], image = opts.textureImages?.[textureId];
     if (!texture || !image || !(image.naturalWidth || image.width) || image.complete === false) { missingTextures.add(textureId); continue; }
     const width = image.naturalWidth || image.width, height = image.naturalHeight || image.height;
@@ -635,7 +647,7 @@ function renderLayers(ctx, project, pose, opts) {
   return {ready:(layersDrawn>0 || !layers.length) && missingTextures.size===0,layersDrawn,trianglesDrawn,vertices,matrices,layerMatrices,
     bounds:boundsPoints.length?collectBounds(boundsPoints):collectBounds(project,pose),appearance,effects,
     particlesDrawn:effects?.particles.length??0,ribbonsDrawn:effects?.ribbons.length??0,
-    appearanceAvailable:layers.every(({layer}) => Boolean(project.textures?.[getLayerTextureId(project,layer,appearance)]?.src)),
+    appearanceAvailable:layers.every(({layer}) => layer.fxArc||Boolean(project.textures?.[getLayerTextureId(project,layer,appearance)]?.src)),
     missingTextures:[...missingTextures]};
 }
 

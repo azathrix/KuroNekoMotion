@@ -1,0 +1,60 @@
+"""Headless workflow test for procedural FX, using an isolated browser profile."""
+from pathlib import Path
+from runpy import run_path
+from functools import partial
+from http.server import ThreadingHTTPServer
+from threading import Thread
+from types import SimpleNamespace
+from playwright.sync_api import sync_playwright, expect
+
+here = Path(__file__).resolve().parent
+static = run_path(str(here/'check-local-frames.py'))['Static']
+demo = run_path(str(here/'check-inspector.py'))['open_example']
+
+
+def command(p, group, label):
+    p.locator('#appMenuBar').get_by_role('menuitem', name=group, exact=True).click()
+    p.get_by_role('menuitem', name=label, exact=True).click()
+
+
+def change(p, selector, value):
+    p.fill(selector, str(value))
+    p.press(selector, 'Enter')
+
+
+def check(p):
+    command(p, '节点', '添加月牙弧面')
+    p.click('#dockTab-inspector')
+    expect(p.locator('#arc-radius')).to_be_visible()
+    old = p.input_value('#arc-angle')
+    change(p, '#arc-angle', 212)
+    expect(p.locator('#arc-angle')).to_have_value('212')
+    p.click('#undoBtn')
+    expect(p.locator('#arc-angle')).to_have_value(old)
+    p.click('#redoBtn')
+    expect(p.locator('#arc-angle')).to_have_value('212')
+    p.click('#saveBtn')
+    expect(p.locator('#saveState')).to_have_text('已保存到项目')
+    p.reload(wait_until='networkidle')
+    p.locator('[data-pm-open]').first.dblclick()
+    p.wait_for_selector('#app:not([inert]) #canvasWrap.is-ready')
+    p.fill('#layerSearch', '月牙弧面')
+    p.locator('.tree-name').filter(has_text='月牙弧面').first.click()
+    p.click('#dockTab-inspector')
+    expect(p.locator('#arc-angle')).to_have_value('212')
+    print('PASS stationary arc, editing, undo/redo and project reopen')
+
+
+if __name__ == '__main__':
+    with ThreadingHTTPServer(('127.0.0.1', 0), partial(static, directory=str(here.parent/'dist'))) as server, sync_playwright() as pw:
+        Thread(target=server.serve_forever, daemon=True).start()
+        browser = pw.chromium.launch(channel='msedge')
+        page = demo(browser, 'Properties', SimpleNamespace(url=f'http://127.0.0.1:{server.server_port}/'))
+        try:
+            check(page)
+            assert not page.page_errors(), page.page_errors()
+        finally:
+            if page.page_errors():
+                print(page.page_errors())
+            browser.close()
+            server.shutdown()

@@ -8,6 +8,7 @@ import {importReader} from './import-reader.js';
 import {searchActions} from './action-search.js';
 import {transparent,sealEffect} from './sigil.js';
 import {assetDesk} from './asset-desk.js';
+import {addArc,mountArc} from './fx-arc.js';
 import {createFxDesk} from './fx-desk.js';
 import {createSceneDesk,instanceOverrides,resetInstanceOverride} from './scene-desk.js';
 import {refreshSceneInstances,getSceneBindPose} from './scene-model.js';
@@ -611,7 +612,9 @@ function renderSceneNodeProperties(){
       axisField('位置','X','nodeSceneX',setup.x)+axisField('位置','Y','nodeSceneY',setup.y)+field('旋转 °','nodeSceneRotation',setup.rotation,.1)+
       axisField('缩放','X','nodeSceneSx',setup.sx*100,'%')+axisField('缩放','Y','nodeSceneSy',setup.sy*100,'%')+field('动画透明度 %','nodeSceneOpacity',100,.1)+'</div>'+(positionHelp?'<p class="help-text">'+esc(positionHelp)+'</p>':'')+'</section>');
   $('editNodeBinding')?.addEventListener('click',()=>setStage('rig'));
-  if(isLayered())imageDesk.mount(body,b,own,{hidden:b.hidden||inherited});
+  const arcLayer=own.find(layer=>layer.fxArc);
+  if(arcLayer)mountArc(body,arcLayer,b,{commit,canEdit,refresh});
+  else if(isLayered())imageDesk.mount(body,b,own,{hidden:b.hidden||inherited});
   const alpha=$('nodeSceneOpacity');alpha.disabled=positionReadonly||!recording;
   bindNumeric(alpha,{min:0,max:100,keysOnly:true,label:'记录动画透明度',prepare:prepareTransformEdit,apply:(p,v)=>setOpacityKey(p,b.id,state.animation,state.time,v/100)});
   for(const [id,key]of [['nodeSceneX','x'],['nodeSceneY','y'],['nodeSceneRotation','rotation'],['nodeSceneSx','sx'],['nodeSceneSy','sy']]){
@@ -2231,6 +2234,16 @@ const desktopShell=createDesktopShell({workspace,canEdit,toast,modal,closeDialog
   {id:'project.new-2d',label:'新建 2D 场景…',group:'文件',shortcut:'Ctrl Shift N',mutates:true,run:()=>projectController.newPresetDialog({rootKind:'group'})},
   {id:'project.save-as',label:'场景另存为…',group:'文件',section:1,shortcut:'Ctrl Shift S',mutates:true,run:()=>saveCurrentPreset(true)},
   {id:'project.close',label:'关闭当前场景',group:'文件',section:2,shortcut:'Ctrl W',run:()=>projectController.close()},
+  {id:'node.arc',label:'添加月牙弧面',group:'节点',section:1,mutates:true,run:async()=>{
+    stopForDialog();
+    try{
+      const context=captureContext(),next=copyScene(project),{node}=addArc(next);
+      await installResourceChange(next,'添加月牙弧面',context,node.id,[],{onInstall:()=>{
+        state.inspectLayer=false;setNodeSelection(project,state,[node.id],{primary:node.id});
+      }});
+      desk.focus(node.id);
+    }catch(error){toast(error.message,true);}
+  }},
   {id:'node.change-type',label:'更改节点类型…',group:'节点',section:1,mutates:true,run:()=>desk.changeTypeDialog()},
   {id:'project.save-branch',label:'将选中节点保存为场景…',group:'节点',section:1,mutates:true,run:()=>projectController.saveBranch()},
   {id:'project.demo',label:'示例工程…',group:'项目',section:2,run:()=>openProjectManager({examples:true})},

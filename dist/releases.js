@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.0',kind:'feature',stageStart:true,title:'静态月牙弧面预设',changes:[
+    '在固定触点调开角、半径、朝向、厚度和颜色。保存重开，导出最小 Godot 场景，在两端静止播放均能辨认收尖与挥动方向。'
+  ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},
   {version:'0.80.13',kind:'feature',title:'保存与切换命名工作区布局',changes:[
     '在窗口菜单保存本机布局，恢复停靠、浮动窗口、图片预览高度与折叠状态。切换布局保留文档、播放头、选区和撤销历史。'
   ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},

@@ -34,6 +34,7 @@ var _playing: bool = false
 var _state_revision: int = 0
 var _layers: Array = []
 var _atlas_textures: Dictionary = {}
+var _arc_texel: Texture2D
 # Only immutable image content is shared. A cache entry never keeps a GPU
 # texture alive after the last player and its CanvasItems release it.
 static var _shared_atlases: Dictionary = {}
@@ -954,7 +955,9 @@ func _create_layer_nodes() -> void:
 		var half_size: Vector2 = size * 0.5
 		var center := Vector2(float(layer["x"]), float(layer["y"])) + half_size
 		layer["_static_transform"] = Transform2D(0.0, center) * Transform2D(deg_to_rad(float(layer.get("rotation", 0.0))), Vector2.ZERO) * Transform2D(0.0, -half_size)
-		if layer.has("surface"):
+		if layer.has("fxArc"):
+			_create_arc_layer(layer, node, half_size)
+		elif layer.has("surface"):
 			var grid := PackedVector2Array()
 			for coord: Dictionary in layer.surface.uv:
 				grid.append(Vector2(coord.x,coord.y))
@@ -972,6 +975,63 @@ func _create_layer_nodes() -> void:
 		node.self_modulate = Color(1.0, 1.0, 1.0, clampf(float(layer.get("opacity", 1.0)), 0.0, 1.0))
 		add_child(node)
 		_layer_nodes[str(layer["id"])] = node
+
+
+func _create_arc_layer(layer: Dictionary, node: Polygon2D, center: Vector2) -> void:
+	var arc: Dictionary = layer.fxArc
+	var segments := int(arc.segments)
+	var radius := float(arc.radius)
+	var points := PackedVector2Array()
+	var uv := PackedVector2Array()
+	var triangles: Array = []
+	for i in range(segments + 1):
+		var t := float(i) / segments
+		var angle := deg_to_rad(arc.direction + (t - 0.5) * arc.angle)
+		var direction := Vector2(cos(angle), sin(angle))
+		var thickness := 0.0
+		if i > 0 and i < segments:
+			var profile := pow(maxf(0.0, sin(PI * t)), lerpf(arc.tail, arc.tip, t))
+			thickness = minf(radius * 0.98, arc.thickness * profile * (1.0 + arc.bias * (2.0 * t - 1.0)))
+		points.append(center + direction * radius)
+		points.append(center + direction * (radius - thickness))
+		uv.append(Vector2(t, 0.0))
+		uv.append(Vector2(t, 1.0))
+		# Each tip shares its position with both sides, so it needs only one triangle.
+		var outer := 2 * i
+		if i < segments - 1:
+			triangles.append(PackedInt32Array([outer, outer + 2, outer + 3]))
+		if i > 0 and i < segments:
+			triangles.append(PackedInt32Array([outer, outer + 3, outer + 1]))
+	node.polygon = points
+	node.uv = uv
+	node.polygons = triangles
+	if _arc_texel == null:
+		var texel := Image.create(1, 1, false, Image.FORMAT_RGBA8)
+		texel.fill(Color.WHITE)
+		_arc_texel = ImageTexture.create_from_image(texel)
+	node.texture = _arc_texel
+	if not _shaders.has("fx_arc"):
+		var shader := Shader.new()
+		shader.code = """shader_type canvas_item;
+render_mode unshaded;
+uniform vec3 arc_color;
+uniform float arc_tiles = 1.0;
+uniform bool arc_reverse = false;
+vec2 length_uv(vec2 base_uv) {
+	return vec2((arc_reverse ? 1.0 - base_uv.x : base_uv.x) * arc_tiles, base_uv.y);
+}
+void fragment() {
+	float v = length_uv(UV).y;
+	COLOR = vec4(mix(arc_color, vec3(1.0), 0.7 * (1.0 - smoothstep(0.0, 0.18, v))), COLOR.a * pow(1.0 - v, 1.3));
+}"""
+		_shaders.fx_arc = shader
+	var material := ShaderMaterial.new()
+	material.shader = _shaders.fx_arc
+	var color := Color.html(arc.color)
+	material.set_shader_parameter("arc_color", Vector3(color.r, color.g, color.b))
+	material.set_shader_parameter("arc_tiles", radius * deg_to_rad(arc.angle) / arc.tile if arc.tile > 0.0 else 1.0)
+	material.set_shader_parameter("arc_reverse", arc.reverse)
+	node.material = material
 
 
 func _create_layer_skin(layer: Dictionary, node: Polygon2D, size: Vector2) -> void:
@@ -1048,6 +1108,9 @@ func _apply_layer_textures(appearance_name: String, preset_root_id: String = "",
 		selected[str(layer["id"])] = texture_id
 	for layer: Dictionary in subset:
 		var texture_id: String = selected[str(layer["id"])]
+		layer._texture_id = texture_id
+		if layer.has("fxArc"):
+			continue
 		var texture: Texture2D = _atlas_textures[texture_id]
 		var descriptor: Dictionary = _document["textures"][texture_id]
 		var ratio := Vector2(float(texture.get_width()) / float(descriptor["width"]), float(texture.get_height()) / float(descriptor["height"]))
@@ -1058,7 +1121,6 @@ func _apply_layer_textures(appearance_name: String, preset_root_id: String = "",
 		var size := Vector2(float(rect["width"]), float(rect["height"])) * ratio
 		var node: Polygon2D = _layer_nodes[str(layer["id"])]
 		node.texture = texture
-		layer._texture_id = texture_id
 		if layer.has("_grid"):
 			var uv := PackedVector2Array()
 			for point: Vector2 in layer["_grid"]:
@@ -1089,6 +1151,8 @@ func _upper_key(keys: Array, time: float) -> int:
 
 
 func _refresh_image(layer: Dictionary, node: Polygon2D, keys: Array, time: float) -> void:
+	if layer.has("fxArc"):
+		return
 	var index: int = _upper_key(keys, time + 1e-9) - 1
 	var key: Dictionary = keys[index] if index >= 0 else {}
 	if key == layer.get("_image", {}):
@@ -1184,6 +1248,8 @@ void fragment(){
 
 
 func _layer_material(layer: Dictionary, node: Polygon2D, scope: Dictionary) -> void:
+	if layer.has("fxArc"):
+		return
 	var time: float = scope.time
 	var surface: Dictionary = layer.get("surface", {})
 	var values := _track_values(scope.clip.get("materials",{}).get(layer.id,[]),time)
@@ -1788,6 +1854,8 @@ func _validate_layers(data: Dictionary, bone_ids: Dictionary) -> String:
 				return "Layer placement and dimensions must be finite numbers."
 		if float(layer["width"]) <= 0.0 or float(layer["height"]) <= 0.0:
 			return "Layer width and height must be positive."
+		if layer.has("fxArc") and not _valid_arc_layer(layer):
+			return "Invalid FX arc: " + layer.id
 		for field: String in ["rotation", "z", "opacity"]:
 			if not _finite_number(layer.get(field, 1.0 if field == "opacity" else 0.0)):
 				return "Layer rotation, order, and opacity must be finite numbers."
@@ -1823,6 +1891,24 @@ func _validate_layers(data: Dictionary, bone_ids: Dictionary) -> String:
 			if float(rect["x"]) + float(rect["width"]) > float(descriptor["width"]) + 0.0001 or float(rect["y"]) + float(rect["height"]) > float(descriptor["height"]) + 0.0001:
 				return "Layer %s rectangle exceeds texture %s." % [layer["id"], used_id]
 	return ""
+
+
+func _valid_arc_layer(layer: Dictionary) -> bool:
+	var arc: Variant = layer.fxArc
+	if not arc is Dictionary or layer.has("surface") or layer.has("skin"):
+		return false
+	for field: String in ["radius", "thickness", "angle", "direction", "cx", "cy", "bias", "tail", "tip", "tile"]:
+		if not _finite_number(arc.get(field)):
+			return false
+	return arc.radius > 0 and arc.thickness > 0 and arc.angle > 0 and arc.angle <= 360 \
+		and is_equal_approx(layer.width, arc.radius * 2) and is_equal_approx(layer.height, arc.radius * 2) \
+		and absf(arc.bias) <= 1 and arc.tail > 0 and arc.tip > 0 and arc.tile >= 0 \
+		and _integer_in(arc.get("segments"), 3, 512) and arc.get("reverse") is bool \
+		and _fx_hex(arc.get("color"))
+
+
+func _fx_hex(value: Variant) -> bool:
+	return value is String and value.length() == 7 and value.begins_with("#") and Color.html_is_valid(value)
 
 
 func _numbers(values: Variant, count: int, unit: bool = false) -> bool:
