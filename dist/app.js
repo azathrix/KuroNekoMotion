@@ -1,3 +1,4 @@
+import {openReduction} from './motion-reduce.js';
 import {openComparison} from './motion-compare.js';
 import {importReader} from './import-reader.js';
 import {searchActions} from './action-search.js';
@@ -2125,6 +2126,17 @@ const desktopShell=createDesktopShell({workspace,canEdit,toast,extraCommands:[
   {id:'editor.compare-motion',label:'动作对照…',group:'工具',section:1,run:()=>{
     stopForDialog();projectController.capture();
     openComparison({workspace:projectController.getProject(),current:project,clip:animation(),time:state.time,fps:Math.round(1/timeline.step()),bone:state.selected,modal,esc,prepareImages,toast});
+  }},
+  {id:'editor.reduce',label:'精简变换键…',section:1,group:'工具',mutates:true,run:()=>{
+    stopForDialog();
+    const clip=animation();
+    openReduction({clip,range:timeline.selection(),modal,esc,save:result=>{
+      if(commit('精简变换键',doc=>{
+        doc.animations.push(result);
+        for(const b of doc.bones)if(b.sceneInstance?.bindings[clip.id])b.sceneInstance.bindings[result.id]=clone(b.sceneInstance.bindings[clip.id]);
+        if(doc.bones.some(b=>b.sceneInstance))refreshSceneInstances(doc);
+      })){closeDialog();state.animation=result.id;timeline.reset();seek(0);refresh();}
+    }});
   }},
   {id:'editor.mesh',label:'自由网格…',section:1,group:'工具',mutates:true,run:()=>{stopForDialog();openMeshEditor({project,layer:layer(),textureImages,modal,closeDialog,commit,toast});}},
   {id:'editor.deform',label:'顶点变形…',section:1,group:'工具',mutates:true,run:()=>{stopForDialog();openDeform({project,layer:layer(),clip:animation(),time:state.time,textureImages,modal,closeDialog,commit,toast,seek});}},

@@ -20,3 +20,18 @@ test('second, normalized and event alignment sample without altering either clip
   assert.ok(sampleTimes(a).includes(.5-1e-6));
   assert.deepEqual(doc,before);
 });
+
+import {reduceMotion} from '../dist/motion-reduce.js';
+test('selection reduction keeps seam, both sides of steps, events and image/deform channels',()=>{
+  const a=fixture().animations[0];a.loop=true;
+  a.tracks.arm[10].easing='step';a.tracks.arm[19].x+=.009;
+  a.meshMotion={deform:[{time:.4,values:[1,2]}]};a.imageTracks={a:[{time:.08,image:'a'}]};
+  const orig=structuredClone(a),{result,removed,peak}=reduceMotion(a,{start:.2,end:.8},.01);
+  assert.equal(removed,15);assert.ok(peak.error>.008&&peak.error<=.01);
+  assert.equal(peak.field,'x');assert.equal(peak.id,'arm');
+  for(const i of [0,5,6,10,11,24,25,30])assert.ok(result.tracks.arm.some(k=>k.time===i/30));
+  for(const field of ['events','meshMotion','imageTracks'])assert.deepEqual(result[field],a[field]);
+  assert.deepEqual(a,orig);
+  assert.ok(reduceMotion(a,{},.001).result.tracks.arm.some(k=>k.time===19/30));
+  assert.equal(reduceMotion(a,{boneIds:['hand']},1).removed,0);
+});
