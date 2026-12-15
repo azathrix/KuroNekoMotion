@@ -1614,7 +1614,7 @@ func _apply_layer_pose() -> void:
 		var scope: Dictionary = _linked.layers.get(layer_id, _main_scope)
 		var swap: Dictionary = scope.clip.get("layerSwaps", {}).get(layer_id, {})
 		var exposure: Dictionary = scope.wardrobe.get("layers", {}).get(layer_id, {})
-		node.visible = swap.get("visible", layer.get("visible", true)) and alpha > 0 and exposure.get("show", true) and (not layer.has("appearanceIds") or _layer_appearance(layer, get_current_appearance(layer.get("appearanceRoot", ""))) in layer.appearanceIds)
+		node.visible = not layer.get("_image", {}).get("empty", false) and swap.get("visible", layer.get("visible", true)) and alpha > 0 and exposure.get("show", true) and (not layer.has("appearanceIds") or _layer_appearance(layer, get_current_appearance(layer.get("appearanceRoot", ""))) in layer.appearanceIds)
 		var depth: float = scope.layout.depths[layer_id] if scope.has("layout") else layer.get("z",0)
 		layer._depth = exposure.get("z",depth if exposure.get("show",false) else scope.slots.get(layer_id,depth))
 		_layer_material(layer,node,scope)
@@ -2040,7 +2040,7 @@ func _validate_channels(clip: Dictionary, data: Dictionary, ids: Dictionary) -> 
 			return "Image keys require a plain picture layer: " + id
 		var previous := -1.0
 		for key: Variant in clip.imageTracks[id]:
-			if not key is Dictionary or not _valid_key_time(key, span) or key.time <= previous or not key.get("textureOverrides", {}) is Dictionary:
+			if not key is Dictionary or not _valid_key_time(key, span) or key.time <= previous or not key.get("textureOverrides", {}) is Dictionary or not key.get("empty", false) is bool:
 				return "Invalid image key: " + id
 			previous = key.time
 			for field: String in ["x", "y", "width", "height"]:

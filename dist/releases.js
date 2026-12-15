@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.41',kind:'feature',title:'手绘帧连续叠加特效材质',changes:[
+    '切换图集帧或插入透明空帧时，溶解和 UV 继续按动作时间采样。修正空帧 PNG 在 Godot 中的解码，主贴图不会覆盖空帧。'
+  ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},
   {version:'0.81.40',kind:'feature',title:'手绘图集曝光与透明空帧',changes:[
     '图片轨可按图集格顺序排帧、调整曝光并插入透明空帧。空帧结束后恢复原图和裁剪区域。'
   ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},

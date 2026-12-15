@@ -14,7 +14,7 @@ const collator=new Intl.Collator('zh-CN',{numeric:true,sensitivity:'base'});
 const ordinary=layer=>!layer.carrier&&!layer.skin&&!layer.surface;
 const full=t=>({x:0,y:0,width:t.width,height:t.height});
 const blankName='透明空帧';
-const blankImage='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=';
+const blankImage='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAABHNCSVQICAgIfAhkiAAAAAFzUkdCAK7OHOkAAAALSURBVAiZY2AAAgAABQABYlUyiAAAAABJRU5ErkJggg==';
 
 const round=v=>Math.round(v*1e9)/1e9;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));

@@ -15,7 +15,7 @@ import {assertEditableNode,assertEditableLayer,assertCanRetime,assertCanChangeLo
 import {validateSceneCache} from './scene-cache.js';
 import {EASING_TYPES,validCurve,evaluateEasing} from './easing.js';
 import {validatePropertyAnimations,compileRateSchedule} from './property-animation.js';
-import {getLayerAppearance,resolveImageLayer,sampleImageTracks,validateImageTracks,upsertImageKey,removeImageKey} from './image-tracks.js';
+import {getLayerAppearance,imageFrame,resolveImageLayer,sampleImageTracks,validateImageTracks,upsertImageKey,removeImageKey} from './image-tracks.js';
 export {getLayerAppearance} from './image-tracks.js';
 import {validateClipTracks,applyClipTracksToPose,evaluateClipTrackEffects,retimeClipTracks,rebuildTimedInstances} from './clip-track.js';
 import {validateAnimationTransitionMetadata,resolveBoneMask} from './animation-blend.js';
@@ -580,7 +580,10 @@ function renderLayers(ctx, project, pose, opts) {
   const opacity = Object.create(null), matrices = computeBoneMatrices(project, pose, opacity), layerMatrices = Object.create(null);
   const appearance = pose?.[wardrobeFrame]?.appearance || opts.appearance || project.appearance || 'normal';
   const solo=opts.fxSolo;
-  const layers = (project.layers || []).filter(l=>(!solo||solo.has(l.bone))&&(pose?.[surfaceFrame]?.linked?.get(l.id)?.visible??l.visible!==false)&&matrices[l.bone]!==hiddenMatrix).map((layer,index) => ({layer:resolveImageLayer(project,layer,pose,appearance),index,z:layerDepth(layer,pose,appearance),
+  // A blank exposure hides the whole layer, even if its shader supplies color
+  // and alpha from another texture. Material time still follows the clip.
+  const images=pose[imageFrame];
+  const layers = (project.layers || []).filter(l=>!images?.get(l.id)?.empty&&(!solo||solo.has(l.bone))&&(pose?.[surfaceFrame]?.linked?.get(l.id)?.visible??l.visible!==false)&&matrices[l.bone]!==hiddenMatrix).map((layer,index) => ({layer:resolveImageLayer(project,layer,pose,appearance),index,z:layerDepth(layer,pose,appearance),
       alpha:clamp(finite(layer.opacity,1) * (opacity[layer.bone] ?? 1),0,1)}))
     .filter(({alpha,z}) => z!==null && alpha > 0)
     .sort((a,b) => finite(a.z) - finite(b.z) || a.index - b.index);
