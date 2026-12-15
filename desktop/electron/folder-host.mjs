@@ -1,3 +1,4 @@
+import {chooseTextures} from './folder-repair.mjs';
 import {randomUUID} from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
@@ -32,7 +33,7 @@ export function registerFolderHost({app,dialog,ipcMain,shell},getWindow) {
     await update([row,...rows.filter(r=>r.id!==key)]);entry.remembered=true;
   }
   async function attach(directory,create) {
-    const store=await openFolderStore(directory,{create,deferTextures:true,async findTexture({name,source}){
+    const store=await openFolderStore(directory,{create,deferTextures:true,repairTextures:rows=>chooseTextures(dialog,getWindow(),rows),async findTexture({name,source}){
       const result=await dialog.showOpenDialog(getWindow(),{
         title:`${source} 缺少 ${name.slice(0,10)}… · 选择原图补回工程`,buttonLabel:'校验并补回',
         properties:['openFile'],filters:[{name:'原贴图',extensions:['png','jpg','jpeg','webp']}]

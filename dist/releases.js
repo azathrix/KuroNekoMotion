@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.66.0',kind:'feature',title:'按内容整批补回目录工程贴图',changes:[
+    '打开目录工程时汇总包含未打开场景的缺失贴图，选择目录后按 SHA-256 匹配并预览来源。取消、缺图或校验失败时不补写部分文件。'
+  ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},
   {version:'0.65.0',kind:'feature',title:'分步读取大工程与延迟加载',changes:[
     '大文件和批量 JSON 在后台解析，写入前可取消。未打开的独立场景按需读入贴图和动作，项目菜单可载入全部资源，备份和导出前自动补齐。'
   ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},

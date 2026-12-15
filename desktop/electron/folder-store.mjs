@@ -1,3 +1,4 @@
+import {repairTextures} from './folder-repair.mjs';
 import path from 'node:path';
 import {access} from 'node:fs/promises';
 import {openFiles,fileData,hash,checkPath} from './folder-files.mjs';
@@ -225,6 +226,7 @@ export async function openFolderStore(directory,options={}) {
         drafts.set(id,descriptor);references(descriptor);
       }
     }
+    if(options.repairTextures)await repairTextures(disk,headers,indexed,options.repairTextures);
     if (!editor?.openTabIds?.length && headers.size) required.add(headers.keys().next().value);
     let project={format:PROJECT_FORMAT,version:PROJECT_VERSION,id:meta.id,name:meta.name,folders:meta.folders,
       assets:{},documents:{},session:editor?.session||{},openTabIds:editor?.openTabIds||[],activeDocumentId:editor?.activeDocumentId??null};

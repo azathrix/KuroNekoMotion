@@ -229,3 +229,27 @@ test('deferred texture ownership survives an unrelated save and hydrates unchang
   const scene=await next.hydrate('hero');
   assert.equal(documentSignature(scene),documentSignature(p.assets.hero.scene));
 });
+
+import {scanImages} from '../desktop/electron/folder-repair.mjs';
+test('batch repair indexes closed scenes and never commits a partial or canceled set',async t=>{
+  const dir=await temp(t),pool=await temp(t),store=await openFolderStore(dir,{create:true});
+  const scene=makeScene('Closed');
+  const blobs=Array.from({length:20},(_,i)=>Buffer.from('texture-'+i));
+  for(const bytes of blobs)addImageNode(scene,'root',{src:'data:image/png;base64,'+bytes.toString('base64'),width:1,height:1,name:'图片'},0,0);
+  const p=addPreset(createProject(makeScene('Open')) ,scene,{open:false,assetId:'closed'});
+  await store.save(folderDelta(p));
+  for(const [i,bytes] of blobs.entries()){
+    await rm(path.join(dir,'Textures',hash(bytes)+'.png'));
+    if(i)await writeFile(path.join(pool,i+'.webp'),bytes);
+  }
+  await writeFile(path.join(pool,hash(blobs[0])+'.png'),'wrong');
+  const attempt=async repairTextures=>(await openFolderStore(dir,{deferTextures:true,repairTextures})).load();
+  await assert.rejects(attempt(rows=>{assert.equal(rows.length,20);assert.deepEqual(rows[0].owners,['Closed']);}),/取消/);
+  const match=()=>scanImages(pool,new Set(blobs.map(hash)));
+  await assert.rejects(attempt(match),/仍缺少/);
+  assert.equal((await readdir(path.join(dir,'Textures'))).length,0);
+  await writeFile(path.join(pool,'renamed.png'),blobs[0]);await attempt(match);
+  const again=await openFolderStore(dir);
+  await again.load();
+  assert.equal(documentSignature(await again.hydrate('closed')),documentSignature(p.assets.closed.scene));
+});
