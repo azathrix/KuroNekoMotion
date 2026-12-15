@@ -1,3 +1,4 @@
+import {reuseBranchMotion} from './branch-reuse.js';
 import {createMotionPath} from './motion-path.js';
 import {requiresContactBake} from './timing.js';
 import {openChainDesk} from './chain-desk.js';
@@ -685,6 +686,31 @@ function renderSceneNodeProperties(){
 function sceneSettingsDialog(){
   stopForDialog();modal('场景设置','<div class="readonly-pose"><div><small>画布宽</small><strong>'+project.canvas.width+' px</strong></div><div><small>画布高</small><strong>'+project.canvas.height+' px</strong></div><div><small>根节点类型</small><strong>'+esc(nodeClassName(presetRoot(project)))+'</strong></div></div><p class="help-text">场景能力由根节点及其子节点类型决定，不再需要单独选择用途分类。如需更改根节点类型，请在节点树右键选择「更改类型…」。</p>','<button class="btn primary" id="closeSceneSettings">完成</button>');
   $('closeSceneSettings').onclick=closeDialog;
+}
+function reuseMotionDialog(){
+  const target=animation(),ctx=captureContext(),root=bone();
+  if(!root)return toast('请先选择需要复用动作的分支。',true);
+  const fields={rotation:'旋转',x:'位移 X',y:'位移 Y',sx:'缩放 X',sy:'缩放 Y',opacity:'透明度'};
+  const options=project.animations.map(a=>`<option value="${esc(a.id)}">${esc(a.name)} · ${num(a.duration)} s</option>`).join('');
+  bakeDialog('局部动作复用',`<p class="help-text">目标动作 · ${esc(target.name)}　分支 · ${esc(root.name)} 与子节点</p>
+    <div class="property-grid"><label class="field"><span>来源动作</span><select class="input" id="reuseSource">${options}</select></label>
+    ${field('目标起点 s','reuseAt',state.time,.001)}${field('来源起点 s','reuseStart',0,.001)}${field('来源终点 s','reuseEnd',0,.001)}</div>
+    <div class="chain-actions" id="reuseFields">${Object.entries(fields).map(([k,v])=>`<label><input type="checkbox" value="${k}" ${k==='rotation'?'checked':''}>${v}</label>`).join('')}</div>
+    <p><label><input type="checkbox" id="reuseOverwrite"> 允许在新动作内替换所选区间的同通道键</label></p>`,a=>{
+    if(!contextIsCurrent(ctx)||animation()!==target)throw Error('目标动作已改变，请重新打开工具。');
+    const source=project.animations.find(item=>item.id===$('reuseSource').value);
+    const channels=[...$('reuseFields').querySelectorAll(':checked')].map(input=>input.value);
+    return reuseBranchMotion(project,a,source,{rootId:root.id,channels,at:$('reuseAt').valueAsNumber,
+      start:$('reuseStart').valueAsNumber,end:$('reuseEnd').valueAsNumber,overwrite:$('reuseOverwrite').checked}).clip;
+  });
+  const source=$('reuseSource');
+  source.value=(project.animations.find(a=>a!==target)||target).id;
+  $('reuseAt').value=state.time;
+  source.onchange=()=>{
+    $('reuseStart').value=0;
+    $('reuseEnd').value=Math.min(project.animations.find(a=>a.id===source.value).duration,Math.max(0,target.duration-$('reuseAt').valueAsNumber));
+  };
+  source.onchange();
 }
 function bakeDialog(title,body,make){
   stopForDialog();const a=animation();
@@ -2454,6 +2480,7 @@ const desktopShell=createDesktopShell({workspace,canEdit,toast,modal,closeDialog
   {id:'editor.draw-bone',label:'连续画骨',section:1,group:'工具',mutates:true,run:toggleBoneDrawing},
   {id:'editor.bones',label:'批量调整绑定骨骼…',section:1,group:'工具',mutates:true,run:()=>boneBatchTool(openBoneBatch)},
   {id:'editor.mirror-bones',label:'镜像绑定骨骼…',section:1,group:'工具',mutates:true,run:()=>boneBatchTool(openMirrorBones)},
+  {id:'editor.branch-motion',label:'局部动作复用…',section:1,group:'动画',mutates:true,run:reuseMotionDialog},
   {id:'editor.chain',label:'多关节 IK 与约束…',section:1,group:'工具',mutates:true,run:chainDesk},
   {id:'editor.ik',label:'双骨骼 IK…',section:1,group:'工具',mutates:true,run:openArmIK},
   {id:'editor.compare-motion',label:'动作对照…',group:'工具',section:1,run:async()=>{

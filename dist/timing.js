@@ -58,7 +58,16 @@ export function evenTimes(keys){
 // Remove all sources first so a selection can move through its own keys.
 // Only coalesce arithmetic roundoff, never distinct samples in one display frame.
 function changeFields(track,refs,cmd,duration,spacing,id){
-  const source=new Map(track.map(key=>[key.time,key])),pending=[];
+  function groupKeys(keys,stamp){
+    const groups=new Map();
+    for(const key of keys){
+      const t=stamp(key.time);
+      if(!groups.has(t))groups.set(t,[]);
+      groups.get(t).push(key);
+    }
+    return groups;
+  }
+  const source=groupKeys(track,t=>t),pending=[];
   const authored=new Set(track.flatMap(keyedFields));
   function split(key){
     if(key.channels)return;
@@ -67,7 +76,9 @@ function changeFields(track,refs,cmd,duration,spacing,id){
     for(const f of key.channels)key[f]??=nodeChannels.includes(f)?1:0;
   }
   for(const ref of refs){
-    const key=cmd.type==='paste'?ref:source.get(ref.time);
+    const matches=(source.get(ref.time)||[]).filter(key=>!ref.field||keyedFields(key).includes(ref.field));
+    if(cmd.type!=='paste')check(matches.length<=1,'同一时间存在多个匹配键，请按单独通道选择。');
+    const key=cmd.type==='paste'?ref:matches[0];
     check(key,'所选通道的关键帧已改变，请重新选择。');
     const fields=ref.field?[ref.field]:[...keyedFields(key)];
     check(fields.every(f=>poseFields.includes(f)&&keyedFields(key).includes(f)),'选中帧没有此属性。');
@@ -90,13 +101,14 @@ function changeFields(track,refs,cmd,duration,spacing,id){
     }
   }
   const result=track.filter(k=>k.channels?.length!==0);
-  const byTimeKey=new Map(result.map(k=>[clean(k.time),k]));
+  const byTimeKey=groupKeys(result,clean);
   for(const {time,field,value,ease} of pending){
-    let dest=byTimeKey.get(clean(time));
+    const at=byTimeKey.get(clean(time))||[];
+    let dest=at[0];
     if(!dest){
-      dest={time,channels:[]};result.push(dest);byTimeKey.set(clean(time),dest);
+      dest={time,channels:[]};result.push(dest);at.push(dest);byTimeKey.set(clean(time),at);
     }
-    check(!keyedFields(dest).includes(field),`「${id}」在 ${+time.toFixed(8)} s 已有 ${field} 键，未移动或覆盖任何键。`);
+    check(!at.some(k=>keyedFields(k).includes(field)),`「${id}」在 ${+time.toFixed(8)} s 已有 ${field} 键，未移动或覆盖任何键。`);
     split(dest);
     if(!dest.channels.includes(field))dest.channels.push(field);
     dest[field]=value;(dest.fieldEasing??={})[field]=ease;

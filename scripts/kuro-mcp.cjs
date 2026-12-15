@@ -166,7 +166,7 @@ function toolContent(value) {
   ];
 }
 
-const serverInfo = { name: 'kuroneko-motion', version: '0.83.10' };
+const serverInfo = { name: 'kuroneko-motion', version: '0.83.11' };
 const instructions = '在桌面编辑器中开启 MCP。先检查当前工程和节点标识。修改前开始事务，核对截图后提交或回滚。';
 const capabilities = { tools: {} };
 const legacy = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];

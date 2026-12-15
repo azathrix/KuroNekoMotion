@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.83.11',kind:'feature',title:'局部动作复用',changes:[
+    '从来源动作截取所选分支和通道，写入新动作的指定时段。已有键默认拒绝覆盖，保留区间外曲线和目标事件，改进同帧冲突检测。'
+  ],compatibility:'沿用现有工程格式。'},
   {version:'0.83.10',kind:'feature',title:'所选节点运动轨迹',changes:[
     '运动轨迹跟随所选二维节点，右键切换轴心和末端，预览与录制可见。平移和缩放复用同一轨迹。'
   ],compatibility:'沿用现有工程格式。'},

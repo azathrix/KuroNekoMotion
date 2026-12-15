@@ -165,3 +165,12 @@ test('unrelated sparse pose edits preserve contact keys, moving a hip still trig
   const needs=(boneId,field)=>requiresContactBake(p,a,[{type:'set_key',boneId,animationId:a.id,key:{channels:[field]}}]);
   assert(!needs('arm','rotation'));assert(!needs('root','opacity'));assert(needs('root','x'));
 });
+
+test('coincident sparse tracks resolve moves by channel and reject occupied destinations',()=>{
+  const p=small(),a=p.animations[0];
+  a.tracks.root=[{time:0,x:7,channels:['x']},{time:0,y:18,channels:['y']},{time:1,x:33,y:35,channels:['x','y']}];
+  const move=(time,delta)=>editTiming(p,a.id,{type:'move',keys:[{boneId:'root',field:'x',time}],delta});
+  const track=move(0,.1).animations[0].tracks.root;
+  assert.equal(track[0].y,18);assert.equal(track[1].x,7);
+  assert.throws(()=>move(1,-1),/已有/);
+});
