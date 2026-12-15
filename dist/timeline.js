@@ -240,6 +240,9 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     const needed=new Set();
     function include(view,lo,hi){
       if(!view||hi<=lo)return;
+      // Keep short lists keyboard-navigable across distant rows. Dense lanes
+      // still use the horizontal time window even when every row is mounted.
+      if(hi-lo<=24){for(let i=lo;i<hi;i++)needed.add(i);return;}
       const start=Math.max(lo,rowAt(view.scrollTop,lo,hi)-2),end=Math.min(hi,rowAt(view.scrollTop+view.clientHeight,lo,hi)+3);
       for(let i=start;i<end;i++)needed.add(i);
     }

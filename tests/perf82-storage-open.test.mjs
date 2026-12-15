@@ -126,3 +126,28 @@ test('the directory loader still eagerly restores dirty tabs and linked action s
   assert.equal(angle(loaded.project.documents.draft.scene),83);
   assert.equal(loaded.project.documents.draft.dirty,true);
 });
+
+test('warm clip transport never masks modified or missing files',async t=>{
+  for(const action of ['same','edited','missing']){
+    const p=activateDocument(addPreset(createProject(scene('First',11),{assetId:'first'}),scene('Second',29),{assetId:'second'}),'first');
+    const f=await fixture(t,p),store=await f.open();
+    await store.load();
+    const clips=await store.warmClips('second');
+    assert.equal(clips[0].tracks.root[0].rotation,29);
+    const file=f.file(idleFile('Second'));
+    if(action==='edited'){
+      const clip=JSON.parse(await readFile(file,'utf8'));
+      clip.tracks.root[0].rotation=42;
+      await writeFile(file,JSON.stringify(clip));
+    }
+    if(action==='missing'){
+      await rename(file,file+'.hidden');
+      await assert.rejects(store.hydrate('second',{details:true,hasClips:true}),/Idle/);
+      continue;
+    }
+    const result=await store.hydrate('second',{details:true,hasClips:true});
+    assert.equal(!!result.reuseClips,action==='same');
+    if(action==='edited')assert.equal(angle(result.scene),42);
+    else assert.equal(result.scene.animations,null);
+  }
+});

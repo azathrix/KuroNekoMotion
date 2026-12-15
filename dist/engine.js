@@ -260,7 +260,7 @@ export function nodeOpacity(project, pose, id) {
 function effectHierarchy(project,animation,duration){
   const nodes=new Map(project.bones.map(b=>[b.id,b])),required=new Set();
   for(const id of Object.keys(animation.effects||{})){
-    for(let node=nodes.get(id);node&&!required.has(node);node=nodes.get(node.parent))required.add(node.id);
+    for(let node=nodes.get(id);node&&!required.has(node.id);node=nodes.get(node.parent))required.add(node.id);
   }
   const bones=project.bones.filter(b=>required.has(b.id)),subset={bones};
   const tracks=[];

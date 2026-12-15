@@ -417,10 +417,16 @@ export async function openFolderStore(directory,options={}) {
     const activeIndex=project.openTabIds.indexOf(project.activeDocumentId);
     const nearby=[project.openTabIds[activeIndex+1],project.openTabIds[activeIndex-1]]
       .map(id=>deferred.get(project.documents[id]?.assetId)).find(Boolean);
-    if(nearby)setImmediate(()=>{void prefetchActions(nearby);});
+    if(nearby)nearby.warming=new Promise(resolve=>setImmediate(resolve)).then(()=>prefetchActions(nearby));
     return {project,deferred:[...deferred.keys()]};
   }
-  async function hydrate(id,{details=false}={}) {
+  async function warmClips(id){
+    const item=deferred.get(id);
+    if(!item?.warming)return null;
+    await item.warming;
+    return item.prepared?.actions??null;
+  }
+  async function hydrate(id,{details=false,hasClips=false}={}) {
     const item=deferred.get(id);
     if(!item){
       const scene=current.assets[id].scene;
@@ -439,6 +445,9 @@ export async function openFolderStore(directory,options={}) {
       try{next=layout(project,codec,deferred);}
       catch(error){deferred.set(id,item);throw error;}
       current=project;committed=next;
+      // Only omit data already transferred to this session. Identity proves
+      // that every action file matched the exact bytes read in the foreground.
+      if(details&&hasClips&&prepared)return {scene:{...scene,animations:null},signature:value,reuseClips:true};
       return details?{scene,signature:value}:scene;
     }finally{
       item.hydrating=false;
@@ -481,5 +490,5 @@ export async function openFolderStore(directory,options={}) {
     const target=await disk.locate(file,{folder:item.kind==='folder'});
     await access(target);return target;
   }
-  return {root:disk.root,load,hydrate,save,resolveItem,get project(){return current;},get saveStats(){return saveStats;}};
+  return {root:disk.root,load,hydrate,warmClips,save,resolveItem,get project(){return current;},get saveStats(){return saveStats;}};
 }

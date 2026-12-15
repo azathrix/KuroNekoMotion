@@ -58,7 +58,7 @@ export function registerFolderHost({app,dialog,ipcMain,shell},getWindow) {
     const data=create?{}:await store.load();
     stores.set(token,entry);
     if (!create) await remember(entry).catch(()=>{});
-    return {key,token,path:store.root,...data};
+    return {key,token,path:store.root,prefetchClips:true,...data};
   }
   const session=token=>{
     const entry=stores.get(token);
@@ -102,7 +102,8 @@ export function registerFolderHost({app,dialog,ipcMain,shell},getWindow) {
       await remember(entry).catch(()=>{});
       return changed;
     },
-    hydrate:(token,id,details)=>session(token).store.hydrate(id,{details:details===true}),
+    hydrate:(token,id,details,hasClips)=>details==='warm'?session(token).store.warmClips(id):
+      session(token).store.hydrate(id,{details:details===true,hasClips:hasClips===true}),
     close:token=>stores.delete(token),
     async path(token,item) {return session(token).store.resolveItem(item);},
     async reveal(token,item) {

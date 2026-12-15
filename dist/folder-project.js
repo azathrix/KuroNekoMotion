@@ -63,11 +63,22 @@ export function folderSession(host, opened, publishedCopies) {
   const {token,key,path} = opened;
   const deferred=new Set(opened.deferred);
   let previous = opened.project;
+  let staged=null,closed=false;
+  if(opened.prefetchClips&&previous&&deferred.size){
+    const tabs=previous.openTabIds,index=tabs.indexOf(previous.activeDocumentId);
+    const id=[tabs[index+1],tabs[index-1]].map(tab=>previous.documents[tab]?.assetId).find(asset=>deferred.has(asset));
+    if(id)void host.hydrate(token,id,'warm').then(animations=>{
+      if(!closed&&animations&&deferred.has(id))staged={id,animations};
+    },()=>{}); // Foreground hydration still reads and reports any disk error.
+  }
   return {
     key, path, deferred,
     async hydrate(id,{details=false}={}) {
-      const reply=await host.hydrate(token,id,true);
-      const {scene,signature}=reply?.scene?reply:{scene:reply};
+      const warm=staged?.id===id?staged:null;
+      const reply=await host.hydrate(token,id,true,!!warm);
+      if(staged?.id===id)staged=null;
+      const scene=reply?.reuseClips?{...reply.scene,animations:warm.animations}:reply?.scene??reply;
+      const signature=reply?.signature;
       previous=installHydratedAsset(previous,id,scene,signature);
       deferred.delete(id);
       return details?{scene,signature}:scene;
@@ -77,7 +88,7 @@ export function folderSession(host, opened, publishedCopies) {
       await host.save(token,packet);
       previous = project;
     },
-    close() { void host.close(token).catch(()=>{}); },
+    close() { closed=true;staged=null;void host.close(token).catch(()=>{}); },
     reveal(item) { return host.reveal(token,item); },
     itemPath(item) { return host.path(token,item); }
   };
