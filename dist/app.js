@@ -98,7 +98,7 @@ const history = [], future = [];
 let image = null, appearances = {}, textureImages={}, drag = null, saveTimer = null, lastFrame = 0, lastDraw = 0, lastTimeline = 0, pendingAppearance = null;
 let projectLoadToken=0,imageLoadToken=0,workspaceBusy=null,recoveryIssue=null,workspaceReady=false,pendingSaves=0;
 let selectionViewKey=null;
-let inspectorFocus=null;
+let inspectorFocus=null,inspectorRenderedWhileProjectBusy=false;
 let projectController=null,projectUI=null,motion=null;
 let editorCore=null,toolShelf=null,propertyDesk=null,skeletonDesk=null,skinDesk=null,cutDesk=null,particlesDesk=null,transitionDesk=null,authoringSession=null;
 const toolSessionStore=createToolSessionStore();
@@ -761,9 +761,9 @@ function bindValueMenu(input,spec,write){
     event.preventDefault();event.stopPropagation();stopForDialog();
     const value=input.valueAsNumber,context=captureContext();
     const keyed=!!input.dataset.fxRecord||input.id.startsWith('imageKey')&&state.autoKey;
-    const writable=!input.disabled&&canEdit();
+    const writable=!input.matches(':disabled')&&canEdit();
     const apply=n=>{
-      if(!input.isConnected||!contextIsCurrent(context)||input.disabled||!canEdit())return;
+      if(!input.isConnected||!contextIsCurrent(context)||input.matches(':disabled')||!canEdit())return;
       write(n);
     };
     const items=[{label:'复制数值',disabled:!Number.isFinite(value),action:()=>{copiedNumber=value;}}];
@@ -780,7 +780,7 @@ function bindNumeric(input,spec){
   if(!input)return;
   numericBindings.set(input,spec);
   const label=input.closest('label.field')?.querySelector(':scope > span');
-  if(label&&!input.disabled){label.classList.add('numeric-label');label.title='拖动调整 · Shift 精调 · Esc 取消 · 单击输入';}
+  if(label&&!input.matches(':disabled')){label.classList.add('numeric-label');label.title='拖动调整 · Shift 精调 · Esc 取消 · 单击输入';}
   for(const key of ['min','max','step'])if(spec[key]!==undefined)input[key]=String(spec[key]);
   input.onfocus=()=>{if(state.playing){state.playing=false;updateTransport();}};
   const write=value=>{
@@ -843,6 +843,7 @@ function installNumericScrubbing(root){
   });
 }
 function renderRight(){
+  inspectorRenderedWhileProjectBusy=!!projectController?.busy;
   const render=()=>{renderRightContents();layoutInspectorProperties($('rightContent'));inspectorPresentation.refresh();};
   return inspectorFocus?inspectorFocus.preserve(render):render();
 }
@@ -885,7 +886,7 @@ function renderLayerProperties(){
   const l=layer();if(!l){$('rightContent').innerHTML='<div class="empty-state">请选择一个图层</div>';return;}
   const appearance=getLayerAppearance(project,l),linked=l.appearanceLinked!==false,override=l.textureOverrides?.[appearance.id]||'';
   const validLayerBones=listSkinInfluenceNodes(project,l);
-  $('rightContent').innerHTML='<section class="panel-section"><div class="selected-heading" title="内部图层 ID：'+esc(l.id)+'"><span class="selection-icon">'+icon('layers',21)+'</span><div><h2>'+esc(l.name)+'</h2><span class="muted tiny">Sprite2D 贴图附件</span></div><span class="badge">'+(l.locked?'已锁定':'独立图层')+'</span></div><div class="layer-preview-large"><canvas width="250" height="190" data-layer-preview="'+esc(l.id)+'" aria-label="当前图层贴图"></canvas></div><div class="row layer-shortcuts"><button id="isolateLayerBtn" class="btn secondary small">'+icon(state.isolate?'layers':'eye',14)+(state.isolate?'显示全部':'单独查看')+'</button><button id="replaceLayerBtn" class="btn secondary small">'+icon('upload',14)+'替换贴图</button></div></section>'+
+  $('rightContent').innerHTML='<section class="panel-section"><div class="selected-heading" title="内部图层 ID：'+esc(l.id)+'"><span class="selection-icon">'+icon('layers',21)+'</span><div><h2>'+esc(l.name)+'</h2><span class="muted tiny">Sprite2D 贴图附件</span></div><span class="badge">'+(l.locked?'已锁定':'独立图层')+'</span></div><div class="layer-preview-large"><canvas width="250" height="190" data-layer-preview="'+esc(l.id)+'" aria-label="当前图层贴图"></canvas></div><div class="row layer-shortcuts"><button id="isolateLayerBtn" aria-pressed="'+!!state.isolate+'" title="临时单独查看，Esc 退出，不保存到工程" class="btn secondary small">'+icon(state.isolate?'layers':'eye',14)+(state.isolate?'显示全部':'单独查看')+'</button><button id="replaceLayerBtn" class="btn secondary small">'+icon('upload',14)+'替换贴图</button></div></section>'+
     '<section class="panel-section"><div class="mc-layer-actions"><button class="btn primary" id="layerStudio">'+icon('scissors',15)+'精细拆层</button><button class="btn secondary" id="layerRepair">关节补绘</button><button class="btn secondary" id="layerRig">快速绑定</button><button class="btn secondary" id="layerSkin">'+icon('mesh',15)+'柔性蒙皮'+(l.skin?' · '+l.skin.weights.length+' 顶点':'')+'</button></div><button id="cutSelectedLayerBtn" class="btn ghost full">'+icon('scissors',15)+'圈选拆出部件</button>'+(project.layers.some(x=>x.id===state.cutRemainderId&&x.visible!==false)?'<button id="continueSourceCutBtn" class="btn secondary full" style="margin-top:8px">继续拆剩余部分</button>':'')+'<p class="help-text">保留选区和余片的原像素与位置。隐藏区域需要另外补绘。</p><h3 class="section-title">绑定与遮挡</h3><label class="field"><span>图层名称</span><input id="layerName" class="input" value="'+esc(l.name)+'"></label><label class="field"><span>绑定骨骼</span><select id="layerBone" class="input">'+validLayerBones.map(b=>'<option value="'+b.id+'"'+(l.bone===b.id?' selected':'')+'>'+esc(b.name)+'</option>').join('')+'</select></label><div class="layer-order-actions"><button id="forwardLayerBtn" class="btn secondary small">前移一层</button><button id="backwardLayerBtn" class="btn secondary small">后移一层</button><button id="raiseLayerBtn" class="btn secondary small">置于最前</button><button id="lowerLayerBtn" class="btn secondary small">置于最后</button></div><p class="help-text">场景树右上角的“绘制顺序”可查看所有图片的遮挡关系。</p></section>'+
     '<section class="panel-section"><h3 class="section-title">贴图位置 · 绑定姿势</h3><div class="property-grid">'+field('X','layerX',l.x)+field('Y','layerY',l.y)+field('宽度','layerWidth',l.width)+field('高度','layerHeight',l.height)+field('角度 °','layerRotation',l.rotation||0,.5)+field('不透明度 %','layerOpacity',(l.opacity??1)*100)+'</div><p class="help-text">可直接拖动当前图片。这里修改静态贴图位置，会影响该部件的所有动作。</p></section>'+
     '<section class="panel-section"><h3 class="section-title">当前状态的部件外观</h3><label class="field"><span>'+esc(appearance.catalog[appearance.id]?.name||appearance.id)+'</span><select id="layerAppearanceOverride" class="input"><option value="">'+(linked?'跟随整体外观':'使用独立贴图')+'</option>'+Object.entries(project.textures||{}).map(([id,t])=>'<option value="'+esc(id)+'"'+(override===id?' selected':'')+'>'+esc(project.appearances[id]?.name||t.name||id)+'</option>').join('')+'</select></label><p class="help-text">可以组合不同部位的战损程度，例如让衣摆重损、上衣保持完整。</p></section>'+
@@ -1265,7 +1266,7 @@ function draw(){
     ctx.strokeStyle='#e8b88e70';ctx.lineWidth=1.4/state.zoom;ctx.setLineDash([4/state.zoom,4/state.zoom]);ctx.beginPath();
     for(let i=0;i<=80;i++){const w=getBoneWorld(project,samplePose(project,animation().id,animation().duration*i/80),'sword');if(i)ctx.lineTo(w.tipX,w.tipY);else ctx.moveTo(w.tipX,w.tipY);}ctx.stroke();ctx.setLineDash([]);
   }
-  let drawProject=state.isolate&&isLayered()?{...project,layers:project.layers.map(l=>l.id===state.selectedLayer?{...l,visible:true}:{...l,visible:false,opacity:0})}:project;
+  let drawProject=state.isolate&&isLayered()?{...project,layers:project.layers.map(l=>l.id===state.selectedLayer?l:{...l,visible:false,opacity:0})}:project;
   const activeAnim=animation(),meshFrame=stageMesh.frame();
   if(!state.isolate&&['animate','preview','states'].includes(state.stage)&&(activeAnim.appearance||activeAnim.layerSwaps)){
     drawProject=applyLayerSwapsToProject(drawProject,activeAnim.appearance,activeAnim.layerSwaps);
@@ -1539,7 +1540,9 @@ function startNodeDrag(start,hit,previousSelection){
   if(!canEdit())return;
   try{
     prepareTransformEdit();
-    const effective=transformSelection(project,selectedNodeIds(),state.selected),ids=assertCanTransformNodes(project,effective.roots);
+    const selection=selectedNodeIds(),effective=transformSelection(project,selection,state.selected);
+    assertCanTransformNodes(project,selection);
+    const ids=effective.roots;
     const recording=state.autoKey&&state.stage==='animate';if(recording&&!requirePoseEdit(ids))return;
     const initial=pose(),world=getBoneWorld(project,initial,effective.primary);
     if(!world)return;
@@ -1610,12 +1613,12 @@ canvas.addEventListener('pointerdown',e=>{
   }
   state.playing=false;state.right='properties';state.selectionAnchor=hit.b.id;
   if(state.tool==='select'&&state.stage!=='rig'&&!state.inspectLayer){refresh();return;}
+  const selected=selectedNodeIds(),context={projectRef:project,revision:state.revision,clipId:state.animation,time:state.time,stage:state.stage,start:p,changed:false};
+  // Check every selected node before a preview gesture or parent/child reduction.
+  if(selected.some(id=>{const n=project.bones.find(b=>b.id===id);return n?.locked||n?.instanceOwner;})||!canEdit()){refresh();toast('选择中有锁定或引用节点，不能拖动。');return;}
   if(isAnimationPreview()&&!state.autoKey){
     drag={kind:'preview-gesture',previousSelection,start:p,hit,projectRef:project,revision:state.revision,selected:state.selected,time:state.time};refresh();return;
   }
-  const selected=selectedNodeIds(),context={projectRef:project,revision:state.revision,clipId:state.animation,time:state.time,stage:state.stage,start:p,changed:false};
-  const effective=transformSelection(project,selected,state.selected),editable=state.stage==='animate'||state.stage==='assets'&&!state.inspectLayer?effective.roots:selected;
-  if(editable.some(id=>{const n=project.bones.find(b=>b.id===id);return n?.locked||n?.instanceOwner;})||!canEdit()){refresh();toast('选择中有锁定或引用节点，不能拖动。');return;}
   if(state.stage==='assets'&&isLayered()){
     if(!state.inspectLayer){startNodeDrag(p,hit,previousSelection);refresh();return;}
     const affected=new Set(selected.flatMap(id=>[...subtree(project,id)]));
@@ -2291,7 +2294,7 @@ const desktopShell=createDesktopShell({workspace,canEdit,toast,extraCommands:[
   {id:'editor.spring',label:'弹性跟随…',section:1,group:'工具',mutates:true,run:springDialog},
   {id:'editor.compose',label:'动作合成…',section:1,group:'工具',mutates:true,run:composeDialog},
 ]});
-const viewKeys=['stage','tool','right','animation','selected','selectedIds','selectionAnchor','selectedLayer','selectedLayerIds','layerSelectionAnchor','time','speed','loop','previewLoop','autoKey','zoom','panX','panY','manualView','bones','mesh','checker','timeline','inspectLayer','isolate','onionEnabled','onion','trajectory','importedTextureIds'];
+const viewKeys=['stage','tool','right','animation','selected','selectedIds','selectionAnchor','selectedLayer','selectedLayerIds','layerSelectionAnchor','time','speed','loop','previewLoop','autoKey','zoom','panX','panY','manualView','bones','mesh','checker','timeline','inspectLayer','onionEnabled','onion','trajectory','importedTextureIds'];
 function captureEditorView(){return{interactionVersion:19,...Object.fromEntries(viewKeys.map(key=>[key,clone(state[key])])),layerSearch:$('layerSearch').value};}
 async function activateProjectDocument(next,document={},options={}){
   const errors=validateProject(next);if(errors.length)throw Error(errors[0]);
@@ -2372,6 +2375,8 @@ function projectBusyChanged(busy){
     window.addEventListener('blur',cancel,{signal:guard.signal});
   }
   syncWorkspaceAccess();renderSaveStatus();renderVisibleTools();
+  // A document can be mounted while the project lock disables its controls.
+  if(!busy&&inspectorRenderedWhileProjectBusy)renderRight();
   if(!busy&&tabFocus){
     const {guard,projectId}=tabFocus;tabFocus=null;
     const resume=!guard.signal.aborted&&projectController.getProject()?.id===projectId;
@@ -3152,6 +3157,7 @@ document.addEventListener('keydown',e=>{
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='w'){e.preventDefault();projectController.close();return;}
   if((e.ctrlKey||e.metaKey)&&e.key==='Tab'){e.preventDefault();const p=projectController.getProject(),ids=p.openTabIds,i=ids.indexOf(p.activeDocumentId);if(ids.length<2)return;inspectorFocus?.discardEdit();projectController.openDocument(ids[(i+(e.shiftKey?-1:1)+ids.length)%ids.length]);return;}
   if(editing)return;
+  if(e.key==='Escape'&&state.isolate){e.preventDefault();state.isolate=false;refresh();return;}
   if(e.key==='Escape'&&state.tool==='draw-bone'){e.preventDefault();toggleBoneDrawing();return;}
   const inTimeline=!!e.target.closest?.('#timelinePanel'),inTree=!!e.target.closest?.('#leftPanel'),inScene=e.target===canvas;
   if((inTimeline||trackDrag)&&timeline.shortcut(e)){e.preventDefault();return;}

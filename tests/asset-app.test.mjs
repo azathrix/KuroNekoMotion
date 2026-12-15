@@ -143,7 +143,7 @@ test('obsolete documents cannot open a partial properties editor or mutate their
 function numericInspector(initial,{recording=false}={}){
   const fields=Object.fromEntries(['nodeSceneX','nodeSceneY','nodeSceneRotation','nodeSceneSx','nodeSceneSy','nodeSceneOpacity'].map(id=>[id,{
     id,type:'number',dataset:{},value:'',min:'',max:'',step:'.1',disabled:false,
-    get valueAsNumber(){return this.value===''?NaN:Number(this.value);},
+    matches(selector){return selector===':disabled'&&this.disabled;},get valueAsNumber(){return this.value===''?NaN:Number(this.value);},
     closest(){return {querySelector:()=>({classList:{add(){}},title:''})};}
   }]));
   const source=[excerpt(app,'function commit(','\nasync function autoSave('),

@@ -212,6 +212,113 @@ def effects(browser, args):
     print('PASS particle recording, easing preservation, schedule drag, Escape and dialog input')
 
 
+def image_refresh_and_focus(browser, args):
+    p = browser.new_page(viewport={'width': 1024, 'height': 680}, service_workers='block')
+    p.set_default_timeout(8000)
+    p.goto(args.url, wait_until='networkidle')
+    p.evaluate('''async()=>{
+        const {createProject,addPreset,instantiateProjectAsset,saveDocument}=await import('./project-model.js');
+        const {saveProjectWorkspace}=await import('./project-store.js');
+        const {newPreset,addNode}=await import('./asset-model.js');
+        function make(name,label){
+          const scene=newPreset('generic',name,128,128,null,{rootKind:'group'}),a=scene.animations[0];
+          Object.assign(a,{duration:1,loop:false});
+          addNode(scene,'sprite','root',label,'face',64,64);
+          for(const [id,textureName,color] of [['ink','基础红','#ff0000'],['atlas','换图绿','#008000'],['gold','衣装蓝','#0000ff']]){
+            const c=document.createElement('canvas');c.width=16;c.height=12;
+            const ctx=c.getContext('2d');ctx.fillStyle=color;ctx.fillRect(0,0,16,12);
+            scene.textures[id]={name:textureName,src:c.toDataURL(),width:16,height:12};
+          }
+          scene.appearances.formal={name:'衣装',texture:null};
+          scene.layers.push({id:'sleeve',name:label,bone:'face',texture:'ink',appearanceLinked:false,x:60,y:60,width:8,height:8,z:0,rect:{x:0,y:0,width:8,height:8}});
+          a.imageTracks={sleeve:[{time:.2,texture:'atlas',textureOverrides:{formal:'gold'},rect:{x:4,y:2,width:5,height:6},width:9,height:10},{time:.6,texture:'ink'}]};
+          return scene;
+        }
+        const host=make('主场景','本地袖口'),source=make('源场景','引用袖口');
+        host.animations[0].wardrobe=[{time:.4,appearance:'formal',layers:{}}];
+        const initial=addPreset(createProject(host,{assetId:'host'}),source,{assetId:'cloth'});
+        const linked=instantiateProjectAsset(initial,'host','cloth',{appearance:'formal'});
+        await saveProjectWorkspace(saveDocument(linked.project,'host'));
+    }''')
+    p.reload(wait_until='networkidle')
+    p.locator('[data-pm-open]').first.dblclick()
+    p.wait_for_selector('#app:not([inert]) #canvasWrap.is-ready')
+    p.locator('#documentTabs [data-pu-open-tab="host"]').click()
+    p.locator('.tree-name').get_by_text('本地袖口', exact=True).click()
+    ruler = p.locator('[data-ruler]').bounding_box()
+    y = ruler['y'] + ruler['height']/2
+
+    def seek(time):
+        p.mouse.move(ruler['x'] + ruler['width']*time, y)
+
+    def frame(name, size, rgb):
+        actual = p.locator('#imageFrameName').inner_text()
+        assert actual == name, (actual, name, p.locator('#timeDisplay').inner_text())
+        assert p.locator('#imageFrameSize').inner_text() == size
+        assert p.locator('.image-preview canvas').evaluate('''c=>Array.from(c.getContext('2d')
+            .getImageData(c.width/2,c.height/2,1,1).data)''') == rgb + [255]
+
+    seek(.1)
+    p.mouse.down()
+    frame('基础红', '8 × 8 px', [255, 0, 0])
+    seek(.24)
+    frame('换图绿', '9 × 10 px · 裁区 5 × 6', [0, 128, 0])
+    assert p.input_value('#imageCropX') == '4' and p.input_value('#imageCropY') == '2'
+    seek(.44)
+    frame('衣装蓝', '9 × 10 px · 裁区 5 × 6', [0, 0, 255])
+    seek(.64)
+    frame('基础红', '8 × 8 px · 裁区 16 × 12', [255, 0, 0])
+    p.mouse.up()
+    p.fill('#layerSearch', '引用袖口')
+    p.locator('.tree-name').get_by_text('引用袖口', exact=True).click()
+    seek(.24)
+    p.mouse.down()
+    p.mouse.up()
+    frame('衣装蓝', '9 × 10 px · 裁区 5 × 6', [0, 0, 255])
+    assert p.locator('#imageFrameTime').inner_text().startswith('引用')
+    unchanged = saved_scene(p)
+    assert unchanged['animations'][0]['imageTracks']['sleeve'] == [
+        {'time': .2, 'texture': 'atlas', 'textureOverrides': {'formal': 'gold'},
+         'rect': {'x': 4, 'y': 2, 'width': 5, 'height': 6}, 'width': 9, 'height': 10},
+        {'time': .6, 'texture': 'ink'},
+    ]
+    assert not p.locator('#imageKeyWidth').count()
+
+    p.fill('#layerSearch', '本地袖口')
+    p.locator('.tree-name').get_by_text('本地袖口', exact=True).click()
+    p.click('#exitAnimationPreview')
+    p.click('.image-key-geometry summary')
+    p.locator('#imageCropWidth').scroll_into_view_if_needed()
+    area = p.locator('.inspector-properties-scroll')
+    top = area.evaluate('el=>el.scrollTop')
+    assert top > 0
+    p.fill('#imageCropWidth', '6')
+    p.keyboard.press('Tab')
+    p.wait_for_function("document.activeElement.id==='imageCropHeight'")
+    assert area.evaluate('el=>el.scrollTop') == top
+    p.fill('#imageCropHeight', '5')
+    p.keyboard.press('Escape')
+    assert p.input_value('#imageCropHeight') == '8'
+    assert p.evaluate('document.activeElement.id') == 'imageCropHeight'
+    p.fill('#imageCropHeight', '4')
+    p.keyboard.press('Control+s')
+    p.wait_for_function("saveState.textContent==='已保存到项目' && document.activeElement.id==='imageCropHeight'")
+    assert area.evaluate('el=>el.scrollTop') == top
+    p.fill('#imageCropHeight', '3')
+    p.keyboard.press('Control+Tab')
+    p.wait_for_selector('#documentTabs [data-pu-open-tab="cloth"][aria-selected=true]')
+    p.locator('.tree-name').get_by_text('引用袖口', exact=True).click()
+    assert p.input_value('#imageCropHeight') == '8'
+    p.keyboard.press('Control+Tab')
+    p.wait_for_selector('#documentTabs [data-pu-open-tab="host"][aria-selected=true]')
+    assert p.input_value('#imageCropHeight') == '4'
+    assert p.evaluate('document.activeElement.id') != 'imageCropHeight'
+    assert area.evaluate('el=>el.scrollTop') == top
+    assert not p.page_errors(), p.page_errors()
+    p.close()
+    print('PASS frame-by-frame keyed crop and outfit, linked image, Tab, Escape, Ctrl S and document scroll')
+
+
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--url', default='http://127.0.0.1:3000/')
@@ -223,5 +330,6 @@ if __name__=='__main__':
         try:
             moonbell(browser,args)
             effects(browser,args)
+            image_refresh_and_focus(browser,args)
         finally:
             browser.close()

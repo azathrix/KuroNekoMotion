@@ -234,7 +234,8 @@ test('a node owning multiple images opens its node inspector; only explicit imag
     const renderSceneNodeProperties=()=>calls.push('node'),renderLayerProperties=()=>calls.push('image'),renderMultiSelection=()=>calls.push('batch'),addInspectorBack=()=>{};
     // Focus restoration is a DOM observation boundary in this selection test;
     // its real event sequencing is covered by inspector-focus-v16.test.mjs.
-    const inspectorFocus={preserve:render=>render()},numericScrubber=null;
+    const inspectorFocus={preserve:render=>render()},numericScrubber=null,projectController={busy:false};
+    let inspectorRenderedWhileProjectBusy=false;
     const layoutInspectorProperties=()=>{},inspectorPresentation={refresh(){}};
     const exitImageAttachment=()=>{};
     ${excerpt('function renderRight(','function renderStates(')}

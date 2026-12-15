@@ -1,4 +1,4 @@
-"""Verify synchronized hierarchy, canvas and Inspector selection in Edge."""
+"""Verify hierarchy selection, canvas editing, locking and isolation in Edge."""
 import argparse
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -102,16 +102,16 @@ def assert_gizmo(artwork, primary):
     assert box['x'] + box['width'] * .35 < x < box['x'] + box['width'] * .65, (primary, artwork)
 
 
-def read_saved(page):
+def read_saved(page, include_view=False):
     page.click('#saveBtn')
     expect(page.locator('#saveState')).to_have_text('已保存到项目')
-    return page.evaluate('''async()=>{
+    return page.evaluate('''async includeView=>{
       const {loadProjectWorkspace}=await import('./project-store.js');
       const project=await loadProjectWorkspace();
       const document=project.documents[project.activeDocumentId];
       const {bones,layers,animations}=project.assets[document.assetId].scene;
-      return {bones,layers,animations};
-    }''')
+      return {bones,layers,animations,...(includeView?{view:document.view}:{})};
+    }''', include_view)
 
 
 def check_selection(page, nodes):
@@ -154,8 +154,100 @@ def check_selection(page, nodes):
     print('PASS tree Ctrl/Shift range, canvas primary and Inspector, canceled active drag and unchanged scene')
 
 
+def check_lock(page, nodes):
+    right = nodes['right']
+    before = read_saved(page)
+    select(page, right)
+    row(page, right).locator('.tree-name').click(button='right')
+    page.get_by_role('menuitem', name='锁定节点', exact=True).click()
+    locked = read_saved(page)
+    assert locked == {**before, 'bones': [
+        {**node, 'locked': True} if node['id'] == right else node for node in before['bones']]}
+
+    pair(page, nodes)
+    expect(page.locator('#multiNode_x')).to_be_disabled()
+    expect(page.locator('[data-multi-blocked]')).to_contain_text('粉色图片')
+    artwork = canvas_art(page)
+    assert {'left', 'right'} <= artwork.keys()
+    x, y = point(artwork['left'])
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 46, y + 24, steps=6)
+    page.mouse.up()
+    after = canvas_art(page)
+    assert all(after[name] == artwork[name] for name in ('left', 'right')), (artwork, after)
+    assert read_saved(page) == locked
+
+    select(page, right)
+    row(page, right).locator('.tree-name').click(button='right')
+    page.get_by_role('menuitem', name='解锁节点', exact=True).click()
+    assert read_saved(page) == before
+    print('PASS visible locked node blocks Inspector and entire canvas batch without changing scene or keys')
+
+
+def open_attachment(page, layer):
+    page.click('#drawOrderBtn')
+    page.locator(f'[data-inspect-order="{layer}"]').click()
+    expect(page.locator('#isolateLayerBtn')).to_contain_text('单独查看')
+
+
+def check_visibility(page, nodes):
+    right = nodes['right']
+    before = read_saved(page)
+    select(page, right)
+    page.locator('.node-eye').click()
+    expect(page.locator('#nodeHidden')).to_be_checked()
+    expect(row(page, right).locator('[data-visible]')).to_have_attribute('aria-pressed', 'true')
+    hidden = read_saved(page)
+    assert hidden == {**before, 'bones': [
+        {**node, 'hidden': True} if node['id'] == right else node for node in before['bones']]}
+    assert set(canvas_art(page)) & {'left', 'right'} == {'left'}
+
+    open_attachment(page, nodes['layer'])
+    button = page.locator('#isolateLayerBtn')
+    button.click()
+    expect(button).to_contain_text('显示全部')
+    expect(button).to_have_attribute('aria-pressed', 'true')
+    assert read_saved(page) == hidden
+    button.click()
+    assert set(canvas_art(page)) & {'left', 'right'} == {'left'}
+    assert read_saved(page) == hidden
+
+    select(page, right)
+    row(page, right).locator('[data-visible]').click()
+    select(page, 'container')
+    row(page, 'container').locator('[data-visible]').click()
+    select(page, right)
+    expect(page.locator('#nodeHidden')).not_to_be_checked()
+    expect(page.locator('.node-eye')).to_have_attribute('title', '父节点已隐藏')
+    assert set(canvas_art(page)) & {'left', 'right'} == {'left'}
+    select(page, 'container')
+    row(page, 'container').locator('[data-visible]').click()
+    assert {'left', 'right'} <= canvas_art(page).keys()
+    assert read_saved(page) == before
+
+    open_attachment(page, nodes['layer'])
+    button.click()
+    assert set(canvas_art(page)) & {'left', 'right'} == {'left'}
+    expect(page.locator('#saveState')).to_have_text('已保存到项目')
+    page.keyboard.press('Escape')
+    expect(button).to_have_attribute('aria-pressed', 'false')
+    assert {'left', 'right'} <= canvas_art(page).keys()
+    button.click()
+    isolated = read_saved(page, include_view=True)
+    assert isolated.pop('view', {}).get('isolate') is not True
+    assert isolated == before
+    reopen(page)
+    assert {'left', 'right'} <= canvas_art(page).keys()
+    assert read_saved(page) == before
+    print('PASS own and inherited hiding, isolated preview, restoration, save and reopen without isolation')
+
+
 def check(page):
-    check_selection(page, seed(page))
+    nodes = seed(page)
+    check_selection(page, nodes)
+    check_lock(page, nodes)
+    check_visibility(page, nodes)
 
 
 if __name__ == '__main__':

@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.80.12',kind:'feature',title:'区分节点锁定、隐藏与临时隔离',changes:[
+    '隔离只影响当前查看，Esc 退出，保存后重开不残留。锁定节点阻止整批变换，隐藏节点不能通过图片菜单录制。多选重置尊重各自基础值，保存或切回文档后恢复输入。'
+  ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},
   {version:'0.80.11',kind:'feature',title:'同步场景树、画布和检查器的主选节点',changes:[
     '在多选列表标出主选项，Shift 按可见行连选，各标签独立记住选区。拖动另一已选节点后按 Esc，恢复原来的主选和变换。'
   ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},

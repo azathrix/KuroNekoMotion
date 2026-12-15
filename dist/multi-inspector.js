@@ -65,6 +65,19 @@ export function writeMultiTransformDraft(project,ids,key,value,options={}){
   }
 }
 
+function resetValues({project,ids,recording},spec){
+  const {key,scale}=spec;
+  if(key==='opacity')return 100;
+  if(recording)return ids.map(id=>getNodeLocalTransform(project,id)[key]*scale);
+  if(key!=='x'&&key!=='y')return scale===100?100:0;
+  // Instance wrappers reset to the insertion pivot in parent space.
+  const nodes=new Map(project.bones.map(node=>[node.id,node]));
+  return ids.map(id=>{
+    const node=nodes.get(id),parent=nodes.get(node.parent);
+    return node.sceneInstance?node[key]-(isSpatialNode(parent)?parent[key]:0):0;
+  });
+}
+
 export function commonNodeTransforms(project,ids,{displayPose}={}){
   const nodes=new Map(project.bones.map(node=>[node.id,node]));
   if(ids.length<2||!ids.every(id=>isSpatialNode(nodes.get(id))))return [];
@@ -175,7 +188,7 @@ export function createMultiInspector({root,field,esc,getContext,setLocked,
       openContextMenu({x:event.clientX,y:event.clientY,label:spec.label,items:[
         {label:'复制数值',disabled:spec.mixed,action:()=>writeClipboard(spec.value)},
         {label:'粘贴数值',disabled:input.disabled||!Number.isFinite(clipboard),reason,action:()=>write(clipboard,context)},
-        {label:'重置',disabled:input.disabled,reason,action:()=>write(spec.scale===100?100:0,context)},
+        {label:context.recording?'重置当前键':'重置基础值',disabled:input.disabled,reason,action:()=>write(resetValues(context,spec),context)},
         ...(context.recording?[{separator:true},
           {label:'记录此属性',disabled:input.disabled,reason,action:()=>write(spec.entries,context)}]:[])
       ]});

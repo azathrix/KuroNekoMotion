@@ -146,6 +146,11 @@ def check_recording(page):
     assert read_saved(page) == before
     page.click('#redoBtn')
     assert read_saved(page) == recorded
+    menu.click(button='right')
+    page.get_by_role('menuitem', name='重置当前键').click()
+    assert read_saved(page) == keyed
+    page.click('#undoBtn')
+    assert read_saved(page) == recorded
     reopen(page)
     pair(page)
     page.click('#autoKeyBtn')

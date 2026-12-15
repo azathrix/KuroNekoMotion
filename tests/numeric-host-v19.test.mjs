@@ -43,7 +43,7 @@ function harness(options={}){
     const saveProject=async(doc)=>{writes.push(clone(doc));};
     const setTimeout=fn=>{const id=++timerId;timers.set(id,fn);return id;},clearTimeout=id=>timers.delete(id);
     const $=id=>{if(!elements.has(id)){const label={classList:{add(){}},title:''};elements.set(id,{id,type:'number',dataset:{},value:'0',min:'',max:'',step:'1',disabled:false,
-      get valueAsNumber(){return this.value===''?NaN:Number(this.value);},closest:()=>({querySelector:()=>label})});}return elements.get(id);};
+      matches(selector){return selector===':disabled'&&this.disabled;},get valueAsNumber(){return this.value===''?NaN:Number(this.value);},closest:()=>({querySelector:()=>label})});}return elements.get(id);};
     const resolveNumericLabel=()=>null;
     const createNumericScrubber=callbacks=>{
       definition=callbacks;return {active:false,cancel(reason){if(!this.active)return false;this.active=false;
