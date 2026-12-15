@@ -420,10 +420,12 @@ function refresh({treeView,keysOnly=false,restoredKeys=false,deferDraw=false}={}
   tabs('#stageTabs [data-stage]','stage',state.stage);tabs('[data-tree]','tree',state.tree);tabs('[data-right]','right',state.right);
   tabs('[data-tool]','tool',state.tool);tabs('[data-timeline]','timeline',state.timeline);
   $('actionSelect').innerHTML=project.animations.map(a=>'<option value="'+esc(a.id)+'"'+(a.id===state.animation?' selected':'')+'>'+esc(a.name)+'</option>').join('');
+  const treeStart=globalThis.kuroBenchmark&&performance.now();
   renderTree();renderAssets();
+  if(globalThis.kuroBenchmark)performance.measure('kuro.tree',{start:treeStart});
   if($('projectDependenciesDrawer').open)resourceBrowser.render();
   renderRight();renderAiPanel();renderAiSettingsPanel();renderTimeline();renderPhases();updateTransport();updateStatus(project.bones.length-placements.size);renderSaveStatus();renderPoseControls();renderEditingContext();if(!deferDraw)draw();projectController?.render();
-  renderVisibleTools();
+  if(!projectController?.busy)renderVisibleTools();
   if(restoringTree&&Number.isFinite(treeView.scrollTop))$('treeList').scrollTop=treeView.scrollTop;
   else if(selectionChanged)$('treeList').querySelector('.selected')?.scrollIntoView({block:'nearest'});
 }
@@ -873,8 +875,14 @@ function installNumericScrubbing(root){
 }
 function renderRight(){
   inspectorRenderedWhileProjectBusy=!!projectController?.busy;
+  // The workspace is inert while installing a document. Its unlock handler
+  // mounts the editable inspector exactly once, including rollback.
+  if(inspectorRenderedWhileProjectBusy&&$('app').inert)return;
+  const start=globalThis.kuroBenchmark&&performance.now();
   const render=()=>{renderRightContents();layoutInspectorProperties($('rightContent'));inspectorPresentation.refresh();};
-  return inspectorFocus?inspectorFocus.preserve(render):render();
+  const result=inspectorFocus?inspectorFocus.preserve(render):render();
+  if(globalThis.kuroBenchmark)performance.measure('kuro.inspector',{start});
+  return result;
 }
 function renderRightContents(){
   const area=$('rightContent');
@@ -1276,6 +1284,7 @@ function screenPoint(x,y){
 }
 function draw(){
   if(!canvas.isConnected)return;
+  const canvasStart=globalThis.kuroBenchmark&&performance.now();
   const v=viewport(),dpr=Math.min(window.devicePixelRatio||1,2);
   if(canvas.width!==Math.round(v.w*dpr)||canvas.height!==Math.round(v.h*dpr)){canvas.width=Math.round(v.w*dpr);canvas.height=Math.round(v.h*dpr);}
   ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,v.w,v.h);
@@ -1396,6 +1405,7 @@ function draw(){
   if(meshFrame)stageMesh.overlay(ctx,meshFrame);
   ctx.restore();$('zoomLabel').textContent=Math.round(state.zoom*100)+'%';
   for(const id of ['bones','mesh','bg']){const el=$(id+'Toggle'),on=id==='bg'?state.checker:state[id];el.classList.toggle('active',on);el.setAttribute('aria-pressed',String(on));}
+  if(globalThis.kuroBenchmark)performance.measure('kuro.canvas',{start:canvasStart});
 }
 function drawEditorSelection(current,selectedLayers){
   const effective=transformSelection(project,selectedNodeIds(),state.selected);
@@ -2506,7 +2516,7 @@ function projectBusyChanged(busy){
     for(const type of ['pointerdown','focusin'])document.addEventListener(type,cancel,{capture:true,signal:guard.signal});
     window.addEventListener('blur',cancel,{signal:guard.signal});
   }
-  syncWorkspaceAccess();renderSaveStatus();renderVisibleTools();
+  syncWorkspaceAccess();renderSaveStatus();if(!busy)renderVisibleTools();
   // A document can be mounted while the project lock disables its controls.
   if(!busy&&inspectorRenderedWhileProjectBusy)renderRight();
   if(!busy&&tabFocus){

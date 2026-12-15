@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.82.5',kind:'feature',title:'合并切换场景时的面板刷新',changes:[
+    '场景切换期间延后构建不可操作的检查器，解锁时统一恢复属性和可见工具。离屏检测分开记录场景树、检查器、画布和时间轴耗时。'
+  ],compatibility:'沿用现有工程格式，性能数据以同机实测为准。'},
   {version:'0.82.4',kind:'feature',title:'跨标签复用仍在使用的大图集',changes:[
     '切回时复用仍由画布持有的同源大图。超大图集不再挤掉所有小贴图，替换源图后重新解码。'
   ],compatibility:'沿用现有工程格式，性能数据以同机实测为准。'},
