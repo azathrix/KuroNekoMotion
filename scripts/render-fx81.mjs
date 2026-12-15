@@ -6,7 +6,7 @@ import {createCanvas,loadImage} from '@napi-rs/canvas';
 import {samplePose,renderCharacter,sampleEffects} from '../dist/engine.js';
 import {fxStageScenario} from '../dist/fx-stage.js';
 
-const out=process.argv[2]||'release/0.81.23-特效验收';
+const out=process.argv[2]||'release/0.81.26-特效验收';
 mkdirSync(out,{recursive:true});
 const width=1920,height=1080,canvas=createCanvas(width,height),ctx=canvas.getContext('2d');
 const bank={};
@@ -43,7 +43,7 @@ function frame(phase,f,frames,solo=false){
   rect(0,0,width,height,'#0d1018');
   rect(50,38,6,39,amber);
   text('KuroNeko Motion',74,69,32,'#ede8df',true);
-  text('0.81.23    /    2D FX',389,67,22,dim);
+  text('0.81.26    /    2D FX',389,67,22,dim);
   text(unit?(solo?'主体独显':'接触帧对齐'):phase===1?'连续触发与中止':'攻防事件',825,69,30,'#ede8df',true);
   text(unit?(rel===0?'接触当帧':(rel>0?'+':'')+rel+' F'):(f/60).toFixed(3)+' s',1660,69,28,amber,true);
   for(let row=0;row<2;row++)for(let col=0;col<2;col++){

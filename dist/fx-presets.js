@@ -22,6 +22,32 @@ export function attachFx(project,clipId,presetId,parentId,x,y){
   return b;
 }
 
+function ribbonBrush(core){
+  const canvas=document.createElement('canvas');canvas.width=256;canvas.height=64;
+  const ctx=canvas.getContext('2d'),image=ctx.createImageData(canvas.width,canvas.height);
+  const smooth=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
+  for(let y=0;y<canvas.height;y++)for(let x=0;x<canvas.width;x++){
+    const u=(x+.5)/canvas.width,v=(y+.5)/canvas.height*2-1;
+    const width=Math.pow(Math.sin(Math.PI*u),core ? .33 : .63);
+    const profile=Math.max(0,1-Math.abs(v)/width);
+    const taper=smooth(0,.2,u)*(1-smooth(core ? .91 : .84,1,u));
+    const ripple=Math.sin(u*15+v*6);
+    const strand=Math.exp(-Math.pow((Math.abs(v)-width*.49-ripple*.06)/.063,2));
+    // Put a hot ridge against the outside, and let the translucent inner
+    // wake catch a second fine reflection as the ribbon turns.
+    const ridge=Math.exp(-Math.pow((v+width*.44+ripple*.04)/.19,2));
+    const filament=Math.exp(-Math.pow((v+width*.59+ripple*.04)/.036,2));
+    const light=176+14*Math.sin(u*26-v*3)+45*strand;
+    const warm=core?[255,243+12*u,202+53*u]:
+      [255,light*(.54+.4*u)+88*ridge+55*filament,light*(.21+.1*u)+85*ridge+140*filament];
+    const alpha=255*taper*(core?Math.pow(profile,.66):
+      Math.pow(profile,.42)*(.68+.33*strand+.82*ridge+.45*filament));
+    image.data.set([...warm,alpha],(y*canvas.width+x)*4);
+  }
+  ctx.putImageData(image,0,0);
+  return canvas;
+}
+
 // A reproducible asset demonstrates authored motion plus genuinely simulated particles.
 // No combat state, movement target or impact decision is stored here.
 export function slashDemo(){
@@ -33,13 +59,23 @@ export function slashDemo(){
   const blade=addNode(p,'anchor',pivot.id,'刀尖挂点','blade_tip',605,425);
   blade.tipX=625;blade.tipY=425;
   const halo=attachFx(p,'slash','slash',blade.id,blade.x,blade.y);halo.name='刀光 · 琥珀光晕';
-  halo.trail={...halo.trail,width:62,life:.24,opacity:.38,color:'#ffb660',endColor:'#aa3b56',samples:40};
+  halo.trail={...halo.trail,width:135,endWidth:35,life:.24,opacity:1,color:'#ff9446',endColor:'#9b3646',samples:48,
+    blend:'normal',offsetX:-26};
   const edge=attachFx(p,'slash','slash',blade.id,blade.x,blade.y);edge.name='刀光 · 明亮刃线';
-  edge.trail={...edge.trail,width:15,life:.20,opacity:.95,color:'#fff6da',endColor:'#edaf69',samples:40};
+  edge.trail={...edge.trail,width:24,endWidth:7,life:.20,opacity:1,color:'#fff3d7',endColor:'#f6ad5e',samples:48,offsetX:3};
+  const textureImages={};
+  for(const [node,id,name] of [[halo,'sweep_body','琥珀刀光 · 流纹'],[edge,'sweep_edge','刀光 · 锐缘']]){
+    const brush=ribbonBrush(node===edge);
+    p.textures[id]={name,width:brush.width,height:brush.height,src:brush.toDataURL('image/png')};
+    textureImages[id]=brush;
+    node.trail.texture=id;
+  }
   const sparks=attachFx(p,'slash','spark',blade.id,blade.x,blade.y);sparks.name='刃尖 · 飞散星屑';
-  sparks.emitter={...sparks.emitter,rate:135,burst:0,life:.55,speed:105,direction:-5,spread:220,gravityY:120,size:5,endSize:0,radius:3};
-  const flash=attachFx(p,'slash','spark','root',585,425);flash.name='亮点 · 短促爆发';
-  flash.emitter={...flash.emitter,burst:25,life:.32,speed:160,size:8,gravityY:90};
+  sparks.emitter={...sparks.emitter,seed:191,rate:92,burst:0,life:.42,speed:182,direction:6,spread:140,
+    gravityY:72,size:11,endSize:1,radius:9,color:'#ffe7aa',endColor:'#f38b4b',alphaCurve:[.74,1,.42,.08,0]};
+  const flash=attachFx(p,'slash','spark',blade.id,blade.x,blade.y);flash.name='亮点 · 短促爆发';
+  flash.emitter={...flash.emitter,seed:831,burst:8,life:.24,speed:298,direction:8,spread:174,size:25,
+    gravityY:110,radius:8,alphaCurve:[.76,1,.64,.13,0]};
   const key=(time,rotation,x=0,y=0,easing='smooth')=>({time,rotation,x,y,easing});
   p.animations[0].tracks[pivot.id]=[key(0,-65),key(.18,-76,-12,8),key(.30,-72,-10,8),key(.57,84,20,-12),key(.72,90,23,-12),key(1.18,-65),key(1.8,-65)];
   p.animations[1].tracks[pivot.id]=[key(0,-65),key(.20,-76,-12,8),key(.30,-72),key(.58,84,20,-12),key(.84,90,18,-6),key(1.06,95,16,0),key(1.38,-95,-18,-5),key(1.56,-100,-18,-5),key(2.15,-65),key(2.6,-65)];
@@ -49,7 +85,7 @@ export function slashDemo(){
   }
   p.selectedBone=halo.id;
   const preview=document.createElement('canvas');preview.width=800;preview.height=800;
-  renderCharacter(preview.getContext('2d'),p,samplePose(p,'slash',.52),null,{animationId:'slash',time:.52});
+  renderCharacter(preview.getContext('2d'),p,samplePose(p,'slash',.52),null,{animationId:'slash',time:.52,textureImages});
   p.asset={src:preview.toDataURL('image/png'),width:800,height:800,name:'刀光预览'};
   return p;
 }

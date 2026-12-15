@@ -2,28 +2,78 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createCanvas,loadImage} from '@napi-rs/canvas';
-import {exportRuntime,getLayerVertices,renderCharacter,sampleEffects,samplePose} from '../dist/engine.js';
+import {newAsset} from '../dist/asset-model.js';
+import {exportRuntime,getBoneWorld,getLayerVertices,renderCharacter,sampleEffects,samplePose,validateProject} from '../dist/engine.js';
+import {slashDemo} from '../dist/fx-presets.js';
 import {fxStageScenario} from '../dist/fx-stage.js';
+import {addSceneResource,instantiateScene} from '../dist/scene-model.js';
 import {nativeCheck} from './helpers/godot-run.mjs';
 
 const read=file=>JSON.parse(readFileSync(new URL('../dist/assets/fx81/'+file+'.json',import.meta.url)));
+const textureImagesFor=async scene=>Object.fromEntries(await Promise.all(Object.entries(scene.textures)
+  .map(async([id,t])=>[id,await loadImage(t.src)])));
+
+test('built-in crescent retains the original beats and the burst follows both swings',async t=>{
+  const oldDocument=globalThis.document;
+  globalThis.document={createElement:()=>createCanvas(1,1)};
+  t.after(()=>{globalThis.document=oldDocument;});
+  const scene=slashDemo(),textureImages=await textureImagesFor(scene);
+  assert.equal(scene.id,'atelier_slash_v8');
+  assert.deepEqual(validateProject(scene),[]);
+  const halo=scene.bones.find(b=>b.name==='刀光 · 琥珀光晕');
+  const flash=scene.bones.find(b=>b.name==='亮点 · 短促爆发');
+  assert.equal(scene.selectedBone,halo.id);
+  const ctx=createCanvas(800,800).getContext('2d');
+  for(const [clip,duration,peaks] of [[scene.animations[0],1.8,[.49]],[scene.animations[1],2.6,[.47,1.25]]]){
+    assert.equal(clip.duration,duration);
+    assert.deepEqual(clip.events,peaks.map(time=>({time,name:'slash_peak'})));
+    for(const window of clip.effects[flash.id]){
+      const time=window.start,pose=samplePose(scene,clip,time),tip=getBoneWorld(scene,pose,'blade_tip');
+      const sparks=sampleEffects(scene,clip,time).particles.filter(p=>p.node===flash.id);
+      assert.ok(sparks.length>0);
+      assert.ok(sparks.every(p=>Math.hypot(p.x-tip.x,p.y-tip.y)<9),'burst stays at the moving blade');
+      ctx.clearRect(0,0,800,800);
+      const result=renderCharacter(ctx,scene,pose,null,{animationId:clip.id,time,textureImages,fxSolo:new Set([halo.id])});
+      assert.deepEqual(result.missingTextures,[]);
+      assert.ok(ctx.getImageData(0,0,800,800).data.filter((v,i)=>i%4===3&&v>16).length>1_500);
+    }
+    const settled=sampleEffects(scene,clip,duration-.01);
+    assert.deepEqual(settled.particles,[]);
+    assert.deepEqual(settled.ribbons,[]);
+  }
+  const host=newAsset('effect','宿主',800,800,null,{rootKind:'group'});
+  const resource=addSceneResource(host,scene,{id:'strike'});
+  instantiateScene(host,resource,{clipId:host.animations[0].id,sourceClip:'slash',useClipTrack:true});
+  const runtime=exportRuntime(host);
+  const ribbons=runtime.bones.filter(b=>b.trail);
+  assert.equal(ribbons.length,2);
+  assert.ok(ribbons.every(b=>runtime.textures[b.trail.texture]?.src.startsWith('data:image/png')));
+});
+
 for(const action of ['sweep','heavy'])for(const variant of ['gold','azure']){
   const id=action+'-'+variant,scene=read(id),clip=scene.animations[0],time=clip.events[0].time;
   test(id+' retains its arc without particles, restores after backwards seek and ends cleanly',async()=>{
     assert.deepEqual(JSON.parse(JSON.stringify(exportRuntime(scene))),read(id+'.motion'));
-    const textureImages=Object.fromEntries(await Promise.all(Object.entries(scene.textures).map(async([id,t])=>[id,await loadImage(t.src)])));
+    const textureImages=await textureImagesFor(scene);
     const ctx=createCanvas(1280,720).getContext('2d');
-    function image(t,body){
+    function image(t,solo){
       ctx.clearRect(0,0,1280,720);
       const result=renderCharacter(ctx,scene,samplePose(scene,clip,t),null,{animationId:clip.id,time:t,textureImages,
-        fxSolo:body?new Set([scene.layers[0].bone]):null});
+        fxSolo:solo?new Set([solo]):null});
       assert.equal(result.missingTextures.length,0);
       return ctx.getImageData(0,0,1280,720).data;
     }
-    const still=image(time,true);
+    const still=image(time,scene.layers[0].bone);
     assert.ok(still.filter((v,i)=>i%4===3&&v>16).length>3500);
     const full=image(time);
     assert.notDeepEqual(still,full);
+    const pin=sampleEffects(scene,clip,time).particles.find(p=>p.node==='pin');
+    assert.ok(Math.hypot(pin.x-640,pin.y-360)<1e-6);
+    const pinPixels=image(time,'pin').filter((v,i)=>i%4===3&&v>100).length;
+    assert.ok(pinPixels>30&&pinPixels<600,'contact flash has a compact bright core');
+    const after=sampleEffects(scene,clip,time+8/60).particles;
+    assert.ok(after.some(p=>p.node==='chip'&&Math.hypot(p.x-pin.x,p.y-pin.y)>30));
+    assert.ok(after.some(p=>p.node==='fleck'));
     assert.ok(!image(clip.duration).some(Boolean));
     assert.deepEqual(image(time),full);
   });

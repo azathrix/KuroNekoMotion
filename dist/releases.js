@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.26',kind:'feature',title:'弦月、流光和沉月样例细化',changes:[
+    '演示加入沿刃流纹、收尖、余锋与分层飞散，保留动作时间和接触点。原有工程不自动改写。'
+  ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},
   {version:'0.81.25',kind:'feature',title:'特效参数与时段直接编辑',changes:[
     '录制中可编辑基础参数，为支持的属性打键。时间轴区分粒子发射、瞬发和拖尾采样，支持拖动、调整两端、取消与撤销。'
   ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},
