@@ -5,7 +5,7 @@ import {createCanvas,loadImage} from '@napi-rs/canvas';
 import {newAsset} from '../dist/asset-model.js';
 import {exportRuntime,getBoneWorld,getLayerVertices,renderCharacter,sampleEffects,samplePose,validateProject} from '../dist/engine.js';
 import {slashDemo} from '../dist/fx-presets.js';
-import {fxStageScenario} from '../dist/fx-stage.js';
+import {fxStageBody,fxStageScenario} from '../dist/fx-stage.js';
 import {addSceneResource,instantiateScene} from '../dist/scene-model.js';
 import {nativeCheck} from './helpers/godot-run.mjs';
 
@@ -182,4 +182,17 @@ func probe():
     }
     if(process.env.FX_STAGE_REPORT)t.diagnostic('FX81 '+JSON.stringify(rows));
   });
+});
+
+test('stage comparison uses matched whole samples and isolates only the arc bodies',()=>{
+  for(const kind of ['sweep','heavy']){
+    const gold=read(kind+'-gold'),blue=read(kind+'-azure');
+    const timing=scene=>scene.animations.map(({id,duration,events})=>({id,duration,events}));
+    assert.deepEqual(timing(gold),timing(blue));
+    const snapshot=structuredClone(gold),body=fxStageBody(gold);
+    assert.deepEqual(body.layers.map(layer=>layer.name),gold.layers.filter(layer=>layer.name.endsWith(' · 主体')).map(layer=>layer.name));
+    assert.deepEqual(gold,snapshot);
+    const emitterColors=scene=>scene.bones.filter(node=>node.emitter).map(node=>node.emitter.color);
+    assert.notDeepEqual(emitterColors(gold),emitterColors(blue));
+  }
 });

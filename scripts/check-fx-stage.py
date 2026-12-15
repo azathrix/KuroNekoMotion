@@ -184,6 +184,28 @@ def check(page, level):
             expect(field('status')).to_contain_text(f'回收 {count}')
             if scenario=='interrupt':
                 expect(field('status')).to_contain_text('峰值 3')
+    for sample in ('sweep','heavy'):
+        field('reset').click()
+        field('comparisonSample').select_option(sample)
+        expect(field('comparison')).to_be_enabled()
+        field('offset').fill('-12')
+        field('offset').dispatch_event('change')
+        seek(.40)
+        before=field('time').inner_text(),field('seed').input_value()
+        renders={}
+        for variant in ('none','body','gold','azure'):
+            field('comparison').select_option(variant)
+            renders[variant]=image()
+            assert (field('time').inner_text(),field('seed').input_value())==before
+            if variant in ('none','body'):
+                expect(field('status')).to_contain_text('粒子 0')
+            else:
+                expect(field('status')).not_to_contain_text('粒子 0')
+        assert len(set(renders.values()))==4, f'{sample} comparison modes drew identical frames'
+        field('comparison').select_option('gold')
+        assert image()==renders['gold']
+    field('comparisonSample').select_option('')
+    expect(field('material')).to_be_enabled()
     page.click('#closeDialogBtn')
     expect(page.locator('.fx-stage')).to_have_count(0)
     assert page.evaluate('''async()=>{

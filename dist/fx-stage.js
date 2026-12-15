@@ -12,6 +12,8 @@ const origin={x:0,y:0};
 const clipAt=(clip,t)=>clamp(t,0,clip.duration);
 const isContact=event=>/contact|hit|impact|clash|block|命中|接触|格挡/i.test(event.name);
 const modes=[['fixed','固定触点',14],['follow','持续跟随',15],['locked','接触时锁定',16],['detach','跟随后脱离',17]];
+const comparisonSamples=[['','当前场景'],['sweep','流光 · 横扫'],['heavy','沉月 · 重劈']];
+const comparisonModes=[['none','无附加'],['body','仅主体'],['gold','完整金白'],['azure','完整蓝白']];
 const scenarioNames=[
   ['combo1','1 击'],['combo2','2 击'],['combo3','3 击'],['combo5','5 击'],['combo8','8 击'],
   ['interrupt','8 击 · 第三击终止'],['counter','格挡后反击'],['clash','同攻拼刀']
@@ -57,6 +59,10 @@ export function activeFxStageCues(cues,time){
     &&(cue.mode!=='locked'||Number.isFinite(cue.contact)));
 }
 
+export function fxStageBody(scene){
+  return {...scene,layers:scene.layers.filter(layer=>layer.fxArc&&layer.name.endsWith(' · 主体'))};
+}
+
 function stageMaterial(scene,id){
   if(!id||!Object.hasOwn(scene.fxMaterials||{},id))return scene;
   const primary=[...scene.layers,...scene.bones].find(entry=>entry.fxMaterial)?.fxMaterial.id;
@@ -95,6 +101,9 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
       ${select('event','接触／脱离事件')}${input('offset','起播偏移（帧，60 fps）',-600,600,1,0)}
       ${select('point','画布拖动目标')}${level>=19?input('seed','粒子种子',0,2147483647,1,51):''}
     </div>
+    <div class="fx-stage-grid">
+      ${select('comparisonSample','对照样例')}${select('comparison','效果对照')}
+    </div>
     <canvas width="960" height="408" tabindex="0" aria-label="联合预览画布"></canvas>
     <input type="range" data-role="seek" min="0" max="1" step="any" value="0" aria-label="联合预览时间">
     <div class="fx-stage-row">
@@ -131,9 +140,63 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
   setOptions('mode',modes.filter(([, ,since])=>level>=since));
   setOptions('point',[['auto','就近拖动'],['contact','触点'],['anchor','挂点偏移'],['time','起播偏移']]);
   setOptions('scenario',scenarioNames);
+  setOptions('comparisonSample',comparisonSamples);
+  setOptions('comparison',comparisonModes,'gold');
+  fields.comparison.disabled=true;
   let role,fx,bounds,view,time=0,duration=1,frame=0,last=0,playing=false,disposed=false,revision=0;
   let clips=[],cues=[],manual=false,scenario=null,drag=null,point=null,offset=origin,start=0,peak=0;
-  let contacts=0,lastStatus='',offsetEdited=false;
+  let contacts=0,lastStatus='',offsetEdited=false,comparison=null,comparisonRevision=0,comparisonPending=false;
+  const sampleAssets=new Map();
+  function loadSample(sample,palette){
+    const key=sample+'-'+palette;
+    if(!sampleAssets.has(key))sampleAssets.set(key,Promise.resolve().then(async()=>{
+      const response=await fetch(new URL('./assets/fx81/'+key+'.json',import.meta.url));
+      if(!response.ok)throw Error('对照样例加载失败');
+      const scene=await response.json();
+      return {scene,resources:await prepare(scene)};
+    }).catch(error=>{sampleAssets.delete(key);throw error;}));
+    return sampleAssets.get(key);
+  }
+
+  async function chooseComparison(){
+    const request=++comparisonRevision,sample=fields.comparisonSample.value;
+    lastStatus='';
+    if(!sample){
+      comparison=null;comparisonPending=false;
+      fields.material.disabled=false;fields.comparison.disabled=true;
+      draw();return;
+    }
+    fields.comparison.disabled=true;
+    comparisonPending=true;fields.status.textContent='正在读取对照样例…';
+    try{
+      const [gold,azure]=await Promise.all([loadSample(sample,'gold'),loadSample(sample,'azure')]);
+      if(disposed||request!==comparisonRevision)return;
+      comparison={sample,gold,azure,body:{...gold,scene:fxStageBody(gold.scene)}};
+      fields.material.disabled=true;fields.comparison.disabled=false;
+      comparisonPending=false;
+      fitDuration();draw();
+    }catch(error){
+      if(disposed||request!==comparisonRevision)return;
+      comparisonPending=false;
+      fields.comparisonSample.value=comparison?.sample??'';
+      fields.comparison.disabled=!comparison;
+      fields.status.textContent=error.message;
+    }
+  }
+
+  function comparisonCue(cue){
+    const asset=comparison.gold;
+    const clip=asset.scene.animations.find(clip=>clip.id===cue.clip.id)??asset.scene.animations[0];
+    const lead=cue.clip.events?.find(isContact)?.time??0,comparisonLead=clip.events?.find(isContact)?.time??0;
+    return {...cue,clip,fxAnchor:'contact',start:cue.start+lead-comparisonLead,duration:clip.duration};
+  }
+
+  function fitDuration(){
+    if(comparison&&cues.length)duration=Math.max(duration,...cues.map(cue=>{
+      const compared=comparisonCue(cue);
+      return compared.start+compared.duration;
+    }));
+  }
 
   function load(id){
     if(!cache.has(id)){
@@ -209,24 +272,25 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
     cues=cues.filter(cue=>!cue.automatic);
     cues.push({...base,start,contact,automatic:true,point:base.mode==='fixed'?positionContact(contact):base.point});
     duration=Math.max(lane.start+role.clip.duration,start+base.duration,...cues.map(cue=>cue.start+cue.duration));
+    fitDuration();
   }
   function restart(){
     if(!role)return;
     stop();time=0;peak=0;lastStatus='';manual=false;scenario=null;contacts=0;cues=[];
     clips=[{clip:role.clip,start:0}];useEvents();buildAuto();draw();
   }
-  function getEffectView(cue,at){
-    const materialKey=cue.material;
-    if(!materials.has(fx.scene))materials.set(fx.scene,new Map());
-    const variants=materials.get(fx.scene);
-    if(!variants.has(materialKey))variants.set(materialKey,stageMaterial(fx.scene,materialKey));
+  function getEffectView(asset,cue,at,compared=false){
+    const materialKey=compared?'':cue.material;
+    if(!materials.has(asset.scene))materials.set(asset.scene,new Map());
+    const variants=materials.get(asset.scene);
+    if(!variants.has(materialKey))variants.set(materialKey,stageMaterial(asset.scene,materialKey));
     const project=variants.get(materialKey), clip=cue.clip;
     const base=stageAnchor(project,sampleEditorPose(project,null,0),cue.fxAnchor);
     const zero=base?translate(-base[4],-base[5]):identity;
     const place=t=>multiplyMatrices(fxStageMatrix(cue,t,anchorAt),zero);
     const matrix=place(at),toLocal=inverseMatrix(matrix),local=at-cue.start;
     const pose=sampleEditorPose(project,clip,local);
-    const fxFrame=sampleEffects(project,clip,local,{
+    const fxFrame=compared&&fields.comparison.value==='body'?{particles:[],ribbons:[]}:sampleEffects(project,clip,local,{
       effectTransformAt:effectTime=>multiplyMatrices(toLocal,place(cue.start+effectTime)),
       effectEmissionEnd:cue.stop===undefined?undefined:cue.stop-cue.start,effectSeed:cue.seed
     });
@@ -258,11 +322,13 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
     const lane=clips.findLast(item=>item.start<=time+epsilon)??clips[0],actorTime=clipAt(lane.clip,time-lane.start);
     const roleResult=render(role,role.scene,lane.clip,sampleEditorPose(role.scene,lane.clip,actorTime),actorTime);
     let particles=0,ribbons=0,missing=roleResult.missingTextures.length;
-    const alive=activeFxStageCues(cues,time);
+    const variant=comparison?fields.comparison.value:'';
+    const asset=comparison?.[variant]??fx;
+    const alive=variant==='none'?[]:activeFxStageCues(comparison?cues.map(comparisonCue):cues,time);
     for(const cue of alive){
-      const {project,clip,local,matrix,pose,fxFrame}=getEffectView(cue,time);
+      const {project,clip,local,matrix,pose,fxFrame}=getEffectView(asset,cue,time,Boolean(comparison));
       ctx.save();ctx.transform(...matrix);
-      const result=render(fx,project,clip,pose,local,fxFrame);ctx.restore();
+      const result=render(asset,project,clip,pose,local,fxFrame);ctx.restore();
       particles+=result.particlesDrawn;ribbons+=result.ribbonsDrawn;missing+=result.missingTextures.length;
     }
     ctx.restore();
@@ -278,7 +344,7 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
     const occurrences=scenario?scheduled.filter(cue=>time+epsilon>=cue.contact).length:contacts;
     const status=missing?`缺少 ${missing} 张已用贴图`:`
       实例 ${alive.length} · 粒子 ${particles} · 拖尾 ${ribbons} · 接触 ${occurrences}${scenario?` / ${scheduled.length} · 峰值 ${peak} · 回收 ${scheduled.filter(cue=>time>=cue.start+cue.duration-epsilon).length}`:` · 起播 ${start.toFixed(3)} s`}`.trim();
-    if(status!==lastStatus){fields.status.textContent=status;lastStatus=status;}
+    if(!comparisonPending&&status!==lastStatus){fields.status.textContent=status;lastStatus=status;}
   }
   function stop(){
     playing=false;cancelAnimationFrame(frame);
@@ -326,7 +392,7 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
       if(command==='stop'&&time>=cue.start&&cue.stop===undefined)cue.stop=time;
       if(command==='clear'&&cue.clear===undefined)cue.clear=time;
     }
-    draw();
+    fitDuration();draw();
   }
   function simulate(){
     if(!role)return;
@@ -351,7 +417,7 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
         stop:entry.kind==='block'?entry.time+.06:undefined,clear:entry.clear};
     });
     duration=Math.max(role.clip.duration,...cues.map(cue=>cue.start+cue.duration))+.18;
-    play();
+    fitDuration();play();
   }
   fields.character.onchange=fields.effect.onchange=()=>chooseScenes();
   fields.characterClip.onchange=()=>{
@@ -383,6 +449,8 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
       buildAuto();draw();
     };
   }
+  fields.comparisonSample.onchange=chooseComparison;
+  fields.comparison.onchange=draw;
   fields.play.onclick=play;fields.reset.onclick=restart;
   fields.seek.oninput=()=>seek(fields.seek.valueAsNumber);
   if(fields.frame)fields.frame.onclick=()=>seek(time+1/60);
@@ -425,5 +493,5 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
     if(e.key==='Escape'&&drag){e.stopPropagation();endDrag({pointerId:drag.id},false);}
   });
   chooseScenes(true);
-  return ()=>{disposed=true;revision++;stop();cues=[];clips=[];cache.clear();materials.clear();};
+  return ()=>{disposed=true;revision++;stop();cues=[];clips=[];cache.clear();materials.clear();sampleAssets.clear();};
 }

@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.36',kind:'feature',title:'同帧切换主体与完整配色',changes:[
+    '联合预览可在同一时间对照无附加、仅主体、完整金白和完整蓝白。碰点、碎屑跟随完整样例换色。'
+  ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},
   {version:'0.81.35',kind:'fix',title:'联合预览固定角色动作',changes:[
     '连续触发特效时沿用当前选定角色动作，不再从其他动作中轮播待机或重劈。'
   ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},

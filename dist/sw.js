@@ -1,4 +1,4 @@
-const CACHE='atelier-motion-v0.81.35';
+const CACHE='atelier-motion-v0.81.36';
 const inspectionModules=['./playback-monitor.js','./project-performance.js','./pose-library.js','./runtime-clips.js','./rig-authoring.js','./mesh-editor.js','./motion-bake.js'];
 const animationModules=['./timeline-tracks.js','./fx-life-curve.js','./resource-picker.js','./fx-resource-field.js','./fx-diagnostics.js','./fx-stage.js','./fx-keys.js','./fx-material-desk.js','./fx-render.js','./fx-arc.js','./multi-inspector.js','./mesh-subdivide.js','./mesh-audit.js','./mesh-stage.js','./motion-transfer.js','./motion-reduce.js','./motion-compare.js','./import-worker.js','./import-reader.js','./action-search.js','./curve-comparison.js','./cel-workshop.js','./cel-poll.js','./cel-panel.js','./cel-review.js','./cel-recipe.js','./cel-frames.js','./cel-workshop.css','./image-desk.js','./image-tracks.js','./image-desk.css','./motion-commands.js','./motion-session.js'];
 const folderModules=['./scene-preview.js','./folder-project.js','./project-manager.js','./export-dialog.js','./releases.js','./assets/example-previews.webp'];
