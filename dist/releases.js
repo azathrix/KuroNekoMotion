@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.83.6',kind:'feature',title:'姿势复制与镜像对照',changes:[
+    '姿势库支持跨帧复制粘贴、名称与 ID 配对、双向手工配对、同尺度关键帧与阶段姿势对照。'
+  ],compatibility:'沿用现有工程格式。'},
   {version:'0.83.5',kind:'feature',title:'姿势库分通道写入',changes:[
     '姿势库只写选中的通道，保留其他曲线与事件。无关部位修姿不再触发接地重算。'
   ],compatibility:'沿用现有工程格式。'},

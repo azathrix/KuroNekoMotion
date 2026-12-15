@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {capturePose,poseEdits} from '../dist/pose-library.js';
+import {capturePose,poseEdits,poseComparisonFrames} from '../dist/pose-library.js';
 import {samplePose,applyEdit} from '../dist/engine.js';
 import {newPreset,addNode} from '../dist/asset-model.js';
 function setup(){
@@ -57,4 +57,35 @@ test('writing a sparse pose at an existing point preserves each field easing and
   assert.deepEqual(next.animations[0].tracks.hand_r,[{...point,x:-6,rotation:-14,channels:['x','opacity','rotation']}]);
   assert.deepEqual(point.channels,['x','opacity']);
   assert.equal(samplePose(next,a.id,.4).hand_r.y,0);
+});
+
+test('mirror pairs recognize displayed side names and accept reciprocal overrides',()=>{
+  const {p,a,entry}=setup();
+  addNode(p,'bone','root','LeftUpperArm','arm_a',25,100);
+  addNode(p,'bone','root','RightUpperArm','arm_b',375,100);
+  addNode(p,'bone','root','右肘','elbow',375,125);
+  addNode(p,'bone','root','Spine','spine',200,100);
+  const arms=capturePose(p,['arm_a','arm_b','spine'],samplePose(p,a,0),'Arms',false);
+  assert.deepEqual(poseEdits(p,a,.3,arms,{mirror:true}).map(edit=>edit.boneId),['arm_b','arm_a','spine']);
+
+  const both=capturePose(p,['hand_l','hand_r'],samplePose(p,a,0),'Hands',false);
+  assert.deepEqual(poseEdits(p,a,.3,both,{mirror:true,pairs:{hand_l:'hand_r'}}).map(edit=>edit.boneId),['hand_r','hand_l']);
+  assert.throws(()=>poseEdits(p,a,.3,both,{mirror:true,pairs:{hand_l:'hand_r',hand_r:'elbow'}}),/配对冲突/);
+  assert.deepEqual(poseEdits(p,a,.3,entry,{mirror:false,pairs:{hand_l:'hand_r',hand_r:'elbow'}}).map(edit=>edit.boneId),['hand_l']);
+
+  addNode(p,'bone','root','RightUpperArm','arm_b_copy',350,100);
+  assert.throws(()=>poseEdits(p,a,.3,arms,{mirror:true}),/镜像目标重名/);
+  assert.deepEqual(poseEdits(p,a,.3,arms,{mirror:true,pairs:{arm_a:'arm_b'}}).map(edit=>edit.boneId),['arm_b','arm_a','spine']);
+});
+
+test('comparison frames include the selected branch keys and preserve phase labels and exact times',()=>{
+  const {p,a}=setup();
+  addNode(p,'bone','hand_l','Finger','finger',30,150);
+  a.tracks.finger=[{time:.4,channels:['x'],x:25},{time:.400004,channels:['x'],x:27}];
+  a.tracks.hand_r.push({time:.6,x:14});
+  a.phases=[{time:.4,name:'Contact'},{time:.7,label:'Release'}];
+  assert.deepEqual(poseComparisonFrames(p,a,['hand_l']),[
+    {time:0,name:'起始'},{time:.4,name:'Contact'},{time:.400004,name:'关键帧'},{time:.7,name:'Release'},{time:a.duration,name:'结束'}
+  ]);
+  assert.deepEqual(poseComparisonFrames(p,a,['hand_l'],false).map(frame=>frame.time),[0,.4,.7,a.duration]);
 });
