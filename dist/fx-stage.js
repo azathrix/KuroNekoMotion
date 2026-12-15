@@ -9,6 +9,11 @@ const clamp=(value,min,max)=>Math.min(max,Math.max(min,value));
 const epsilon=1e-9;
 const finite=(value,fallback=0)=>Number.isFinite(value)?value:fallback;
 const origin={x:0,y:0};
+const stageWidth=1920,stageHeight=1080;
+const previewFields=['character','characterClip','effect','effectClip','anchor','effectAnchor','material','mode',
+  'event','offset','seed','point','scenario','comparisonSample','comparison','background','cameraX','cameraY'];
+const backgroundOptions=[['dark','深底'],['light','浅底'],['image','实景图']];
+
 const clipAt=(clip,t)=>clamp(t,0,clip.duration);
 const isContact=event=>/contact|hit|impact|clash|block|命中|接触|格挡/i.test(event.name);
 const modes=[['fixed','固定触点',14],['follow','持续跟随',15],['locked','接触时锁定',16],['detach','跟随后脱离',17]];
@@ -18,6 +23,29 @@ const scenarioNames=[
   ['combo1','1 击'],['combo2','2 击'],['combo3','3 击'],['combo5','5 击'],['combo8','8 击'],
   ['interrupt','8 击 · 第三击终止'],['counter','格挡后反击'],['clash','同攻拼刀']
 ];
+
+function previewConfig(projectId,config){
+  return new Promise((resolve,reject)=>{
+    const request=indexedDB.open('atelier-motion-stage',1);
+    request.onupgradeneeded=()=>request.result.createObjectStore('previews');
+    request.onerror=()=>reject(request.error);
+    request.onsuccess=()=>{
+      const db=request.result;
+      const tx=db.transaction('previews',config?'readwrite':'readonly');
+      const store=tx.objectStore('previews');
+      const entry=config?store.put(config,projectId):store.get(projectId);
+      tx.onerror=tx.onabort=()=>{db.close();reject(tx.error);};
+      tx.oncomplete=()=>{db.close();resolve(entry.result);};
+    };
+  });
+}
+
+async function decodeBackground(file){
+  const url=URL.createObjectURL(file);
+  try{
+    const image=new Image();image.src=url;await image.decode();return image;
+  }finally{URL.revokeObjectURL(url);}
+}
 
 export function stageAnchor(scene,pose,id){
   const anchor=getBoneWorld(scene,pose,id);
@@ -93,7 +121,7 @@ const select=(role,title)=>`<label>${title}<select class="input" data-role="${ro
 const input=(role,title,min,max,step,value)=>`<label>${title}<input class="input" data-role="${role}" type="number" min="${min}" max="${max}" step="${step}" value="${value}"></label>`;
 const button=(role,title)=>`<button type="button" class="btn secondary" data-role="${role}">${title}</button>`;
 
-export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effectId,characterClip,effectClip}){
+export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effectId,characterClip,effectClip,projectId=characterId??'stage'}){
   modal('角色与特效联合预览',`<style>${stageCSS}</style><div class="fx-stage">
     <div class="fx-stage-grid">
       ${select('character','角色场景')}${select('characterClip','角色动作')}${select('effect','独立特效')}${select('effectClip','特效动作')}
@@ -104,12 +132,17 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
     <div class="fx-stage-grid">
       ${select('comparisonSample','对照样例')}${select('comparison','效果对照')}
     </div>
-    <canvas width="960" height="408" tabindex="0" aria-label="联合预览画布"></canvas>
+    <div class="fx-stage-grid">
+      ${select('background','背景')}${input('cameraX','机位 X',-32768,32768,1,0)}${input('cameraY','机位 Y',-32768,32768,1,0)}
+      <label>导入实景图<input data-role="backgroundFile" type="file" accept="image/png,image/jpeg,image/webp,image/avif,image/bmp"></label>
+    </div>
+    <canvas width="${stageWidth}" height="${stageHeight}" tabindex="0" aria-label="联合预览画布（1920 × 1080，1:1）"></canvas>
     <input type="range" data-role="seek" min="0" max="1" step="any" value="0" aria-label="联合预览时间">
     <div class="fx-stage-row">
       ${button('play','播放')}${button('reset','重开')}${level>=19?`${button('back','−1 帧')}${button('frame','+1 帧')}
       <select class="input" data-role="speed" aria-label="播放速度"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select>`:''}
-      <output data-role="time"></output>
+      ${button('saveConfig','保存预览配置')}
+      <output data-role="configStatus" aria-live="polite"></output><output data-role="time"></output>
     </div>
     ${level>=18?`<div class="fx-stage-row">${button('start','起播')}${button('contact','接触')}${button('stop','停发')}${button('clear','强制清空')}</div>`:''}
     ${level>=23?`<div class="fx-stage-row"><select class="input" data-role="scenario" aria-label="事件回放样例"></select>${button('simulate','回放事件样例')}</div>`:''}
@@ -138,7 +171,8 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
   bindResourcePicker(fields.material,{kind:'material',stop,items:()=>Object.entries(fx?.scene.fxMaterials||{})
     .filter(([id])=>!fx.scene.fxEmbedded?.[id]).map(([id,m])=>({id,kind:'material',name:m.name||id,color:m.color}))});
   setOptions('mode',modes.filter(([, ,since])=>level>=since));
-  setOptions('point',[['auto','就近拖动'],['contact','触点'],['anchor','挂点偏移'],['time','起播偏移']]);
+  setOptions('point',[['auto','就近拖动'],['contact','触点'],['anchor','挂点偏移'],['time','起播偏移'],['camera','机位']]);
+  setOptions('background',backgroundOptions);fields.background.options[2].disabled=true;
   setOptions('scenario',scenarioNames);
   setOptions('comparisonSample',comparisonSamples);
   setOptions('comparison',comparisonModes,'gold');
@@ -147,6 +181,56 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
   let clips=[],cues=[],manual=false,scenario=null,drag=null,point=null,offset=origin,start=0,peak=0;
   let contacts=0,lastStatus='',offsetEdited=false,comparison=null,comparisonRevision=0,comparisonPending=false;
   const sampleAssets=new Map();
+  let background=null,backgroundFile=null,backgroundRevision=0;
+  function restoreField(name,value){
+    const field=fields[name];
+    if(typeof value==='string'&&field&&(field.tagName!=='SELECT'||[...field.options].some(opt=>opt.value===value)))field.value=value;
+  }
+
+  async function importBackground(file){
+    if(!file)return;
+    const request=++backgroundRevision;
+    try{
+      const image=await decodeBackground(file);
+      if(disposed||request!==backgroundRevision)return;
+      background=image;backgroundFile=file;
+      fields.background.options[2].disabled=false;fields.background.value='image';
+      fields.configStatus.value='';draw();
+    }catch(_){
+      if(!disposed&&request===backgroundRevision)fields.configStatus.value='无法读取实景图';
+    }
+  }
+
+  async function saveConfig(){
+    if(!role)return;
+    const values=Object.fromEntries(previewFields.filter(name=>fields[name]).map(name=>[name,fields[name].value]));
+    try{
+      await previewConfig(projectId,{values,point,offset,frame:Math.round(time*60),scenario,background:backgroundFile});
+      if(!disposed)fields.configStatus.value='预览配置已保存';
+    }catch(_){
+      if(!disposed)fields.configStatus.value='无法保存预览配置';
+    }
+  }
+
+  async function restoreConfig(){
+    let config;
+    try{config=await previewConfig(projectId);}catch(_){
+      if(!disposed)fields.configStatus.value='无法读取预览配置';
+    }
+    if(disposed)return;
+    if(!config)return chooseScenes(true);
+    for(const name of previewFields)restoreField(name,config.values[name]);
+    if(config.background)await importBackground(config.background);
+    if(disposed)return;
+    restoreField('background',config.values.background==='image'&&!background?'dark':config.values.background);
+    await chooseScenes(true,config);
+    if(disposed||!role)return;
+    if(fields.comparisonSample.value)await chooseComparison();
+    if(disposed)return;
+    if(config.scenario)simulate(false);
+    seek(config.frame/60);
+  }
+
   function loadSample(sample,palette){
     const key=sample+'-'+palette;
     if(!sampleAssets.has(key))sampleAssets.set(key,Promise.resolve().then(async()=>{
@@ -218,7 +302,7 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
     const named=nodes.find(b=>b.kind==='anchor'),rootNode=nodes.find(b=>!b.parent)||nodes[0];
     setOptions(roleName,[['','场景原点'],...nodes.map(b=>[b.id,b.name??b.id])],preferred??(named||rootNode)?.id);
   }
-  async function chooseScenes(initial=false){
+  async function chooseScenes(initial=false,config){
     const request=++revision;
     stop();
     fields.status.textContent='正在读取场景…';
@@ -227,16 +311,17 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
     try{
       const [actor,effect]=await Promise.all([load(fields.character.value),load(fields.effect.value)]);
       if(disposed||request!==revision)return;
-      role={...actor,clip:configureClip('characterClip',actor,initial?characterClip:fields.characterClip.value)};
-      fx={...effect,clip:configureClip('effectClip',effect,initial?effectClip:fields.effectClip.value)};
+      role={...actor,clip:configureClip('characterClip',actor,config?.values.characterClip??(initial?characterClip:fields.characterClip.value))};
+      fx={...effect,clip:configureClip('effectClip',effect,config?.values.effectClip??(initial?effectClip:fields.effectClip.value))};
+      if(config)offsetEdited=true;
       if(!offsetEdited)resetStartOffset();
-      anchors('anchor',role,initial?undefined:fields.anchor.value);
-      anchors('effectAnchor',fx,initial?undefined:fields.effectAnchor.value);
-      setOptions('material',[['','场景原材质'],...Object.entries(fx.scene.fxMaterials||{}).filter(([id])=>!fx.scene.fxEmbedded?.[id]).map(([id,m])=>[id,m.name??id])],fields.material.value);
+      anchors('anchor',role,config?.values.anchor??(initial?undefined:fields.anchor.value));
+      anchors('effectAnchor',fx,config?.values.effectAnchor??(initial?undefined:fields.effectAnchor.value));
+      setOptions('material',[['','场景原材质'],...Object.entries(fx.scene.fxMaterials||{}).filter(([id])=>!fx.scene.fxEmbedded?.[id]).map(([id,m])=>[id,m.name??id])],config?.values.material??fields.material.value);
       fields.play.disabled=false;
       bounds=collectBounds(role.scene,sampleEditorPose(role.scene,role.clip,0));
-      point=null;offset=origin;
-      restart();
+      point=config?.point??null;offset=config?.offset??origin;
+      restart(config?.values.event);
     }catch(error){
       if(!disposed&&request===revision)fields.status.textContent=error.message;
     }
@@ -274,10 +359,10 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
     duration=Math.max(lane.start+role.clip.duration,start+base.duration,...cues.map(cue=>cue.start+cue.duration));
     fitDuration();
   }
-  function restart(){
+  function restart(event){
     if(!role)return;
     stop();time=0;peak=0;lastStatus='';manual=false;scenario=null;contacts=0;cues=[];
-    clips=[{clip:role.clip,start:0}];useEvents();buildAuto();draw();
+    clips=[{clip:role.clip,start:0}];useEvents();restoreField('event',event);buildAuto();draw();
   }
   function getEffectView(asset,cue,at,compared=false){
     const materialKey=compared?'':cue.material;
@@ -315,9 +400,15 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
   }
   function draw(){
     if(!role||!fx)return;
-    const k=.78*Math.min(canvas.width/Math.max(120,bounds.width),canvas.height/Math.max(120,bounds.height));
-    view=[k,0,0,k,canvas.width*.42-(bounds.x+bounds.width/2)*k,canvas.height/2-(bounds.y+bounds.height/2)*k];
-    ctx.resetTransform();ctx.clearRect(0,0,canvas.width,canvas.height);
+    view=translate(canvas.width*.42-(bounds.x+bounds.width/2)+finite(fields.cameraX.valueAsNumber),
+      canvas.height/2-(bounds.y+bounds.height/2)+finite(fields.cameraY.valueAsNumber));
+    ctx.resetTransform();ctx.fillStyle=fields.background.value==='light'?'#e6e2db':'#19191b';
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+    if(fields.background.value==='image'&&background){
+      const scale=Math.max(canvas.width/background.width,canvas.height/background.height);
+      const width=background.width*scale,height=background.height*scale;
+      ctx.drawImage(background,(canvas.width-width)/2,(canvas.height-height)/2,width,height);
+    }
     ctx.save();ctx.transform(...view);
     const lane=clips.findLast(item=>item.start<=time+epsilon)??clips[0],actorTime=clipAt(lane.clip,time-lane.start);
     const roleResult=render(role,role.scene,lane.clip,sampleEditorPose(role.scene,lane.clip,actorTime),actorTime);
@@ -336,7 +427,7 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
     if(!scenario){mark(positions.anchor,'挂点','#96cfcd');mark(positions.contact,'触点','#f7a67e');}
     else for(const cue of cues)if(time+epsilon>=cue.contact&&cue.contact<(cue.clear??Infinity))mark(cue.point,cue.label,'#f7a67e');
     fields.seek.max=String(duration);fields.seek.value=String(time);
-    fields.time.value=`${time.toFixed(3)} s / ${duration.toFixed(3)} s`;
+    fields.time.value=`${time.toFixed(3)} s / ${duration.toFixed(3)} s · F${Math.round(time*60)}`;
     fields.play.textContent=playing?'暂停':'播放';
     const scheduled=scenario?cues.filter(cue=>cue.contact<(cue.clear??Infinity)):[];
     peak=scenario?Math.max(0,...scheduled.filter(cue=>cue.start<=time).map(cue=>activeFxStageCues(scheduled,cue.start).length)):
@@ -394,7 +485,7 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
     }
     fitDuration();draw();
   }
-  function simulate(){
+  function simulate(autoplay=true){
     if(!role)return;
     stop();
     const kind=fields.scenario.value;
@@ -417,7 +508,7 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
         stop:entry.kind==='block'?entry.time+.06:undefined,clear:entry.clear};
     });
     duration=Math.max(role.clip.duration,...cues.map(cue=>cue.start+cue.duration))+.18;
-    fitDuration();play();
+    fitDuration();if(autoplay)play();else draw();
   }
   fields.character.onchange=fields.effect.onchange=()=>chooseScenes();
   fields.characterClip.onchange=()=>{
@@ -451,11 +542,14 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
   }
   fields.comparisonSample.onchange=chooseComparison;
   fields.comparison.onchange=draw;
-  fields.play.onclick=play;fields.reset.onclick=restart;
+  fields.background.onchange=fields.cameraX.oninput=fields.cameraY.oninput=draw;
+  fields.backgroundFile.onchange=e=>{importBackground(e.target.files[0]);e.target.value='';};
+  fields.saveConfig.onclick=saveConfig;
+  fields.play.onclick=play;fields.reset.onclick=()=>restart();
   fields.seek.oninput=()=>seek(fields.seek.valueAsNumber);
   if(fields.frame)fields.frame.onclick=()=>seek(time+1/60);
   if(fields.back)fields.back.onclick=()=>seek(time-1/60);
-  if(fields.simulate)fields.simulate.onclick=simulate;
+  if(fields.simulate)fields.simulate.onclick=()=>simulate();
   for(const command of ['start','contact','stop','clear'])if(fields[command])fields[command].onclick=()=>record(command);
 
   function pointer(e){
@@ -463,12 +557,13 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
     return {x:(e.clientX-box.left)*canvas.width/box.width,y:(e.clientY-box.top)*canvas.height/box.height};
   }
   canvas.onpointerdown=e=>{
-    if(!role||drag||e.button!==0||scenario)return;
+    if(!role||drag||e.button!==0||scenario&&fields.point.value!=='camera')return;
     stop();
     const p=pointer(e),{anchor,contact}=handles();
     const distance=target=>{const a=screen(target);return Math.hypot(a.x-p.x,a.y-p.y);};
     const type=fields.point.value==='auto'?(distance(anchor)<distance(contact)?'anchor':'contact'):fields.point.value;
-    drag={id:e.pointerId,type,start:p,point,offset,frames:fields.offset.value};
+    drag={id:e.pointerId,type,start:p,point,offset,frames:fields.offset.value,
+      cameraX:finite(fields.cameraX.valueAsNumber),cameraY:finite(fields.cameraY.valueAsNumber)};
     canvas.focus({preventScroll:true});
     if(canvas.setPointerCapture)canvas.setPointerCapture(e.pointerId);
     e.preventDefault();
@@ -478,12 +573,19 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
     const p=pointer(e),world=transformPoint(inverseMatrix(view),p);
     if(drag.type==='anchor')offset=transformPoint(inverseMatrix(handles().matrix),world);
     else if(drag.type==='contact')point=world;
-    else fields.offset.value=String(clamp(Number(drag.frames)+Math.round((p.x-drag.start.x)/4),-600,600));
+    else if(drag.type==='camera'){
+      fields.cameraX.value=String(clamp(Math.round(drag.cameraX+p.x-drag.start.x),-32768,32768));
+      fields.cameraY.value=String(clamp(Math.round(drag.cameraY+p.y-drag.start.y),-32768,32768));
+    }else fields.offset.value=String(clamp(Number(drag.frames)+Math.round((p.x-drag.start.x)/4),-600,600));
     buildAuto();draw();
   };
   function endDrag(e,commit){
     if(!drag||e.pointerId!==drag.id)return;
-    if(!commit){point=drag.point;offset=drag.offset;fields.offset.value=drag.frames;buildAuto();draw();}
+    if(!commit){
+      point=drag.point;offset=drag.offset;fields.offset.value=drag.frames;
+      fields.cameraX.value=String(drag.cameraX);fields.cameraY.value=String(drag.cameraY);
+      buildAuto();draw();
+    }
     if(commit&&drag.type==='time'&&fields.offset.value!==drag.frames)offsetEdited=true;
     drag=null;
   }
@@ -492,6 +594,6 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
   panel.addEventListener('keydown',e=>{
     if(e.key==='Escape'&&drag){e.stopPropagation();endDrag({pointerId:drag.id},false);}
   });
-  chooseScenes(true);
+  restoreConfig();
   return ()=>{disposed=true;revision++;stop();cues=[];clips=[];cache.clear();materials.clear();sampleAssets.clear();};
 }

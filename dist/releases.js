@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.37',kind:'feature',title:'固定取景与联合预览配置',changes:[
+    '固定 1920 × 1080 取景，切换深浅底或导入实景，按项目保存机位、触点、种子和预览时间。'
+  ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},
   {version:'0.81.36',kind:'feature',title:'同帧切换主体与完整配色',changes:[
     '联合预览可在同一时间对照无附加、仅主体、完整金白和完整蓝白。碰点、碎屑跟随完整样例换色。'
   ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},

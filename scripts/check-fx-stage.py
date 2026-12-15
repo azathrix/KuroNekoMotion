@@ -1,4 +1,5 @@
 """Headless Edge acceptance for the Atelier Motion stage through its real editor menu."""
+import base64
 import argparse
 import re
 from functools import partial
@@ -206,6 +207,39 @@ def check(page, level):
         assert image()==renders['gold']
     field('comparisonSample').select_option('')
     expect(field('material')).to_be_enabled()
+    assert canvas.evaluate('c=>[c.width,c.height]')==[1920,1080]
+    seek(.4)
+    field('background').select_option('dark')
+    dark=image()
+    field('background').select_option('light')
+    assert image()!=dark
+    png=page.evaluate('''()=>{
+        const c=document.createElement('canvas'),ctx=c.getContext('2d');
+        ctx.fillStyle='#603020';ctx.fillRect(0,0,c.width,c.height);
+        return c.toDataURL().split(',')[1];
+    }''')
+    field('backgroundFile').set_input_files({'name':'test-scene.png','mimeType':'image/png','buffer':base64.b64decode(png)})
+    expect(field('background')).to_have_value('image')
+    drag('camera',42,21)
+    drag('contact',-36,12)
+    field('seed').fill('203')
+    field('seed').dispatch_event('change')
+    expected=image()
+    camera_x,camera_y=field('cameraX').input_value(),field('cameraY').input_value()
+    assert camera_x!='0' and camera_y!='0'
+    field('saveConfig').click()
+    expect(field('configStatus')).to_have_text('预览配置已保存')
+    page.reload(wait_until='networkidle')
+    page.locator('[data-pm-open]').first.dblclick()
+    page.wait_for_selector('#app:not([inert]) #canvasWrap.is-ready')
+    page.locator('#appMenuBar').get_by_role('menuitem', name='工具', exact=True).click()
+    page.get_by_role('menuitem', name='角色与特效联合预览…', exact=True).click()
+    expect(field('time')).to_contain_text('F24')
+    expect(field('cameraX')).to_have_value(camera_x)
+    expect(field('cameraY')).to_have_value(camera_y)
+    expect(field('seed')).to_have_value('203')
+    expect(field('background')).to_have_value('image')
+    assert image()==expected, 'saved framing, imported background or contact changed after reload'
     page.click('#closeDialogBtn')
     expect(page.locator('.fx-stage')).to_have_count(0)
     assert page.evaluate('''async()=>{
