@@ -125,6 +125,16 @@ export function authoredProjectScene(scene) {
 export function documentSignature(scene) {
   return fingerprint(scene);
 }
+export function installHydratedAsset(project, id, scene) {
+  const asset=project.assets[id],next=shallowProject(project);
+  next.assets[id]={...asset,scene};
+  for(const [key,doc] of Object.entries(project.documents)){
+    if(doc.assetId!==id||doc.dirty)continue;
+    const signature=documentSignature(scene);
+    next.documents[key]={...doc,scene,signature,savedSignature:signature};
+  }
+  return next;
+}
 function fingerprint(scene, animationCache) {
   const result = definition(scene, true);
   for (const node of localRefs(result)) {

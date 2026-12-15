@@ -1,9 +1,9 @@
 import {repairTextures} from './folder-repair.mjs';
 import path from 'node:path';
-import {access} from 'node:fs/promises';
+import {access,readFile} from 'node:fs/promises';
 import {openFiles,fileData,hash,checkPath} from './folder-files.mjs';
 import {applyFolderDelta,folderResourceName,folderScenePath} from '../../dist/folder-project.js';
-import {authoredProjectScene,documentSignature,validateProjectWorkspace,refreshProjectReferences,openDocument,PROJECT_FORMAT,PROJECT_VERSION} from '../../dist/project-model.js';
+import {authoredProjectScene,documentSignature,installHydratedAsset,validateProjectWorkspace,refreshProjectReferences,openDocument,PROJECT_FORMAT,PROJECT_VERSION} from '../../dist/project-model.js';
 
 const manifest='project.kuro', workspace='.kuro/editor/workspace.json';
 const imageURL=/^data:image\/(png|jpe?g|webp);base64,([a-zA-Z0-9+/=]+)$/i;
@@ -125,24 +125,48 @@ export async function openFolderStore(directory,options={}) {
   const disk=await openFiles(directory,options),codec=createCodec(),verified=new WeakMap(),deferred=new Map();
   let current=null,committed={files:new Map()},writing=false;
   const textures=new Map();
+  const prefetchedActions=new Map();
   // Reuse the already decoded base files of a dirty tab during this load only.
   // Hydration later must still go to disk and detect external edits.
   let loading;
-  async function json(file,{draft=false,optional=false,index=false}={}) {
-    if (loading?.has(file)) return loading.get(file);
-    const bytes=await disk.read(file,optional);
-    if (!bytes) return null;
+  function parseJson(text,file) {
     const references=[];
     let value;
     try {
-      const text=bytes.toString('utf8');
       value=JSON.parse(text,!text.includes('$kuroImage')?undefined:function(key,item){
         if (item && typeof item==='object' && Object.hasOwn(item,'$kuroImage')) references.push([this,key,item]);
         return item;
       });
     } catch { throw Error('无法解析工程文件 · '+file); }
+    return {value,references};
+  }
+  async function json(file,{draft=false,optional=false,index=false,bytes}={}) {
+    if (loading?.has(file)) return loading.get(file);
+    bytes??=await disk.read(file,optional);
+    if (!bytes) return null;
+    const text=bytes.toString('utf8'),prefetched=prefetchedActions.get(file);
+    prefetchedActions.delete(file);
+    const {value,references}=prefetched?.text===text?prefetched:parseJson(text,file);
     if(index)return {value,references};
     return expand(file,value,references,draft);
+  }
+  async function prefetchActions(item) {
+    // Keep one nearby tab warm. Foreground loading still checks paths and
+    // compares the current bytes, so changed or missing files are reported
+    // only when they are needed.
+    let budget=8*1024*1024;
+    for(const {file} of item.descriptor.actions){
+      if(!budget||!deferred.has(item.id))return;
+      const name=partPath(item.file,file);
+      try{
+        const bytes=await readFile(await disk.locate(name));
+        if(!deferred.has(item.id))return;
+        if(bytes.byteLength>budget)return;
+        const text=bytes.toString('utf8');
+        prefetchedActions.set(name,{text,...parseJson(text,name)});budget-=bytes.byteLength;
+      }catch{return;}
+      await new Promise(resolve=>setImmediate(resolve));
+    }
   }
   async function expand(file,value,references,draft=false){
     for (const [owner,key,{$kuroImage:name,type}] of references) {
@@ -167,15 +191,29 @@ export async function openFolderStore(directory,options={}) {
     return value;
   }
   async function readScene(file,descriptor,{draftFile,overrides=[],lazy=false}={}) {
-    const read=key=>overrides.includes(key)?json(partPath(draftFile,key),{draft:true}):json(partPath(file,key));
+    const part=key=>overrides.includes(key)?{name:partPath(draftFile,key),draft:true}:{name:partPath(file,key),draft:false};
+    const read=key=>{const {name,draft}=part(key);return json(name,{draft});};
     check(descriptor?.format==='kuro-scene' && descriptor.version===1 && descriptor.rig==='Skeleton.rig' && descriptor.mesh==='Body.mesh' && Array.isArray(descriptor.actions),'不支持的场景文件 · '+(draftFile||file));
     const scene={...descriptor.data,...await read(descriptor.rig),...await read(descriptor.mesh)};
     const actions=[];
-    for (const entry of descriptor.actions) {
-      check(/^Animations\/[^/]+\.anim$/.test(checkPath(entry.file)),'动作路径无效。');
-      const clip=lazy?{id:entry.id,name:entry.id}:await read(entry.file);
-      check(clip?.id===entry.id,'动作 ID 与场景不符 · '+entry.file);
-      actions.push(clip);
+    for (const entry of descriptor.actions) check(/^Animations\/[^/]+\.anim$/.test(checkPath(entry.file)),'动作路径无效。');
+    if(lazy){
+      for(const entry of descriptor.actions)actions.push({id:entry.id,name:entry.id});
+    }else{
+      for(let start=0;start<descriptor.actions.length;start+=4){
+        const batch=descriptor.actions.slice(start,start+4);
+        const files=await Promise.all(batch.map(async entry=>{
+          const {name,draft}=part(entry.file);
+          const bytes=loading?.has(name)?undefined:await disk.read(name);
+          return {name,draft,bytes};
+        }));
+        // Expand textures in file order to avoid overlapping repair prompts.
+        for(const [index,{name,draft,bytes}] of files.entries()){
+          const clip=await json(name,{draft,bytes}),entry=batch[index];
+          check(clip?.id===entry.id,'动作 ID 与场景不符 · '+entry.file);
+          actions.push(clip);
+        }
+      }
     }
     scene.animations=actions;
     if (descriptor.skins) {
@@ -210,6 +248,7 @@ export async function openFolderStore(directory,options={}) {
     }
     // Read the active document's textures first without changing asset order.
     const active=editor?.documents?.[editor.activeDocumentId]?.assetId;
+    if(active)required.add(active);
     const order=Object.keys(meta.assets);
     const prioritized=order.toSorted((a,b)=>Number(b===active)-Number(a===active));
     for (const id of prioritized) {
@@ -221,7 +260,7 @@ export async function openFolderStore(directory,options={}) {
       if (Object.keys(descriptor?.data?.sceneLibrary || {}).length||descriptor?.data?.fxMaterialLinks) required.add(id);
     }
     for (const [id,doc] of Object.entries(editor?.documents || {})) {
-      if (doc.assetId) required.add(doc.assetId);
+      if (doc.dirty&&doc.assetId) required.add(doc.assetId);
       if (doc.dirty && doc.overrides?.includes('scene')) {
         const header=await json(draftRoot(id)+'/Draft.scene',{index:true});
         drafts.set(id,header);references(header.value);
@@ -234,18 +273,20 @@ export async function openFolderStore(directory,options={}) {
     }
     if(sessionHeader)await expand(workspace,editor,sessionHeader.references,true);
     for(const [id,h] of drafts)drafts.set(id,await expand(draftRoot(id)+'/Draft.scene',h.value,h.references,true));
-    const survives=editor?.openTabIds?.some(id=>{
+    const firstSurviving=editor?.openTabIds?.find(id=>{
       const asset=editor.documents[id]?.assetId;
       return asset===null||headers.has(asset);
     });
-    if(!survives&&headers.size)required.add(headers.keys().next().value);
+    if(!firstSurviving&&headers.size)required.add(headers.keys().next().value);
+    if(active&&!headers.has(active)&&firstSurviving)required.add(editor.documents[firstSurviving].assetId);
     let project={format:PROJECT_FORMAT,version:PROJECT_VERSION,id:meta.id,name:meta.name,folders:meta.folders,
       assets:{},documents:{},session:editor?.session||{},openTabIds:editor?.openTabIds||[],activeDocumentId:editor?.activeDocumentId??null};
     for (const id of order)project.assets[id]=null;
+    const openAssets=new Set((editor?.openTabIds||[]).map(id=>editor.documents[id]?.assetId));
     for (const [id,descriptor] of headers) {
       const {file,...item}=meta.assets[id],lazy=!required.has(id);
       check(!['__proto__','constructor','prototype'].includes(id),'场景 ID 无效。');
-      const refs=indexed.get(id),defer=lazy&&options.deferTextures&&refs.length>0;
+      const refs=indexed.get(id),defer=lazy&&!openAssets.has(id)&&options.deferTextures&&refs.length>0;
       if(!defer)await expand(file,descriptor,refs);
       const scene=await readScene(file,descriptor,{lazy});
       if(defer){
@@ -255,8 +296,8 @@ export async function openFolderStore(directory,options={}) {
       }
       project.assets[id]={...item,revision:editor?.revisions?.[id]??1,scene};
       if (lazy) {
-        // Unopened standalone assets still supply the tree and texture index,
-        // but their animation files are read only when a consumer requests them.
+        // Standalone assets supply the tree and texture index before their
+        // animation files are needed. Open tabs retain their texture metadata.
         const parts=new Map(codec.split({...scene,animations:[]}));
         const header=codec.encode(descriptor);
         if(defer)for(const [,,{$kuroImage:name}] of refs){
@@ -265,7 +306,7 @@ export async function openFolderStore(directory,options={}) {
         }
         parts.set('scene',header);
         for (const clip of descriptor.actions) parts.set(clip.file,null);
-        deferred.set(id,{scene,file,descriptor,parts,defer});verified.set(scene,{});
+        deferred.set(id,{id,scene,file,descriptor,parts});verified.set(scene,{});
       }
     }
     const conflicts=[];
@@ -320,13 +361,17 @@ export async function openFolderStore(directory,options={}) {
     validate(project);
     current=project;committed=layout(project,codec,deferred);
     if (!editor||conflicts.length) committed.files.delete(workspace);
+    const activeIndex=project.openTabIds.indexOf(project.activeDocumentId);
+    const nearby=[project.openTabIds[activeIndex+1],project.openTabIds[activeIndex-1]]
+      .map(id=>deferred.get(project.documents[id]?.assetId)).find(Boolean);
+    if(nearby)setImmediate(()=>{void prefetchActions(nearby);});
     return {project,deferred:[...deferred.keys()]};
   }
   async function hydrate(id) {
     const item=deferred.get(id);
     if (!item) return current.assets[id].scene;
-    const scene=await readScene(item.file,item.defer?await json(item.file):item.descriptor);
-    const project={...current,assets:{...current.assets,[id]:{...current.assets[id],scene}}};
+    const scene=await readScene(item.file,await json(item.file));
+    const project=installHydratedAsset(current,id,scene);
     validate(project);
     deferred.delete(id);current=project;committed=layout(project,codec,deferred);textures.clear();
     return scene;

@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.82.2',kind:'feature',title:'目录工程优先读取活动场景',changes:[
+    '打开目录优先读取当前动作和依赖，后台预读其余干净标签。切换时核对磁盘内容，备份和关闭保留完整场景。'
+  ],compatibility:'沿用现有工程格式，性能数据以同机实测为准。'},
   {version:'0.82.1',kind:'feature',title:'大文件导入与切换前取消',changes:[
     '大 JSON 直接使用后台解析出的独立数据，减少重复复制和校验。纯场景导入在切换前仍可取消，保留原编辑内容。'
   ],compatibility:'沿用现有工程格式，性能数据以同机实测为准。'},

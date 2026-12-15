@@ -1,3 +1,5 @@
+import {installHydratedAsset} from './project-model.js';
+
 // Resource browsers and the desktop codec use the same project-relative names.
 // The portable workspace keeps its original virtual paths and stable IDs.
 export const reservedFolderPart = /^(?:(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)|\.(?:git|svn|hg)$)/i;
@@ -65,7 +67,7 @@ export function folderSession(host, opened, publishedCopies) {
     key, path, deferred,
     async hydrate(id) {
       const scene=await host.hydrate(token,id);
-      previous={...previous,assets:{...previous.assets,[id]:{...previous.assets[id],scene}}};
+      previous=installHydratedAsset(previous,id,scene);
       deferred.delete(id);
       return scene;
     },

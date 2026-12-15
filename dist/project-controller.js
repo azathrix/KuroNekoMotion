@@ -1,4 +1,4 @@
-import {createProject,createDocument,activateDocument,addPreset,openDocument,updateDocument,saveDocument,saveDocumentAs,closeDocument,reorderDocuments,createFolder,renameAsset,renameFolder,getAssetList,extractBranchPreset,extractAndReplaceBranch,instantiateProjectAsset,resolveProjectScene,refreshProjectReferences,validateProjectWorkspace,normalizeProjectWorkspace} from './project-model.js';
+import {createProject,createDocument,activateDocument,addPreset,openDocument,updateDocument,saveDocument,saveDocumentAs,closeDocument,reorderDocuments,createFolder,renameAsset,renameFolder,getAssetList,extractBranchPreset,extractAndReplaceBranch,instantiateProjectAsset,resolveProjectScene,refreshProjectReferences,validateProjectWorkspace,normalizeProjectWorkspace,installHydratedAsset} from './project-model.js';
 import {saveProjectWorkspace,loadProjectWorkspace,listProjectWorkspaces,deleteProjectWorkspace,hasProjectWorkspace} from './project-store.js';
 import {createWorkspaceWriter} from './project-writer.js';
 import {folderSession,folderScenePath,folderResourceName} from './folder-project.js';
@@ -116,7 +116,7 @@ export function createProjectController(api){
           if(!folder.deferred.has(id))continue;
           await saveQueue.catch(()=>{});
           const scene=await folder.hydrate(id);
-          project={...project,assets:{...project.assets,[id]:{...project.assets[id],scene}}};
+          project=installHydratedAsset(project,id,scene);
           previous=project;
         }
       }
@@ -157,7 +157,7 @@ export function createProjectController(api){
     unwatch=watchDialogClosed(()=>{if(!finished){finished=true;onCancel();}});
     nameInput.select();
   }
-  async function openExistingDocument(id){return perform(async()=>{if(id===active())return true;await install(id);await persist();return true;});}
+  async function openExistingDocument(id){return perform(async()=>{if(id===active())return true;await install(id);await persist();return true;},[project?.documents[id]?.assetId]);}
   async function openAsset(id){return perform(async()=>{project=openDocument(project,id);await install(active());await persist();return true;},[id]);}
   function open(id){return project?.documents[id]?openExistingDocument(id):openAsset(id);}
   // Keep ownership through all phases. Yield only between complete snapshots.
@@ -349,7 +349,7 @@ export function createProjectController(api){
         await saveNow(id,{...options,persistSave:!closeAfter});
         if(closeAfter){await closeNow(id);api.toast('场景已保存并关闭');}
         return true;
-      });onComplete(result);return result;
+      },[doc.assetId,...(closeAfter?nextTabAssets(id):[])]);onComplete(result);return result;
     };
     if(!doc.assetId){prompt('保存场景到项目资源',{name:doc.scene.name,folder:doc.suggestedFolder||'',onCancel},(name,folder)=>run({name,folder}));return false;}
     return run({});
@@ -376,17 +376,22 @@ export function createProjectController(api){
     if(!closingActive){render();}else await install(active());
     await persist();return true;
   }
+  function nextTabAssets(id){
+    if(id!==active())return [];
+    const ids=project.openTabIds,index=ids.indexOf(id);
+    return [project.documents[ids[index+1]??ids[index-1]]?.assetId];
+  }
   async function close(id=active()){
     capture();const doc=project?.documents[id];if(!doc)return true;
     if(api.beforeCloseDocument&&!(await api.beforeCloseDocument(id)))return false;
-    if(!doc.dirty)return perform(()=>closeNow(id));
+    if(!doc.dirty)return perform(()=>closeNow(id),nextTabAssets(id));
     return new Promise(resolve=>{
       api.modal('保存对“'+doc.scene.name+'”的修改？','<p class="help-text">'+(doc.assetId?'保存会更新项目里的场景及其引用。放弃只撤销这个标签页尚未保存的修改。':'首次保存会选择名称与目录，再创建场景资源。放弃会关闭草稿，不留下资源。')+'</p>',
         '<button id="closePresetCancel" class="btn ghost">取消</button><button id="closePresetDiscard" class="btn secondary">放弃修改</button><button id="closePresetSave" class="btn primary">保存并关闭</button>');
       let decided=false,unwatch=()=>{};
       const decide=fn=>{if(decided)return;decided=true;unwatch();api.closeDialog();fn();};
       document.getElementById('closePresetCancel').onclick=()=>decide(()=>resolve(false));
-      document.getElementById('closePresetDiscard').onclick=()=>decide(()=>{void perform(()=>closeNow(id,true)).then(resolve);});
+      document.getElementById('closePresetDiscard').onclick=()=>decide(()=>{void perform(()=>closeNow(id,true),nextTabAssets(id)).then(resolve);});
       document.getElementById('closePresetSave').onclick=()=>decide(()=>{requestSave(id,{closeAfter:true,onComplete:resolve,onCancel:()=>resolve(false)});});
       const x=document.getElementById('closeDialogBtn');if(x)x.onclick=()=>decide(()=>resolve(false));
       unwatch=watchDialogClosed(()=>{if(!decided){decided=true;resolve(false);}});
