@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.82.1',kind:'feature',title:'大文件导入与切换前取消',changes:[
+    '大 JSON 直接使用后台解析出的独立数据，减少重复复制和校验。纯场景导入在切换前仍可取消，保留原编辑内容。'
+  ],compatibility:'沿用现有工程格式，性能数据以同机实测为准。'},
   {version:'0.82.0',kind:'feature',stageStart:true,title:'大工程操作分段计时与首键回放',changes:[
     '百轨和双衣装离屏检测分别记录导入、重开、切回和第一次选键、改键、撤销，保留分段耗时及内存。'
   ],compatibility:'沿用现有工程格式，性能数据以同机实测为准。'},

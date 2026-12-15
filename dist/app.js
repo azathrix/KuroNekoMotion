@@ -2627,14 +2627,19 @@ async function importProjectFiles(files,folderId){
         reader.finish();await projectController.importBundle(data,folderId);return;
       }
       const start=performance.now();
-      scenes.push((await importWorkspaceData(data)).project);
+      scenes.push((await importWorkspaceData(data,reader)).project);
       if(globalThis.kuroBenchmark)performance.measure('kuro.decode',{start});
       await reader.checkpoint();
     }
-    reader.finish();
     if(!contextIsCurrent(context))throw Error('项目已改变，请重新导入。');
-    if(images.length)await importResourceFiles(images,'texture',{fromProject:true});
-    if(scenes.length&&!await projectController.addScenes(scenes,folderId,!images.length,reader.large))return;
+    // Mixed drops start their own resource transaction at the first image.
+    if(images.length){reader.finish();await importResourceFiles(images,'texture',{fromProject:true});}
+    const beforeInstall=images.length?undefined:async()=>{
+      await reader.checkpoint('准备切换场景');
+      if(!contextIsCurrent(context))throw Error('项目已改变，请重新导入。');
+      reader.finish();
+    };
+    if(scenes.length&&!await projectController.addScenes(scenes,folderId,!images.length,reader.large,beforeInstall))return;
     if(scenes.length){workspace.showPanel('resources');toast('已导入当前工程 · '+(scenes.length===1?scenes[0].name:scenes.length+' 个场景'));}
     projectController.render();
   }catch(error){toast(error.message,error.name!=='AbortError');}

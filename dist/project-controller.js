@@ -165,12 +165,13 @@ export function createProjectController(api){
     if(!globalThis.requestAnimationFrame||globalThis.document?.hidden)return;
     await new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
   }
-  async function add(scene,{folderId='',untitled=false,open=true,assertCurrent,path,large=false}={}){
+  async function add(scene,{folderId='',untitled=false,open=true,assertCurrent,path,large=false,beforeInstall}={}){
     return perform(async()=>{
       assertCurrent?.();
       const folder=folderPath(folderId);
       if(untitled){
         if(!open)throw Error('未保存文档需要在标签页中打开。');
+        if(beforeInstall)await beforeInstall();
         project=createDocument(project,scene,{suggestedFolder:folder});const id=active();
         await install(id,{assertCurrent});await persist();render();return id;
       }
@@ -178,6 +179,7 @@ export function createProjectController(api){
       const targetPath=path||uniquePath(folder,scene.name);
       const start=performance.now(),next=addPreset(project,scene,{path:targetPath,open});
       if(large&&performance.now()-start>12)await yieldPaint();
+      if(beforeInstall)await beforeInstall();
       project=next;
       const id=Object.keys(project.assets).find(key=>!oldIds.has(key)&&project.assets[key].scene?.id===scene.id);
       if(open)await install(active(),{assertCurrent});else assertCurrent?.();
@@ -756,14 +758,15 @@ export function createProjectController(api){
   }
   return{
     loadAll:()=>folder?.deferred.size?perform(()=>true,'all'):true,
-    addScenes(scenes,folderId,open,large=false){
-      if(scenes.length===1)return add(scenes[0],{folderId,open,large});
+    addScenes(scenes,folderId,open,large=false,beforeInstall){
+      if(scenes.length===1)return add(scenes[0],{folderId,open,large,beforeInstall});
       return perform(async()=>{
         const folder=folderPath(folderId);
         for(const scene of scenes){
           project=addPreset(project,scene,{path:uniquePath(folder,scene.name),open:false});
           await new Promise(resolve=>setTimeout(resolve,0));
         }
+        if(beforeInstall)await beforeInstall();
         await persist();return true;
       });
     },

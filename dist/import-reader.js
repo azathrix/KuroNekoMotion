@@ -39,7 +39,8 @@ export function importReader(files){
       if(status)status.textContent='检查场景和贴图 · '+file.name;
       await this.checkpoint();return data;
     },
-    async checkpoint(){
+    async checkpoint(label){
+      if(status&&label)status.textContent=label;
       if(large)await new Promise(resolve=>setTimeout(resolve,0));
       check();
     },

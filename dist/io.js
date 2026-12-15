@@ -60,8 +60,11 @@ function checkedProject(value) {
   return value;
 }
 
-function sourceProject(value) {
-  const project = clone(checkedProject(value));
+function sourceProject(value, owned = false) {
+  // A freshly parsed file has no other owner. Public imports and saves must
+  // still detach their input before normalising defaults and resolving URLs.
+  const checked = checkedProject(value);
+  const project = owned ? checked : clone(checked);
   if(project.format==='atelier-motion-runtime'&&[...project.animations,...Object.values(project.subClips||{})].some(a=>a.childTracks?.some(track=>track.segments?.some(seg=>!seg.fixed)))){
     throw Error('此 Godot 运行文件只保留播放片段。请导入源场景 .atelier.json 或完整项目备份，以保留可编辑的子场景引用。');
   }
@@ -141,14 +144,16 @@ async function portableImage(source) {
   return promise;
 }
 
-async function portableProject(value, verifyImages = false, {keepEditorState = false} = {}) {
-  const project = sourceProject(value), jobs = [], scenes = [], visited = new Set();
+async function portableProject(value, verifyImages = false, {keepEditorState = false, reader = null} = {}) {
+  const project = sourceProject(value, !!reader), jobs = [], scenes = [], visited = new Set();
   function collect(scene, depth = 0, sharedLibrary = undefined) {
     if (!scene || typeof scene !== 'object' || Array.isArray(scene)) throw new Error('源场景数据无效。');
     // Definitions keep their nested references in the containing library. Give
     // validation that context without writing it back into each definition.
     const library = scene.sceneLibrary ?? sharedLibrary;
-    checkedProject(library && !scene.sceneLibrary ? { ...scene, sceneLibrary: library } : scene);
+    // sourceProject already validated the root. Nested definitions still
+    // require validation against the library inherited from their parent.
+    if (depth) checkedProject(library && !scene.sceneLibrary ? { ...scene, sceneLibrary: library } : scene);
     if (visited.has(scene)) throw new Error('源场景文件包含循环对象。');
     if (depth > MAX_SCENE_DEPTH) throw new Error('场景嵌套最多支持 8 层。');
     visited.add(scene);
@@ -160,6 +165,7 @@ async function portableProject(value, verifyImages = false, {keepEditorState = f
     visited.delete(scene);
   }
   collect(project);
+  if (reader) await reader.checkpoint('检查贴图');
   for (const scene of scenes) {
     if (scene.asset?.src) jobs.push(portableImage(scene.asset.src).then(src => { scene.asset.src = src; }));
     for (const texture of Object.values(scene.textures || {})) {
@@ -170,6 +176,7 @@ async function portableProject(value, verifyImages = false, {keepEditorState = f
     }
   }
   await Promise.all(jobs);
+  if (reader) await reader.checkpoint('准备场景');
   const referenced = project.sceneLibrary !== undefined || project.bones.some(node => node.sceneInstance && !node.instanceOwner);
   if (referenced) refreshSceneInstances(project);
   if (verifyImages) {
@@ -574,14 +581,14 @@ export async function importWorkspaceFile(file){
   let parsed;try{parsed=JSON.parse(await file.text());}catch(_){throw new Error('无法解析这个 JSON 文件。');}
   return importWorkspaceData(parsed);
 }
-export async function importWorkspaceData(parsed){
+export async function importWorkspaceData(parsed,reader=null){
   if(parsed?.format==='atelier-motion-recovery'&&parsed.version===1){
     const project=await portableProject(parsed.project,true,{keepEditorState:true});
     const navigation=await portableNavigation(checkedSceneNavigation(parsed.navigation||[]));
     if(project.editorSceneResource&&!navigationMatches(project,navigation))throw new Error('恢复文件缺少匹配的源场景返回路径，请先修复该记录。');
     return {project,navigation};
   }
-  return {project:await portableProject(parsed,true),navigation:[]};
+  return {project:await portableProject(parsed,true,{reader}),navigation:[]};
 }
 
 export async function importProjectFile(file) {
