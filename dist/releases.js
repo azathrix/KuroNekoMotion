@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.44',kind:'feature',title:'多层纹理组合',changes:[
+    '可叠加第二层贴图，独立控制 UV、旋转、时钟、透明度与混合，共用固定遮罩。'
+  ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},
   {version:'0.81.43',kind:'feature',title:'材质渐变映射',changes:[
     '按明度映射 2–8 个色标，可独立调整颜色、位置与透明度，关闭映射恢复原有表现。'
   ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},

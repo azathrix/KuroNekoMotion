@@ -1296,6 +1296,9 @@ const FX_PARTICLE := 3
 
 const FX_DEFAULTS := {
 	"gradientEnabled":false, "gradientStops":[],
+	"detailTexture":"", "detailEnabled":false, "detailAlpha":1.0, "detailBlend":"over",
+	"detailUV":"length", "detailClock":"local", "detailScaleX":1.0, "detailScaleY":1.0,
+	"detailX":0.0, "detailY":0.0, "detailRotation":0.0, "detailSpeedX":0.0, "detailSpeedY":0.0, "detailWrap":"repeat",
 	"color":"#ffffff", "alpha":1.0, "intensity":1.0, "blend":"normal",
 	"mainTexture":"", "mainChannel":"rgba", "maskTexture":"", "maskChannel":"r", "maskInvert":false,
 	"maskStrength":1.0, "maskSoftness":0.0, "dissolve":"off", "progress":0.0, "softness":0.04,
@@ -1322,6 +1325,12 @@ uniform bool use_crop = false;
 uniform bool has_main = false;
 uniform bool has_mask = false;
 uniform bool has_noise = false;
+uniform bool has_detail = false;
+uniform sampler2D detail_image : source_color, filter_linear, repeat_disable;
+uniform vec4 detail_uv_transform;
+uniform vec4 detail_uv_options;
+uniform float detail_alpha = 1.0;
+uniform bool detail_add = false;
 uniform int gradient_count = 0;
 uniform float gradient_positions[8];
 uniform vec4 gradient_colors[8];
@@ -1419,6 +1428,16 @@ void fragment() {
 		input_color = vec4(mapped.rgb, mapped.a * opacity);
 	} else if (main_channel > 0) {
 		input_color = vec4(vec3(1.0), input_color[main_channel - 1]);
+	}
+	if (has_detail && detail_alpha > 0.0) {
+		vec2 uv = effect_uv(base, length_uv, detail_uv_transform, detail_uv_options);
+		vec4 over = sample_input(detail_image, uv, vec4(0.0, 0.0, 1.0, 1.0), detail_uv_options.w > 0.5);
+		float coverage = over.a * detail_alpha;
+		if (coverage > 0.0) {
+			float opacity = coverage + input_color.a * (1.0 - coverage);
+			float base_weight = detail_add ? input_color.a : input_color.a * (1.0 - coverage);
+			input_color = vec4((input_color.rgb * base_weight + over.rgb * coverage) / opacity, opacity);
+		}
 	}
 	vec4 result = vertex_tint * input_color;
 	if (geometry == 3 && particle_shape > 0) {
@@ -1539,8 +1558,12 @@ func _fx_canvas_material(node: CanvasItem, params: Dictionary, time: float, inpu
 	var edge: Color = Color.html(params.edgeColor) if params.edgeColor is String else params.edgeColor
 	mat.set_shader_parameter("edge", Vector3(edge.r, edge.g, edge.b) * params.edgeIntensity)
 	mat.set_shader_parameter("use_crop", params.mainTexture.is_empty())
-	for channel: String in ["main", "mask", "noise"]:
+	mat.set_shader_parameter("detail_alpha", params.detailAlpha)
+	mat.set_shader_parameter("detail_add", params.detailBlend == "add")
+	for channel: String in ["main", "mask", "noise", "detail"]:
 		var texture: Texture2D = _atlas_textures.get(params[channel + "Texture"])
+		if channel == "detail" and not params.detailEnabled:
+			texture = null
 		if channel == "main" and texture == null:
 			texture = input
 		mat.set_shader_parameter("has_" + channel, texture != null)
@@ -2252,7 +2275,7 @@ func _valid_fx_value(name: String, value: Variant, textures: Dictionary) -> bool
 	if fallback is float:
 		if not _finite_number(value):
 			return false
-		if name in ["alpha", "progress", "maskStrength"]:
+		if name in ["alpha", "progress", "maskStrength", "detailAlpha"]:
 			return value >= 0.0 and value <= 1.0
 		if name in ["softness", "edgeWidth", "edgeIntensity", "intensity", "maskSoftness"]:
 			return value >= 0.0
@@ -2273,6 +2296,7 @@ func _valid_fx_value(name: String, value: Variant, textures: Dictionary) -> bool
 		return value in ["repeat", "clamp"]
 	match name:
 		"blend": return value in ["normal", "add", "premul"]
+		"detailBlend": return value in ["over", "add"]
 		"mainChannel": return value in ["rgba", "r", "g", "b", "a"]
 		"maskChannel": return value in ["r", "a"]
 		"dissolve": return value in ["off", "direction", "noise"]

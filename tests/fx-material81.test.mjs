@@ -72,3 +72,30 @@ test('gradient positions remap grayscale and multiply source alpha without chang
   assert.deepEqual(draw({gradientEnabled:false}),[...pixels.data]);
   assert.deepEqual(draw({gradientStops:[{position:0,color:'#000000',alpha:0}]}),draw());
 });
+
+test('an independently moving detail texture respects the common fixed mask',()=>{
+  const image=color=>{
+    const surface=createCanvas(2,1),ctx=surface.getContext('2d');
+    ctx.fillStyle=color[0];ctx.fillRect(0,0,1,1);
+    ctx.fillStyle=color[1];ctx.fillRect(1,0,1,1);
+    return surface;
+  };
+  const images={main:image(['#ff0000','#ff0000']),detail:image(['#0000ff','#00ff00']),mask:image(['#ffffff','#000000'])};
+  const ctx=images.main.getContext('2d');
+  ctx.imageSmoothingEnabled=false;
+  const tone={mainTexture:'main',maskTexture:'mask',maskClock:'fixed',maskSpeedX:99,
+    detailTexture:'detail',detailEnabled:true,detailSpeedX:.5};
+  const sample=(time,u,overrides)=>{
+    const params=sampleFxMaterial({fxMaterials:{tone}},{id:'tone',overrides});
+    const shade=fxShader(ctx,images,params,time);
+    const rgba=new Uint8ClampedArray(4);
+    shade(rgba,0,u,.5,u);
+    return [...rgba];
+  };
+  assert.deepEqual(sample(0,.25),[0,0,255,255]);
+  assert.deepEqual(sample(1,.25),[0,255,0,255]);
+  assert.equal(sample(0,.75)[3],0);
+  assert.equal(sample(1,.75)[3],0);
+  assert.deepEqual(sample(1,.25,{detailEnabled:false}),[255,0,0,255]);
+  assert.deepEqual(sample(1,.25,{detailAlpha:0}),[255,0,0,255]);
+});

@@ -36,7 +36,7 @@ function imageUsages(project,only){
   forEachFxTexture(project,(texture,field,location)=>{
     if(only!==undefined&&texture!==only)return;
     if(!byTexture.has(texture))byTexture.set(texture,[]);
-    const name={mainTexture:'主纹理',maskTexture:'遮罩纹理',noiseTexture:'噪声纹理'}[field];
+    const name={mainTexture:'主纹理',maskTexture:'遮罩纹理',noiseTexture:'噪声纹理',detailTexture:'附加层纹理'}[field];
     byTexture.get(texture).push({...location,detail:`特效材质 · ${name}`});
   });
   return byTexture;

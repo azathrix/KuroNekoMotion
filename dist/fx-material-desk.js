@@ -69,6 +69,22 @@ export const groups=[
     ["mainSpeedY","流速 V"],
     ["mainWrap","边界",[["repeat","重复"],["clamp","钳制"]]]
   ]],
+  ['附加纹理',[
+    ["detailEnabled","启用"],
+    ["detailTexture","贴图"],
+    ["detailBlend","组合",[["over","覆盖"],["add","加法"]]],
+    ["detailAlpha","透明度",0,1],
+    ["detailUV","坐标",[["length","沿弧长"],["base","基础 UV"]]],
+    ["detailClock","时钟",[["local","本地时间"],["fixed","固定"]]],
+    ["detailScaleX","缩放 U"],
+    ["detailScaleY","缩放 V"],
+    ["detailX","偏移 U"],
+    ["detailY","偏移 V"],
+    ["detailRotation","旋转 °"],
+    ["detailSpeedX","流速 U"],
+    ["detailSpeedY","流速 V"],
+    ["detailWrap","边界",[["repeat","重复"],["clamp","钳制"]]]
+  ]],
   ['遮罩',[
     ["maskTexture","遮罩图"],
     ["maskChannel","通道",[["r","红 / 灰度"],["a","Alpha"]]],

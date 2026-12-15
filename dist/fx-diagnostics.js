@@ -5,11 +5,11 @@ import {neutralMaterial} from './mesh-motion.js';
 const record=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const own=(value,key)=>Object.hasOwn(value||{},key);
 const hex=value=>typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value);
-const textureFields=['mainTexture','maskTexture','noiseTexture'];
+export const fxTextureFields=Object.freeze(['mainTexture','maskTexture','noiseTexture','detailTexture']);
 const choices={blend:['normal','add','premul'],mainChannel:['rgba','r','g','b','a'],maskChannel:['r','a'],
-  dissolve:['off','direction','noise'],affect:['main','mask','both']};
+  dissolve:['off','direction','noise'],detailBlend:['over','add'],affect:['main','mask','both']};
 const modeChoices={UV:['base','length'],Clock:['fixed','local'],Wrap:['repeat','clamp']};
-const unitFields=new Set(['alpha','progress','maskStrength']);
+const unitFields=new Set(['alpha','progress','maskStrength','detailAlpha']);
 const positiveFields=new Set(['intensity','softness','maskSoftness','edgeWidth','edgeIntensity']);
 const colorFields=new Set(['color','edgeColor']);
 const arcNumbers=['radius','thickness','angle','direction','cx','cy','bias','tail','tip','tile'];
@@ -21,7 +21,7 @@ const fxClips=project=>Array.isArray(project.animations)?project.animations.filt
 
 export function forEachFxTexture(project,visit){
   function fields(value,location){
-    for(const field of textureFields)if(typeof value?.[field]==='string'&&value[field])visit(value[field],field,location);
+    for(const field of fxTextureFields)if(typeof value?.[field]==='string'&&value[field])visit(value[field],field,location);
   }
   for(const [id,value] of Object.entries(project.fxMaterials||{}))fields(value,{kind:'material',id,name:value?.name||id});
   for(const [kind,items] of [['node',fxNodes(project)],['layer',fxLayers(project)]])for(const item of items){
@@ -31,7 +31,7 @@ export function forEachFxTexture(project,visit){
 
 export function remapFxTextures(params,textures){
   const result={...params};
-  for(const field of textureFields)if(result[field])result[field]=textures.get(result[field]);
+  for(const field of fxTextureFields)if(result[field])result[field]=textures.get(result[field]);
   return result;
 }
 
@@ -49,9 +49,9 @@ export function retainFxKeys(animations,bones,layers){
 function valueIssue(name,value,textures){
   if(name==='gradientStops')return validGradientStops(value)?'':'需要 2 到 8 个有序色标，颜色、位置和透明度必须有效';
   if(!own(fxDefaults,name)||typeof value!==typeof fxDefaults[name])return '未知参数或类型无效';
-  if(textureFields.includes(name))return value&&!own(textures,value)?'缺少纹理「'+value+'」':'';
+  if(fxTextureFields.includes(name))return value&&!own(textures,value)?'缺少纹理「'+value+'」':'';
   if(colorFields.has(name))return hex(value)?'':'颜色需要是 #RRGGBB';
-  const allowed=choices[name]||modeChoices[name.replace(/^(main|mask|noise)/,'')];
+  const allowed=choices[name]||modeChoices[name.replace(/^(main|mask|noise|detail)/,'')];
   if(allowed&&!allowed.includes(value))return '不支持的取值「'+value+'」';
   if(typeof value==='number'&&(!Number.isFinite(value)||unitFields.has(name)&&(value<0||value>1)||positiveFields.has(name)&&value<0))return '数值超出范围';
   return '';

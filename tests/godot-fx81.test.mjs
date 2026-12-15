@@ -318,3 +318,26 @@ func _initialize():
  quit()
 `,result=>compare(result,{enabled:3,disabled:0,position:.375,rgba:[0,1,0,.25],rejected:true}));
 });
+
+test('Godot retains independent texture transforms and fixed masking on the combined layer',async t=>{
+  const motion=materialAsset(),ref=motion.layers.find(l=>l.id==='image').fxMaterial;
+  Object.assign(ref.overrides,{mainSpeedX:.125,detailEnabled:true,detailTexture:'white',detailSpeedX:.75,detailRotation:90,
+    detailBlend:'add',detailAlpha:.5,maskTexture:'mask',maskClock:'fixed',maskX:.25,maskSpeedX:10});
+  await nativeCheck(t,{'motion_player.gd':player,'motion.json':motion},`
+func _initialize():
+ var p = Player.new()
+ root.add_child(p)
+ assert(p.load_asset("res://motion.json") == OK)
+ assert(p.play_animation("move") == OK)
+ p.seek_time(0.5)
+ var mat = p._layer_nodes.image.material
+ var q = mat.get_shader_parameter("detail_uv_options")
+ print("RESULT ",JSON.stringify({"active":mat.get_shader_parameter("has_detail"),
+  "texture":mat.get_shader_parameter("detail_image") != null,"rotation":[q.x,q.y],
+  "main":mat.get_shader_parameter("main_uv_transform").z,"detail":mat.get_shader_parameter("detail_uv_transform").z,
+  "mask":mat.get_shader_parameter("mask_uv_transform").z,"alpha":mat.get_shader_parameter("detail_alpha"),
+  "add":mat.get_shader_parameter("detail_add")}))
+ p.free()
+ quit()
+`,result=>compare(result,{active:true,texture:true,rotation:[0,1],main:.0625,detail:.375,mask:.25,alpha:.5,add:true}));
+});

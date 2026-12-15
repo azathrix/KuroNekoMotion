@@ -1,7 +1,7 @@
 import {bindResourcePicker,textureChoices} from './resource-picker.js';
 import {icon} from './icons.js';
 import {addTextureResource,resourceUsage} from './resource-model.js';
-import {remapFxTextures} from './fx-diagnostics.js';
+import {fxTextureFields,remapFxTextures} from './fx-diagnostics.js';
 import {copyScene} from './scene-copy.js';
 
 // Publication changes only editor visibility. References keep their IDs, so
@@ -65,7 +65,7 @@ export function copyMaterialSource(scene,source,id){
   const material=source?.fxMaterials?.[id];
   if(!material||embedded(source,id))throw Error('找不到共享材质。');
   const textures=new Map();
-  for(const field of ['mainTexture','maskTexture','noiseTexture']){
+  for(const field of fxTextureFields){
     const key=material[field];
     if(!key||textures.has(key))continue;
     const image=source.textures[key];
