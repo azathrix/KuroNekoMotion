@@ -234,6 +234,7 @@ function editableBranches(p,ids,operation){
   if(members.some(node=>isInstanceChild(node)||isSceneInstance(node)))throw Error('分支包含引用预设，请从实例设置管理。');
   if(members.some(node=>node.locked)||nodes.some(node=>hasLockedAncestor(p,node))||p.layers?.some(layer=>all.has(layer.bone)&&layer.locked))throw Error('分支或上级包含锁定节点、图层，请先解锁。');
   if(operation==='delete'){
+    requireSubEmitterUsersOutside(p.bones,all);
     if(p.animations.some(a=>a.contactConstraints?.some(c=>all.has(c.bone)))||Object.values(p.rig?.chains||{}).some(c=>[c.upper,c.lower,c.end].some(id=>all.has(id))))throw Error('节点已被接地约束引用。');
     const remaining=p.layers.filter(layer=>!all.has(layer.bone));
     if(remaining.some(layer=>layer.skin?.weights.some(row=>row.some(weight=>all.has(weight.bone)))))throw Error('其他图层仍在引用所选节点的蒙皮权重。');
@@ -288,6 +289,7 @@ export function previewNodeTypeChange(p,id,toKind){
   if(isInstanceChild(node))blockers.push('这是引用预设的只读子节点，请打开源预设或先解除引用后再更改类型。');
   if(isSceneInstance(node))blockers.push('引用实例根节点必须保持为 Node2D；请先解除引用后再更改类型。');
   if(node.locked||hasLockedAncestor(p,node))blockers.push('节点或上级已锁定，请先解锁后再更改类型。');
+  if(fromKind==='emitter'&&toKind!=='emitter'&&p.bones.some(b=>b.id!==id&&b.emitter?.subEmitter?.target===id))blockers.push('有其他节点将此节点用作子发射器，请先解除绑定。');
   const ownLayers=(p.layers||[]).filter(layer=>layer.bone===id&&!layer.carrier);
   const externalWeights=(p.layers||[]).filter(layer=>layer.bone!==id&&layer.skin?.weights?.some(row=>row.some(weight=>weight.bone===id)));
   const contactClips=(p.animations||[]).filter(a=>a.contactConstraints?.some(c=>c.bone===id));
@@ -396,6 +398,15 @@ function duplicateEmbeddedMaterial(scene,item){
   scene.fxEmbedded[id]=true;
   link.id=id;
 }
+function remapSubEmitter(node,mapping,replaceMissing=false){
+  const binding=node.emitter?.subEmitter;
+  if(!binding)return;
+  if(mapping.has(binding.target))binding.target=mapping.get(binding.target);
+  else if(replaceMissing)delete node.emitter.subEmitter;
+}
+function requireSubEmitterUsersOutside(bones,removed){
+  if(bones.some(n=>!removed.has(n.id)&&removed.has(n.emitter?.subEmitter?.target)))throw Error('有其他节点将此节点用作子发射器，请先解除绑定。');
+}
 export function duplicateBranches(p,ids){
   editableBranches(p,ids,'copy');
   return atomicAssetChange(p,next=>{
@@ -412,6 +423,7 @@ export function duplicateBranches(p,ids){
     const depths=new Map(drawOrder.map((item,index)=>[item.kind+':'+item.id,top+index]));
     for(const [from,to] of mapping){
       const node=nodeOf(next,to);node.parent=mapping.get(node.parent)??node.parent;
+      remapSubEmitter(node,mapping);
       duplicateEmbeddedMaterial(next,node);
       if(node.emitter||node.trail)(node.emitter??node.trail).z=depths.get('fx:'+from);
       for(const animation of next.animations){
@@ -525,6 +537,7 @@ export function deleteBranch(p,id){
   const keep=p.layers.filter(l=>!ids.has(l.bone));
   if(keep.some(l=>l.skin?.weights.some(row=>row.some(w=>ids.has(w.bone)))))throw Error('其他图层仍在引用这个节点的蒙皮权重。');
   if(keep.some(l=>ids.has(l.appearanceRoot)))throw Error('其他图层仍在引用这个预设的外观，请先调整图层的外观来源。');
+  requireSubEmitterUsersOutside(p.bones,ids);
   p.layers=keep;p.bones=p.bones.filter(b=>!ids.has(b.id));
   retainImageTracks(p.animations,keep);
   retainFxKeys(p.animations,p.bones,keep);
@@ -548,6 +561,7 @@ export function duplicateBranch(p,id){
   }
   for(const [from,to] of ids){
     const b=nodeOf(p,to);b.parent=ids.get(b.parent)??b.parent;
+    remapSubEmitter(b,ids);
     duplicateEmbeddedMaterial(p,b);
     for(const a of p.animations){
       if(a.tracks?.[from])a.tracks[to]=copy(a.tracks[from]);
@@ -713,7 +727,7 @@ export function insertEffect(p,fx,{parent,clipId,sourceClip,at=0,x,y,scale=1,rep
       n.preset=copy(b.preset);
       if(n.preset.appearances)n.preset.appearances=remapCatalog(n.preset.appearances);
     }
-    if(b.emitter)n.emitter={...copy(b.emitter),z:nodeZ.get(b.id)};
+    if(b.emitter){n.emitter={...copy(b.emitter),z:nodeZ.get(b.id)};remapSubEmitter(n,ids,true);}
     if(b.trail)n.trail={...copy(b.trail),z:nodeZ.get(b.id)};
     if(b.fxMaterial)n.fxMaterial=remapMaterial(b.fxMaterial);
     for(const cfg of [n.emitter,n.trail])if(cfg?.texture)cfg.texture=textures.get(cfg.texture);

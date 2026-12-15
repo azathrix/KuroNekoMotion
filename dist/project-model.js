@@ -896,6 +896,10 @@ export function extractBranchPreset(scene, nodeIds, {name, id = uid('preset'), d
     root = result.bones.find(node => !node.parent); root.name = result.name;
     if (!selected.has(root.id)) root.preset = {...root.preset, type:'generic'};
   }
+  for(const node of result.bones){
+    const target=node.emitter?.subEmitter?.target;
+    check(!target||selected.has(target),'请一并选择节点「'+(byId.get(target)?.name||target)+'」的完整分支，保留子发射器。');
+  }
   result.layers = result.layers.filter(layer => selected.has(layer.bone));
   retainImageTracks(result.animations,result.layers);
   retainFxKeys(result.animations,result.bones.filter(node=>selected.has(node.id)),result.layers);

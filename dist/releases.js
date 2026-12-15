@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.54',kind:'feature',title:'粒子消亡触发子发射器',changes:[
+    '可引用另一个发射器，在父粒子自然消亡时从原位发射。限制循环引用、嵌套深度和数量，复制时重映射依赖。'
+  ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},
   {version:'0.81.53',kind:'feature',title:'支持双 UV 网格粒子',changes:[
     '从特效网格复制形状、纹理及两套 UV，粒子按各自尺寸和朝向绘制，限制单帧网格粒子三角形数量。'
   ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},

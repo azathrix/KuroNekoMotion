@@ -773,7 +773,7 @@ export function applyEdit(project, edit) {
         assertEditableNode(out,bone);
         if(bone.locked&&!e.force)throw new Error(`Node is locked: ${boneId}`);
         const patch=e.values;
-        if(!patch||typeof patch!=='object'||Array.isArray(patch)||Object.keys(patch).some(k=>!Object.hasOwn(defaults,k)&&!(kind==='emitter'&&['particleLife','mesh'].includes(k))))throw new Error(`Invalid ${kind} patch.`);
+        if(!patch||typeof patch!=='object'||Array.isArray(patch)||Object.keys(patch).some(k=>!Object.hasOwn(defaults,k)&&!(kind==='emitter'&&['particleLife','mesh','subEmitter'].includes(k))))throw new Error(`Invalid ${kind} patch.`);
         bone[kind]={...bone[kind],...clone(patch)};break;
       }
       case 'set_effect_window': {

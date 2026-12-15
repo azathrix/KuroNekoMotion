@@ -47,6 +47,7 @@ var _effect_cache: Dictionary = {}
 var _effect_glow: Texture2D
 var _effect_particle_work: int = 0
 var _effect_mesh_work: int = 0
+var _effect_child_work: int = 0
 var _particle_meshes: Dictionary = {}
 var _clocks: Dictionary = {}
 var _linked: Dictionary = {}
@@ -3164,6 +3165,16 @@ func _validate_effects(data: Dictionary, ids: Dictionary) -> String:
 		effects[bone["id"]] = bone
 	if effects.size() > 64:
 		return "An asset supports at most 64 particle or trail nodes."
+	for node: Dictionary in effects.values():
+		var visited: Dictionary = {node.id:true}
+		var next: String = node.get("emitter", {}).get("subEmitter", {}).get("target", "")
+		while not next.is_empty():
+			if not effects.has(next) or effects[next].kind != "emitter":
+				return "Unknown child emitter."
+			if visited.has(next) or visited.size() > 3:
+				return "Child emitters contain a cycle or exceed three levels."
+			visited[next] = true
+			next = effects[next].emitter.get("subEmitter", {}).get("target", "")
 	for animation: Dictionary in data.animations + data.get("subClips", {}).values():
 		if not animation.get("effects", {}) is Dictionary:
 			return "Animation effects must be an object."
@@ -3209,6 +3220,14 @@ func _validate_effect_config(kind: String, values: Dictionary) -> String:
 	var hex := RegEx.new()
 	hex.compile("^#[0-9a-fA-F]{6}$")
 	for key: Variant in values:
+		if kind == "emitter" and key == "subEmitter":
+			var binding: Variant = values[key]
+			if not binding is Dictionary or not binding.get("target") is String:
+				return "Invalid child emitter target."
+			var count: Variant = binding.get("count")
+			if binding.size() != 2 or not _finite_number(count) or count < 1 or count > 16 or floorf(count) != count or binding.target.is_empty():
+				return "Invalid child emitter count."
+			continue
 		if kind == "emitter" and key == "mesh":
 			if not _valid_particle_mesh(values[key]):
 				return "Invalid particle mesh."
@@ -3331,7 +3350,7 @@ func _fx_capacity(_frame: Dictionary, node_particles: int, triangles: int) -> in
 func _age_tails(wall: float) -> void:
 	for birth: Dictionary in _tails:
 		birth.age += wall * birth.rate
-		if birth.has("fx"):
+		if birth.has("fx") or not birth.sub.is_empty():
 			birth.fx_elapsed = birth.get("fx_elapsed", 0.0) + wall * birth.rate
 	_tails = _tails.filter(func(birth: Dictionary) -> bool: return birth.age < birth.limit - EPS)
 
@@ -3383,8 +3402,43 @@ func _effect_transform_array(m: Transform2D) -> Array:
 	return [m.x.x, m.x.y, m.y.x, m.y.y, m.origin.x, m.origin.y]
 
 
+func _fx_child_config(config: Dictionary, depth: int = 0) -> Dictionary:
+	if depth >= 3 or not config.has("subEmitter"):
+		return {}
+	var node: Dictionary = _bones.get(config.subEmitter.target, {})
+	if node.is_empty() or node.get("hidden", false):
+		return {}
+	var child := _fx_config(node, "emitter")
+	var sub := _fx_child_config(child, depth + 1)
+	return {"node":node, "config":child, "count":int(config.subEmitter.count),
+		"sub":sub, "horizon":float(child.life) + float(sub.get("horizon", 0.0))}
+
+
+func _fx_emit_children(frame: Dictionary, box: Array, sub: Dictionary, age: float, matrix: Array,
+		world_matrix: Array, seed: int, index: int, id: String, inherited: float, time: float, current: Dictionary) -> void:
+	if sub.is_empty() or age >= sub.horizon - EPS:
+		return
+	var node: Dictionary = sub.node
+	var config: Dictionary = sub.config
+	var clip: Dictionary = _fx_scope.get("sub_clip", _fx_scope.get("clip", _active_animation))
+	var style: Dictionary = _fx_scope.get("material_style", {})
+	var target: String = "node:" + node.id
+	_fx_scope.material_style = {"params":_fx_parameters(node.get("fxMaterial", {}), target, clip, time, "#ffffff", node.get("fxInstance", {})), "time":time} if _has_fx_material(node, clip, target) else {}
+	var derived_seed := floori(_fx_random(seed ^ int(config.seed), index, 9) * 2147483648.0)
+	var snapshot: Dictionary = {"matrices":{node.id:matrix}, "opacity":current.get("opacity", {})}
+	for n: int in range(sub.count):
+		if _effect_child_work >= 512 or _effect_particle_work >= 4096:
+			frame.truncated = true
+			break
+		_effect_child_work += 1
+		_effect_particle_work += 1
+		_fx_emit(frame, box, node, config, "death", n, time - age, time, 0, snapshot, inherited, true, derived_seed,
+			world_matrix, sub.sub, "%s/death:%d" % [id, n])
+	_fx_scope.material_style = style
+
+
 func _fx_emit(frame: Dictionary, box: Array, node: Dictionary, config: Dictionary, kind: String, n: int,
-		birth: float, time: float, window_index: int, current: Dictionary, inherited: float, tail: bool = false, saved_seed: int = -1, world_matrix: Array = []) -> bool:
+		birth: float, time: float, window_index: int, current: Dictionary, inherited: float, tail: bool = false, saved_seed: int = -1, world_matrix: Array = [], sub: Dictionary = {}, id_override: String = "") -> bool:
 	var mesh: Dictionary = _particle_meshes.get(node.id, {})
 	if not mesh.is_empty():
 		var triangles: int = mesh.triangles.size()
@@ -3394,9 +3448,11 @@ func _fx_emit(frame: Dictionary, box: Array, node: Dictionary, config: Dictionar
 		_effect_mesh_work += triangles
 	var age: float = time - birth
 	var life: float = float(config["life"])
-	if age < -0.000000001 or age >= life - 0.000000001:
+	var horizon: float = life + float(sub.get("horizon", 0.0))
+	if age < -EPS or age >= horizon - EPS:
 		return false
 	age = maxf(0.0, age)
+	var id := id_override if not id_override.is_empty() else "%s:%d:%s:%d" % [node.id, window_index, kind, n]
 	if not tail:
 		config = _sample_properties(config, node.id, birth, false)
 	var index: int = n + 1048576 if kind == "burst" else n
@@ -3407,28 +3463,49 @@ func _fx_emit(frame: Dictionary, box: Array, node: Dictionary, config: Dictionar
 	var speed: float = float(config["speed"]) * (1.0 - float(config["speedRandom"]) + 2.0 * float(config["speedRandom"]) * _fx_random(seed, index, 3))
 	var vx: float = cos(angle) * speed
 	var vy: float = sin(angle) * speed
-	var snapshot: Dictionary = current if tail or config["space"] == "local" else _fx_snapshot(_fx_parent_time(birth))
+	var snapshot: Dictionary = current
+	if not tail:
+		if config.space != "local":
+			snapshot = _fx_snapshot(_fx_parent_time(birth))
+		elif age >= life - EPS:
+			snapshot = _fx_snapshot(_fx_parent_time(birth + life))
 	if not snapshot["matrices"].has(node["id"]):
 		return false
 	var matrix: Array = snapshot["matrices"][node["id"]]
-	if config.space == "world" and not _stage_transform_at.is_valid():
-		if not tail:
-			world_matrix = _fx_multiply(_effect_transform_array(_effect_host_at(_fx_parent_time(birth))), matrix)
-		if not world_matrix.is_empty() and absf(_effect_host_transform.determinant()) > EPS:
-			matrix = _fx_multiply(_effect_transform_array(_effect_host_transform.affine_inverse()), world_matrix)
+	if config.space == "world" and not tail and not _stage_transform_at.is_valid():
+		world_matrix = _fx_multiply(_effect_transform_array(_effect_host_at(_fx_parent_time(birth))), matrix)
+	if not world_matrix.is_empty() and absf(_effect_host_transform.determinant()) > EPS:
+		matrix = _fx_multiply(_effect_transform_array(_effect_host_transform.affine_inverse()), world_matrix)
 	var gravity_x: float = float(config["gravityX"])
 	var gravity_y: float = float(config["gravityY"])
-	var bind_x: float = float(node["x"]) + cos(disk) * radius + vx * age + 0.5 * gravity_x * age * age
-	var bind_y: float = float(node["y"]) + sin(disk) * radius + vy * age + 0.5 * gravity_y * age * age
+	var motion_age := minf(age, life)
+	var bind_x: float = (0.0 if kind == "death" else float(node.x)) + cos(disk) * radius + vx * motion_age + 0.5 * gravity_x * motion_age * motion_age
+	var bind_y: float = (0.0 if kind == "death" else float(node.y)) + sin(disk) * radius + vy * motion_age + 0.5 * gravity_y * motion_age * motion_age
 	# Keep history geometry in float64 until the final draw call.
 	var x: float = matrix[0] * bind_x + matrix[2] * bind_y + matrix[4]
 	var y: float = matrix[1] * bind_x + matrix[3] * bind_y + matrix[5]
-	var u: float = age / life
+	var style: Dictionary = _fx_scope.get("material_style", {})
+	var u: float = motion_age / life
 	var alpha: float = float(config["opacity"]) * _life_value(config.get("alphaCurve",[]),u,(1.0-u)*(1.0-u)) * inherited
 	var size: float = lerpf(float(config["size"]), float(config["endSize"]), _life_value(config.get("sizeCurve",[]),u,u))
+	if not tail and (not sub.is_empty() or alpha > 0.0 and size > 0.0):
+		var record := {"age":age,"node":node,"config":config,"kind":kind,"n":n,"wi":window_index,"matrix":matrix,
+			"inherited":inherited,"rate":_fx_scope.get("rate", 1.0),"limit":minf(horizon, _fx_scope.get("cutoff", INF) - birth),
+			"seed":seed,"sub":sub,"sub_clip":_fx_scope.get("clip", _active_animation),"sample_time":time}
+		if _fx_scope.has("chain"):
+			record.owner = _fx_scope.chain
+		if not world_matrix.is_empty():
+			record.world_matrix = world_matrix
+		if not style.is_empty():
+			record.fx = style
+		_live_births.append(record)
+	if age >= life - EPS:
+		var death: Array = [matrix[0],matrix[1],matrix[2],matrix[3],x,y]
+		var world_death: Array = [] if world_matrix.is_empty() else _fx_multiply(world_matrix, [1.0,0.0,0.0,1.0,bind_x,bind_y])
+		_fx_emit_children(frame, box, sub, maxf(0.0, age - life), death, world_death, seed, index, id, inherited, time, current)
+		return false
 	if alpha <= 0.0 or size <= 0.0:
 		return false
-	var style: Dictionary = _fx_scope.get("material_style", {})
 	var controls: Dictionary = {}
 	for channel: String in config.get("particleLife", {}):
 		var binding: Dictionary = config.particleLife[channel]
@@ -3438,15 +3515,6 @@ func _fx_emit(frame: Dictionary, box: Array, node: Dictionary, config: Dictionar
 		var params := FX_DEFAULTS.duplicate()
 		params.blend = config.blend
 		style = {"params":params, "time":0.0}
-	if not tail:
-		var record := {"age":age,"node":node,"config":config,"kind":kind,"n":n,"wi":window_index,"matrix":matrix,"inherited":inherited,"rate":_fx_scope.get("rate", 1.0),"limit":minf(life, _fx_scope.get("cutoff", INF) - birth),"seed":seed}
-		if _fx_scope.has("chain"):
-			record.owner = _fx_scope.chain
-		if not world_matrix.is_empty():
-			record.world_matrix = world_matrix
-		if not style.is_empty():
-			record.fx = style
-		_live_births.append(record)
 	var rotation: float = atan2(vy + gravity_y * age, vx + gravity_x * age) if config["shape"] == "spark" or not mesh.is_empty() else 0.0
 	rotation += deg_to_rad(config.spin * age)
 	var cosine: float = cos(rotation)
@@ -3459,7 +3527,7 @@ func _fx_emit(frame: Dictionary, box: Array, node: Dictionary, config: Dictionar
 	if controls.has("color"):
 		for i: int in range(3):
 			color[i] = lerpf(1.0, color[i], controls.color)
-	frame["particles"].append({"node":node["id"], "id":"%s:%d:%s:%d" % [node["id"], window_index, kind, n], "age":age,
+	frame["particles"].append({"node":node["id"], "id":id, "age":age,
 		"x":x, "y":y, "a":a, "b":b, "c":c, "d":d, "size":size,
 		"color":color, "shape":config["shape"], "blend":config["blend"], "z":config["z"]})
 	if not style.is_empty():
@@ -3597,6 +3665,7 @@ func _sample_effects() -> Dictionary:
 	_fx_scope = {}
 	_effect_particle_work = 0
 	_effect_mesh_work = 0
+	_effect_child_work = 0
 	var time: float = get_current_time() if not _active_animation.is_empty() else 0.0
 	var frame: Dictionary = {"time":time, "particles":[], "ribbons":[], "bounds":null, "truncated":false}
 	if _active_animation.is_empty() or _effect_nodes.is_empty():
@@ -3627,6 +3696,8 @@ func _sample_effects() -> Dictionary:
 		var node_particles: int = 0
 		var node_points: int = 0
 		var triangles: int = _particle_meshes.get(node.id, {}).get("triangles", []).size()
+		var sub: Dictionary = _fx_child_config(config) if kind == "emitter" else {}
+		var horizon: float = float(config.life) + float(sub.get("horizon", 0.0))
 		for wi: int in range(windows.size()):
 			var window: Dictionary = windows[wi]
 			var start: float = float(window["start"])
@@ -3641,18 +3712,18 @@ func _sample_effects() -> Dictionary:
 			if time < start - 0.000000001 or time >= cutoff - 0.000000001:
 				continue
 			if kind == "emitter":
-				if time - start < float(config["life"]) - 0.000000001:
+				if time - start < horizon - EPS:
 					var count: int = mini(int(config["burst"]), _fx_capacity(frame, node_particles, triangles))
 					if count < int(config["burst"]):
 						frame["truncated"] = true
 					for n: int in range(count):
 						node_particles += 1
 						_effect_particle_work += 1
-						_fx_emit(frame, box, node, config, "burst", n, start, time, wi, current, inherited)
+						_fx_emit(frame, box, node, config, "burst", n, start, time, wi, current, inherited, false, -1, [], sub)
 				if clip.get("rateSchedule", {}).has(node.id):
 					var table: Dictionary = clip.rateSchedule[node.id][wi]
 					var births: Array = table.times
-					var first: int = births.bsearch(time - config.life + 1e-9, false)
+					var first: int = births.bsearch(time - horizon + 1e-9, false)
 					var stop: int = mini(births.bsearch(time + 1e-9, false), births.bsearch(end - EPS)) if stage_stopped else births.bsearch(time + 1e-9, false)
 					var take := mini(stop-first,_fx_capacity(frame,node_particles,triangles))
 					if take < stop-first:
@@ -3660,10 +3731,10 @@ func _sample_effects() -> Dictionary:
 					for n in range(stop-take,stop):
 						node_particles += 1
 						_effect_particle_work += 1
-						_fx_emit(frame,box,node,config,"rate",n+int(table.first),births[n],time,wi,current,inherited)
+						_fx_emit(frame,box,node,config,"rate",n+int(table.first),births[n],time,wi,current,inherited,false,-1,[],sub)
 				elif config["rate"] > 0.0 and end > start:
 					var rate: float = float(config["rate"])
-					var first: int = maxi(0, int(floor((time - float(config["life"]) - start + 0.000000001) * rate)) + 1)
+					var first: int = maxi(0, int(floor((time - horizon - start + EPS) * rate)) + 1)
 					var last: int = mini(int(floor((time - start + 0.000000001) * rate)), int(ceil((end - start - 0.000000001) * rate)) - 1)
 					var count: int = maxi(0, last - first + 1)
 					var take: int = mini(count, _fx_capacity(frame, node_particles, triangles))
@@ -3672,7 +3743,7 @@ func _sample_effects() -> Dictionary:
 					for n: int in range(last - take + 1, last + 1):
 						node_particles += 1
 						_effect_particle_work += 1
-						_fx_emit(frame, box, node, config, "rate", n, start + float(n) / rate, time, wi, current, inherited)
+						_fx_emit(frame, box, node, config, "rate", n, start + float(n) / rate, time, wi, current, inherited, false, -1, [], sub)
 			else:
 				var begin: float = maxf(start, time - float(config["life"]))
 				var finish: float = minf(end, time)
@@ -3696,7 +3767,10 @@ func _sample_effects() -> Dictionary:
 		_effect_particle_work += 1
 		var snapshot := {"matrices":{birth.node.id:birth.matrix}}
 		_fx_scope.material_style = {"params":birth.fx.params, "time":birth.fx.time + birth.get("fx_elapsed", 0.0)} if birth.has("fx") else {}
-		_fx_emit(frame, box, birth.node, birth.config, birth.kind, birth.n, 0, birth.age, birth.wi, snapshot, birth.inherited, true, birth.seed, birth.get("world_matrix", []))
+		_fx_scope.sub_clip = birth.sub_clip
+		var time_now: float = birth.sample_time + birth.get("fx_elapsed", 0.0)
+		_fx_emit(frame, box, birth.node, birth.config, birth.kind, birth.n, time_now - birth.age, time_now, birth.wi,
+			snapshot, birth.inherited, true, birth.seed, birth.get("world_matrix", []), birth.sub)
 	_fx_scope = {}
 	if box[0] != INF:
 		frame["bounds"] = {"x":box[0], "y":box[1], "width":box[2] - box[0], "height":box[3] - box[1], "minX":box[0], "minY":box[1], "maxX":box[2], "maxY":box[3]}

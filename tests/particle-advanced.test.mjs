@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {createCanvas} from '@napi-rs/canvas';
 import {applyEdit,exportRuntime,renderCharacter,sampleEffects,validateProject} from '../dist/engine.js';
+import {branchEditError,duplicateBranches} from '../dist/asset-model.js';
+import {extractBranchPreset} from '../dist/project-model.js';
 import {createEffectPlayback} from '../dist/fx.js';
 import {nativeCheck,compare} from './helpers/godot-run.mjs';
 import {presetFixture} from './helpers/preset-fixture.mjs';
@@ -187,4 +189,71 @@ func _initialize():
  p.free()
  quit()
 `,result=>compare(result,{mesh:{vertices:mesh.vertices,triangles:mesh.triangles},a,b,controls,use_mesh:true,use_controls:true,uv2:2,expired:true,replay:2}));
+});
+function childFixture(){
+  const p=fixture({subEmitter:{target:'child',count:3}});
+  p.bones.push({...node('child','emitter','root'),emitter:{speed:6,speedRandom:.3,life:.2,spread:70,
+    gravityY:0,radius:0,opacity:1,shape:'spark',size:4,endSize:4}});
+  return p;
+}
+
+test('a child burst is reconstructed once from each natural death and obeys cutoff, clear, retiming and cycle validation',()=>{
+  const p=childFixture(),clock=createEffectPlayback();
+  assert.deepEqual(validateProject(p),[]);
+  assert.equal(sampleEffects(p,'move',1-1e-6).particles.length,2);
+  const atDeath=sampleEffects(p,'move',1).particles;
+  assert.equal(atDeath.length,6);
+  assert.ok(atDeath.every(v=>v.node==='child'&&v.age===0&&v.x===10&&v.y===0));
+  assert.equal(new Set(atDeath.map(v=>v.id)).size,6);
+  assert.deepEqual(sampleEffects(p,'move',1).particles,atDeath);
+  assert.deepEqual(sampleEffects(p,'move',1.2).particles,[]);
+  assert.deepEqual(sampleEffects(p,'move',1.1,{effectEmissionEnd:.01}).particles,sampleEffects(p,'move',1.1).particles);
+  p.animations[0].effects.fx[0].cutoff=1;
+  assert.deepEqual(sampleEffects(p,'move',1).particles,[]);
+  delete p.animations[0].effects.fx[0].cutoff;
+  sampleEffects(p,'move',.9,{effectPlayback:clock});clock.interrupt();clock.advance(.15);
+  const tails=sampleEffects(p,'idle',.15,{effectPlayback:clock}).particles;
+  assert.equal(tails.length,6);assert.ok(tails.every(v=>v.node==='child'&&v.age>.0499&&v.age<.0501));
+  clock.clear();assert.equal(sampleEffects(p,'idle',.15,{effectPlayback:clock}).particles.length,0);
+  p.bones[2].emitter.subEmitter={target:'fx',count:1};
+  assert.match(validateProject(p).join(' '),/循环/);
+});
+
+test('Godot reproduces the same child positions on seek and survives interruption without a second burst',async t=>{
+  const project=childFixture(),motion=exportRuntime(project),bad=structuredClone(motion);
+  bad.bones[2].emitter.subEmitter={target:'fx',count:1};
+  const simple=v=>v.map(({id,node,x,y,age,a,b})=>({id,node,x,y,age,a,b}));
+  const expected=[.9,1,1.1,1.2,1.1].map(time=>simple(sampleEffects(project,'move',time).particles));
+  await nativeCheck(t,{'motion_player.gd':player,'motion.json':motion,'bad.json':bad},`
+func _initialize():
+ var p = Player.new()
+ root.add_child(p)
+ assert(p.load_asset("res://motion.json") == OK)
+ assert(p.load_asset("res://bad.json") != OK)
+ assert(p.play_animation("move", 0, false, false) == OK)
+ var report: Dictionary = {"frames":[]}
+ for time in [0.9,1.0,1.1,1.2,1.1]:
+  p.seek_time(time)
+  report.frames.append(p.get_effect_frame().particles)
+ p.seek_time(0.9)
+ assert(p.play_animation("idle", 0, true, false) == OK)
+ p._advance(0.15)
+ report.after_interrupt = p.get_effect_frame().particles.size()
+ p.reset_effect_sample()
+ p.seek_time(0.15)
+ report.after_clear = p.get_effect_frame().particles.size()
+ print("RESULT ", JSON.stringify(report))
+ p.free()
+ quit()
+`,result=>compare(result,{frames:expected,after_interrupt:6,after_clear:0}));
+});
+test('branch operations keep internal sub-emitter links and flag a missing external dependency before mutation',()=>{
+  const p=childFixture();
+  assert.match(branchEditError(p,['child'],'delete'),/子发射器/);
+  assert.throws(()=>extractBranchPreset(p,['fx'],{name:'单独父发射器'}),/子发射器/);
+  const combined=extractBranchPreset(p,['fx','child'],{name:'父子发射器'});
+  assert.equal(combined.bones.find(n=>n.id==='fx').emitter.subEmitter.target,'child');
+  const [parent,child]=duplicateBranches(p,['fx','child']);
+  assert.equal(p.bones.find(n=>n.id===parent).emitter.subEmitter.target,child);
+  assert.equal(p.bones.find(n=>n.id==='fx').emitter.subEmitter.target,'child');
 });

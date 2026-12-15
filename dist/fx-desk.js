@@ -2,7 +2,7 @@ import {bindLifeCurve} from './fx-life-curve.js';
 import {icon} from './icons.js';
 import {nodeOf,nodeCreationSupport,sceneOrigin} from './asset-model.js';
 import {nodeClassName} from './scene-guards.js';
-import {emitterDefaults,trailDefaults,fxImageRanges,trailImageRanges,particleLifeChannels} from './fx.js';
+import {emitterDefaults,trailDefaults,fxImageRanges,trailImageRanges,particleLifeChannels,effectLimits} from './fx.js';
 import {fxPresets,attachFx} from './fx-presets.js';
 import {getPropertyDescriptor} from './property-registry.js';
 import {getPropertyTrack,sampleProperty,upsertPropertyKey} from './property-animation.js';
@@ -52,6 +52,10 @@ export function createFxDesk(api){
       [c.mesh?'':'none',c.mesh?'已复制的网格':'无 · 程序形状或贴图'],
       ...(c.mesh?[['none','移除网格']]:[]),...meshes.map(layer=>['layer:'+layer.id,layer.name||layer.id])
     ],c.mesh?'':'none','复制自由网格的形状、两套 UV 和贴图。粒子以速度方向为正 X 轴。');
+    const children=(project?.()?.bones||[]).filter(node=>node.kind==='emitter'&&node.id!==b.id&&(node.instanceOwner??null)===(b.instanceOwner??null));
+    const subEmitter=choose('fx-sub-emitter','消亡时触发',[['','无'],...children.map(node=>[node.id,node.name||node.id])],
+      c.subEmitter?.target??'','从父粒子的消亡位置发射，使用所选发射器的基础运动和外观。')
+      +number('fx-sub-count','每次产生数量',c.subEmitter?.count??3,1,effectLimits.childBurst,1);
     const editable=!b.instanceOwner&&!b.locked;
     const param=(key,label,help='')=>{
       const id=kind+'.'+key,property=getPropertyDescriptor(id,b),recorded=editable&&recording()&&property;
@@ -83,7 +87,7 @@ export function createFxDesk(api){
     return `<section class="panel-section fx-panel" data-fx-owner="${esc(b.id)}" aria-label="特效参数"><h3 class="section-title">${nodeClassName(b)}<span class="fx-live badge" ${hidden?'':'id="fxLive"'}>${hidden?'已隐藏':''}</span></h3><fieldset ${editable?'':'disabled'}>
       ${b.instanceOwner?'':windowBody}
       ${emitter?details('basic','模拟',param('life','粒子寿命 s')+param('seed','随机种子','相同种子在同一时刻得到相同结果。')+select('space','模拟空间',[['asset','预设空间 · 跟随预设'],['local','节点空间 · 跟随发射器'],['world','世界空间 · 锁定出生变换']],'世界空间会保留粒子出生时的预设变换。'))+
-        details('emission','发射',param('rate','每秒发射数')+param('burst','瞬时发射数','开始与停止时间相同可制作一次爆发。速率设为 0 可只保留瞬时发射。')+param('radius','发射半径 px'))+
+        details('emission','发射',param('rate','每秒发射数')+param('burst','瞬时发射数','开始与停止时间相同可制作一次爆发。速率设为 0 可只保留瞬时发射。')+param('radius','发射半径 px'))+details('sub-emitter','子发射器',subEmitter)+
         details('motion','运动',param('speed','初速度 px/s')+param('speedRandom','速度随机 0–1')+param('direction','方向 °')+param('spread','散射角 °')+param('gravityX','水平加速度 px/s²')+param('gravityY','竖直加速度 px/s²'))+
         details('appearance','外观',param('size','出生尺寸 px')+param('endSize','结束尺寸 px')+color('color','出生颜色')+color('endColor','结束颜色')+param('opacity','不透明度 0–1')+select('shape','粒子形状',[['circle','圆点'],['glow','柔光'],['spark','菱形']])+render)+
         details('atlas','贴图与曲线',select('texture','粒子贴图',textures)+param('columns','图集列数')+param('rows','图集行数')+param('fps','帧率','设为 0 时在粒子寿命内播放一遍。')+param('spin','旋转 °/s')+curve('sizeCurve','尺寸进度')+curve('alphaCurve','透明度倍率')+particleMesh)+details('particle-life','逐粒子生命周期',particleLife):
@@ -161,6 +165,16 @@ export function createFxDesk(api){
       }else input.onchange=()=>edit(label,doc=>apply(doc,input.value),host);
     }
     const find=id=>host?.querySelector?.('#'+id)||$(id);
+    const targetPicker=host?.querySelector?.('#fx-sub-emitter'),childCount=host?.querySelector?.('#fx-sub-count');
+    if(targetPicker)targetPicker.onchange=()=>edit('设置子发射器',doc=>{
+      const config=editableNode(doc).emitter;
+      if(targetPicker.value)config.subEmitter={target:targetPicker.value,count:config.subEmitter?.count??3};
+      else delete config.subEmitter;
+    },host);
+    if(childCount&&b.emitter?.subEmitter)bindNumber(childCount,{label:'调整子粒子数量',min:1,max:effectLimits.childBurst,step:1,apply(doc,value){
+      editableNode(doc).emitter.subEmitter.count=value;
+    }},true);
+    else if(childCount)childCount.disabled=true;
     const meshPicker=host?.querySelector?.('#fx-particle-mesh');
     if(meshPicker)meshPicker.onchange=()=>edit('调整粒子网格',doc=>{
       const config=editableNode(doc).emitter;
