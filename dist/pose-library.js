@@ -22,7 +22,7 @@ export function capturePose(scene,ids,pose,name,branch=true){
 
 export function poseEdits(scene,clip,time,entry,{mirror=false,pairs={},fields=channels}={}){
   const used=new Set(),automated=automaticBones(scene,clip),errors=[],byId=new Map(scene.bones.map(n=>[n.id,n]));
-  if(!fields.length||fields.some(key=>!channels.includes(key)))throw Error('请选择有效的变换通道。');
+  if(!fields.length||new Set(fields).size!==fields.length||fields.some(key=>!channels.includes(key)))throw Error('请选择有效的变换通道。');
   const edits=entry.entries.map(({id,values})=>{
     const target=mirror?(pairs[id]||counterpart(id)):id,node=byId.get(target);
     if(!node||!isSpatialNode(node))errors.push(id+' → 缺少 '+target);
@@ -32,9 +32,7 @@ export function poseEdits(scene,clip,time,entry,{mirror=false,pairs={},fields=ch
     used.add(target);
     const key=Object.fromEntries(fields.map(k=>[k,mirror&&(k==='x'||k==='rotation')?-values[k]:values[k]]));
     if(!Object.values(key).every(Number.isFinite))throw Error('姿势数值损坏 · '+id);
-    const old=clip.tracks[target]?.find(k=>k.time===time);
-    if(old)key.easing=old.easing??'linear';
-    return {type:'set_key',animationId:clip.id,boneId:target,time,key};
+    return {type:'set_key',animationId:clip.id,boneId:target,time,key:{...key,channels:fields}};
   });
   if(errors.length)throw Error(errors.join('，'));
   assertCanTransformNodes(scene,[...used]);return edits;
@@ -58,7 +56,7 @@ export function openPoseLibrary({scene,clip,time,ids,pose,records,save,apply,mod
       const pairs=Object.fromEntries([...$('Pairs').querySelectorAll('input')].map((s,i)=>[entry.entries[i].id,s.value.trim()]));
       const fields=[...$('Fields').querySelectorAll(':checked')].map(e=>e.value);
       edits=poseEdits(scene,clip,time,entry,{mirror:$('Mirror').checked,pairs,fields});
-      const after={...before};for(const e of edits)after[e.boneId]={...before[e.boneId],...e.key};
+      const after={...before};for(const e of edits){const {channels,...values}=e.key;after[e.boneId]={...before[e.boneId],...values};}
       const bounds=[before,after].map(p=>collectBounds(scene,p));
       const x=Math.min(...bounds.map(b=>b.x)),y=Math.min(...bounds.map(b=>b.y));
       const w=Math.max(...bounds.map(b=>b.maxX))-x,h=Math.max(...bounds.map(b=>b.maxY))-y,k=Math.min(338/Math.max(1,w),295/Math.max(1,h));

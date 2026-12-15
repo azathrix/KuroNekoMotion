@@ -1,3 +1,4 @@
+import {requiresContactBake} from './timing.js';
 import {openChainDesk} from './chain-desk.js';
 import {openBoneBatch,openMirrorBones} from './bone-batch.js';
 import {openMeshAudit} from './mesh-audit.js';
@@ -299,7 +300,7 @@ function editCommands(edits,label='AI 调整',previousTime){
   if(!canEdit()){toast('工作区正在保存或只读，候选修改尚未应用。',true);return false;}
   try{
     const before=project;let next=applyEdit(project,{type:'batch',edits});
-    for(const id of new Set(edits.map(e=>e.animationId).filter(Boolean)))if(next.animations.find(a=>a.id===id)?.contactConstraints?.length)next=rebakeContacts(next,id);
+    for(const id of new Set(edits.map(e=>e.animationId).filter(Boolean)))if(requiresContactBake(next,next.animations.find(a=>a.id===id),edits))next=rebakeContacts(next,id);
     const keysOnly=edits.length>0&&edits.every(e=>['set_key','delete_key'].includes(e.type)&&e.animationId===state.animation);
     project=next;record(label,before,previousTime,undefined,keysOnly);toast('已应用，可随时撤销');return true;
   }

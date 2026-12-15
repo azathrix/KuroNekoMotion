@@ -158,3 +158,10 @@ test('single clip move uses the recording validator and preserves the live input
   assert.throws(()=>moveRecordedKeys(p,id,{...cmd,delta:-.5},controller));
   assert.deepEqual(p,before);
 });
+
+test('unrelated sparse pose edits preserve contact keys, moving a hip still triggers the bake',async()=>{
+  const {requiresContactBake}=await import('../dist/timing.js');
+  const p=small(),a=p.animations[0];a.contactConstraints=[{bone:'head'}];
+  const needs=(boneId,field)=>requiresContactBake(p,a,[{type:'set_key',boneId,animationId:a.id,key:{channels:[field]}}]);
+  assert(!needs('arm','rotation'));assert(!needs('root','opacity'));assert(needs('root','x'));
+});

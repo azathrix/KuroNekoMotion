@@ -447,3 +447,13 @@ export function editTiming(project,animationId,cmd) {
   check(!validateProject(output).length,'时间轴修改未通过工程校验，已保留原动作。');
   return output;
 }
+
+export function requiresContactBake(p,clip,edits){
+  if(!clip?.contactConstraints?.length||clip.contactConstraintsEnabled===false)return false;
+  const affected=new Set(),nodes=new Map(p.bones.map(n=>[n.id,n]));
+  for(const end of automaticBones(p,clip)){
+    for(let n=nodes.get(end);n&&!affected.has(n.id);n=nodes.get(n.parent))affected.add(n.id);
+  }
+  return edits.some(e=>e.animationId===clip.id&&(e.type!=='set_key'||!e.key?.channels||
+    affected.has(e.boneId)&&e.key.channels.some(field=>field!=='opacity')));
+}
