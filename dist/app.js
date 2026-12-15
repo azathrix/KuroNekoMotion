@@ -563,7 +563,7 @@ function bindPoseMenu(input,id,field,blocked){
     ]});
   };
 }
-let arcDebug=null;
+let arcDebug=null,soloFx=null;
 function renderSceneNodeProperties(){
   const area=$('rightContent'),b=bone(),kind=b.kind||'bone',preview=isAnimationPreview(),readonly=!!b.locked||!!b.instanceOwner;
   const linked=!!b.sceneInstance&&!b.instanceOwner;
@@ -617,6 +617,27 @@ function renderSceneNodeProperties(){
   const arcLayer=own.find(layer=>layer.fxArc);
   if(arcLayer)mountArc(body,arcLayer,b,{commit,canEdit,refresh,debug:arcDebug,inspect:value=>{arcDebug=value;draw();}});
   else if(isLayered())imageDesk.mount(body,b,own,{hidden:b.hidden||inherited});
+  if(arcLayer||fx.isFx(b)||own.some(l=>l.fxMaterial)||soloFx){
+    const bar=document.createElement('div');
+    bar.className='row';bar.style.padding='4px 8px';
+    bar.innerHTML='<button class="btn secondary small" data-fx-solo aria-pressed="'+(soloFx===b.id)+'">'+(soloFx===b.id?'退出独显':'独显节点')+'</button>';
+    bar.firstElementChild.onclick=()=>{soloFx=soloFx===b.id?null:b.id;refresh();};
+    if(soloFx&&soloFx!==b.id){
+      const exit=document.createElement('button');exit.className='btn secondary small';exit.textContent='退出独显';
+      exit.onclick=()=>{soloFx=null;refresh();};bar.append(exit);
+    }
+    if(arcLayer){
+      const depth=document.createElement('label');depth.className='field';depth.innerHTML='<span>层级</span><input class="input" type="number" step="1" id="arc-depth">';
+      const z=depth.lastElementChild;z.disabled=!!(readonly||arcLayer.locked);z.value=arcLayer.z;
+      z.onchange=()=>{
+        const value=z.valueAsNumber;
+        if(!Number.isInteger(value)||Math.abs(value)>100000){z.value=arcLayer.z;return toast('层级应为 ±100000 内的整数。',true);}
+        commit('调整弧面层级',doc=>{doc.layers.find(l=>l.id===arcLayer.id).z=value;});
+      };
+      bar.append(depth);
+    }
+    body.firstElementChild.after(bar);
+  }
   materialDesk.mount(body,b,own,readonly);
   const alpha=$('nodeSceneOpacity');alpha.disabled=positionReadonly||!recording;
   bindNumeric(alpha,{min:0,max:100,keysOnly:true,label:'记录动画透明度',prepare:prepareTransformEdit,apply:(p,v)=>setOpacityKey(p,b.id,state.animation,state.time,v/100)});
@@ -1280,7 +1301,7 @@ function draw(){
   const effectsClip=state.stage==='assets'?{...activeAnim,tracks:Object.fromEntries(Object.entries(getSceneBindPose(project)).map(([id,value])=>[id,[{time:0,...value}]])),propertyTracks:{}}:activeAnim.loop&&state.time===activeAnim.duration?{...activeAnim,loop:false}:activeAnim;
   const effectsTime=state.stage==='assets'?(state.time||Math.min(.35,activeAnim.duration/2)):state.time;
   const live=!state.isolate&&onionAllowed&&!meshFrame;
-  const options={fxDebug:arcDebug?.layerId===state.selectedLayer?arcDebug:null,appearanceImages:appearances,textureImages,wireframe:state.mesh,wireWidth:.7/state.zoom,wireColor:'#c8afe850',effects:!state.isolate&&state.stage!=='rig',...(live?preview.renderOptions:{})};
+  const options={fxSolo:soloFx&&project.bones.some(b=>b.id===soloFx)?new Set([soloFx]):null,fxDebug:arcDebug?.layerId===state.selectedLayer?arcDebug:null,appearanceImages:appearances,textureImages,wireframe:state.mesh,wireWidth:.7/state.zoom,wireColor:'#c8afe850',effects:!state.isolate&&state.stage!=='rig',...(live?preview.renderOptions:{})};
   const trSession=state.transitionSession;
   let plan=live&&preview.plan();
   if(live&&trSession?.previewActive){
@@ -2334,7 +2355,7 @@ async function activateProjectDocument(next,document={},options={}){
   if(!options.preserveView){timeline.reset();timeline.restoreGrid(document.view?.grid);}
   project=next;project.parts??=[];project.references??=[];imageLoadToken++;installImages(resources);scenes.restoreNavigation([]);
   history.splice(0,history.length,...(document.history?.past||[]));future.splice(0,future.length,...(document.history?.future||[]));
-  arcDebug=null;
+  arcDebug=null;soloFx=null;
   Object.assign(state,{stage:'assets',tool:'move',tree:'bones',right:'properties',manualView:false,selected:next.bones[0].id,selectedIds:[next.bones[0].id],selectionAnchor:null,layerSelectionAnchor:null,selectedLayer:null,selectedLayerIds:[],animation:next.animations[0].id,time:0,autoKey:false,playing:false,bones:false,inspectLayer:false,isolate:false,previewLoop:null,cut:[]});
   for(const key of viewKeys)if(document.view?.[key]!==undefined)state[key]=clone(document.view[key]);
   state.chainEnd=null;if(state.tool==='draw-bone'){state.tool='move';state.stage='assets';}
@@ -3181,6 +3202,7 @@ document.addEventListener('keydown',e=>{
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='w'){e.preventDefault();projectController.close();return;}
   if((e.ctrlKey||e.metaKey)&&e.key==='Tab'){e.preventDefault();const p=projectController.getProject(),ids=p.openTabIds,i=ids.indexOf(p.activeDocumentId);if(ids.length<2)return;inspectorFocus?.discardEdit();projectController.openDocument(ids[(i+(e.shiftKey?-1:1)+ids.length)%ids.length]);return;}
   if(editing)return;
+  if(e.key==='Escape'&&soloFx){e.preventDefault();soloFx=null;refresh();return;}
   if(e.key==='Escape'&&state.isolate){e.preventDefault();state.isolate=false;refresh();return;}
   if(e.key==='Escape'&&state.tool==='draw-bone'){e.preventDefault();toggleBoneDrawing();return;}
   const inTimeline=!!e.target.closest?.('#timelinePanel'),inTree=!!e.target.closest?.('#leftPanel'),inScene=e.target===canvas;
