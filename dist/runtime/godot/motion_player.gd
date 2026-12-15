@@ -1295,6 +1295,7 @@ const FX_RIBBON := 2
 const FX_PARTICLE := 3
 
 const FX_DEFAULTS := {
+	"gradientEnabled":false, "gradientStops":[],
 	"color":"#ffffff", "alpha":1.0, "intensity":1.0, "blend":"normal",
 	"mainTexture":"", "mainChannel":"rgba", "maskTexture":"", "maskChannel":"r", "maskInvert":false,
 	"maskStrength":1.0, "maskSoftness":0.0, "dissolve":"off", "progress":0.0, "softness":0.04,
@@ -1321,6 +1322,9 @@ uniform bool use_crop = false;
 uniform bool has_main = false;
 uniform bool has_mask = false;
 uniform bool has_noise = false;
+uniform int gradient_count = 0;
+uniform float gradient_positions[8];
+uniform vec4 gradient_colors[8];
 uniform sampler2D main_image : source_color, filter_linear, repeat_disable;
 uniform sampler2D mask_image : filter_linear, repeat_disable;
 uniform sampler2D noise_image : filter_linear, repeat_disable;
@@ -1403,7 +1407,17 @@ void fragment() {
 	if (has_main) {
 		input_color = sample_input(main_image, muv, use_crop ? crop : vec4(0.0, 0.0, 1.0, 1.0), main_uv_options.w > 0.5);
 	}
-	if (main_channel > 0) {
+	if (gradient_count >= 2) {
+		float value = main_channel > 0 ? input_color[main_channel - 1] : dot(input_color.rgb, vec3(0.2126, 0.7152, 0.0722));
+		vec4 mapped = gradient_colors[0];
+		for (int i = 1; i < gradient_count; i++) {
+			float t = clamp((value - gradient_positions[i - 1]) / (gradient_positions[i] - gradient_positions[i - 1]), 0.0, 1.0);
+			mapped = mix(gradient_colors[i - 1], gradient_colors[i], t);
+			if (value <= gradient_positions[i]) break;
+		}
+		float opacity = main_channel > 0 ? value : input_color.a;
+		input_color = vec4(mapped.rgb, mapped.a * opacity);
+	} else if (main_channel > 0) {
 		input_color = vec4(vec3(1.0), input_color[main_channel - 1]);
 	}
 	vec4 result = vertex_tint * input_color;
@@ -1502,6 +1516,20 @@ func _fx_canvas_material(node: CanvasItem, params: Dictionary, time: float, inpu
 	mat.set_shader_parameter("tint", Vector4(tint.r, tint.g, tint.b, params.alpha))
 	mat.set_shader_parameter("intensity", params.intensity)
 	mat.set_shader_parameter("main_channel", ["rgba", "r", "g", "b", "a"].find(params.mainChannel))
+	var gradient_count: int = params.gradientStops.size() if params.gradientEnabled else 0
+	mat.set_shader_parameter("gradient_count", gradient_count)
+	if gradient_count >= 2:
+		var positions := PackedFloat32Array()
+		var colors := PackedVector4Array()
+		positions.resize(8)
+		colors.resize(8)
+		for i in gradient_count:
+			var stop: Dictionary = params.gradientStops[i]
+			var shade := Color.html(stop.color)
+			positions[i] = stop.position
+			colors[i] = Vector4(shade.r, shade.g, shade.b, stop.alpha)
+		mat.set_shader_parameter("gradient_positions", positions)
+		mat.set_shader_parameter("gradient_colors", colors)
 	mat.set_shader_parameter("mask_channel", int(params.maskChannel == "a"))
 	mat.set_shader_parameter("mask_settings", Vector3(params.maskStrength, params.maskSoftness, float(params.maskInvert)))
 	mat.set_shader_parameter("warp", Vector3(params.distort, params.dirX, params.dirY))
@@ -2207,6 +2235,17 @@ func _fx_hex(value: Variant) -> bool:
 
 
 func _valid_fx_value(name: String, value: Variant, textures: Dictionary) -> bool:
+	if name == "gradientStops":
+		if not value is Array or value.size() < 2 or value.size() > 8:
+			return false
+		var previous := -1.0
+		for stop: Variant in value:
+			if not stop is Dictionary or stop.size() != 3 or not _finite_number(stop.get("position")) or not _finite_number(stop.get("alpha")):
+				return false
+			if stop.position <= previous or stop.position < 0.0 or stop.position > 1.0 or stop.alpha < 0.0 or stop.alpha > 1.0 or not _fx_hex(stop.get("color")):
+				return false
+			previous = stop.position
+		return true
 	if not FX_DEFAULTS.has(name):
 		return false
 	var fallback: Variant = FX_DEFAULTS[name]

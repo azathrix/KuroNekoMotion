@@ -1,5 +1,5 @@
 import {EASING_TYPES,validCurve} from './easing.js';
-import {fxDefaults} from './fx-render.js';
+import {fxDefaults,validGradientStops} from './fx-render.js';
 import {neutralMaterial} from './mesh-motion.js';
 
 const record=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
@@ -47,6 +47,7 @@ export function retainFxKeys(animations,bones,layers){
 }
 
 function valueIssue(name,value,textures){
+  if(name==='gradientStops')return validGradientStops(value)?'':'需要 2 到 8 个有序色标，颜色、位置和透明度必须有效';
   if(!own(fxDefaults,name)||typeof value!==typeof fxDefaults[name])return '未知参数或类型无效';
   if(textureFields.includes(name))return value&&!own(textures,value)?'缺少纹理「'+value+'」':'';
   if(colorFields.has(name))return hex(value)?'':'颜色需要是 #RRGGBB';

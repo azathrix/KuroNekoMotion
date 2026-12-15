@@ -293,3 +293,28 @@ func probe():
     assert.ok(separate.new_tail[3]>.5);
   });
 });
+
+test('Godot loads gradient stops and submits instance-specific alpha and disabled state',async t=>{
+  const motion=materialAsset();
+  motion.fxMaterials.shared.gradientEnabled=true;
+  motion.fxMaterials.shared.gradientStops=[
+    {position:0,color:'#ff0000',alpha:.5},{position:.375,color:'#00ff00',alpha:.25},{position:1,color:'#0000ff',alpha:1}
+  ];
+  motion.layers.find(l=>l.id==='fixed').fxMaterial.overrides.gradientEnabled=false;
+  const bad=structuredClone(motion);bad.fxMaterials.shared.gradientStops[1].position=0;
+  await nativeCheck(t,{'motion_player.gd':player,'motion.json':motion,'bad.json':bad},`
+func _initialize():
+ var p = Player.new()
+ root.add_child(p)
+ assert(p.load_asset("res://motion.json") == OK)
+ var active = p._layer_nodes.cut.material
+ var inactive = p._layer_nodes.fixed.material
+ var stop = active.get_shader_parameter("gradient_colors")[1]
+ print("RESULT ",JSON.stringify({"enabled":active.get_shader_parameter("gradient_count"),
+  "disabled":inactive.get_shader_parameter("gradient_count"),
+  "position":active.get_shader_parameter("gradient_positions")[1],
+  "rgba":[stop.x,stop.y,stop.z,stop.w],"rejected":p.load_asset("res://bad.json") != OK}))
+ p.free()
+ quit()
+`,result=>compare(result,{enabled:3,disabled:0,position:.375,rgba:[0,1,0,.25],rejected:true}));
+});

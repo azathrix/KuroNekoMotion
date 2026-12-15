@@ -3,7 +3,7 @@ import {icon} from './icons.js';
 import {copyScene} from './scene-copy.js';
 import {embedded,markEmbedded,releaseEmbedded,copyMaterialSource,resourceField,textureField,saveDialog} from './fx-resource-field.js';
 import {keyPanel} from './fx-keys.js';
-import {fxDefaults,sampleFxMaterial} from './fx-render.js';
+import {fxDefaults,gradientLimit,sampleFxMaterial,validGradientStops} from './fx-render.js';
 
 export function createMaterial(scene,name,copyId){
   const label=name.trim();
@@ -12,7 +12,7 @@ export function createMaterial(scene,name,copyId){
   if(Object.values(library).some(item=>item.name===label))throw Error('已有同名材质，请另取名称。');
   if(copyId&&!Object.hasOwn(library,copyId))throw Error('原材质已不存在。');
   const id='mat_'+crypto.randomUUID().replaceAll('-','');
-  library[id]={...library[copyId],name:label};
+  library[id]={...structuredClone(library[copyId]),name:label};
   return id;
 }
 
@@ -124,6 +124,44 @@ function control(esc,key,label,choices,params,doc){
   else field='<input class="input" type="color" id="'+id+'" value="'+esc(value)+'">';
   return '<label class="field"><span>'+label+'</span>'+field+'</label>';
 }
+const defaultGradient=[{position:0,color:'#000000',alpha:1},{position:1,color:'#ffffff',alpha:1}];
+function mountGradient(host,params,write,opened){
+  const stops=params.gradientStops.length?params.gradientStops:defaultGradient;
+  const box=document.createElement('details');
+  box.className='fxm-group';
+  box.open=opened.has('渐变映射');
+  box.innerHTML='<summary>渐变映射</summary><label class="field"><span>启用</span><input type="checkbox" data-fxm-gradient '+(params.gradientEnabled?'checked':'')+'></label>';
+  box.ontoggle=()=>{if(box.isConnected)box.open?opened.add('渐变映射'):opened.delete('渐变映射');};
+  const toggle=box.querySelector('[data-fxm-gradient]');
+  toggle.onchange=()=>write(toggle.checked,params.gradientStops.length?undefined:stops);
+  if(params.gradientEnabled){
+    stops.forEach(({position,color,alpha},index)=>{
+      const stop=document.createElement('div');
+      stop.className='fxm-gradient-stop';
+      stop.innerHTML='<label>位置 <input class="input" aria-label="色标位置" type="number" min="0" max="1" step="any" value="'+position+'"></label>'+
+        '<label>颜色 <input class="input" aria-label="色标颜色" type="color" value="'+color+'"></label>'+
+        '<label>透明度 <input class="input" aria-label="色标透明度" type="number" min="0" max="1" step="any" value="'+alpha+'"></label>'+
+        '<button type="button" class="btn secondary small" aria-label="删除色标" '+(stops.length<=2?'disabled':'')+'>−</button>';
+      const [at,shade,opacity]=stop.querySelectorAll('input');
+      stop.onchange=()=>write(undefined,stops.map((item,i)=>i===index?
+        {position:at.valueAsNumber,color:shade.value,alpha:opacity.valueAsNumber}:item).sort((a,b)=>a.position-b.position));
+      stop.querySelector('button').onclick=()=>write(undefined,stops.filter((_,i)=>i!==index));
+      box.append(stop);
+    });
+    const add=document.createElement('button');
+    add.className='btn secondary small';
+    add.type='button';add.textContent='添加色标';add.disabled=stops.length>=gradientLimit;
+    add.onclick=()=>{
+      let index=1;
+      for(let i=2;i<stops.length;i++)if(stops[i].position-stops[i-1].position>stops[index].position-stops[index-1].position)index=i;
+      const newStop={...stops[index-1],position:(stops[index-1].position+stops[index].position)/2};
+      write(undefined,[...stops.slice(0,index),newStop,...stops.slice(index)]);
+    };
+    box.append(add);
+  }
+  host.append(box);
+}
+
 export function createMaterialDesk(api){
   const {esc,commit,modal,closeDialog,toast}=api;
   let panels=[],editingSource=null,opened=new Set(),receivers=[];
@@ -264,6 +302,13 @@ export function createMaterialDesk(api){
           };
         }
       }
+      mountGradient(host,params,(enabled,stops)=>{
+        if(stops&&!validGradientStops(stops)){toast('请输入不同的色标位置和有效透明度。',true);api.refresh();return;}
+        if(!commit(source?'修改共享渐变':'修改材质渐变',next=>{
+          if(enabled!==undefined)write(next,'gradientEnabled',enabled);
+          if(stops)write(next,'gradientStops',structuredClone(stops));
+        }))api.refresh();
+      },opened);
       if(!source){
         keys=keyPanel(api,host,item,kind+':'+item.id,groups,block||api.hidden(node.id));
         panels.push(keys);

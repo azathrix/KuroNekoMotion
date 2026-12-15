@@ -216,6 +216,8 @@
 .fx-material-slot .fxm-group>summary:hover{color:var(--accent)}
 .fx-material-slot .fxm-group[open]{padding-bottom:3px}
 .fx-material-slot .fxm-group .property-grid{gap:2px}
+.fxm-gradient-stop{display:grid;grid-template-columns:1fr .75fr 1fr auto;gap:4px;align-items:end;margin-bottom:4px}
+.fxm-gradient-stop .input{width:100%;min-width:0}
 .fx-material-slot [data-fx-stops]:empty{display:none}
 .fx-material-slot [data-fx-stops]{display:flex;gap:3px;overflow:auto}
 .fx-material-slot [data-fx-stops] button{flex:none}

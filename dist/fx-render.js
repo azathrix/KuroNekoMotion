@@ -13,12 +13,32 @@ export const arcDefaults=Object.freeze({radius:128,thickness:42,angle:145,direct
 
 const uvDefaults=prefix=>Object.fromEntries(Object.entries({UV:'length',Clock:'local',ScaleX:1,ScaleY:1,X:0,Y:0,
   Rotation:0,SpeedX:0,SpeedY:0,Wrap:'repeat'}).map(([key,v])=>[prefix+key,v]));
-export const fxDefaults=Object.freeze({color:'#ffffff',alpha:1,intensity:1,blend:'normal',mainTexture:'',mainChannel:'rgba',
+export const gradientLimit=8;
+export const fxDefaults=Object.freeze({gradientEnabled:false,gradientStops:Object.freeze([]),color:'#ffffff',alpha:1,intensity:1,blend:'normal',mainTexture:'',mainChannel:'rgba',
   maskTexture:'',maskChannel:'r',maskInvert:false,maskStrength:1,maskSoftness:0,dissolve:'off',progress:0,softness:.04,
   edgeWidth:.06,edgeColor:'#fff9df',edgeIntensity:1,noiseTexture:'',distort:0,dirX:1,dirY:0,affect:'main',
   ...uvDefaults('main'),...uvDefaults('mask'),...uvDefaults('noise')});
 
 const hexColor=value=>typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value);
+export function validGradientStops(stops){
+  return Array.isArray(stops)&&stops.length>=2&&stops.length<=gradientLimit&&stops.every((stop,index)=>
+    stop&&Object.keys(stop).length===3&&Number.isFinite(stop.position)&&stop.position>=0&&stop.position<=1&&
+    (!index||stop.position>stops[index-1].position)&&hexColor(stop.color)&&
+    Number.isFinite(stop.alpha)&&stop.alpha>=0&&stop.alpha<=1);
+}
+function gradientSampler(stops){
+  const colors=stops.map(({position,color,alpha})=>[position,[...rgb(color),alpha]]);
+  const out=[0,0,0,0];
+  return value=>{
+    let index=1;
+    while(index<colors.length-1&&value>colors[index][0])index++;
+    const [from,left]=colors[index-1],[to,right]=colors[index];
+    const t=clamp((value-from)/(to-from),0,1);
+    for(let i=0;i<4;i++)out[i]=lerp(left[i],right[i],t);
+    return out;
+  };
+}
+
 export function fxKeyValue(keys,time){
   let lo=0,hi=keys.length;
   while(lo<hi){const mid=(lo+hi)>>>1;if(keys[mid].time<=time)lo=mid+1;else hi=mid;}
@@ -40,7 +60,8 @@ export function sampleFxMaterial(project,ref,clip,targetId,time=0){
   const source=ref?.id&&Object.hasOwn(project.fxMaterials||{},ref.id)?project.fxMaterials[ref.id]:null;
   const resolved={...fxDefaults};
   for(const values of [source,ref?.overrides])for(const [key,value] of Object.entries(values||{})){
-    if(Object.hasOwn(fxDefaults,key)&&typeof value===typeof fxDefaults[key]&&(typeof value!=='number'||Number.isFinite(value)))resolved[key]=value;
+    if(key==='gradientStops'?validGradientStops(value):Object.hasOwn(fxDefaults,key)&&typeof value===typeof fxDefaults[key]&&
+      (typeof value!=='number'||Number.isFinite(value)))resolved[key]=value;
   }
   for(const [key,list] of Object.entries(clip?.fxKeys?.[targetId]||{})){
     if(!Array.isArray(list)||!list.length||!Object.hasOwn(fxDefaults,key))continue;
@@ -170,6 +191,7 @@ export function fxShader(ctx,images,params,time,{texture,rect,arc=false,shape,ti
   const useMain=params.affect!=='mask',useMask=params.affect!=='main';
   const color=rgb(hexColor(params.color)?params.color:fxDefaults.color).map(v=>v/255);
   const edge=rgb(hexColor(params.edgeColor)?params.edgeColor:fxDefaults.edgeColor);
+  const gradient=params.gradientEnabled&&validGradientStops(params.gradientStops)?gradientSampler(params.gradientStops):null;
   const dissolve=params.dissolve!=='off',progress=clamp(params.progress,0,1);
   const soft=Math.max(0,params.softness),slope=Math.max(.00001,soft),edgeWidth=Math.max(.00001,params.edgeWidth);
   const limit=lerp(-soft,1+soft,progress),intensity=Math.max(0,params.intensity),alpha=clamp(params.alpha,0,1);
@@ -179,6 +201,8 @@ export function fxShader(ctx,images,params,time,{texture,rect,arc=false,shape,ti
     const dx=shift*params.dirX,dy=shift*params.dirY;
     const sample=primary?.(u,v,lengthU,useMain?dx:0,useMain?dy:0);
     let opacity=alpha*(sample===undefined?1:mainChannel<0?sample[3]/255:sample);
+    const mapped=gradient?.(sample===undefined?1:mainChannel<0?(sample[0]*.2126+sample[1]*.7152+sample[2]*.0722)/255:sample);
+    if(mapped)opacity*=mapped[3];
     if(masking){
       let m=masking(u,v,lengthU,useMask?dx:0,useMask?dy:0);
       if(params.maskInvert)m=1-m;
@@ -200,7 +224,7 @@ export function fxShader(ctx,images,params,time,{texture,rect,arc=false,shape,ti
     const weight=a?1-beta-gamma:0;
     out[i+3]=255*opacity*(a?a[3]*weight+b[3]*beta+c[3]*gamma:tint[3]);
     for(let k=0;k<3;k++){
-      const base=sample&&mainChannel<0?sample[k]:255;
+      const base=mapped?mapped[k]:sample&&mainChannel<0?sample[k]:255;
       const tone=lerp(color[k],1,core),local=a?a[k]*weight+b[k]*beta+c[k]*gamma:tint[k];
       out[i+k]=base*tone*intensity*local+edge[k]*glow;
     }
