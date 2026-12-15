@@ -22,3 +22,14 @@ test('material retiming follows contact and preserves easing across cuts, withou
   p.layers.find(l=>l.id==='sprite').locked=true;
   assert.throws(()=>editTiming(p,a.id,{type:'stretch',start:0,end:.3,duration:.45}),/锁定/);
 });
+
+import {detailTracks,laneRef,rangeKeys} from '../dist/timeline-tracks.js';
+import {detailKeys} from '../dist/timing.js';
+test('material lanes use owning node and exact layer key arrays',()=>{
+  const p=sample(),a=p.animations[0],layer=p.layers.find(l=>l.id==='sprite');
+  const lanes=detailTracks(p,a).groups.get(layer.bone).filter(l=>l.kind==='fx');
+  const lane=lanes.find(l=>l.keys===a.fxKeys[target].intensity);
+  assert.match(lane.label,/强度/);
+  assert.deepEqual(detailKeys(a,lane),a.fxKeys[target].intensity);
+  assert.deepEqual(rangeKeys([lane],{start:.2,end:.21}),[laneRef(lane,.2)]);
+});

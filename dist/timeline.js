@@ -269,6 +269,12 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     if(!row.boneId)return false;
     const node=project().bones.find(n=>n.id===row.boneId);
     if(!node||node.locked||isInstanceChild(node))return true;
+    if(row.kind==='fx'){
+      const [scope]=JSON.parse(row.target);
+      if(scope.startsWith('node:'))return scope!=='node:'+row.boneId;
+      const layer=imageLayer(scope.slice(6));
+      return !layer||layer.locked||layer.bone!==row.boneId||isInstanceChild(layer);
+    }
     if(row.kind==='property'&&referenceLocked(row.boneId,row.target))return true;
     if(row.kind==='ik')return !!project().bones.find(n=>n.id===clip().ikTargets?.[row.boneId]?.upper)?.locked;
     if(row.kind==='material'||row.kind==='deform'){
@@ -1170,6 +1176,10 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
         selected=[laneRef(row,key.time)];pinned=[];halt();
       }else{clearKeys();halt();}
       if(row.boneId)selectBone(row.boneId);
+      if(row.kind==='fx'){
+        const [scope]=JSON.parse(row.target);
+        if(scope.startsWith('layer:'))state.selectedLayer=scope.slice(6);
+      }
       if(row.kind==='material'||row.kind==='deform')state.selectedLayer=row.target;
       if(key)seek(key.time);
       refresh();host.focus({preventScroll:true});return;
@@ -1469,6 +1479,10 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
         pinned=[];
       }
       if(id)selectBone(id);
+      if(row.kind==='fx'){
+        const [scope]=JSON.parse(row.target);
+        if(scope.startsWith('layer:'))state.selectedLayer=scope.slice(6);
+      }
       if(row.kind==='material'||row.kind==='deform')state.selectedLayer=row.target;
       seek(k.time);paintSelection();stats();
       if(editable())gesture({...g,kind:'key',id,k,key:point,channel:row.field,cells:[],...keyBounds(selected),

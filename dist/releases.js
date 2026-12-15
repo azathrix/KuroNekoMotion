@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.31',kind:'feature',title:'特效材质参数接入主时间轴',changes:[
+    '在所属节点下显示材质参数子轨。点选关键帧定位到对应图层和时间，支持仅有键过滤和锁定保护。'
+  ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},
   {version:'0.81.30',kind:'fix',title:'修复特效材质区间变速',changes:[
     '区间变速同步移动材质参数键、接触事件与发射时段。跨越边界的曲线保留原节奏，锁定的图层和节点会阻止误改。'
   ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},

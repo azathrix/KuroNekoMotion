@@ -29,7 +29,7 @@ export function bindMaterial(scene,kind,id,materialId){
   if(materialId)item.fxMaterial={id:materialId,overrides:{}};
   else delete item.fxMaterial;
 }
-const groups=[
+export const groups=[
   ['颜色',[
     ["color","颜色"],
     ["alpha","透明度",0,1],

@@ -1,4 +1,5 @@
 import {getPropertyDescriptor} from './property-registry.js';
+import {groups as fxFields} from './fx-material-desk.js';
 import {orderedNodes} from './asset-model.js';
 
 // The timeline uses scene order, but never shares selection or fold state with
@@ -72,6 +73,9 @@ export function boxKeys(rows,{left,right,top,bottom,width,duration},add){
   }
 }
 
+const fxNames=new Map(fxFields.flatMap(([group,fields])=>fields.map(([id,name])=>[id,group+' · '+name])));
+export function fxTrackName(field){return fxNames.get(field)??field;}
+
 // Node tracks and clip-wide tracks share one index for filtering and navigation.
 // Keep references to authored arrays so nearby subframes remain distinguishable.
 export function detailTracks(scene,clip){
@@ -81,7 +85,13 @@ export function detailTracks(scene,clip){
     if(!groups.has(boneId))groups.set(boneId,[]);
     groups.get(boneId).push({boneId,kind,label,keys,target});
   }
+  function materialTracks(owner,scope,name){
+    for(const [field,keys] of Object.entries(clip.fxKeys?.[scope]||{})){
+      add(owner,'fx',fxTrackName(field)+(name?' · '+name:''),keys,JSON.stringify([scope,field]));
+    }
+  }
   for(const node of scene.bones){
+    materialTracks(node.id,'node:'+node.id);
     const id=node.id;
     add(id,'ik','IK 目标',clip.ikTargets?.[id]?.keys);
     for(const [field,keys] of Object.entries(clip.propertyTracks?.[id]||{})){
@@ -93,6 +103,7 @@ export function detailTracks(scene,clip){
     if(times.length)starts.set(id,times);
   }
   for(const {id,bone,name} of scene.layers||[]){
+    materialTracks(bone,'layer:'+id,name);
     add(bone,'material','材质 · '+(name||id),clip.materials?.[id],id);
     add(bone,'deform','变形 · '+(name||id),clip.meshMotion?.deform?.[id],id);
   }

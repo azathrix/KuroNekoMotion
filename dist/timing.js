@@ -107,6 +107,10 @@ function changeFields(track,refs,cmd,duration,spacing,id){
 // resolve an arbitrary user-provided path into the document.
 export function detailKeys(clip,{kind,boneId,target}){
   switch(kind){
+    case 'fx':{
+      const [scope,field]=JSON.parse(target);
+      return clip.fxKeys?.[scope]?.[field];
+    }
     case 'ik':return clip.ikTargets?.[boneId]?.keys;
     case 'property':return clip.propertyTracks?.[boneId]?.[target];
     case 'material':return clip.materials?.[target];
@@ -117,11 +121,20 @@ export function detailKeys(clip,{kind,boneId,target}){
   }
 }
 
+function assertFxOwner(project,{boneId,target}){
+  const [scope,field]=JSON.parse(target);
+  const node=assertEditableNode(project,boneId);
+  const item=scope.startsWith('layer:')?assertEditableLayer(project,scope.slice(6)):scope==='node:'+boneId?node:null;
+  check(node&&item&&(item===node||item.bone===boneId)&&!item.locked&&!node.locked,'材质所属节点已改变或被锁定。');
+  return {scope,field};
+}
+
 function moveDetails(project,clip,refs,delta,bones){
   const edits=new Map();
   for(const ref of refs){
     const {boneId,kind,target}=ref,keys=detailKeys(clip,ref);
     check(Array.isArray(keys),'子轨道已改变，请重新选择。');
+    if(kind==='fx')assertFxOwner(project,ref);
     if(kind==='material'||kind==='deform'){
       const layer=assertEditableLayer(project,target);
       check(layer&&layer.bone===boneId&&!layer.locked,'图片已锁定或所属节点已改变。');
