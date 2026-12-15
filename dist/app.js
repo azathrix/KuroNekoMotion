@@ -1,3 +1,4 @@
+import {createStageMesh} from './mesh-stage.js';
 import {openReimport,appendSpine,openBranchSync,syncBranch} from './motion-transfer.js';
 import {openReduction} from './motion-reduce.js';
 import {openComparison} from './motion-compare.js';
@@ -111,6 +112,8 @@ function contextIsCurrent(context){
 }
 function beginProjectLoad(){return{...captureContext(),token:++projectLoadToken};}
 const canvas = $('stageCanvas'), ctx = canvas.getContext('2d');
+const stageMesh=createStageMesh({canvas,state,project:()=>project,layer:()=>layer(),clip:()=>animation(),
+  documentId:()=>projectController?.getActiveDocumentId(),draw,seek,commit,canEdit,toast,screenPoint});
 const playbackMonitor=createPlaybackMonitor($('playbackMonitor'),location=>{
   if(location.nodeId)revealLocation(location);
   else {state.playing=false;state.animation=location.clipId;timeline.reset();seek(location.time);refresh();}
@@ -1168,13 +1171,13 @@ function draw(){
     for(let i=0;i<=80;i++){const w=getBoneWorld(project,samplePose(project,animation().id,animation().duration*i/80),'sword');if(i)ctx.lineTo(w.tipX,w.tipY);else ctx.moveTo(w.tipX,w.tipY);}ctx.stroke();ctx.setLineDash([]);
   }
   let drawProject=state.isolate&&isLayered()?{...project,layers:project.layers.map(l=>({...l,visible:l.id===state.selectedLayer}))}:project;
-  const activeAnim=animation();
+  const activeAnim=animation(),meshFrame=stageMesh.frame();
   if(!state.isolate&&['animate','preview','states'].includes(state.stage)&&(activeAnim.appearance||activeAnim.layerSwaps)){
     drawProject=applyLayerSwapsToProject(drawProject,activeAnim.appearance,activeAnim.layerSwaps);
   }
   const effectsClip=state.stage==='assets'?{...activeAnim,tracks:Object.fromEntries(Object.entries(getSceneBindPose(project)).map(([id,value])=>[id,[{time:0,...value}]])),propertyTracks:{}}:activeAnim.loop&&state.time===activeAnim.duration?{...activeAnim,loop:false}:activeAnim;
   const effectsTime=state.stage==='assets'?(state.time||Math.min(.35,activeAnim.duration/2)):state.time;
-  const live=!state.isolate&&onionAllowed;
+  const live=!state.isolate&&onionAllowed&&!meshFrame;
   const options={appearanceImages:appearances,textureImages,wireframe:state.mesh,wireWidth:.7/state.zoom,wireColor:'#c8afe850',effects:!state.isolate&&state.stage!=='rig',...(live?preview.renderOptions:{})};
   const trSession=state.transitionSession;
   let plan=live&&preview.plan();
@@ -1203,6 +1206,7 @@ function draw(){
     }
   }
   let result;
+  if(meshFrame){drawProject=meshFrame.project;current=meshFrame.pose;options.effects=false;}
   if(plan){
     current=plan.blendedPose;
     result=renderTransitionPlan(ctx,plan,image,options);
@@ -1238,7 +1242,7 @@ function draw(){
     }
   }
   const selectedLayers=state.stage==='assets'&&state.layerSelectionSource==='layers'?selectedLayerIds():null;
-  const cleanPreview=state.playing&&activeAnim.meshMotion&&!state.bones&&!state.autoKey;
+  const cleanPreview=!!meshFrame||state.playing&&activeAnim.meshMotion&&!state.bones&&!state.autoKey;
   if(!cleanPreview){
     selectionGlow.draw(ctx,{project:drawProject,pose:current,image,textureImages,appearanceImages:appearances,selectedIds:selectedNodeIds(),layerIds:selectedLayers,animationId:animation().id,time:state.time,revision:state.revision,cache:!drag&&!numericTransaction,zoom:state.zoom,pixelRatio:dpr,fxFrame:result.effects,effects:!state.isolate&&!['rig','assets'].includes(state.stage)});
     drawEditorSelection(current,selectedLayers);
@@ -1251,6 +1255,7 @@ function draw(){
     ctx.fillStyle='#ffd1ab';ctx.font=`${12/state.zoom}px sans-serif`;
     ctx.fillText(`${Math.round(Math.hypot(end.x-start.x,end.y-start.y))} px`,end.x+8/state.zoom,end.y-6/state.zoom);
   }
+  if(meshFrame)stageMesh.overlay(ctx,meshFrame);
   ctx.restore();$('zoomLabel').textContent=Math.round(state.zoom*100)+'%';
   for(const id of ['bones','mesh','bg']){const el=$(id+'Toggle'),on=id==='bg'?state.checker:state[id];el.classList.toggle('active',on);el.setAttribute('aria-pressed',String(on));}
 }
@@ -2164,6 +2169,9 @@ const desktopShell=createDesktopShell({workspace,canEdit,toast,extraCommands:[
     openBranchSync({sources,target:project,clip:animation(),esc,modal,apply:(src,a,id,ids,events)=>{
       if(commit('同步骨骼分支',doc=>syncBranch(src,a,doc,doc.animations.find(b=>b.id===id),ids,events)))closeDialog();
     }});
+  }},
+  {id:'editor.mesh-stage',label:'画布网格编辑',section:1,group:'工具',mutates:true,run:()=>{
+    stopForDialog();if(!['preview','animate'].includes(state.stage))setStage('animate');stageMesh.open();
   }},
   {id:'editor.mesh',label:'自由网格…',section:1,group:'工具',mutates:true,run:()=>{stopForDialog();openMeshEditor({project,layer:layer(),textureImages,modal,closeDialog,commit,toast});}},
   {id:'editor.deform',label:'顶点变形…',section:1,group:'工具',mutates:true,run:()=>{stopForDialog();openDeform({project,layer:layer(),clip:animation(),time:state.time,textureImages,modal,closeDialog,commit,toast,seek});}},

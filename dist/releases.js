@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.72.0',kind:'feature',title:'在主画布按当前姿势编辑网格',changes:[
+    '对照完整角色或隔离附件，分别涂抹绑定权重和记录当前帧变形。Esc 放弃未提交的笔画。'
+  ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},
   {version:'0.71.0',kind:'feature',title:'按骨骼分支同步标签间的动作',changes:[
     '预览父级、绑定轴和事件差异，手选兼容变换轨统一写入，可撤销，重复同步保留同刻同名事件。'
   ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},
