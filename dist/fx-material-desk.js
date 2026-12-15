@@ -61,6 +61,27 @@ const groups=[
     ["maskSpeedX","流速 U"],
     ["maskSpeedY","流速 V"],
     ["maskWrap","边界",[["repeat","重复"],["clamp","钳制"]]]
+  ]],
+  ['溶解',[
+    ["dissolve","方式",[["off","关闭"],["direction","沿 U 方向"],["noise","噪声"]]],
+    ["progress","进度",0,1],
+    ["softness","软硬度",0,1],
+    ["edgeWidth","边宽",0,1],
+    ["edgeColor","边缘色"],
+    ["edgeIntensity","边强度",0,16]
+  ]],
+  ['噪声',[
+    ["noiseTexture","噪声图"],
+    ["noiseUV","坐标",[["length","沿弧长"],["base","基础 UV"]]],
+    ["noiseClock","时钟",[["local","本地时间"],["fixed","固定"]]],
+    ["noiseScaleX","缩放 U"],
+    ["noiseScaleY","缩放 V"],
+    ["noiseX","偏移 U"],
+    ["noiseY","偏移 V"],
+    ["noiseRotation","旋转 °"],
+    ["noiseSpeedX","流速 U"],
+    ["noiseSpeedY","流速 V"],
+    ["noiseWrap","边界",[["repeat","重复"],["clamp","钳制"]]]
   ]]
 ];
 function control(esc,key,label,choices,params,doc){

@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.7',kind:'feature',title:'定向溶解',changes:[
+    '噪声或方向渐变可驱动进度、软硬度和边缘宽度、颜色、强度。从 0 到 1 由完整到透明，尾部先退，无矩形底。'
+  ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},
   {version:'0.81.6',kind:'feature',title:'固定遮罩',changes:[
     '灰度或 Alpha、反相、强度、软边和独立坐标生效。主纹理流动时两端与内缘保持固定。'
   ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},
