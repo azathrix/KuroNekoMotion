@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.4',kind:'feature',title:'主图采样与流动',changes:[
+    '独立调整通道、UV 缩放、偏移、旋转、U/V 速度和重复或钳制。测试基础 UV、弧长 UV、正反滚动及图集边界，轮廓不移动。'
+  ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},
   {version:'0.81.3',kind:'feature',title:'共享特效材质资源',changes:[
     '资源库中新建、复制、引用。两个弧面共用材质，改源同步，分别覆盖颜色后互不影响，清除覆盖重新跟随。旧工程默认关闭新模块。'
   ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},

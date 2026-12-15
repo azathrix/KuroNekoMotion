@@ -25,7 +25,24 @@ export function bindMaterial(scene,kind,id,materialId){
   else delete item.fxMaterial;
 }
 const groups=[
-  ['颜色',[['color','颜色'],['alpha','透明度',0,1]]],
+  ['颜色',[
+    ["color","颜色"],
+    ["alpha","透明度",0,1]
+  ]],
+  ['主纹理',[
+    ["mainTexture","贴图"],
+    ["mainChannel","采样",[["rgba","原图"],["r","红 / 灰度"],["a","Alpha"],["g","绿"],["b","蓝"]]],
+    ["mainUV","坐标",[["length","沿弧长"],["base","基础 UV"]]],
+    ["mainClock","时钟",[["local","本地时间"],["fixed","固定"]]],
+    ["mainScaleX","缩放 U"],
+    ["mainScaleY","缩放 V"],
+    ["mainX","偏移 U"],
+    ["mainY","偏移 V"],
+    ["mainRotation","旋转 °"],
+    ["mainSpeedX","流速 U"],
+    ["mainSpeedY","流速 V"],
+    ["mainWrap","边界",[["repeat","重复"],["clamp","钳制"]]]
+  ]]
 ];
 function control(esc,key,label,choices,params,doc){
   const value=params[key],id='fxm-'+key,type=typeof fxDefaults[key];
