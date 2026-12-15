@@ -1,3 +1,4 @@
+import {createMotionPath} from './motion-path.js';
 import {requiresContactBake} from './timing.js';
 import {openChainDesk} from './chain-desk.js';
 import {openBoneBatch,openMirrorBones} from './bone-batch.js';
@@ -97,6 +98,7 @@ const clone = x => x?.bones && x?.animations ? copyScene(x) : structuredClone(x)
 const clamp = (n,a,b) => Math.min(b,Math.max(a,n));
 const num = n => Math.round(n*100)/100;
 let displayedFrame=null;
+const motionPath=createMotionPath();
 const state = {autoKey:false,selectedIds:[],stage:'assets',tool:'move',tree:'bones',treeKindFilter:'all',weightBrush:{boneId:null,mode:'add',radius:22,power:35},inspectLayer:false,right:'properties',animation:'idle',selected:'chest',selectedLayer:'torso',time:0,playing:false,speed:1,loop:true,zoom:1,panX:0,panY:0,bones:false,mesh:false,checker:false,timeline:'keys',cut:[],activePart:null,isolate:false,trajectory:false,cutting:false,dirty:false,revision:0};
 const posePreview=createPosePreview();
 const selectionGlow=createSelectionGlow();
@@ -369,7 +371,7 @@ async function prepareImages(next,view){
   return resources;
 }
 function installImages(resources){
-  selectionGlow.clear();onionSkin.clear();releaseFxSurfaces();
+  selectionGlow.clear();motionPath.clear();onionSkin.clear();releaseFxSurfaces();
   image=resources.image;appearances=resources.appearances;textureImages=resources.textures;
   if(globalThis.kuroMemoryBenchmark)globalThis.kuroMemorySnapshot=()=>({
     ...loadImage.stats(),texturePages:Object.keys(textureImages).length,historyEntries:history.length+future.length
@@ -416,7 +418,7 @@ function refresh({treeView,keysOnly=false,restoredKeys=false,deferDraw=false}={}
   const hasBones=project.bones.some(b=>!b.kind||b.kind==='bone');
   $('topSeeds').hidden=!hasBones;$('topRig').hidden=!hasBones;
   $('sceneCheckBtn').hidden=false;
-  $('trajectoryToggle').hidden=!project.bones.some(b=>b.id==='sword');
+  $('trajectoryToggle').hidden=!project.bones.some(isSpatialNode);
   state.time=clamp(state.time,0,animation().duration);state.loop=state.previewLoop??animation().loop;timeline.prepare();$('app').dataset.stage=state.stage;
   state.transitionSession=toolSessionStore.getSession(projectController?.getActiveDocumentId()||documentKey(project),'transition');
   preview.sync(project,animation(),state.time);
@@ -1333,9 +1335,19 @@ function draw(){
     ctx.strokeStyle='#7a9e7e45';ctx.beginPath();ctx.moveTo(0,-span);ctx.lineTo(0,span);ctx.stroke();
     ctx.restore();
   }
-  if(state.trajectory&&state.stage==='animate'&&project.bones.some(b=>b.id==='sword')&&!hiddenNodeIds(project).has('sword')){
-    ctx.strokeStyle='#e8b88e70';ctx.lineWidth=1.4/state.zoom;ctx.setLineDash([4/state.zoom,4/state.zoom]);ctx.beginPath();
-    for(let i=0;i<=80;i++){const w=getBoneWorld(project,samplePose(project,animation().id,animation().duration*i/80),'sword');if(i)ctx.lineTo(w.tipX,w.tipY);else ctx.moveTo(w.tipX,w.tipY);}ctx.stroke();ctx.setLineDash([]);
+  const pathButton=$('trajectoryToggle'),showPath=state.trajectory&&onionAllowed;
+  pathButton.classList.toggle('active',!!state.trajectory);
+  pathButton.setAttribute('aria-pressed',String(!!state.trajectory));
+  pathButton.title='运动轨迹 · '+(state.trajectoryPoint==='pivot'?'轴心':'末端')+' · 右键切换取样点';
+  if(showPath){
+    const points=motionPath.points(project,animation(),state.selected,state.revision,state.trajectoryPoint);
+    ctx.save();ctx.strokeStyle='#efb87cba';ctx.lineWidth=1.4/state.zoom;ctx.setLineDash([4/state.zoom,4/state.zoom]);ctx.beginPath();
+    for(const [i,w] of points.entries())if(i)ctx.lineTo(w.x,w.y);else ctx.moveTo(w.x,w.y);
+    ctx.stroke();ctx.setLineDash([]);ctx.fillStyle='#f5c48d';
+    for(let i=0;i<points.length;i+=8){
+      const {x,y}=points[i];ctx.beginPath();ctx.arc(x,y,1.8/state.zoom,0,2*Math.PI);ctx.fill();
+    }
+    ctx.restore();
   }
   let drawProject=state.isolate&&isLayered()?{...project,layers:project.layers.map(l=>l.id===state.selectedLayer?l:{...l,visible:false,opacity:0})}:project;
   const activeAnim=animation(),meshFrame=stageMesh.frame();
@@ -2505,7 +2517,7 @@ const desktopShell=createDesktopShell({workspace,canEdit,toast,modal,closeDialog
   {id:'editor.spring',label:'弹性跟随…',section:1,group:'工具',mutates:true,run:springDialog},
   {id:'editor.compose',label:'动作合成…',section:1,group:'工具',mutates:true,run:composeDialog},
 ]});
-const viewKeys=['stage','tool','right','animation','selected','selectedIds','selectionAnchor','selectedLayer','selectedLayerIds','layerSelectionAnchor','time','speed','loop','previewLoop','autoKey','zoom','panX','panY','manualView','bones','mesh','checker','timeline','inspectLayer','onionEnabled','onion','trajectory','importedTextureIds'];
+const viewKeys=['stage','tool','right','animation','selected','selectedIds','selectionAnchor','selectedLayer','selectedLayerIds','layerSelectionAnchor','time','speed','loop','previewLoop','autoKey','zoom','panX','panY','manualView','bones','mesh','checker','timeline','inspectLayer','onionEnabled','onion','trajectory','trajectoryPoint','importedTextureIds'];
 function captureEditorView(){return{interactionVersion:19,...Object.fromEntries(viewKeys.map(key=>[key,clone(state[key])])),layerSearch:$('layerSearch').value};}
 async function activateProjectDocument(next,document={},options={}){
   const validationStart=globalThis.kuroBenchmark&&performance.now();
@@ -2526,7 +2538,7 @@ async function activateProjectDocument(next,document={},options={}){
   project=next;project.parts??=[];project.references??=[];imageLoadToken++;installImages(resources);scenes.restoreNavigation([]);
   history.splice(0,history.length,...(document.history?.past||[]));future.splice(0,future.length,...(document.history?.future||[]));
   arcDebug=null;soloFx=null;
-  Object.assign(state,{stage:'assets',tool:'move',tree:'bones',right:'properties',manualView:false,selected:next.bones[0].id,selectedIds:[next.bones[0].id],selectionAnchor:null,layerSelectionAnchor:null,selectedLayer:null,selectedLayerIds:[],animation:next.animations[0].id,time:0,autoKey:false,playing:false,bones:false,inspectLayer:false,isolate:false,previewLoop:null,cut:[]});
+  Object.assign(state,{trajectory:false,trajectoryPoint:'tip',stage:'assets',tool:'move',tree:'bones',right:'properties',manualView:false,selected:next.bones[0].id,selectedIds:[next.bones[0].id],selectionAnchor:null,layerSelectionAnchor:null,selectedLayer:null,selectedLayerIds:[],animation:next.animations[0].id,time:0,autoKey:false,playing:false,bones:false,inspectLayer:false,isolate:false,previewLoop:null,cut:[]});
   for(const key of viewKeys)if(document.view?.[key]!==undefined)state[key]=clone(document.view[key]);
   state.chainEnd=null;if(state.tool==='draw-bone'){state.tool='move';state.stage='assets';}
   if(!document.dirty||!Array.isArray(document.view?.importedTextureIds))state.importedTextureIds=[];
@@ -3354,7 +3366,20 @@ $('playBtn').onclick=togglePlay;$('prevBtn').onclick=()=>{seek(state.time-timeli
 $('loopBtn').onclick=()=>{state.previewLoop=!state.loop;state.loop=state.previewLoop;updateTransport();};
 $('bonesToggle').onclick=()=>{state.bones=!state.bones;draw();};$('meshToggle').onclick=()=>{state.mesh=!state.mesh;draw();};$('bgToggle').onclick=()=>{state.checker=!state.checker;draw();};
 $('motionReviewBtn').onclick=motionReviewDialog;
-$('trajectoryToggle').onclick=()=>{state.trajectory=!state.trajectory;$('trajectoryToggle').setAttribute('aria-pressed',String(state.trajectory));$('trajectoryToggle').classList.toggle('active',state.trajectory);draw();};
+function showTrajectory(enabled,point=state.trajectoryPoint||'tip'){
+  if(enabled&&(!isSpatialNode(bone())||hiddenNodeIds(project).has(state.selected)))return toast('请选择可见的二维节点。',true);
+  if(enabled&&state.stage==='rig')return toast('请先结束绑定操作。',true);
+  state.trajectory=enabled;state.trajectoryPoint=point;
+  if(!enabled)motionPath.clear();
+  if(enabled&&!isAnimationPreview())seek(state.time);else draw();
+}
+$('trajectoryToggle').onclick=()=>showTrajectory(!state.trajectory);
+$('trajectoryToggle').oncontextmenu=e=>{
+  e.preventDefault();e.stopPropagation();
+  openContextMenu({x:e.clientX,y:e.clientY,label:'运动轨迹取样点',items:['pivot','tip'].map(point=>({
+    label:point==='pivot'?'节点轴心':'节点末端',checked:(state.trajectoryPoint||'tip')===point,action:()=>showTrajectory(true,point)
+  }))});
+};
 $('onionToggle').onclick=()=>{state.onionEnabled=!state.onionEnabled;draw();};
 $('onionSettingsBtn').onclick=onionSettingsDialog;
 $('fitBtn').onclick=fit;$('zoomIn').onclick=()=>zoomAt(1.15);$('zoomOut').onclick=()=>zoomAt(1/1.15);

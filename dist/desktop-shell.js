@@ -72,7 +72,7 @@ export function createDesktopShell({workspace,canEdit=()=>true,toast=()=>{},extr
     button('bgToggle','透明棋盘背景','视图',{section:1,keywords:'checker'}),
     button('onionToggle','前后帧叠影','视图',{section:2,submenu:'叠影',keywords:'onion skin'}),
     button('onionSettingsBtn','叠影设置…','视图',{section:2,submenu:'叠影'}),
-    button('trajectoryToggle','武器轨迹','视图',{section:2}),
+    button('trajectoryToggle','运动轨迹','视图',{section:2}),
     button('sceneCheckBtn','实机预览…','视图',{section:3}),
     button('wsFocusBtn','专注画布 / 还原','视图',{section:3,shortcut:'Shift F'}),
     ...Object.entries(workspacePanels).map(([id,panel])=>({id:'panel.'+id,label:id==='hierarchy'?'场景树':id==='animation'?'动画时间轴':panel.title,group:'窗口',submenu:'面板',

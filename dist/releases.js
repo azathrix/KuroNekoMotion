@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.83.10',kind:'feature',title:'所选节点运动轨迹',changes:[
+    '运动轨迹跟随所选二维节点，右键切换轴心和末端，预览与录制可见。平移和缩放复用同一轨迹。'
+  ],compatibility:'沿用现有工程格式。'},
   {version:'0.83.9',kind:'feature',title:'洋葱皮与关键姿势对照',changes:[
     '叠影可显示骨架与所选分支的父级关键姿势。修正循环末键、同帧多通道、隐藏骨骼和接地保持段的写入。'
   ],compatibility:'沿用现有工程格式。'},
