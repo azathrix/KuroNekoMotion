@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.80.9',kind:'feature',title:'一次修改多个节点的共同基础属性',changes:[
+    '输入一个共同基础值，其他通道和动画保持原样。整批一次撤销，有不可写项时指出原因并停止。'
+  ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},
   {version:'0.80.8',kind:'feature',title:'多选检查器显示共同属性和混合值',changes:[
     '多选时显示各节点共同的局部变换，用混合值提示标出差异。非空间节点不显示变换字段，保留增量变换入口。'
   ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},
