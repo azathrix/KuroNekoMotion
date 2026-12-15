@@ -54,6 +54,9 @@ var _shaders: Dictionary = {}
 var _live_births: Array = []
 var _tails: Array = []
 var _fx_scope: Dictionary = {}
+var _stage_emission_end: float = INF
+var _stage_seed: int = -1
+var _stage_transform_at: Callable
 const EPS := 1e-9
 
 
@@ -269,7 +272,7 @@ func _prepare_animation_tracks() -> void:
 		events.sort_custom(_key_before)
 
 
-func play_animation(animation_name: String, blend_seconds: float = 0.0, keep_particles: bool = false) -> Error:
+func play_animation(animation_name: String, blend_seconds: float = 0.0, keep_particles: bool = false, emit_events: bool = true) -> Error:
 	## Accepts either an animation ID or its display name. Starts at time zero.
 	for animation: Dictionary in _animations:
 		if str(animation.get("id", "")) == animation_name or str(animation.get("name", "")) == animation_name:
@@ -296,9 +299,10 @@ func play_animation(animation_name: String, blend_seconds: float = 0.0, keep_par
 							authored.merge(key)
 					_blend.authored[id] = authored
 			_playhead = 0.0
-			_playing = true
+			_playing = emit_events
 			_apply_pose()
-			_emit_start_events()
+			if emit_events:
+				_emit_start_events()
 			return OK
 	return _fail("Unknown animation: %s" % animation_name, ERR_DOES_NOT_EXIST)
 
@@ -319,6 +323,54 @@ func set_appearance(appearance_name: String, preset_root_id: String = "") -> Err
 			_appearance_overrides[id] = true
 		_apply_layer_pose()
 	return error
+
+
+func get_animation_duration(animation_name: String) -> float:
+	for animation: Dictionary in _animations:
+		if animation_name == str(animation.get("id", "")) or animation_name == str(animation.get("name", "")):
+			return float(animation.duration)
+	return 0.0
+
+
+func select_animation_silent(animation_name: String) -> Error:
+	## An externally driven FX instance never emits the preset's own markers.
+	reset_effect_sample()
+	return play_animation(animation_name, 0.0, false, false)
+
+
+func get_effect_contact_time(animation_name: String) -> float:
+	for animation: Dictionary in _animations:
+		if animation_name != str(animation.get("id", "")) and animation_name != str(animation.get("name", "")):
+			continue
+		for event: Dictionary in animation.get("events", []):
+			var name: String = str(event.get("name", "")).to_lower()
+			if ["contact", "hit", "impact", "clash", "block", "命中", "接触", "格挡"].any(func(word: String) -> bool: return word in name):
+				return float(event.time)
+		break
+	return 0.0
+
+
+func sample_effect_time(time_seconds: float, emission_end: float = INF, seed: int = -1, transform_at: Callable = Callable()) -> void:
+	## Pipeline-local transform sampled in the stage's current instance space.
+	_stage_emission_end = emission_end
+	_stage_seed = seed
+	_stage_transform_at = transform_at
+	seek_time(time_seconds)
+	_stage_transform_at = Callable()
+
+
+func reset_effect_sample() -> void:
+	_stage_emission_end = INF
+	_stage_seed = -1
+	_stage_transform_at = Callable()
+	pause()
+	_reset_clocks()
+	_effect_frame.clear()
+	for node: EffectCanvas in _effect_nodes.values():
+		node.particles.clear()
+		node.ribbons.clear()
+		node.hide()
+		node.queue_redraw()
 
 
 func seek_time(time_seconds: float) -> void:
@@ -1011,11 +1063,15 @@ func _create_arc_layer(layer: Dictionary, node: Polygon2D, center: Vector2) -> v
 	node.polygon = points
 	node.uv = uv
 	node.polygons = triangles
+	node.texture = _fx_white_texel()
+
+
+func _fx_white_texel() -> Texture2D:
 	if _arc_texel == null:
 		var texel := Image.create(1, 1, false, Image.FORMAT_RGBA8)
 		texel.fill(Color.WHITE)
 		_arc_texel = ImageTexture.create_from_image(texel)
-	node.texture = _arc_texel
+	return _arc_texel
 
 
 func _create_layer_skin(layer: Dictionary, node: Polygon2D, size: Vector2) -> void:
@@ -1260,6 +1316,7 @@ uniform float arc_tiles = 1.0;
 uniform bool arc_reverse = false;
 uniform vec2 trail_length = vec2(1.0, 0.0);
 uniform vec2 atlas_grid = vec2(1.0);
+uniform int particle_shape = 0;
 uniform bool use_crop = false;
 uniform bool has_main = false;
 uniform bool has_mask = false;
@@ -1283,8 +1340,6 @@ uniform int affect = 0;
 uniform int dissolve_mode = 0;
 uniform vec3 dissolve_settings;
 uniform vec3 edge;
-uniform vec3 legacy_rgb = vec3(1.0);
-uniform vec3 legacy_effects = vec3(0.0);
 varying vec4 vertex_tint;
 void vertex() {
 	vertex_tint = COLOR;
@@ -1292,11 +1347,6 @@ void vertex() {
 vec2 effect_uv(vec2 base, vec2 length_uv, vec4 placement, vec4 options) {
 	vec2 relative = ((options.z > 0.5 ? length_uv : base) - 0.5) * placement.xy;
 	return mat2(vec2(options.x, -options.y), vec2(options.y, options.x)) * relative + 0.5 + placement.zw;
-}
-vec2 cell_uv(vec2 uv, vec4 cell, vec2 pixel, bool repeat_uv) {
-	vec2 position = repeat_uv ? fract(uv) : clamp(uv, vec2(0.0), vec2(1.0));
-	vec2 inset = min(pixel * 0.5, cell.zw * 0.5);
-	return cell.xy + clamp(position * cell.zw, inset, cell.zw - inset);
 }
 vec4 premultiplied_pixel(sampler2D image, ivec2 at) {
 	vec4 value = texelFetch(image, at, 0);
@@ -1339,7 +1389,7 @@ void fragment() {
 	vec2 nuv = effect_uv(base, length_uv, noise_uv_transform, noise_uv_options);
 	float n;
 	if (has_noise) {
-		n = texture(noise_image, cell_uv(nuv, vec4(0.0, 0.0, 1.0, 1.0), 1.0 / vec2(textureSize(noise_image, 0)), noise_uv_options.w > 0.5)).r;
+		n = sample_input(noise_image, nuv, vec4(0.0, 0.0, 1.0, 1.0), noise_uv_options.w > 0.5).r;
 	} else {
 		nuv = noise_uv_options.w > 0.5 ? fract(nuv) : clamp(nuv, vec2(0.0), vec2(1.0));
 		n = fract(dot(floor(nuv * 47.0), vec2(0.754877666, 0.569840296)));
@@ -1357,11 +1407,15 @@ void fragment() {
 		input_color = vec4(vec3(1.0), input_color[main_channel - 1]);
 	}
 	vec4 result = vertex_tint * input_color;
-	if (geometry == 0) {
-		vec2 cell = floor(base * 128.0);
-		if (mod(cell.x * 37.0 + cell.y * 73.0 + cell.x * cell.y * 17.0, 251.0) < legacy_effects.z * 251.0) discard;
-		float gray = dot(result.rgb, vec3(0.2126, 0.7152, 0.0722));
-		result.rgb = mix(mix(result.rgb, vec3(gray), legacy_effects.x) * legacy_rgb, vec3(1.0), legacy_effects.y);
+	if (geometry == 3 && particle_shape > 0) {
+		vec2 point = 2.0 * base - 1.0;
+		float radial = length(point);
+		if (particle_shape == 2 ? abs(point.x) + abs(point.y) / 0.24 > 1.0 : radial > 1.0) discard;
+		if (particle_shape == 3) {
+			if (radial < 0.2) result.a *= mix(1.0, 0.82, radial / 0.2);
+			else if (radial < 0.55) result.a *= mix(0.82, 0.26, (radial - 0.2) / 0.35);
+			else result.a *= mix(0.26, 0.0, (radial - 0.55) / 0.45);
+		}
 	}
 	vec3 fx_tint = tint.rgb;
 	if (geometry == 1) {
@@ -1375,7 +1429,7 @@ void fragment() {
 		if (affect != 0) {
 			uv += offset;
 		}
-		vec4 sample_mask = texture(mask_image, cell_uv(uv, vec4(0.0, 0.0, 1.0, 1.0), 1.0 / vec2(textureSize(mask_image, 0)), mask_uv_options.w > 0.5));
+		vec4 sample_mask = sample_input(mask_image, uv, vec4(0.0, 0.0, 1.0, 1.0), mask_uv_options.w > 0.5);
 		float m = mask_channel == 0 ? sample_mask.r : sample_mask.a;
 		if (mask_settings.z > 0.5) {
 			m = 1.0 - m;
@@ -1487,12 +1541,6 @@ func _layer_material(layer: Dictionary, node: Polygon2D, scope: Dictionary) -> v
 		if not arc.is_empty():
 			mat.set_shader_parameter("arc_tiles", arc.radius * deg_to_rad(arc.angle) / arc.tile if arc.tile > 0.0 else 1.0)
 			mat.set_shader_parameter("arc_reverse", arc.reverse)
-		else:
-			var legacy := _track_values(scope.clip.get("materials", {}).get(layer.id, []), scope.time)
-			if legacy.is_empty():
-				legacy = layer.get("material", [1, 1, 1, 0, 0, 0])
-			mat.set_shader_parameter("legacy_rgb", Vector3(legacy[0], legacy[1], legacy[2]))
-			mat.set_shader_parameter("legacy_effects", Vector3(legacy[3], legacy[4], legacy[5]))
 		return
 	var time: float = scope.time
 	var surface: Dictionary = layer.get("surface", {})
@@ -2428,9 +2476,9 @@ class EffectCanvas:
 	var ribbons: Array = []
 	var glow_texture: Texture2D
 	var artwork: Texture2D
+	var uv_texel: Texture2D
 	var base_material: CanvasItemMaterial
 	var fx := false
-	var fx_main_override := false
 	var fx_windows: Array[EffectCanvas] = []
 
 	func _rgba(values: Array) -> Color:
@@ -2493,23 +2541,13 @@ class EffectCanvas:
 			draw_set_transform_matrix(Transform2D(Vector2(particle.a, particle.b), Vector2(particle.c, particle.d), Vector2(particle.x, particle.y)))
 			var points := PackedVector2Array()
 			var uv := PackedVector2Array()
-			var input := artwork
 			var cell := Vector2.ZERO
 			if artwork != null:
 				cell = Vector2(int(particle.frame) % int(particle.columns), floorf(float(particle.frame) / particle.columns))
-			elif particle.shape == "glow" and not fx_main_override:
-				input = glow_texture
-			if input != null or fx_main_override:
-				points = PackedVector2Array([Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)])
-			elif particle.shape == "spark":
-				points = PackedVector2Array([Vector2(-1, 0), Vector2(0, -0.24), Vector2(1, 0), Vector2(0, 0.24)])
-			else:
-				for i in range(32):
-					points.append(Vector2.from_angle(TAU * i / 32.0))
-			for i in points.size():
-				uv.append(points[i] * 0.5 + Vector2(0.5, 0.5) + cell * 2.0)
-				points[i] *= radius
-			draw_polygon(points, PackedColorArray([color]), uv, input)
+			for corner: Vector2 in [Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN]:
+				uv.append(corner + cell * 2.0)
+				points.append((2.0 * corner - Vector2.ONE) * radius)
+			draw_polygon(points, PackedColorArray([color]), uv, uv_texel)
 		draw_set_transform_matrix(Transform2D.IDENTITY)
 		for ribbon: Dictionary in ribbons:
 			for quad: Dictionary in ribbon.quads:
@@ -2529,7 +2567,7 @@ class EffectCanvas:
 					for i: int in indices:
 						uv.append(Vector2(quad.base0 if i < 2 else quad.base1, 1 if i in [1, 2] else 0))
 						colors.append(_rgba(quad.colors[i]))
-					draw_polygon(PackedVector2Array([p, q, r]), colors, uv, artwork)
+					draw_polygon(PackedVector2Array([p, q, r]), colors, uv, uv_texel)
 
 
 func _clear_effect_nodes() -> void:
@@ -2603,16 +2641,15 @@ func _update_fx_effect(id: String, node: EffectCanvas) -> void:
 	node.fx = true
 	if not node.visible:
 		return
+	node.uv_texel = _fx_white_texel()
 	var time: float = scope.time
 	var params := _fx_parameters(bone.get("fxMaterial", {}), target_id, scope.clip, time)
 	if bone.kind == "emitter":
 		var config: Dictionary = bone.get("emitter", {})
-		var input := node.artwork
-		if input == null and node.particles[0].shape == "glow":
-			input = node.glow_texture
-		var material := _fx_canvas_material(node, params, time, input)
-		node.fx_main_override = not params.mainTexture.is_empty()
+		var material := _fx_canvas_material(node, params, time, node.artwork)
 		material.set_shader_parameter("geometry", FX_PARTICLE)
+		var shape := 0 if node.artwork != null or not params.mainTexture.is_empty() else ["", "circle", "spark", "glow"].find(node.particles[0].shape)
+		material.set_shader_parameter("particle_shape", shape)
 		material.set_shader_parameter("atlas_grid", Vector2(config.get("columns", 1), config.get("rows", 1)) if node.artwork != null else Vector2.ONE)
 		return
 	# A window's length multiplier depends on its own samples. Reuse one child
@@ -2625,7 +2662,7 @@ func _update_fx_effect(id: String, node: EffectCanvas) -> void:
 			if i > node.fx_windows.size():
 				var extra := EffectCanvas.new()
 				extra.fx = true
-				extra.artwork = node.artwork
+				extra.uv_texel = node.uv_texel
 				node.add_child(extra)
 				node.fx_windows.append(extra)
 			target = node.fx_windows[i - 1]
@@ -2811,6 +2848,11 @@ func _fx_snapshot(time: float) -> Dictionary:
 			m = [u,v,-v,u,m[4]+(m[0]-u)*x+(m[2]+v)*y,m[5]+(m[1]-v)*x+(m[3]-u)*y]
 		transforms[id] = _fx_multiply(m, local)
 		opacities[id] = float(opacities.get(parent, 1.0)) * pose[5]
+	if _stage_transform_at.is_valid():
+		var transform: Transform2D = _stage_transform_at.call(time)
+		var basis: Array = [transform.x.x, transform.x.y, transform.y.x, transform.y.y, transform.origin.x, transform.origin.y]
+		for id: String in transforms:
+			transforms[id] = _fx_multiply(basis, transforms[id])
 	var snapshot: Dictionary = {"matrices":transforms, "opacity":opacities}
 	_effect_cache[time] = snapshot
 	return snapshot
@@ -2945,7 +2987,7 @@ func _fx_emit(frame: Dictionary, box: Array, node: Dictionary, config: Dictionar
 	if not tail:
 		config = _sample_properties(config, node.id, birth, false)
 	var index: int = n + 1048576 if kind == "burst" else n
-	var seed: int = int(config["seed"])
+	var seed: int = _stage_seed if _stage_seed >= 0 else int(config["seed"])
 	var disk: float = _fx_random(seed, index, 0) * TAU
 	var radius: float = float(config["radius"]) * sqrt(_fx_random(seed, index, 1))
 	var angle: float = deg_to_rad(float(config["direction"]) + (_fx_random(seed, index, 2) - 0.5) * float(config["spread"]))
@@ -3085,6 +3127,25 @@ func _fx_ribbon(node: Dictionary, config: Dictionary, start: float, end: float, 
 	return result
 
 
+func _stage_fx_end(start: float, end: float) -> float:
+	if _fx_scope.get("chain", []).is_empty():
+		return minf(end, _stage_emission_end)
+	# Resolve a root clock cutoff on a nested clip's monotonic clock.
+	if _fx_parent_time(start) >= _stage_emission_end - EPS:
+		return start
+	if _fx_parent_time(end) < _stage_emission_end - EPS:
+		return end
+	var low := start
+	var high := end
+	for i: int in 40:
+		var middle := (low + high) * 0.5
+		if _fx_parent_time(middle) < _stage_emission_end - EPS:
+			low = middle
+		else:
+			high = middle
+	return high
+
+
 func _sample_effects() -> Dictionary:
 	_effect_cache.clear()
 	_live_births = []
@@ -3120,6 +3181,11 @@ func _sample_effects() -> Dictionary:
 			var start: float = float(window["start"])
 			var end: float = float(window["end"])
 			var cutoff: float = float(window.get("cutoff", clip.duration))
+			var stage_stopped: bool = _stage_emission_end <= float(frame.time) + EPS
+			if stage_stopped:
+				if _fx_parent_time(start) >= _stage_emission_end - EPS:
+					continue
+				end = _stage_fx_end(start, end)
 			_fx_scope.cutoff = window.get("cutoff", INF)
 			if time < start - 0.000000001 or time >= cutoff - 0.000000001:
 				continue
@@ -3136,7 +3202,7 @@ func _sample_effects() -> Dictionary:
 					var table: Dictionary = clip.rateSchedule[node.id][wi]
 					var births: Array = table.times
 					var first: int = births.bsearch(time - config.life + 1e-9, false)
-					var stop: int = births.bsearch(time + 1e-9, false)
+					var stop: int = mini(births.bsearch(time + 1e-9, false), births.bsearch(end - EPS)) if stage_stopped else births.bsearch(time + 1e-9, false)
 					var take := mini(stop-first,_fx_capacity(frame,node_particles))
 					if take < stop-first:
 						frame.truncated = true

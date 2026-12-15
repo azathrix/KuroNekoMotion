@@ -9,6 +9,7 @@ import {searchActions} from './action-search.js';
 import {transparent,sealEffect} from './sigil.js';
 import {assetDesk} from './asset-desk.js';
 import {createMaterialDesk} from './fx-material-desk.js';
+import {openFxStage} from './fx-stage.js';
 import {addArc,mountArc} from './fx-arc.js';
 import {createFxDesk} from './fx-desk.js';
 import {createSceneDesk,instanceOverrides,resetInstanceOverride} from './scene-desk.js';
@@ -2260,6 +2261,25 @@ const desktopShell=createDesktopShell({workspace,canEdit,toast,modal,closeDialog
   {id:'project.new-2d',label:'新建 2D 场景…',group:'文件',shortcut:'Ctrl Shift N',mutates:true,run:()=>projectController.newPresetDialog({rootKind:'group'})},
   {id:'project.save-as',label:'场景另存为…',group:'文件',section:1,shortcut:'Ctrl Shift S',mutates:true,run:()=>saveCurrentPreset(true)},
   {id:'project.close',label:'关闭当前场景',group:'文件',section:2,shortcut:'Ctrl W',run:()=>projectController.close()},
+  {id:'editor.fx-stage',label:'角色与特效联合预览…',group:'工具',section:1,run:()=>{
+    stopForDialog();
+    const workspace=projectController.getProject(),active=projectController.getDocument(),id=active?.assetId||'current';
+    const scenes=[{id,name:project.name+' · 当前',scene:project}];
+    for(const asset of Object.values(workspace.assets)){
+      if(asset.id===id||asset.kind==='texture')continue;
+      const tab=Object.values(workspace.documents).find(d=>d.assetId===asset.id);
+      scenes.push({id:asset.id,name:asset.name,scene:tab?.scene||asset.scene,load:()=>projectController.previewAsset(asset.id)});
+    }
+    const sample=newPreset('effect','月牙弧面 · 内置',512,512,null,{rootKind:'group'});
+    addArc(sample);
+    sample.animations[0].name='固定触点';
+    scenes.push({id:'builtin:arc',name:sample.name,scene:sample});
+    const effect=typeOf(project)==='effect';
+    const other=scenes.slice(1).find(entry=>entry.scene&&typeOf(entry.scene)===(effect?'character':'effect'));
+    disposeScenePreview=openFxStage({level:14,modal,root:$('dialogRoot'),scenes,prepare:prepareImages,
+      characterId:effect?other?.id||scenes[1].id:id,effectId:effect?id:other?.id||'builtin:arc',
+      ...(effect?{effectClip:state.animation}:{characterClip:state.animation})});
+  }},
   {id:'node.arc',label:'添加月牙弧面',group:'节点',section:1,mutates:true,run:async()=>{
     stopForDialog();
     try{

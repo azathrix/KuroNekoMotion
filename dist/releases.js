@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.14',kind:'feature',title:'角色与独立特效联合预览',changes:[
+    '在同一预览拖触点、挂点和起播偏移。同一动作换材质，另一动作复用此效果，角色源帧保持原样。'
+  ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},
   {version:'0.81.13',kind:'feature',title:'特效分层检查',changes:[
     '主体、亮边、碰点、碎屑独立开关、独显和排序。退出独显恢复原状态，临时查看不写入导出数据。'
   ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},
