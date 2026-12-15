@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.78.0',kind:'feature',title:'保护桌面和命令行的 Bank 并发写入',changes:[
+    '同机使用新协议的写入者互斥，报告竞争与中断位置，保留当前入口及前一版入口。'
+  ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},
   {version:'0.77.0',kind:'feature',title:'按实例应用子动作外观、材质与混合遮罩',changes:[
     '显式实例外观优先，离散换装在过渡中点切换。保留独立时钟和事件来源，预览不派发游戏事件。'
   ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},

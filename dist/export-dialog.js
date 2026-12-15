@@ -105,7 +105,7 @@ export function showExportDialog({scene,workspace,clip,time,range,hasDraft,blend
       confirm.disabled=$('exportCancel').disabled=$('closeDialogBtn').disabled=false;confirm.innerHTML=label;
     }
     if(!file||file.canceled){confirm.focus();return;}
-    closeDialog();toast(file.bank?`Bank 已更新 · 写入 ${file.written} 项，复用 ${file.reused} 项`:file.path?'文件已保存 · '+file.path:'已开始下载 · '+file.filename);
+    closeDialog();toast(file.bank?`${file.interrupted?'已重建 · 上次中断于 '+file.interrupted+' · ':''}Bank 已更新 · 写入 ${file.written} 项，复用 ${file.reused} 项`:file.path?'文件已保存 · '+file.path:'已开始下载 · '+file.filename);
   };
   selectAction();box.querySelector('[aria-pressed=true]').focus();
 }
