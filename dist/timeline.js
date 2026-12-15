@@ -1,7 +1,7 @@
-import {moveRecordedKeys} from './timing.js';
+import {rebakeContacts} from './kinematics.js';
 import {curveId,curveOptions,compareMarkup,propertyPoints,comparisonSeries,comparisonScale,comparisonValue,comparisonOffsets,shiftedComparisonValue} from './curve-comparison.js';
 import {curveSignature,createCurveCache,tangentSegments,tangentMode,setTangentMode,dragTangent,tangentMarkup,paintTangents} from './timeline-curves.js';
-import {detailKeys,automaticBones,editTiming,evenTimes,mapTime,TIMING_EPS} from './timing.js';
+import {detailKeys,automaticBones,moveRecordedKeys,requiresContactBake,editTiming,evenTimes,mapTime,TIMING_EPS} from './timing.js';
 import {timelineRows,trackPreferences,detailTracks,laneRef,rangeKeys,boxKeys,keySlice} from './timeline-tracks.js';
 import {keyedFields,poseFields,samplePose,createTrackSampler,getLayerTextureId} from './engine.js';
 import {inAppearance} from './mesh-motion.js';
@@ -335,6 +335,15 @@ export function createTimeline({controller,state,project,clip,seek,refresh,updat
   const compareWritable=(c,automated)=>editable()&&!c.node.locked&&!isInstanceChild(c.node)&&!referenceLocked(c.node.id,c.field)&&
     (c.fx?!detailLocked(c.fx):c.property||!automated.has(c.node.id));
   const comparedTrack=(a,c)=>c.fx?detailKeys(a,c.fx):c.property?a.propertyTracks[c.node.id][c.field]:a.tracks[c.node.id];
+  const carries=(key,c)=>c.property||c.fx||!key.channels||key.channels.includes(c.field);
+  function updateCurveContacts(p,a,curves){
+    if(!a.contactConstraints?.length)return;
+    const edits=curves.filter(c=>!c.property&&!c.fx).map(c=>({animationId:a.id,type:'set_key',boneId:c.node.id,key:{channels:[c.field]}}));
+    if(requiresContactBake(p,a,edits)){
+      const result=rebakeContacts(p,a.id);
+      a.tracks=result.animations.find(clip=>clip.id===a.id).tracks;
+    }
+  }
   function writeCurveEasing(track,point,c,values){
     if(c.property){
       delete point.curve;Object.assign(point,values);return;
@@ -342,7 +351,7 @@ export function createTimeline({controller,state,project,clip,seek,refresh,updat
     if(!point.channels){
       // Keep the neutral samples supplied by a whole-pose key on other
       // authored channels when making its easing channel-specific.
-      point.channels=poseFields.filter(f=>f===c.field||!nodeChannels.has(f)||track.some(key=>keyedFields(key).includes(f)));
+      point.channels=poseFields.filter(f=>f===c.field||track.some(key=>keyedFields(key).includes(f)));
       for(const f of point.channels)point[f]=curveValue(point,f);
     }
     (point.fieldEasing??={})[c.field]=values;
@@ -370,10 +379,11 @@ export function createTimeline({controller,state,project,clip,seek,refresh,updat
     return commitEditing(label,p=>{
       const a=p.animations.find(a=>a.id===actionId),track=comparedTrack(a,data.c);
       for(const {from,curve} of changed){
-        const point=track.find(key=>key.time===from.time);
+        const point=track.find(key=>key.time===from.time&&carries(key,data.c));
         if(!point)throw Error('曲线关键帧已改变，请重新选择。');
         writeCurveEasing(track,point,data.c,{easing:'bezier',curve});
       }
+      updateCurveContacts(p,a,[data.c]);
     });
   }
   function tangentItems(data){
@@ -865,12 +875,13 @@ export function createTimeline({controller,state,project,clip,seek,refresh,updat
       for(const {c,key} of records){
         if(!tracks.has(c.id)){
           const track=comparedTrack(action,c);
-          tracks.set(c.id,{track,points:new Map(track.map(point=>[point.time,point]))});
+          tracks.set(c.id,{track,points:new Map(track.filter(point=>carries(point,c)).map(point=>[point.time,point]))});
         }
         const {track,points}=tracks.get(c.id),point=points.get(key.time);
         if(!point)throw Error('曲线关键帧已改变，请重新选择。');
         update(track,point,c);
       }
+      updateCurveContacts(p,action,records.map(r=>r.c));
     });
   }
   function comparisonEasing(session,records,values){
@@ -2241,9 +2252,8 @@ export function createTimeline({controller,state,project,clip,seek,refresh,updat
     }
     if(g.kind==='key'&&g.changed){
       if(g.value!=null){
-        // Imported keys without an explicit easing sample as linear. A new
-        // recorded key defaults to smooth, so pass the existing mode here.
-        const patch={type:'set_key',animationId:g.clip,boneId:g.id,time:g.k.time,easing:g.k.easing??'linear',[g.channel]:g.value};
+        const patch={type:'set_key',animationId:g.clip,boneId:g.id,time:g.k.time,[g.channel]:g.value,
+          ...(g.k.channels||g.k.fieldEasing?{channels:[g.channel]}:{easing:g.k.easing??'linear'})};
         if(guarded(g.id)||g.value===curveValue(g.k,g.channel)||!commands([patch],'调整曲线'))refresh();
         return;
       }

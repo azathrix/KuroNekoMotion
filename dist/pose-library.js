@@ -1,4 +1,4 @@
-import {isSpatialNode} from './scene-guards.js';
+import {isSpatialNode,hiddenNodeIds} from './scene-guards.js';
 import {assertCanTransformNodes} from './scene-authoring.js';
 import {automaticBones} from './timing.js';
 import {subtree} from './asset-model.js';
@@ -56,7 +56,8 @@ const selectedIds=(scene,ids,branch)=>new Set(ids.flatMap(id=>branch?[...subtree
 export function capturePose(scene,ids,pose,name,branch=true){
   const selected=selectedIds(scene,ids,branch);
   const rig=scene.bones.filter(n=>isSpatialNode(n)&&!n.instanceOwner);
-  const entries=rig.filter(n=>selected.has(n.id)).map(n=>({id:n.id,values:Object.fromEntries(channels.map(k=>[k,pose[n.id]?.[k]??(['x','y','rotation'].includes(k)?0:1)]))}));
+  const hidden=hiddenNodeIds(scene);
+  const entries=rig.filter(n=>selected.has(n.id)&&!hidden.has(n.id)).map(n=>({id:n.id,values:Object.fromEntries(channels.map(k=>[k,pose[n.id]?.[k]??(['x','y','rotation'].includes(k)?0:1)]))}));
   if(!entries.length)throw Error('请选择包含可编辑二维节点的分支。');
   if(!name.trim())throw Error('请填写姿势名。');
   return {name:name.trim(),entries,bind:Object.fromEntries(rig.map(n=>[n.id,rest(n)]))};
@@ -65,11 +66,15 @@ export function capturePose(scene,ids,pose,name,branch=true){
 export function poseEdits(scene,clip,time,entry,{mirror=false,pairs={},fields=channels}={}){
   const used=new Set(),automated=automaticBones(scene,clip),errors=[],byId=new Map(scene.bones.map(n=>[n.id,n]));
   if(!fields.length||new Set(fields).size!==fields.length||fields.some(key=>!channels.includes(key)))throw Error('请选择有效的变换通道。');
+  const hidden=hiddenNodeIds(scene);
+  const ik=new Set(Object.entries(clip.ikTargets||{}).flatMap(([id,track])=>[id,track.upper]));
   const resolve=mirror?mirrorResolver(scene.bones,pairs):id=>id;
   const edits=entry.entries.map(({id,values})=>{
     const target=resolve(id),node=byId.get(target);
     if(!node||!isSpatialNode(node))errors.push(id+' → 缺少 '+target);
     else if(used.has(target))errors.push('重复目标 '+target);
+    else if(hidden.has(target))errors.push('请先显示目标 '+target);
+    else if(ik.has(target)&&fields.includes('rotation'))errors.push('双骨骼 IK 控制旋转 '+target);
     else if(automated.has(target))errors.push('自动接地控制 '+target);
     else if(node.kind!==byId.get(id)?.kind||rest(node)!==entry.bind[target]||rest(byId.get(id))!==entry.bind[id])errors.push('绑定不兼容 '+target);
     used.add(target);

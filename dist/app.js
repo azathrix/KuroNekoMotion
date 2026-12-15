@@ -2895,14 +2895,15 @@ function onionSettingsDialog(){
     <label class="field"><span>方向</span><select class="input" id="onionDirection"><option value="both">前后帧</option><option value="before">仅前帧</option><option value="after">仅后帧</option></select></label>
     <label class="field"><span>每侧姿势数</span><select id="onionCount" class="input" aria-label="每侧叠影数量"><option value="1">1 个</option><option value="2">2 个</option></select></label>
     <label class="field"><span>不透明度 %</span><input id="onionOpacity" class="input" aria-label="叠影不透明度" type="number" min="5" max="60" step="1" value="${Math.round(current.opacity*100)}"></label>
-    <label><input type="checkbox" id="onionBranch" ${current.branch?'checked':''}> 仅所选分支</label></div><p class="onion-settings-note">间隔沿用时间轴帧率。循环动作可跨首尾比较。粒子和拖尾不参与叠影。</p>`, '<button class="btn ghost" id="onionCancel">取消</button><button class="btn primary" id="onionApply">应用预览设置</button>');
+    <label><input type="checkbox" id="onionBranch" ${current.branch?'checked':''}> 仅所选分支</label>
+    <label><input type="checkbox" id="onionSkeleton" ${current.skeleton?'checked':''}> 叠加骨架</label></div><p class="onion-settings-note">间隔沿用时间轴帧率。循环动作可跨首尾比较。粒子和拖尾不参与叠影。</p>`, '<button class="btn ghost" id="onionCancel">取消</button><button class="btn primary" id="onionApply">应用预览设置</button>');
   $('onionCount').value=String(current.count);$('onionMode').value=current.mode;$('onionDirection').value=current.direction;
   $('onionMode').onchange=()=>{$('onionFrames').disabled=$('onionMode').value==='keys';};$('onionMode').onchange();
   $('onionCancel').onclick=closeDialog;
   $('onionApply').onclick=()=>{
     const frames=$('onionFrames').disabled?current.frames:Number($('onionFrames').value),count=Number($('onionCount').value),opacity=Number($('onionOpacity').value)/100;
     if(!Number.isInteger(frames)||frames<1||frames>24||![1,2].includes(count)||!Number.isFinite(opacity)||opacity<.05||opacity>.6)return toast('间隔为 1–24 帧，不透明度为 5%–60%。',true);
-    state.onion={frames,count,opacity,mode:$('onionMode').value,direction:$('onionDirection').value,branch:$('onionBranch').checked};state.onionEnabled=true;closeDialog();draw();
+    state.onion={frames,count,opacity,skeleton:$('onionSkeleton').checked,mode:$('onionMode').value,direction:$('onionDirection').value,branch:$('onionBranch').checked};state.onionEnabled=true;closeDialog();draw();
   };
 }
 async function openSourceImage(src,name,operation=beginProjectLoad(),{openCut=true}={}){

@@ -98,3 +98,11 @@ test('pasting into coincident sparse keys updates the existing lane',async()=>{
   const q=applyEdit(p,{type:'set_key',boneId:'root',animationId:a.id,time:0,key:{channels:['y'],y:12}});
   assert.deepEqual(q.animations[0].tracks.root,[a.tracks.root[0],{time:0,channels:['y'],y:12}]);
 });
+
+test('hidden branches do not insert neutral poses and an IK-driven rotation cannot be pasted',()=>{
+  const {p,a,entry}=setup();p.bones.find(n=>n.id==='hand_r').hidden=true;
+  assert(!capturePose(p,['root'],samplePose(p,a,0),'可见').entries.some(n=>n.id==='hand_r'));
+  assert.throws(()=>poseEdits(p,a,0,entry,{mirror:true}),/显示/);
+  a.ikTargets={lower:{upper:'hand_l'}};
+  assert.throws(()=>poseEdits(p,a,0,entry,{fields:['rotation']}),/IK/);
+});

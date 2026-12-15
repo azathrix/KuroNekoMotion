@@ -106,3 +106,12 @@ test('a contact ending at the loop boundary also holds on the first frame, and c
   assert.ok(Math.hypot(first.x-150,first.y-223)<1e-5);
   assert.throws(()=>apply(q,'idle',{...w,start:0,end:.2,bendSign:-w.bendSign}),/首尾/);
 });
+
+test('contact bake keeps a channel-specific hold even across intervening keys',()=>{
+  const p=fixture();
+  p.animations[0].tracks.root=[
+    {time:0,x:0,channels:['x'],fieldEasing:{x:{easing:'step'}}},
+    {time:.3,opacity:.9,channels:['opacity']},{time:.435,x:3,channels:['x']}];
+  const q=apply(p,'idle',proposal(p));
+  for(const t of [.434999,.435])assert(contactError(q,'idle',t)[0].position<.01);
+});

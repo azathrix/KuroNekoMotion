@@ -75,3 +75,14 @@ test('curve trial is isolated, survives pose edits and is removed on choosing ho
   preview.update(context,'root',{easing:'step'});assert.equal(preview.entries(context).root.easing,'step');assert.equal('curve' in preview.entries(context).root,false);
   assert.deepEqual(project,before);preview.clear();assert.equal(!!preview.has(context),false);
 });
+
+test('bone-only ghosts use ancestor keys while drawing only the requested branch',()=>{
+  const {project,textureImages}=fixture(),skin=createOnionSkin(),ctx=createCanvas(100,60).getContext('2d');
+  project.bones.push({id:'arm',parent:'root',kind:'bone',x:12,y:21,tipX:22,tipY:31});
+  const args={project,textureImages,animationId:'move',time:.5,direction:'before',mode:'keys',branch:true,selected:'arm'};
+  const pixels=()=>ctx.getImageData(0,0,100,60).data.some(v=>v!==0);
+  skin.draw(ctx,args);assert(!pixels());
+  const result=skin.draw(ctx,{...args,skeleton:true});
+  assert.deepEqual(result.samples.map(s=>s.time),[0]);assert(!result.cacheHit);assert(pixels());
+  assert(skin.draw(ctx,{...args,skeleton:true}).cacheHit);
+});

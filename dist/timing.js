@@ -454,6 +454,6 @@ export function requiresContactBake(p,clip,edits){
   for(const end of automaticBones(p,clip)){
     for(let n=nodes.get(end);n&&!affected.has(n.id);n=nodes.get(n.parent))affected.add(n.id);
   }
-  return edits.some(e=>e.animationId===clip.id&&(e.type!=='set_key'||!e.key?.channels||
-    affected.has(e.boneId)&&e.key.channels.some(field=>field!=='opacity')));
+  return edits.some(e=>e.animationId===clip.id&&(e.type!=='set_key'||!(e.key??e).channels||
+    affected.has(e.boneId)&&(e.key??e).channels.some(field=>field!=='opacity')));
 }

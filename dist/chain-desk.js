@@ -1,6 +1,7 @@
 import {bakePoseConstraints} from './chain-bake.js';
 import {applyPoseConstraints} from './pose-constraints.js';
-import {samplePose,computeBoneMatrices,getBoneWorld,renderCharacter,collectBounds} from './engine.js';
+import {sampleEditorPose} from './node-transform.js';
+import {computeBoneMatrices,getBoneWorld,renderCharacter,collectBounds} from './engine.js';
 import {getIKChain,solveChainIK} from './chain-ik.js';
 import {isSpatialNode,hiddenNodeIds} from './scene-guards.js';
 
@@ -8,7 +9,7 @@ const $=id=>document.getElementById(id);
 const number=id=>$(id).valueAsNumber;
 const signed=n=>Math.round(n*1000)/1000;
 export function openChainDesk({project:p,clip,time,id,modal,close,field,esc,resources,apply,bake}){
-  const source=samplePose(p,clip,time),hidden=hiddenNodeIds(p);
+  const source=sampleEditorPose(p,clip,time),hidden=hiddenNodeIds(p);
   const nodes=p.bones.filter(n=>isSpatialNode(n)&&!hidden.has(n.id));
   const options=nodes.map(n=>`<option value="${esc(n.id)}">${esc(n.name)} · ${esc(n.id)}</option>`).join('');
   const selected=nodes.find(n=>n.id===id)??nodes[0];

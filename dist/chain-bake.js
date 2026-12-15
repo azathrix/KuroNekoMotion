@@ -1,4 +1,5 @@
-import {getBoneWorld,keyedFields,poseFields,samplePose} from './engine.js';
+import {getBoneWorld,keyedFields,poseFields} from './engine.js';
+import {sampleEditorPose} from './node-transform.js';
 import {sliceEasing} from './easing.js';
 import {solveChainIK,shortRotation} from './chain-ik.js';
 import {applyPoseConstraints} from './pose-constraints.js';
@@ -58,6 +59,8 @@ function sampleTimes(clip,start,end,fps){
     const previous=track[i-1];
     if(!previous||previous.step||previous.values[1]!==key.values[1])jump(key.time);
   }
+  // Keep the incoming loop sample distinct from the authored end handle.
+  if(clip.loop&&end===clip.duration)steps.add(end);
   const held=new Set(),ordered=[...times].sort((a,b)=>a-b);
   for(const [index,time] of ordered.entries())if(index&&steps.has(time)){
     const before=time-Math.min(edgeGap,(time-ordered[index-1])/4);
@@ -83,8 +86,7 @@ export function replacePoseTrackInterval(clip,id,lanes,start,end){
     const key=combined.get(point.time)??{time:point.time,channels:[]};
     key.channels.push(field);key[field]=point.value;
     (key.fieldEasing??={})[field]=easing(point);
-    // Separate lanes can author the same instant with different easing.
-    if(combined.has(key.time))preserved.push(key);else combined.set(key.time,key);
+    combined.set(key.time,key);
   };
   const held=point=>({...point,easing:'step',curve:undefined});
   for(const [field,inside] of lanes){
@@ -114,9 +116,7 @@ export function bakePoseConstraints(project,clip,{start=0,end=clip?.duration,fps
   };
   let maxReachError=0;
   for(const time of times){
-    // Duration is the incoming loop seam key. Ordinary playback still wraps
-    // to zero at the next cycle; sample just before the seam to keep both sides.
-    let pose=samplePose(project,clip,clip.loop&&time===clip.duration?time-Math.min(edgeGap,(time-start)/4):time);
+    let pose=sampleEditorPose(project,clip,time);
     const goal=ik&&typeof ik.target==='string'?getBoneWorld(project,pose,ik.target):ik?.target;
     if(ik){
       const solved=solveChainIK(project,pose,{...ik,clip});

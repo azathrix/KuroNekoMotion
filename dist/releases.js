@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.83.9',kind:'feature',title:'洋葱皮与关键姿势对照',changes:[
+    '叠影可显示骨架与所选分支的父级关键姿势。修正循环末键、同帧多通道、隐藏骨骼和接地保持段的写入。'
+  ],compatibility:'沿用现有工程格式。'},
   {version:'0.83.8',kind:'feature',title:'多曲线框选与批量改键',changes:[
     '叠看并框选多条曲线，批量调整时间、值与插值。保护接地骨链和同一时刻的独立通道，按约束最终结果报告偏差。'
   ],compatibility:'沿用现有工程格式。'},

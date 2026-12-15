@@ -208,10 +208,14 @@ function contactSampleTimes(animation,fps,extras,controlled){
   const authored=Object.entries(animation.tracks||{}).filter(([id])=>!controlled.has(id)).map(([,keys])=>keys);
   const boundaries=makeSampleTimes(animation.duration,fps,[...extras,...authored.flatMap(keys=>keys.map(key=>key.time))]);
   const jumps=new Set(),heldTimes=new Set();
-  const differs=(a,b)=>['rotation','x','y','sx','sy','opacity'].some(channel=>(a[channel]??(['sx','sy','opacity'].includes(channel)?1:0))!==(b[channel]??(['sx','sy','opacity'].includes(channel)?1:0)));
   for(const keys of authored){
-    for(let i=1;i<keys.length;i++)if(keys[i-1].easing==='step'&&differs(keys[i-1],keys[i]))jumps.add(keys[i].time);
-    if(animation.loop&&keys.length>1&&keys.at(-1).easing==='step'&&differs(keys.at(-1),keys[0]))jumps.add(keys[0].time||animation.duration);
+    for(const field of ['rotation','x','y','sx','sy','opacity']){
+      const lane=keys.filter(k=>!k.channels||k.channels.includes(field));
+      const neutral=['sx','sy','opacity'].includes(field)?1:0;
+      const jump=(a,b)=>(a.fieldEasing?.[field]?.easing??a.easing)==='step'&&(a[field]??neutral)!==(b[field]??neutral);
+      for(let i=1;i<lane.length;i++)if(jump(lane[i-1],lane[i]))jumps.add(lane[i].time);
+      if(animation.loop&&lane.length>1&&jump(lane.at(-1),lane[0]))jumps.add(lane[0].time||animation.duration);
+    }
   }
   for(const time of jumps){
     if(time<=0||time>animation.duration)continue;

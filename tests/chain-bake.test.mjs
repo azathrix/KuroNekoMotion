@@ -109,3 +109,20 @@ test('maximum error is measured after later joint limits',()=>{
     constraints:['upper','lower'].map(nodeId=>({type:'limit',nodeId,min:0,max:0}))});
   near(result.maxReachError,Math.hypot(30,30));
 });
+
+test('following both axes inserts a single editable key at each sample',()=>{
+  const {p,a}=fixture();
+  const result=bakePoseConstraints(p,a,{fps:2,constraints:[{type:'follow',nodeId:'lower',target:'target'}]});
+  const keys=JSON.parse(JSON.stringify(result.clip.tracks.lower));
+  assert.equal(new Set(keys.map(k=>k.time)).size,keys.length);
+  assert(keys.every(k=>k.channels.includes('x')&&k.channels.includes('y')));
+});
+
+test('a held loop endpoint writes the authored final rotation without changing the prior sample',()=>{
+  const {p,a}=fixture(true);
+  a.tracks={upper:[{time:0,rotation:10,easing:'step'},{time:1,rotation:80}]};
+  const {clip}=bakePoseConstraints(p,a,{constraints:[{type:'limit',nodeId:'upper',min:-60,max:60}]});
+  near(clip.tracks.upper.at(-1).rotation,60);
+  near(samplePose(p,clip,.99999).upper.rotation,10);
+  near(samplePose(p,clip,1).upper.rotation,10);
+});
