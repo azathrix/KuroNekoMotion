@@ -6,7 +6,7 @@ const white='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
 const limits={
   radius:['半径',4,4096],thickness:['厚度',.1,4096],angle:['开角 °',1,359],direction:['朝向 °',-360,360],
   bias:['厚度偏向',-.95,.95],segments:['细分',4,256],tail:['尾部收尖',.05,8],tip:['前端收尖',.05,8],
-  cx:['中心偏移 X',-8192,8192],cy:['中心偏移 Y',-8192,8192]
+  cx:['中心偏移 X',-8192,8192],cy:['中心偏移 Y',-8192,8192],tile:['平铺长度',0,8192]
 };
 export function setArc(layer,node,values){
   const arc={...layer.fxArc,...values};
@@ -49,6 +49,12 @@ export function mountArc(body,layer,node,api){
       if(['Escape','Enter'].includes(e.key)){e.preventDefault();e.stopPropagation();input.blur();}
     };
   }
+  section.insertAdjacentHTML('beforeend','<div class="property-grid"><label class="field"><span>显示</span><select class="input" id="arc-view"><option value="">最终材质</option><option value="outline">轮廓</option><option value="wire">线框</option><option value="uv">UV 棋盘格</option></select></label><label class="field" title="平铺长度 0 表示全长铺一次，镜像时纹理随形状翻转"><span>反向流动</span><input type="checkbox" id="arc-reverse"></label></div>');
+  const reverse=section.querySelector('#arc-reverse'),view=section.querySelector('#arc-view');
+  reverse.checked=!!arc.reverse;reverse.disabled=!!locked;
+  reverse.onchange=()=>change({reverse:reverse.checked});
+  view.value=api.debug?.layerId===layer.id?api.debug.mode:'';
+  view.onchange=()=>api.inspect(view.value?{layerId:layer.id,mode:view.value}:null);
   arcHandles(section,arc,change,locked);
   color.onchange=()=>change({color:color.value});
 }

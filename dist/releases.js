@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.2',kind:'feature',title:'弧长 UV 与形状检查',changes:[
+    '在轮廓、线框、棋盘格和成片间切换。U 沿弧长、V 跨宽度，整段铺一次或按长度平铺，可反向。镜像与流向分开控制，无裂缝或拉花。'
+  ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},
   {version:'0.81.1',kind:'feature',title:'内外弧编辑手柄',changes:[
     '拖锚点、内外弧，调非对称厚度、两端收尖和细分。Esc 取消，一次撤销还原，急弯不翻面。'
   ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},

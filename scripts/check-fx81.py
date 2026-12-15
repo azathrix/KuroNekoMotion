@@ -58,6 +58,12 @@ def check(p):
         assert (float(p.input_value('#arc-cx')) == 0) == cancel
     p.click('#undoBtn')
     assert float(p.input_value('#arc-cx')) == 0
+    p.select_option('#arc-view', 'wire')
+    p.select_option('#arc-view', 'uv')
+    change(p, '#arc-tile', 45)
+    p.check('#arc-reverse')
+    expect(p.locator('#arc-view')).to_have_value('uv')
+    p.select_option('#arc-view', '')
     print('PASS arc handles, cancel, asymmetric shape and undo')
     print('PASS stationary arc, editing, undo/redo and project reopen')
 

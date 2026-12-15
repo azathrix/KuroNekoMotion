@@ -562,6 +562,7 @@ function bindPoseMenu(input,id,field,blocked){
     ]});
   };
 }
+let arcDebug=null;
 function renderSceneNodeProperties(){
   const area=$('rightContent'),b=bone(),kind=b.kind||'bone',preview=isAnimationPreview(),readonly=!!b.locked||!!b.instanceOwner;
   const linked=!!b.sceneInstance&&!b.instanceOwner;
@@ -613,7 +614,7 @@ function renderSceneNodeProperties(){
       axisField('缩放','X','nodeSceneSx',setup.sx*100,'%')+axisField('缩放','Y','nodeSceneSy',setup.sy*100,'%')+field('动画透明度 %','nodeSceneOpacity',100,.1)+'</div>'+(positionHelp?'<p class="help-text">'+esc(positionHelp)+'</p>':'')+'</section>');
   $('editNodeBinding')?.addEventListener('click',()=>setStage('rig'));
   const arcLayer=own.find(layer=>layer.fxArc);
-  if(arcLayer)mountArc(body,arcLayer,b,{commit,canEdit,refresh});
+  if(arcLayer)mountArc(body,arcLayer,b,{commit,canEdit,refresh,debug:arcDebug,inspect:value=>{arcDebug=value;draw();}});
   else if(isLayered())imageDesk.mount(body,b,own,{hidden:b.hidden||inherited});
   const alpha=$('nodeSceneOpacity');alpha.disabled=positionReadonly||!recording;
   bindNumeric(alpha,{min:0,max:100,keysOnly:true,label:'记录动画透明度',prepare:prepareTransformEdit,apply:(p,v)=>setOpacityKey(p,b.id,state.animation,state.time,v/100)});
@@ -1277,7 +1278,7 @@ function draw(){
   const effectsClip=state.stage==='assets'?{...activeAnim,tracks:Object.fromEntries(Object.entries(getSceneBindPose(project)).map(([id,value])=>[id,[{time:0,...value}]])),propertyTracks:{}}:activeAnim.loop&&state.time===activeAnim.duration?{...activeAnim,loop:false}:activeAnim;
   const effectsTime=state.stage==='assets'?(state.time||Math.min(.35,activeAnim.duration/2)):state.time;
   const live=!state.isolate&&onionAllowed&&!meshFrame;
-  const options={appearanceImages:appearances,textureImages,wireframe:state.mesh,wireWidth:.7/state.zoom,wireColor:'#c8afe850',effects:!state.isolate&&state.stage!=='rig',...(live?preview.renderOptions:{})};
+  const options={fxDebug:arcDebug?.layerId===state.selectedLayer?arcDebug:null,appearanceImages:appearances,textureImages,wireframe:state.mesh,wireWidth:.7/state.zoom,wireColor:'#c8afe850',effects:!state.isolate&&state.stage!=='rig',...(live?preview.renderOptions:{})};
   const trSession=state.transitionSession;
   let plan=live&&preview.plan();
   if(live&&trSession?.previewActive){
@@ -2329,6 +2330,7 @@ async function activateProjectDocument(next,document={},options={}){
   if(!options.preserveView){timeline.reset();timeline.restoreGrid(document.view?.grid);}
   project=next;project.parts??=[];project.references??=[];imageLoadToken++;installImages(resources);scenes.restoreNavigation([]);
   history.splice(0,history.length,...(document.history?.past||[]));future.splice(0,future.length,...(document.history?.future||[]));
+  arcDebug=null;
   Object.assign(state,{stage:'assets',tool:'move',tree:'bones',right:'properties',manualView:false,selected:next.bones[0].id,selectedIds:[next.bones[0].id],selectionAnchor:null,layerSelectionAnchor:null,selectedLayer:null,selectedLayerIds:[],animation:next.animations[0].id,time:0,autoKey:false,playing:false,bones:false,inspectLayer:false,isolate:false,previewLoop:null,cut:[]});
   for(const key of viewKeys)if(document.view?.[key]!==undefined)state[key]=clone(document.view[key]);
   state.chainEnd=null;if(state.tool==='draw-bone'){state.tool='move';state.stage='assets';}
