@@ -1,6 +1,6 @@
 {
   "name": "atelier-motion",
-  "version": "0.81.34",
+  "version": "0.81.35",
   "private": true,
   "type": "module",
   "main": "desktop/electron/main.cjs",

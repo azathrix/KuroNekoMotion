@@ -350,11 +350,7 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
         point:{x:p.x+entry.x,y:p.y+entry.y},label:String(index+1),mirror:entry.mirror,
         stop:entry.kind==='block'?entry.time+.06:undefined,clear:entry.clear};
     });
-    const changes=role.scene.animations.filter(clip=>clip!==role.clip);
-    const active=cues.filter(cue=>cue.clear===undefined);
-    for(const cue of active)clips.push({start:cue.start,clip:changes[(Number(cue.label)-1)%changes.length]??role.clip});
-    clips.sort((a,b)=>a.start-b.start);
-    duration=Math.max(role.clip.duration,...active.map(cue=>cue.start+cue.duration))+.18;
+    duration=Math.max(role.clip.duration,...cues.map(cue=>cue.start+cue.duration))+.18;
     play();
   }
   fields.character.onchange=fields.effect.onchange=()=>chooseScenes();

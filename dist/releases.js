@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.35',kind:'fix',title:'联合预览固定角色动作',changes:[
+    '连续触发特效时沿用当前选定角色动作，不再从其他动作中轮播待机或重劈。'
+  ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},
   {version:'0.81.34',kind:'feature',title:'粒子生命周期曲线拖点编辑',changes:[
     '在贴图与曲线中按寿命百分比拖动尺寸和透明度采样点。保留精确数字输入，Esc 取消，松手后可一次撤销。'
   ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},

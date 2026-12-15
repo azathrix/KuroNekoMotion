@@ -25,12 +25,12 @@ def fixture(page):
         local.width=60;local.height=110;
         const g=local.getContext('2d');
         g.fillStyle='#377d89';g.fillRect(5,7,50,100);
-        addImageNode(actor,'root',{name:'角色',src:local.toDataURL(),width:60,height:110},160,128,1);
+        const body=addImageNode(actor,'root',{name:'角色',src:local.toDataURL(),width:60,height:110},160,128,1).id;
         const socket=addNode(actor,'anchor','root','手部','socket',184,111);
         socket.setupTransform={x:0,y:0,sx:1.5,sy:.7,rotation:25};
         const move=[{time:0,x:0,y:0,rotation:0},{time:.8,x:35,y:-22,rotation:20}];
-        actor.animations=[{id:'attack',name:'进攻',duration:1,loop:false,tracks:{socket:move},events:[{time:.28,name:'hit'}]},
-            {id:'reverse',name:'反向',duration:1,loop:false,tracks:{socket:move.map(k=>({...k,x:-k.x}))},events:[{time:.34,name:'hit'}]}];
+        actor.animations=[{id:'attack',name:'进攻',duration:1,loop:false,tracks:{socket:move,[body]:move},events:[{time:.28,name:'hit'}]},
+            {id:'reverse',name:'反向',duration:1,loop:false,tracks:{socket:move.map(k=>({...k,x:-k.x})),[body]:move.map(k=>({...k,x:-k.x}))},events:[{time:.34,name:'hit'}]}];
         const fx=newPreset('effect','舞台测试特效',256,256,null,{rootKind:'group'});
         const {layer,node}=addArc(fx,{radius:48,thickness:18});
         fx.fxMaterials={gold:{name:'金白',color:'#ffce7c'},blue:{name:'蓝白',color:'#6aaaff'}};
@@ -155,13 +155,32 @@ def check(page, level):
         field('back').click()
         assert field('time').inner_text() == before
     if level >= 23:
+        def role_matrix():
+            return canvas.evaluate('''c=>{
+                const ctx=c.getContext('2d'),draw=ctx.drawImage;
+                let matrix;
+                ctx.drawImage=function(image,...args){
+                    if(image.width===60&&image.height===110)matrix=ctx.getTransform().toFloat64Array();
+                    return draw.call(this,image,...args);
+                };
+                try{
+                    const seek=c.parentElement.querySelector('[data-role=seek]');
+                    seek.value='.48';seek.dispatchEvent(new Event('input'));
+                    return matrix&&Array.from(matrix);
+                }finally{ctx.drawImage=draw;}
+            }''')
+
+        selected_role = role_matrix()
+        assert selected_role
         for scenario, count in [('combo1',1),('combo2',2),('combo3',3),('combo5',5),('combo8',8),
                                 ('interrupt',3),('counter',2),('clash',1)]:
             field('scenario').select_option(scenario)
             field('simulate').click()
+            if scenario in ('combo8','interrupt'):
+                assert role_matrix() == selected_role, 'scenario switched away from the selected role action'
             seek(30)
             expect(field('status')).to_contain_text(f'接触 {count} / {count}')
-            expect(field('status')).to_contain_text('实例 0')
+            expect(field('status')).to_contain_text('实例 0 · 粒子 0 · 拖尾 0')
             expect(field('status')).to_contain_text(f'回收 {count}')
             if scenario=='interrupt':
                 expect(field('status')).to_contain_text('峰值 3')
