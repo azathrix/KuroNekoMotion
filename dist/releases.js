@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.82.19',kind:'feature',title:'性能复测与回归检查',changes:[
+    '按窗口对照改键、撤销、保存和切换，列出最长帧间隔。再次按下已选中的当前帧时避免重复跳转。'
+  ],compatibility:'沿用现有工程格式。'},
   {version:'0.82.18',kind:'feature',title:'首帧与工程切换',changes:[
     '避免启动页遮挡时重复绘制及同尺寸重复刷帧，纯骨骼与贴图场景取景跳过空特效采样。'
   ],compatibility:'沿用现有工程格式。'},

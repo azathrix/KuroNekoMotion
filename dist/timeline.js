@@ -1673,7 +1673,11 @@ export function createTimeline({controller,state,project,clip,seek,refresh,updat
       const cell=imageCell(e.target),divider=cell&&e.target.closest('[data-image-edge]');
       if(imageKey?(!cell||imageLocked(imageLayer(cell.layerId))):guarded(id))return;
       const k=cell?.point||clip().tracks[id][+key.dataset.ki],item=cell?.item||ref(id,k.time);
-      if(cell)selectImage(imageLayer(cell.layerId),k.time);else{selectBone(id);seek(k.time);}
+      const alreadyHere=!cell&&!ctrl&&selected.length===1&&match(selected[0],item)&&
+        state.selected===id&&state.selectedIds?.length===1&&!state.inspectLayer&&state.time===k.time&&
+        state.stage===(state.autoKey?'animate':'preview')&&state.timeline==='keys';
+      if(cell)selectImage(imageLayer(cell.layerId),k.time);
+      else if(!alreadyHere){selectBone(id);seek(k.time);}
       const found=selected.some(a=>match(a,item));
       if(divider){selected=[item];pinned=[];}
       else if(ctrl&&found){selected=selected.filter(a=>!match(a,item));refresh();return;}
@@ -1682,7 +1686,7 @@ export function createTimeline({controller,state,project,clip,seek,refresh,updat
         selected=ctrl?[...previous,item]:[item];if(!ctrl)pinned=[];
       }
       if(!editable()){refresh();if(cell)onImageSelect?.(cell.layerId,k.time);return;}
-      paintSelection();
+      if(!alreadyHere)paintSelection();
       const limits=divider?{before:cell.keys[cell.index-1].time,after:cell.keys[cell.index+1]?.time}:null;
       beginKey({...g,kind:'key',id,k,key:key||imageKey,channel,cell,limits,...keyBounds(selected),scale:+track.dataset.scale},e);
       stats();return;
