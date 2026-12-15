@@ -1898,7 +1898,7 @@ function openContacts(){
   state.playing=false;updateTransport();
   openRigTools({project,animationId:animation().id,selectedBone:state.selected,time:state.time,modal,closeDialog,toast,commit});
 }
-const timeline=createTimeline({state,project:()=>project,clip:animation,seek,refresh,updateTransport,editable:()=>canEdit()&&state.stage!=='rig',
+const timeline=createTimeline({controller:()=>projectController,state,project:()=>project,clip:animation,seek,refresh,updateTransport,editable:()=>canEdit()&&state.stage!=='rig',
   onViewChange:persistTimelineView,
   onImageDrop:(...args)=>imageDesk.drop(...args),onImageSelect:(...args)=>imageDesk.select(...args),
   onImageBlank:(...args)=>imageDesk.blank(...args),

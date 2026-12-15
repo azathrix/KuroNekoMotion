@@ -420,6 +420,19 @@ function stretch(project,clip,cmd,bones) {
 }
 
 /** Atomic multi-track edit. Only the requested animation is affected. */
+// The controller owns a validated revision and validates the detached clip
+// during prepareRecording. Do not reuse it for retiming or linked scenes.
+export function moveRecordedKeys(project,animationId,cmd,controller){
+  if(cmd.type!=='move'||!cmd.keys?.length||cmd.keys.some(k=>k.kind||k.layerId!=null)||
+     !controller?.historySnapshot?.())return null;
+  const source=project.animations.find(a=>a.id===animationId);
+  if(!source||automaticBones(project,source).size)return null;
+  const clip=copyScene(source);
+  const next={...project,animations:project.animations.map(a=>a===source?clip:a)};
+  changeKeys(next,clip,cmd,new Map(next.bones.map(b=>[b.id,b])),new Set());
+  return controller.prepareRecording(next,animationId)?next:null;
+}
+
 export function editTiming(project,animationId,cmd) {
   const result=copyScene(project);
   const clip=result?.animations?.find(a=>a.id===animationId);

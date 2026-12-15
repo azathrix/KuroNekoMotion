@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.82.16',kind:'fix',title:'百轨首次改键局部重绘',changes:[
+    '单个变换键拖动保留相邻按钮。可复用已校验快照时只复制目标动作，接地、引用和混合键继续完整校验。'
+  ],compatibility:'沿用现有工程格式。'},
   {version:'0.82.15',kind:'feature',title:'大工程性能回归报告与跨标签复验',changes:[
     '新增同机对照、退化告警、特效逐帧校验和立即切入衣装复测。恢复时间轴缩放与滚动，修复聚焦键滚出窗口后遗漏同轨键以及跨标签工具读取未加载动作的问题。'
   ],compatibility:'沿用现有工程格式，性能数据以同机实测为准。'},

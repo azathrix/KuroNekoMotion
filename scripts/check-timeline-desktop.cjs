@@ -157,10 +157,15 @@ async function firstKey(p,timed,phase){
     assert.equal(await key.getAttribute('aria-pressed'),'true');
   });
   const r=await lane.boundingBox(),k=await key.boundingBox(),x=k.x+k.width/2,y=k.y+k.height/2;
+  const neighbor=process.env.KURO_CHECK_REUSE?await lane.locator('[data-ki="19"]').elementHandle():null;
   await timed(phase+'Edit',async()=>{
     await p.mouse.move(x,y);await p.mouse.down();await p.mouse.move(x+r.width/90,y);await p.mouse.up();
     assert.match(await key.getAttribute('title'),/2\.06667 s/);
   });
+  if(neighbor){
+    assert(await neighbor.evaluate(el=>el.isConnected),'untouched neighbor must remain mounted');
+    assert.equal(await key.evaluate(el=>el.style.translate),'');
+  }
   await timed(phase+'Undo',async()=>{
     await type(p,'Control+z');
     assert.match(await key.getAttribute('title'),/2 s/);

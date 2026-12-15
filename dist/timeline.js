@@ -1,3 +1,4 @@
+import {moveRecordedKeys} from './timing.js';
 import {curveId,curveOptions,compareMarkup,propertyPoints} from './curve-comparison.js';
 import {curveSignature,createCurveCache} from './timeline-curves.js';
 import {detailKeys,automaticBones,editTiming,evenTimes,mapTime,TIMING_EPS} from './timing.js';
@@ -175,7 +176,7 @@ export function replaceKeysAroundButton(holder,newChildren,button){
 }
 
 const btn=(id,desc,ic,label='')=>`<button id="${id}" title="${desc}" aria-label="${desc}" type="button">${icon(ic,15)}${label?`<span>${label}</span>`:''}</button>`;
-export function createTimeline({state,project,clip,seek,refresh,updateTransport,edit,commit,commands,toast,modal,closeDialog,rig,onDrag,insert,editSource,onViewChange,
+export function createTimeline({controller,state,project,clip,seek,refresh,updateTransport,edit,commit,commands,toast,modal,closeDialog,rig,onDrag,insert,editSource,onViewChange,
   onImageSelect,onImageDrop,onImageBlank,isImageDrag,getTextureImages,editable=()=>true,contextMenu=openContextMenu}){
   let selected=[],pinned=[],range=null,clipboard=[],drag=null,zoom=1,fps=24,snap=false,filter='',loopRange=false,channel='rotation',trackView='editable',showPhases=false;
   let lastId='',lastDoc='',oldDuration=0,anchor=null,branchRoot=null,branchSelection=null;
@@ -293,6 +294,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     updateKeyWindow();
     readGridScroll();
     if(drag?.kind==='key'&&drag.changed){
+      drag.scrolled=true;
       collectKeyPreview(drag);
       paintKeyPreview(drag);
     }
@@ -914,7 +916,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     }
     halt();
     try{
-      const doc=editTiming(project(),clip().id,cmd);
+      const doc=moveRecordedKeys(project(),clip().id,cmd,controller?.())??editTiming(project(),clip().id,cmd);
       const previousTime=state.time;
       if(after)after(doc);edit(doc,label,cmd.type==='stretch'?previousTime:undefined,cmd.type!=='stretch');return true;
     }catch(e){if(onError)onError(e.message);else toast(e.message,true);return false;}
@@ -1583,7 +1585,13 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     // On release, also invalidate rows mounted while scrolling a marquee.
     // The preview may have modified buttons without changing cached markup.
     if(keyWindow&&!g&&drag){
-      if(drag.kind==='key'||drag.kind==='box'){
+      if(drag.kind==='key'&&drag.previousKeys===selected&&selected.length===1&&
+         !selected[0].kind&&!selected[0].field&&!selected[0].layerId&&state.timeline!=='curves'&&
+         !drag.cell&&drag.value==null&&drag.startLeft===host.scrollLeft&&!drag.scrolled){
+        // Moving an already selected transform key changes only its translation.
+        // Remove that preview so the normal markup diff can preserve other rows.
+        for(const button of drag.targets)button.style.translate='';
+      }else if(drag.kind==='key'||drag.kind==='box'){
         // Preview directly touches DOM styles. The mounted buttons need
         // repainting even when the authored key data did not change.
         for(const i of keyWindow.painted.keys())keyWindow.painted.set(i,null);

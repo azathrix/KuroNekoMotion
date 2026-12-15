@@ -145,3 +145,16 @@ test('invalid duration, reversed stretch, unsupported easing and non-finite past
   assert.throws(()=>editTiming(p,'idle',{type:'ease',keys:[key('head',0)],easing:'broken'}),/插值/);
   assert.throws(()=>editTiming(p,'idle',{type:'paste',keys:[{...key('head',0),x:NaN}]}),/无效/);
 });
+
+test('single clip move uses the recording validator and preserves the live input on rejection',async()=>{
+  const {moveRecordedKeys}=await import('../dist/timing.js');
+  const p=small(),before=structuredClone(p),id=p.animations[0].id;
+  const cmd={type:'move',keys:[key('head',.5)],delta:.1};
+  const controller={historySnapshot:()=>before,prepareRecording(next,clipId){
+    assert.equal(clipId,id);assert.deepEqual(validateProject(next),[]);return true;
+  }};
+  assert.deepEqual(moveRecordedKeys(p,id,cmd,controller),editTiming(p,id,cmd));
+  assert.equal(moveRecordedKeys(p,id,cmd,null),null);
+  assert.throws(()=>moveRecordedKeys(p,id,{...cmd,delta:-.5},controller));
+  assert.deepEqual(p,before);
+});
