@@ -599,12 +599,13 @@ function compileInsertedTrack(b,a,targetDuration,at,repeat){
 // Child keys stay local. No hit detection, gameplay triggers or external references.
 export function insertEffect(p,fx,{parent,clipId,sourceClip,at=0,x,y,scale=1,repeat=false,returnMapping=false}){
   if(!isPresetProject(fx)||validateProject(fx).length)throw Error('请选择有效的预设工程。');
-  if(fx.layers.some(l=>l.surface))throw Error('插槽与三角网格动画暂不支持嵌套，请直接打开源场景编辑。');
+  const linked=returnMapping&&nodeOf(p,parent)?.sceneInstance;
+  if(!linked&&fx.layers.some(l=>l.surface))throw Error('插槽与三角网格动画需要以链接实例插入，请从资源库拖入场景。');
   // Snapshot the source before writing, including when a preset embeds itself.
   fx=copy(fx);
   const target=p.animations.find(a=>a.id===clipId),a=fx.animations.find(a=>a.id===sourceClip)||fx.animations[0];
   if(!target||!a||!nodeOf(p,parent)||![at,x,y,scale].every(Number.isFinite)||at<0||at>=target.duration||scale<.001||scale>100)throw Error('请在片段结束之前插入，检查挂点、坐标、缩放和时间。');
-  if(fx.bones.length>250||(repeat&&target.duration/a.duration>500))throw Error('特效过大或周期过短，请简化后插入。');
+  if(fx.bones.length>(linked?2500:250)||(repeat&&target.duration/a.duration>500))throw Error('特效过大或周期过短，请简化后插入。');
   const repeats=repeat?Math.ceil((target.duration-at)/a.duration):1;
   if(Object.values(a.effects||{}).some(w=>w.length*repeats>512))throw Error('插入后的特效时段过多，请缩短目标动作或减少重复。');
   // Compile all curve restrictions before changing the target. Extremely small
@@ -654,6 +655,7 @@ export function insertEffect(p,fx,{parent,clipId,sourceClip,at=0,x,y,scale=1,rep
     const n=nodeOf(p,ids.get(b.id));n.parent=ids.get(b.parent)||place.id;
     if(b.hidden)n.hidden=true;
     if(isSpatialNode(b)){n.tipX=b.tipX;n.tipY=b.tipY;}
+    if(b.rigidParent)n.rigidParent=true;
     if(b.editorPlacement)n.editorPlacement=copy(b.editorPlacement);
     if(b.setupTransform)n.setupTransform=copy(b.setupTransform);
     if(b!==sourceRoot&&b.preset){
@@ -683,6 +685,10 @@ export function insertEffect(p,fx,{parent,clipId,sourceClip,at=0,x,y,scale=1,rep
   const layerMap=new Map(),textureMap=Object.fromEntries(textures);
   for(const src of fx.layers.filter(l=>!l.carrier).sort((a,b)=>a.z-b.z)){
     const l=copy(src);l.id=fresh(p.layers,'fx_'+l.id);l.bone=ids.get(l.bone);l.z=layerZ.get(src.id);
+    if(l.surface){
+      for(const row of l.surface.weights)for(const w of row)w.bone=ids.get(w.bone);
+      if(l.surface.mask)l.surface.mask.bone=ids.get(l.surface.mask.bone);
+    }
     if(l.skin)for(const row of l.skin.weights)for(const w of row)w.bone=ids.get(w.bone);
     l.texture=textures.get(l.texture);
     if(l.textureOverrides)l.textureOverrides=Object.fromEntries(Object.entries(l.textureOverrides).map(([appearance,texture])=>[appearance,textures.get(texture)]));

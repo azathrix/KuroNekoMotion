@@ -78,7 +78,8 @@ export function sampleMeshMotion(motion,time,hidden,hiddenLayers,costume){
 
 export function layerMask(layer,pose,matrices){
   const frame=pose?.[surfaceFrame];
-  const shape=frame?.order?frame.masks?.get(layer.id):layer.surface?.mask;
+  const ordered=layer.instanceOwner?frame?.linked?.get(layer.id)?.ordered:frame?.order;
+  const shape=ordered?frame.masks?.get(layer.id):layer.surface?.mask;
   if(!shape?.points)return null;
   const [a,b,c,d,x,y]=matrices[shape.bone],points=[];
   for(let i=0;i<shape.points.length;i+=2){
@@ -94,6 +95,8 @@ export function inAppearance(item,appearance='normal'){
 }
 
 export function layerDepth(layer,pose,appearance){
+  const linked=pose?.[surfaceFrame]?.linked?.get(layer.id);
+  if(linked)return linked.depth;
   const costume=pose?.[wardrobeFrame],item=costume?.layers[layer.id];
   appearance=costume?.appearance||appearance;
   if(!inAppearance(layer,appearance))return null;
@@ -179,7 +182,8 @@ export function validateMeshMotion(project){
   for(const item of [...bones.values(),...(array(project.layers)?project.layers:[])]){
     if(item?.rigidParent!==undefined&&typeof item.rigidParent!=='boolean')errors.push(`缩放继承设置无效：${item.id}`);
     const ids=item?.appearanceIds;
-    if(ids!==undefined&&(!array(ids)||!ids.length||!ids.every(id=>typeof id==='string'&&Object.hasOwn(project.appearances||{},id))))
+    const catalog=bones.get(item?.appearanceRoot)?.preset?.appearances||project.appearances;
+    if(ids!==undefined&&(!array(ids)||!ids.length||!ids.every(id=>typeof id==='string'&&Object.hasOwn(catalog||{},id))))
       errors.push(`外观引用无效：${item.id}`);
   }
   for(const l of array(project.layers)?project.layers:[]){

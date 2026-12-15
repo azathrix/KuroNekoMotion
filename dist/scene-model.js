@@ -137,14 +137,18 @@ function buildInstance(project,root,source,bindPose,sourceBindPose={}){
   // insertEffect only needs the expanded geometry and ordinary tracks. This
   // temporary copy no longer has instance roots. Linked tracks stay on the
   // library definition and are evaluated recursively at playback time.
-  for(const clip of renderSource.animations)delete clip.clipTracks;
+  for(const clip of renderSource.animations){
+    delete clip.clipTracks;
+    // The geometry cache for a linked Clip needs no dense transform bake.
+    if(!bindings.length&&clip.meshMotion)clip.tracks={};
+  }
   let result,generated,placementId,sourceNodeIds,images;
   for(const [clipId,options] of work){
     const stage=clone(base);
     const inserted=insertEffect(stage,renderSource,{parent:root.id,clipId,...options,x:root.x,y:root.y,scale:root.sceneInstance.scale??1,returnMapping:true});
     if(!result){
       result=stage;placementId=inserted.rootId;sourceNodeIds=inserted.nodeIds;generated=new Set(stage.bones.filter(n=>!baseNodes.has(n.id)).map(n=>n.id));
-      if(Object.values(project.sceneLibrary).some(entry=>entry.scene?.animations?.some(a=>a?.imageTracks))){
+      if(Object.values(project.sceneLibrary).some(entry=>entry.scene?.animations?.some(a=>a?.imageTracks||a?.meshMotion)||entry.scene?.layers?.some(l=>l.surface))){
         images={layerMap:inserted.layerMap,textureMap:inserted.textureMap};
       }
       if(!bindings.length){
@@ -219,6 +223,10 @@ function rebuild(project){
     const item=resource(project,id),doc=definition(item.scene);doc.sceneLibrary=lib;doc.sceneLibraryId=project.sceneLibraryId;
     check(typeof item.name==='string'&&Number.isInteger(item.revision)&&item.revision>=1,'场景资源的名称或版本号无效。');
     const ids=refs(doc).map(n=>n.id),rest={},innerMeta=new Map();
+    for(const root of refs(doc)){
+      const next=resource(project,root.sceneInstance.resourceId).scene;
+      check(!next.layers?.some(l=>l.surface)&&!next.animations?.some(a=>a.meshMotion),'带网格的链接场景仅支持一层引用，请将网格源场景直接放入主场景。');
+    }
     for(const rootId of ids){const root=nodeOf(doc,rootId),resourceId=root.sceneInstance.resourceId,source=expand(resourceId,[...stack,id]);innerMeta.set(rootId,buildInstance(doc,root,source,rest,sourceBindPoses.get(resourceId)));}
     for(const root of refs(doc))sealSceneCache(doc,root,innerMeta.get(root.id));
     const errors=validateProject(doc);check(!errors.length,'源预设无效：'+errors.slice(0,3).join('；'));
@@ -389,6 +397,7 @@ export function localClipLosses(project,instanceId){
 export function makeSceneLocal(project,instanceId){
   return atomic(project,p=>{
     const ref=editableInstance(p,instanceId).sceneInstance;
+    check(!p.layers.some(l=>l.instanceOwner===instanceId&&l.surface),'网格实例依赖源场景的变形和层序，无法无损解除引用。');
     let compile=false;
     for(const a of p.animations){
       const segments=a.clipTracks?.[instanceId];if(!segments?.length)continue;

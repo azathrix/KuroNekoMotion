@@ -5,6 +5,7 @@
 // immediately while each runtime instance keeps isolated playback clock state.
 
 import {isSpatialNode,hiddenNodeIds} from './scene-guards.js';
+import {surfaceFrame,layerDepth} from './mesh-motion.js';
 import {imageFrame,remapImageKey} from './image-tracks.js';
 
 const EPS = 1e-9;
@@ -209,7 +210,7 @@ export function playbackTracks(project, animation, includeEvents = false) {
   function needsPlayback(source, clipId, depth) {
     const clip = source?.animations?.find(a => a.id === clipId);
     if (!clip || depth > 8) return false;
-    if (clip.clipTracks || (includeEvents && clip.events?.length)) return true;
+    if (clip.clipTracks || clip.meshMotion || source.layers?.some(l=>l.surface) || (includeEvents && clip.events?.length)) return true;
     return source.bones.some(node => {
       const ref = node.sceneInstance, binding = ref?.bindings?.[clip.id];
       return binding && needsPlayback(library[ref.resourceId]?.scene, binding.sourceClip, depth + 1);
@@ -626,6 +627,29 @@ function resolveInstanceMapping(project, root, compiledSource) {
   return {placementId: placement.id, nodeMap};
 }
 
+function mergeLinkedMesh(source,root,mapping,childPose,basePose,images){
+  const frame=childPose[surfaceFrame];
+  if(!frame&&!source.layers.some(l=>l.surface))return;
+  const parent=basePose[surfaceFrame]??={basis:new Map(),deform:new Map(),tint:new Map(),masks:new Map()};
+  const nodes=mapping.nodeMap,layers=images.layerMap;
+  for(const field of ['basis','tint'])for(const [id,value] of frame?.[field]||[])parent[field].set(nodes[id],value);
+  for(const [id,value] of frame?.deform||[])parent.deform.set(layers[id],value);
+  for(const [id,mask] of frame?.masks||[])parent.masks.set(layers[id],{...mask,bone:nodes[mask.bone]});
+  // Keep this instance inside its own depth band. A child's slot order must
+  // neither suppress parent slots nor reorder another copy of the same mesh.
+  const appearance=root.sceneInstance.appearance??source.appearance??'normal';
+  const linked=parent.linked??=new Map(),visible=[];
+  for(const layer of source.layers){
+    const id=layers[layer.id];
+    if(!id)continue;
+    const depth=layerDepth(layer,childPose,appearance);
+    linked.set(id,{ordered:!!frame?.order,depth:null});
+    if(depth!==null)visible.push({id,depth});
+  }
+  visible.sort((a,b)=>a.depth-b.depth);
+  visible.forEach(({id},i)=>{linked.get(id).depth=root.sceneInstance.z+(i+1)/(visible.length+1);});
+}
+
 /**
  * Overlay poses for all child instances driven by `animation.clipTracks` at `parentTime`.
  * Zero baked keyframes are required in `animation.tracks`.
@@ -663,12 +687,13 @@ export function applyClipTracksToPose(project, animation, parentTime, basePose, 
     const sample = child.loop && resolved.childTime === child.duration ? {...child,loop:false} : child;
     const childPose = samplePoseFn(compiledSource, sample, resolved.childTime, {clipRuntime: runtime?.child(instanceId)});
     const images=root.sceneInstance.cache?.images;
+    if(images)mergeLinkedMesh(compiledSource,root,mapping,childPose,basePose,images);
     if(images&&childPose[imageFrame])for(const [id,key] of childPose[imageFrame]){
       const derived=images.layerMap[id];
       if(derived)(basePose[imageFrame]??=new Map()).set(derived,remapImageKey(key,images.textureMap));
     }
     const srcRoot = (compiledSource.bones || []).find(n => !n.parent);
-    const nested = resolved.segment.fixed ? new Set(compiledSource.bones.filter(n=>n.instanceOwner).map(n=>n.id)) : null;
+    const nested = resolved.segment.fixed && !child.meshMotion ? new Set(compiledSource.bones.filter(n=>n.instanceOwner).map(n=>n.id)) : null;
     for (const [srcId, poseVal] of Object.entries(childPose)) {
       if (nested && !nested.has(srcId)) continue;
       if (srcRoot?.kind === 'node' && srcId === srcRoot.id) continue;

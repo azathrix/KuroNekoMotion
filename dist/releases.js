@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.75.0',kind:'feature',title:'链接带网格、插槽与变形的子场景',changes:[
+    '支持一层链接，同一来源可重复实例化，分别保留变换、外观与 Clip 时间。阻止循环和会丢失变形的解除引用。'
+  ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},
   {version:'0.74.0',kind:'feature',title:'三角形内加点并迁移已有变形',changes:[
     '插值 UV、权重与各动作变形，采样偏差超过 0.0001 像素时拦截。继续锁定删除旧点及重新布线。'
   ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},
