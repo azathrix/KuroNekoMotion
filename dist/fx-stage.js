@@ -150,6 +150,10 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
     ${level>=18?`<div class="fx-stage-row">${button('start','起播')}${button('contact','接触')}${button('stop','停发')}${button('clear','强制清空')}</div>`:''}
     ${level>=23?`<div class="fx-stage-row"><select class="input" data-role="scenario" aria-label="事件回放样例"></select>${button('simulate','回放事件样例')}</div>`:''}
     <div data-role="status" role="status"></div>
+    <div class="fx-stage-row">
+      ${button('measure','记录事件回放')}${button('report','下载回放记录')}
+      <output data-role="measurement" aria-live="polite"></output>
+    </div>
     <details data-role="usage"><summary>特效用量</summary><table>
       <thead><tr><th scope="col">图层／节点</th><th scope="col">存活粒子</th><th scope="col">三角形</th><th scope="col">材质实例</th></tr></thead>
       <tbody data-role="usageRows"></tbody>
@@ -183,12 +187,43 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
   setOptions('scenario',scenarioNames);
   setOptions('comparisonSample',comparisonSamples);
   setOptions('comparison',comparisonModes,'gold');
-  fields.comparison.disabled=true;
+  fields.comparison.disabled=true;fields.report.disabled=true;
   let role,fx,bounds,view,time=0,duration=1,frame=0,last=0,playing=false,disposed=false,revision=0;
   let clips=[],cues=[],manual=false,scenario=null,drag=null,point=null,offset=origin,start=0,peak=0;
   let contacts=0,lastStatus='',offsetEdited=false,comparison=null,comparisonRevision=0,comparisonPending=false;
   const sampleAssets=new Map(),usageNames=new WeakMap(),usagePeaks=new Map();
-  let usageRows=[];
+  let usageRows=[],recording=null,report=null;
+  const frameIntervalsAvailable=!navigator.webdriver&&!/HeadlessChrome/i.test(navigator.userAgent);
+
+  function finishRecord(completed){
+    if(!recording)return;
+    const frames=recording.frames;
+    report={...recording,completed,ending:frames.at(-1)?.alive??null};
+    recording=null;fields.report.disabled=false;
+    fields.measurement.value=`${completed?'记录完成':'记录已停止'} · ${frames.length} 帧 · GPU 未测${frameIntervalsAvailable?'':' · 无头／自动化实际帧间隔未测'}`;
+  }
+
+  function measure(){
+    if(!role||!fx)return;
+    if(!simulate(false))return;
+    const {platform,userAgent,hardwareConcurrency}=navigator;
+    recording={scenario,seed:fields.seed?.valueAsNumber,speed:Number(fields.speed?.value??1),
+      device:{platform,userAgent,hardwareConcurrency,pixelRatio:globalThis.devicePixelRatio},
+      backend:'Canvas 2D',resolution:[canvas.width,canvas.height],gpu:'未测',
+      frameInterval:frameIntervalsAvailable?'requestAnimationFrame 间隔':'未测（无头或自动化环境）',
+      frames:[]};
+    fields.measurement.value='正在记录调度采样和绘制提交…';fields.report.disabled=true;
+    play();
+  }
+
+  function downloadReport(){
+    if(!report)return;
+    const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));
+    const link=document.createElement('a');
+    link.href=url;link.download='fx-stage-'+report.scenario+'.json';link.click();
+    setTimeout(()=>URL.revokeObjectURL(url),0);
+  }
+
   const usageSum=(count,[particles,triangles,materials])=>{
     count[0]+=particles;count[1]+=triangles;count[2]+=materials;return count;
   };
@@ -457,10 +492,16 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
     const current=cues.at(-1);
     return {matrix,anchor:transformPoint(matrix,offset),contact:positionContact(current?.contact??time)};
   }
-  function draw(){
+  function draw(rafDelta){
     if(!role||!fx)return;
+    const measuring=recording&&Number.isFinite(rafDelta);
+    const now=measuring?()=>performance.now():()=>0;
+    const frameStart=now();
+    let totalSample=0,totalSubmit=0,phaseStart=frameStart;
+
     view=translate(canvas.width*.42-(bounds.x+bounds.width/2)+finite(fields.cameraX.valueAsNumber),
       canvas.height/2-(bounds.y+bounds.height/2)+finite(fields.cameraY.valueAsNumber));
+    phaseStart=now();
     ctx.resetTransform();ctx.fillStyle=fields.background.value==='light'?'#e6e2db':'#19191b';
     ctx.fillRect(0,0,canvas.width,canvas.height);
     if(fields.background.value==='image'&&background){
@@ -469,25 +510,41 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
       ctx.drawImage(background,(canvas.width-width)/2,(canvas.height-height)/2,width,height);
     }
     ctx.save();ctx.transform(...view);
+    totalSubmit+=now()-phaseStart;phaseStart=now();
     const lane=clips.findLast(item=>item.start<=time+epsilon)??clips[0],actorTime=clipAt(lane.clip,time-lane.start);
+    const rolePose=sampleEditorPose(role.scene,lane.clip,actorTime);
+    const roleFx=sampleEffects(role.scene,lane.clip.id,actorTime);
+    totalSample+=now()-phaseStart;phaseStart=now();
     const usage=new Map();
-    const roleResult=render(role,role.scene,lane.clip,sampleEditorPose(role.scene,lane.clip,actorTime),actorTime,undefined,usageCounter(usage,role,'角色'));
+    const roleResult=render(role,role.scene,lane.clip,rolePose,actorTime,roleFx,usageCounter(usage,role,'角色'));
+    totalSubmit+=now()-phaseStart;phaseStart=now();
     const solo=fields.solo.value?new Set([fields.solo.value]):undefined;
     let particles=0,ribbons=0,missing=roleResult.missingTextures.length;
     const variant=comparison?fields.comparison.value:'';
     const asset=comparison?.[variant]??fx;
     const alive=variant==='none'?[]:activeFxStageCues(comparison?cues.map(comparisonCue):cues,time);
+    totalSample+=now()-phaseStart;
     for(const cue of alive){
+      phaseStart=now();
       const {project,clip,local,matrix,pose,fxFrame}=getEffectView(asset,cue,time,Boolean(comparison));
+      totalSample+=now()-phaseStart;phaseStart=now();
       ctx.save();ctx.transform(...matrix);
       const result=render(asset,project,clip,pose,local,fxFrame,usageCounter(usage,asset,'特效'),solo);ctx.restore();
+      totalSubmit+=now()-phaseStart;
       particles+=result.particlesDrawn;ribbons+=result.ribbonsDrawn;missing+=result.missingTextures.length;
     }
     ctx.restore();
-    updateUsage(usage);
+    phaseStart=now();
     const positions=handles();
     if(!scenario){mark(positions.anchor,'挂点','#96cfcd');mark(positions.contact,'触点','#f7a67e');}
     else for(const cue of cues)if(time+epsilon>=cue.contact&&cue.contact<(cue.clear??Infinity))mark(cue.point,cue.label,'#f7a67e');
+    totalSubmit+=now()-phaseStart;
+    updateUsage(usage);
+    if(measuring)recording.frames.push({
+      time,sampleMs:totalSample,submitMs:totalSubmit,cpuFrameMs:now()-frameStart,
+      rafIntervalMs:frameIntervalsAvailable?rafDelta:null,
+      alive:{instances:alive.length,particles,ribbons}
+    });
     fields.seek.max=String(duration);fields.seek.value=String(time);
     fields.time.value=`${time.toFixed(3)} s / ${duration.toFixed(3)} s · F${Math.round(time*60)}`;
     fields.play.textContent=playing?'暂停':'播放';
@@ -500,7 +557,7 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
     if(!comparisonPending&&status!==lastStatus){fields.status.textContent=status;lastStatus=status;}
   }
   function stop(){
-    playing=false;cancelAnimationFrame(frame);
+    playing=false;cancelAnimationFrame(frame);finishRecord(false);
     fields.play.textContent='播放';
   }
   function seek(to){
@@ -509,9 +566,11 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
   function tick(now){
     if(!panel.isConnected||!playing)return stop();
     const speed=Number(fields.speed?.value??1);
-    time=Math.min(duration,time+(now-last)*.001*speed);last=now;
-    if(time>=duration)stop();
-    draw();if(playing)frame=requestAnimationFrame(tick);
+    const delta=Math.max(0,now-last);
+    time=Math.min(duration,time+delta*.001*speed);last=now;
+    if(time>=duration)playing=false;
+    draw(delta);
+    if(playing)frame=requestAnimationFrame(tick);else finishRecord(true);
   }
   function play(){
     if(!role)return;
@@ -571,6 +630,7 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
     });
     duration=Math.max(role.clip.duration,...cues.map(cue=>cue.start+cue.duration))+.18;
     fitDuration();if(autoplay)play();else draw();
+    return true;
   }
   fields.character.onchange=fields.effect.onchange=()=>chooseScenes();
   fields.characterClip.onchange=()=>{
@@ -608,6 +668,7 @@ export function openFxStage({level=23,modal,root,scenes,prepare,characterId,effe
   fields.background.onchange=fields.cameraX.oninput=fields.cameraY.oninput=draw;
   fields.backgroundFile.onchange=e=>{importBackground(e.target.files[0]);e.target.value='';};
   fields.saveConfig.onclick=saveConfig;
+  fields.measure.onclick=measure;fields.report.onclick=downloadReport;
   fields.play.onclick=play;fields.reset.onclick=()=>restart();
   fields.seek.oninput=()=>seek(fields.seek.valueAsNumber);
   if(fields.frame)fields.frame.onclick=()=>seek(time+1/60);

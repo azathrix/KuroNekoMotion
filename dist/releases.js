@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.39',kind:'feature',title:'联合预览耗时和长连击记录',changes:[
+    '可下载设备、调度采样、绘制提交、帧间隔与回收记录。浏览器无法测得的 GPU 时间明确标注未测。'
+  ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},
   {version:'0.81.38',kind:'feature',title:'联合预览分层用量与峰值',changes:[
     '可在联合预览中独显并对照各层存活粒子、材质实例和提交三角形的当前数、峰值及回收状态。'
   ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},

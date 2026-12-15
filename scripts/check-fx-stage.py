@@ -1,5 +1,6 @@
 """Headless Edge acceptance for the Atelier Motion stage through its real editor menu."""
 import base64
+import json
 import argparse
 import re
 from functools import partial
@@ -204,6 +205,20 @@ def check(page, level):
     field('reset').click()
     expect(spark).to_have_count(0)
     field('usage').locator('summary').click()
+    field('speed').select_option('2')
+    field('scenario').select_option('combo8')
+    field('measure').click()
+    expect(field('measurement')).to_contain_text('记录完成',timeout=10000)
+    expect(field('measurement')).to_contain_text('GPU 未测')
+    expect(field('status')).to_contain_text('接触 8 / 8')
+    with page.expect_download() as transfer:
+        field('report').click()
+    report=json.loads(transfer.value.path().read_text(encoding='utf-8'))
+    assert report['completed'] and report['scenario']=='combo8' and report['backend']=='Canvas 2D'
+    assert report['gpu']=='未测' and report['device']['userAgent']
+    assert report['ending']=={'instances':0,'particles':0,'ribbons':0}
+    assert len(report['frames'])>2
+    assert all(f['rafIntervalMs'] is None and f['sampleMs']>=0 and f['submitMs']>=0 for f in report['frames'])
     for sample in ('sweep','heavy'):
         field('reset').click()
         field('comparisonSample').select_option(sample)
