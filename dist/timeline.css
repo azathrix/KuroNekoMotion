@@ -219,3 +219,16 @@
 .t-detail-key.picked{background:var(--accent);border-color:#ffdbba;box-shadow:0 0 0 2px #dfa36a55}
 
 .t-marker.picked{outline:2px solid var(--accent);outline-offset:-1px}
+
+.t-compare{height:156px;background:#1a1c1f}
+.t-compare .t-lane{background-image:linear-gradient(to bottom,#ffffff0d 1px,transparent 1px);background-size:100% 25%}
+.t-compare svg{width:100%;height:100%;pointer-events:none}
+.t-comparison-controls{position:sticky;left:0;z-index:5;background:var(--t-surface);flex:0 0 var(--t-label);width:var(--t-label);min-width:0;padding:5px;overflow:auto;font-size:11px}
+.t-comparison-controls>div:not(.t-scales){display:flex;gap:4px;align-items:center;margin-bottom:4px}
+.t-comparison-controls :is(button,input,select){font-size:12px;min-height:23px;height:23px;padding:1px 5px;border-radius:3px}
+.t-comparison-controls :is(select,input){min-width:0;flex:1}
+.t-comparison-controls select{padding-right:18px}
+#compareLock[aria-pressed=true],#compareCurves[aria-pressed=true]{color:var(--accent)}
+.t-scales button{display:block;width:100%;text-align:left;font:11px/15px var(--mono);background:none;border:0;height:auto}
+.t-scales button:hover{background:var(--t-hover)}
+.t-scales span{display:block;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}

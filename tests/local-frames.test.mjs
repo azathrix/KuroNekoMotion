@@ -89,3 +89,16 @@ test('mixed timing is atomic across transform, image, property, IK, material, wa
   assert.equal(explicit.events[0].time,explicit.wardrobe[0].time);
   p.layers[0].locked=true;assert.throws(()=>move(p,[refs[4]]),/锁定/);
 });
+
+import {comparisonScale,curveOptions} from '../dist/curve-comparison.js';
+test('comparison uses shared angle scales and independent position units without changing authored data',()=>{
+  const p=fixture(),a=p.animations[0],snapshot=structuredClone(p);
+  const options=curveOptions(p,a,{rotation:'旋转',x:'X'});
+  assert.deepEqual(options.map(c=>c.unit),['°','px']);
+  const series=(unit,...values)=>({unit,points:values.map(value=>({value}))});
+  const scales=comparisonScale([series('°',10,20),series('°',-20,5),series('px',0,1000)]);
+  assert.equal(scales.get('°').y(0),50);
+  assert.equal(scales.get('px').y(500),50);
+  assert.ok(scales.get('°').y(20)<15);
+  assert.deepEqual(p,snapshot);
+});

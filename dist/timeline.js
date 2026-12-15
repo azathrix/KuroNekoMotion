@@ -1,3 +1,4 @@
+import {curveId,curveOptions,compareMarkup} from './curve-comparison.js';
 import {detailKeys,automaticBones,editTiming,evenTimes,mapTime,TIMING_EPS} from './timing.js';
 import {timelineRows,trackPreferences,detailTracks,laneRef,rangeKeys,boxKeys} from './timeline-tracks.js';
 import {keyedFields,samplePose,createTrackSampler,getLayerTextureId} from './engine.js';
@@ -184,6 +185,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
   <div class="t-group t-range-tools">${btn('editRange','设置区间与局部变速','curve','区间变速')}<button id="selectSpan" title="设置预览选区 · 也可按住 Shift 拖动标尺">设置选区</button>${btn('spanLoop','循环预览选区 · 按播放开始','loop','循环选区')}${btn('clearSpan','清除预览选区 · Esc','x','清除选区')}</div>
   <div class="t-group">${btn('togglePhases','展开或收起阶段栏','chevron-down')}${btn('tagsEdit','编辑动作阶段与游戏事件','key','阶段与事件')}${btn('footEdit','编辑脚底约束','ground','接地约束')}</div>
   <div class="t-group t-last"><select id="channel" aria-label="曲线通道"><option value="rotation">旋转 °</option><option value="x">位移 X</option><option value="y">位移 Y</option><option value="sx" data-layer-channel>缩放 X ×</option><option value="sy" data-layer-channel>缩放 Y ×</option><option value="opacity" data-layer-channel>透明度 %</option></select>
+  <button type="button" id="compareCurves" title="选择数值曲线，锁定后叠看">对照</button>
   <select id="gridFps" aria-label="时间轴帧率" title="步进和吸附的帧率">${[12,15,24,25,30,48,60].map(x=>`<option ${x===24?'selected':''} value="${x}">${x} fps</option>`).join('')}</select>
   ${btn('gridSnap','吸附到帧','magnet','吸附')}${btn('zoomLess','缩小时间轴','zoom-out')}<button id="zoomReset" title="重置时间轴缩放">1×</button>${btn('zoomMore','放大时间轴','zoom-in')}</div>`;
   const bars=$('phaseRail');
@@ -192,8 +194,20 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
   const editHint='请先完成骨骼绑定或当前操作，再选择动作进行编辑。';
   function requireEditing(){if(editable())return true;toast(editHint,true);return false;}
   function commitEditing(label,change){if(!requireEditing())return false;return commit(label,change);}
+  let comparing=false,activeCurve=null,comparison=null;
+  const references=new Set();
+  const referenceLocked=(id,field)=>comparing&&state.timeline==='curves'&&references.has(curveId(id,field));
+  $('compareCurves').onclick=()=>{
+    halt();comparing=!comparing;
+    if(comparing){
+      const item=selected[0];
+      if(item?.field||item?.kind==='property')activeCurve=curveId(item.boneId,item.field||item.target);
+      host.scrollTop=0;
+    }
+    render();
+  };
   function guarded(id,node=project().bones.find(b=>b.id===id),automated=automaticBones(project(),clip())){
-    return !node||isInstanceChild(node)||node.locked||automated.has(id);
+    return !node||isInstanceChild(node)||node.locked||automated.has(id)||referenceLocked(id,channel);
   }
   const imageLayer=id=>project().layers?.find(l=>l.id===id);
   const imageLocked=layer=>{
@@ -204,6 +218,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     if(!row.boneId)return false;
     const node=project().bones.find(n=>n.id===row.boneId);
     if(!node||node.locked||isInstanceChild(node))return true;
+    if(row.kind==='property'&&referenceLocked(row.boneId,row.target))return true;
     if(row.kind==='ik')return !!project().bones.find(n=>n.id===clip().ikTargets?.[row.boneId]?.upper)?.locked;
     if(row.kind==='material'||row.kind==='deform'){
       const layer=imageLayer(row.target);
@@ -236,7 +251,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
         if(!restoring)prefs=trackPreferences();
         clipboard=[];trackView='editable';branchRoot=null;branchSelection=null;lastTap=null;
       }
-      expandedFields.clear();hiddenDetails.clear();restoring=false;revealId=null;lastMode=null;
+      comparing=false;references.clear();activeCurve=null;expandedFields.clear();hiddenDetails.clear();restoring=false;revealId=null;lastMode=null;
       lastDoc=docKey;lastId=a.id;reset();filter='';zoom=1;anchor=null;resetScroll=true;
     }else if(oldDuration!==a.duration){
       if(range&&range.end>a.duration+1e-6)range=null;
@@ -296,6 +311,8 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     $('footEdit').disabled=!editable();$('footEdit').title=editable()?'编辑脚底约束':editHint;
     $('tagsEdit').title=editable()?'编辑动作阶段与游戏事件':'查看动作阶段与游戏事件 · 点击标记定位预览';
     $('channel').hidden=state.timeline!=='curves';
+    $('compareCurves').hidden=state.timeline!=='curves';
+    $('compareCurves').setAttribute('aria-pressed',String(comparing));
     $('channel').value=channel;
     $('channel').querySelectorAll('[data-layer-channel]').forEach(el=>{el.disabled=project().renderMode!=='layers';});
     $('zoomLess').disabled=zoom<=1;$('zoomMore').disabled=zoom>=12;
@@ -387,6 +404,16 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     const draw=[],counts=[];lanes=[];
     const automated=automaticBones(doc,a);
     const poses=curve&&(Object.keys(doc.sceneLibrary||{}).length||Object.keys(a.clipTracks||{}).length)?Array.from({length:121},(_,i)=>{const time=i*d/120;return {time,pose:samplePose(doc,a,time)};}):null;
+    comparison=null;
+    if(curve&&comparing){
+      const options=curveOptions(doc,a,channelNames);
+      const active=options.find(c=>c.id===activeCurve)||options.find(c=>c.id===curveId(state.selected,channel))||options[0];
+      activeCurve=active?.id;
+      const readonly=!active||!editable()||active.node.locked||isInstanceChild(active.node)||automated.has(active.node.id);
+      comparison={options,active,readonly,doc,a,revision:state.revision};
+      content+=compareMarkup({options,active,refs:references,clip:a,time:state.time,esc,readonly,
+        pointsFor:c=>curveTrackPoints(doc,a,c.node.id,c.field,poses)});
+    }
     let fixedCount=0,inFixed=false;
     function addDetails(id,depth,fixed,items=details.groups.get(id)||[]){
       for(const item of items){
@@ -455,7 +482,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
         graph(lane);
         const buttons=keys.map((k,i)=>{
           if(curve&&k.channels&&!k.channels.includes(channel))return '';
-          const picked=selectionIndex.has(id,k.time);
+          const picked=selectionIndex.has(id,k.time)||curve&&selectionIndex.has(keyTrack({boneId:id,field:channel}),k.time);
           if(locked&&!curve&&keys.length>60&&i!==keys.length-1&&i%Math.max(1,Math.round(keys.length/(70*zoom))))return '';
           const value=curveValue(k,channel),label=formatCurveValue(value,channel);
           return `<button class="t-key ${picked?'picked':''} ${locked?'frozen':''}" style="left:${pct(k.time)}%;top:${top(value)}%" data-ki="${i}" data-easing="${k.easing||'linear'}" title="${esc(b.name)} · ${sec(k.time)} s · ${label} · ${easingNames[k.easing||'linear']}" aria-label="${esc(b.name)} ${sec(k.time)} 秒 ${channelNames[channel]} ${label}" aria-pressed="${picked}" ${locked?'disabled':''}></button>`;
@@ -507,7 +534,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
         pinPane.addEventListener('scroll',()=>updateKeyWindow(),{passive:true});
       }
       keyWindow=windowed?{content,fixedCount,holders:host.querySelectorAll('[data-track-keys]'),counts:host.querySelectorAll('[data-track] small,[data-image-track] small,[data-detail-name] small'),draw,painted:new Map()}:null;
-      if(keyWindow)keyWindow.cursors=host.querySelectorAll('.t-ruler .t-line,.t-events .t-line,.t-guide .t-line,.t-playhead');
+      if(keyWindow)keyWindow.cursors=host.querySelectorAll('.t-ruler .t-line,.t-events .t-line,.t-compare .t-line,.t-guide .t-line,.t-playhead');
       if(!windowed&&pictures.size)paintThumbnails(host);
     }
     if(keyWindow){
@@ -536,6 +563,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
         if(row)host.scrollTop=row.offsetTop+row.offsetHeight*before.offset-stickyHeight();
       }
     }
+    if(comparison?.active)bindComparison(comparison);
     if(keyWindow)updateKeyWindow(reuse);
     if(reuse){stats();return;}
     // Replacing the input mid-composition would close the IME candidate list.
@@ -548,7 +576,74 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     $('timelineEventBtn').onclick=()=>editable()?marker('events'):markers();
     stats();
   }
+  function bindComparison(session){
+    const {active,readonly,doc,a,revision}=session;
+    const {node,field,property,keys,id,unit}=active;
+    const valid=()=>comparison===session&&doc===project()&&a===clip()&&revision===state.revision;
+    function choose(next){
+      if(!valid())return;
+      halt();activeCurve=next;render();
+    }
+    $('compareActive').onchange=e=>choose(e.target.value);
+    for(const link of host.querySelectorAll('[data-compare-id]'))link.onclick=()=>choose(link.dataset.compareId);
+    $('compareLock').onclick=()=>{
+      if(!valid())return;
+      if(!references.delete(id))references.add(id);
+      halt();render();
+    };
+    for(const dot of host.querySelectorAll('[data-compare-key]'))dot.onclick=()=>{
+      if(!valid())return;
+      const key=keys[+dot.dataset.compareKey];
+      halt();selectBone(node.id);clearKeys();
+      if(!property){channel=field;expandedFields.add(node.id);}
+      if(!readonly&&!references.has(id)){
+        selected=[property?{boneId:node.id,kind:'property',target:field,time:key.time}:{boneId:node.id,field,time:key.time}];
+      }
+      seek(key.time);refresh();host.focus({preventScroll:true});
+    };
+    const input=$('compareValue'),ease=$('compareEase'),dots=host.querySelectorAll('[data-compare-key]');
+    const indices=new Map(keys.map((k,i)=>[k.time,i]));
+    let key=keys[indices.get(state.time)];
+    // A preview seek only updates the playhead. Keep the editor on the exact
+    // sample without rebuilding the curves or scanning dense tracks each tick.
+    session.sync=()=>{
+      const index=indices.get(state.time),next=keys[index];
+      if(key===next)return;
+      if(key)dots[indices.get(key.time)].classList.remove('picked');
+      key=next;
+      if(key)dots[index].classList.add('picked');
+      input.disabled=ease.disabled=readonly||references.has(id)||!key;
+      input.value=key?key[property?'value':field]*(unit==='%'?100:1):'';
+    };
+    const canWrite=()=>valid()&&editable()&&!readonly&&!references.has(id)&&key&&key.time===state.time;
+    function write(label,update){
+      if(!canWrite())return false;
+      return commitEditing(label,p=>{
+        const action=p.animations.find(item=>item.id===a.id);
+        const track=property?action.propertyTracks[node.id][field]:action.tracks[node.id];
+        const point=track.find(k=>k.time===key.time);
+        if(!point)throw Error('关键帧已改变，请重新选择。');
+        update(point);
+      });
+    }
+    input.onfocus=halt;
+    input.onchange=()=>{
+      const value=input.valueAsNumber/(unit==='%'?100:1);
+      if(!Number.isFinite(value)||!write('调整曲线数值',point=>{point[property?'value':field]=value;}))render();
+    };
+    input.onkeydown=e=>{
+      if(e.key==='Enter'){e.preventDefault();input.blur();}
+      if(e.key==='Escape'){e.stopPropagation();render();host.focus({preventScroll:true});}
+    };
+    $('compareEase').onclick=()=>{
+      if(!canWrite())return;
+      if(!property)return configureEasing([{boneId:node.id,field,time:key.time}]);
+      openEasingEditor({modal,closeModal:closeDialog,toast,canEdit:canWrite,description:active.label,easing:key.easing||'linear',curve:key.curve,
+        onApply:values=>write('调整属性缓动',point=>{delete point.curve;Object.assign(point,values);})});
+    };
+  }
   function position(){
+    comparison?.sync?.();
     const x=100*state.time/clip().duration;
     if(keyWindow){
       // Only rows near the viewport have keys. Keep the playhead in sync
@@ -622,6 +717,13 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
   function clearKeys(){selected=[];pinned=[];anchor=null;}
   function apply(cmd,label,after,onError){
     if(!requireEditing())return false;
+    if(comparing&&state.timeline==='curves'&&cmd.keys?.some(k=>{
+      if(k.kind==='property')return referenceLocked(k.boneId,k.target);
+      if(k.kind||k.layerId)return false;
+      return k.field?referenceLocked(k.boneId,k.field):Object.keys(channelNames).some(f=>referenceLocked(k.boneId,f));
+    })){
+      (onError||toast)('选区包含已锁定的参考曲线。请先解锁，或只选要改的通道。',true);return false;
+    }
     halt();
     try{
       const doc=editTiming(project(),clip().id,cmd);
@@ -1263,6 +1365,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
         targets:[...host.querySelectorAll('.picked')],scale:0});
       return;
     }
+    if(e.target.closest('[data-compare-key]'))return;
     if(head){gesture({...g,kind:'scrub'});seek(at(e,r));return;}
     if(edge&&range){gesture({...g,kind:'edge',edge:edge.dataset.rangeEdge,previous:{...range},previousLoop:loopRange});return;}
     if(mark&&!editable()){seek(clip().events[+mark.dataset.marker]?.time||0);return;}
@@ -1326,7 +1429,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
   });
   host.addEventListener('dblclick',e=>{
     if(e.button!==undefined&&e.button!==0)return;
-    if(e.target.closest('[data-detail]'))return;
+    if(e.target.closest('[data-detail]')||e.target.closest('.t-compare'))return;
     if(e.target.closest('[data-ki]')||e.target.closest('[data-image-layer]'))return;
     const clipSeg=e.target.closest?.('[data-clip-seg]');
     if(clipSeg){const lane=clipSeg.closest('[data-bid]');if(lane&&lastTap)openClipSource(lane.dataset.bid,clipSeg.dataset.clipSeg,at(e,lane.getBoundingClientRect()));lastTap=null;return;}
@@ -1344,7 +1447,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     for(const el of host.querySelectorAll('.t-key,[data-image-key]')){
       const lane=el.closest('[data-bid]'),id=lane.dataset.bid,layer=lane.dataset.imageLayer;
       const time=layer?getImageTrack(clip(),layer)[+el.dataset.imageKey]?.time:clip().tracks[id]?.[+el.dataset.ki]?.time;
-      const on=selectionIndex.has(layer?imageSlot(layer):id,time);
+      const on=selectionIndex.has(layer?imageSlot(layer):id,time)||!layer&&state.timeline==='curves'&&selectionIndex.has(keyTrack({boneId:id,field:channel}),time);
       if(el.classList.contains('picked')!==on){el.classList.toggle('picked',on);el.setAttribute('aria-pressed',String(on));}
     }
   }

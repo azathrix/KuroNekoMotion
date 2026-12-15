@@ -1,0 +1,91 @@
+import {keyedFields} from './engine.js';
+import {getPropertyDescriptor} from './property-registry.js';
+import {createPropertySampler} from './property-animation.js';
+
+const colors=['#ffad69','#64cfca','#be9afe','#e2cf72','#ef91b7','#87b6fa'];
+const units={rotation:'°',x:'px',y:'px',opacity:'%',sx:'×',sy:'×'};
+export const curveId=(id,field)=>JSON.stringify([id,field]);
+
+export function curveOptions(doc,clip,labels){
+  const options=[];
+  for(const node of doc.bones){
+    const id=node.id,keys=clip.tracks[id]||[],fields=new Set();
+    for(const key of keys)for(const name of keyedFields(key))fields.add(name);
+    function add(field,label,unit,points,property=false){
+      options.push({id:curveId(id,field),node,field,unit,keys:points,property,label:(node.name||id)+' · '+label});
+    }
+    for(const field of Object.keys(labels))if(fields.has(field)){
+      add(field,labels[field],units[field],keys.filter(key=>keyedFields(key).includes(field)));
+    }
+    for(const [field,points] of Object.entries(clip.propertyTracks?.[id]||{})){
+      const spec=getPropertyDescriptor(field,node);
+      if(points.length&&spec)add(field,spec.label,spec.unit,points,true);
+    }
+  }
+  return options;
+}
+
+// Comparable quantities share a vertical axis. Always label independent axes
+// with their own units so a large translation cannot flatten a rotation.
+export function comparisonScale(series){
+  const bounds=new Map();
+  for(const {points,unit} of series){
+    const range=bounds.get(unit)||{lo:Infinity,hi:-Infinity};
+    for(const {value} of points){
+      range.lo=Math.min(range.lo,value);range.hi=Math.max(range.hi,value);
+    }
+    bounds.set(unit,range);
+  }
+  for(const [unit,range] of bounds){
+    const {lo,hi}=range,mid=(lo+hi)/2;
+    const half=(hi-lo)*.65||Math.max(.01,Math.abs(mid)*.15,unit==='px'||unit==='°'?1:0);
+    range.low=mid-half;range.high=mid+half;
+    range.y=value=>50-(value-mid)*50/half;
+  }
+  return bounds;
+}
+
+function propertyPoints(clip,{node,field,keys}){
+  const sampler=createPropertySampler(clip,node);
+  const points=Array.from({length:121},(_,i)=>{
+    const time=i*clip.duration/120;
+    return {time,value:sampler.sample(field,time)};
+  });
+  for(const [i,key] of keys.entries()){
+    const prev=keys[i-1]||(clip.loop?keys.at(-1):null);
+    if(prev?.easing==='step'&&key.time>0)points.push({time:key.time,value:prev.value,edge:-1});
+    points.push(key);
+  }
+  return points.sort((a,b)=>a.time-b.time||(a.edge||0)-(b.edge||0));
+}
+
+export function compareMarkup({options,active,refs,clip,pointsFor,time,esc,readonly}){
+  if(!active)return '<div class="t-empty">当前动作没有可对照的数值曲线</div>';
+  const series=[active,...options.filter(c=>refs.has(c.id)&&c!==active)].map((c,i)=>({
+    ...c,color:colors[i%colors.length],points:c.property?propertyPoints(clip,c):pointsFor(c)
+  }));
+  const scales=comparisonScale(series);
+  const factor=active.unit==='%'?100:1;
+  const value=k=>k[active.property?'value':active.field],current=active.keys.find(k=>k.time===time);
+  const locked=refs.has(active.id),disabled=readonly||locked||!current?'disabled':'';
+  const x=t=>100*t/clip.duration,fmt=(v,u)=>+(v*(u==='%'?100:1)).toFixed(3)+u;
+  const grid=series.map(({label,id,color,unit,points},i)=>{
+    const {y}=scales.get(unit);
+    return `<polyline data-series="${esc(id)}" stroke="${color}" stroke-width="${i?1.5:2}" ${i||locked?'stroke-dasharray="5 3"':''} vector-effect="non-scaling-stroke" points="${points.map(p=>x(p.time)+','+y(p.value)).join(' ')}"/>`;
+  }).reverse().join('');
+  const legend=series.map(({color,label,unit,id})=>{
+    const {high,low}=scales.get(unit);
+    return `<button type="button" data-compare-id="${esc(id)}" style="color:${color}" title="${esc(label)}"><span>${refs.has(id)?'◆ ':''}${esc(label)}</span>${fmt(low,unit)} … ${fmt(high,unit)}</button>`;
+  }).join('');
+  const dots=active.keys.map((k,i)=>`<button class="t-detail-key ${k===current?'picked':''}" data-compare-key="${i}" style="left:${x(k.time)}%;top:${scales.get(active.unit).y(value(k))}%" title="${k.time} s · ${fmt(value(k),active.unit)}" aria-label="${esc(active.label)} · ${k.time} s"></button>`).join('');
+  return `<div class="t-row t-compare">
+    <div class="t-comparison-controls">
+      <div><select id="compareActive" aria-label="编辑曲线">${options.map(c=>`<option value="${esc(c.id)}" ${c===active?'selected':''}>${refs.has(c.id)?'◆ ':''}${esc(c.label)}</option>`).join('')}</select>
+      <button id="compareLock" aria-pressed="${locked}" title="锁定后切换曲线即可叠看">${locked?'解锁':'锁定'}</button></div>
+      <div><input id="compareValue" type="number" step="any" aria-label="所选键数值" placeholder="选择曲线键" value="${current?value(current)*factor:''}" ${disabled}>${esc(active.unit)}
+      <button id="compareEase" ${disabled}>缓动…</button></div>
+      <div class="t-scales">${legend}</div>
+    </div>
+    <div class="t-lane" data-scrub><svg viewBox="0 0 100 100" preserveAspectRatio="none" fill="none">${grid}</svg>${dots}<div class="t-line" style="left:${x(time)}%"></div></div>
+  </div>`;
+}

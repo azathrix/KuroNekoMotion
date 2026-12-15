@@ -37,6 +37,10 @@ def check(p):
         addImageNode(scene,'root',{src:canvas.toDataURL(),name:'手',width:12,height:12},0,0);
         const hand=scene.layers[1];
         a.imageTracks={[hand.id]:[{time:t,texture:hand.texture}]};
+        addNode(scene,'bone','arm','手腕','wrist',0,5);
+        a.tracks.wrist=[{time:.1,x:10,rotation:0},{time:t,x:130,rotation:23,easing:'bezier',curve:[.2,.4,.7,.9]}];
+        addNode(scene,'emitter','root','粒子','mist',0,0);
+        a.propertyTracks={mist:{'emitter.rate':[{time:.1,value:4},{time:t,value:30}]}};
         return scene;
       }
       const initial=createProject(make('甲'));
@@ -99,7 +103,7 @@ def check(p):
     assert first['time']==a['events'][1]['time']==next(iter(a['imageTracks'].values()))[0]['time']==23/30
     print('PASS F23 to F25, history, save and reload')
     p.select_option('#gridFps','30')
-    # Select a transform and a deform by sweeping through both rows.
+    # Select both transforms and a deform by sweeping through both rows.
     p.locator('[data-detail-name=deform]').scroll_into_view_if_needed()
     arm=p.locator('[data-bid=arm]').first.bounding_box()
     point=p.locator('[data-detail-name=deform] + .t-lane [data-point]').last.bounding_box()
@@ -108,26 +112,32 @@ def check(p):
     p.mouse.down()
     p.mouse.move(x+10,point['y']+12,steps=6)
     p.mouse.up()
-    assert '2 键' in p.text_content('#keyStats'),p.text_content('#keyStats')
-    p.locator('[data-image-key]').first.click(modifiers=['Control'])
     assert '3 键' in p.text_content('#keyStats'),p.text_content('#keyStats')
+    p.locator('[data-image-key]').first.click(modifiers=['Control'])
+    assert '4 键' in p.text_content('#keyStats'),p.text_content('#keyStats')
     p.locator('[data-marker="1"]').click(modifiers=['Control'])
-    assert '4 键' in p.text_content('#keyStats')
+    assert '5 键' in p.text_content('#keyStats')
     p.locator('[data-marker="1"]').click(modifiers=['Control'])
     p.click('#selMove')
     p.fill('#moveFrames','+2')
     p.keyboard.press('Enter')
     p.wait_for_selector('#movePreview.t-range-error')
     assert stored()==a
-    p.fill('#moveFrames','+3')
+    # Exclude the arm that already has an F25 key. Move wrist, image and deform together.
+    p.keyboard.press('Escape')
+    p.locator('[data-bid=arm] [data-ki="0"]').click(modifiers=['Control'])
+    assert '3 键' in p.text_content('#keyStats')
+    p.click('#selMove')
+    p.fill('#moveFrames','+2')
     p.keyboard.press('Enter')
     p.wait_for_selector('#moveFrames',state='detached')
     p.click('#saveBtn')
     p.wait_for_function("saveState.textContent==='已保存到项目'")
     b=stored()
-    for t in [b['tracks']['arm'][1]['time'],next(iter(b['meshMotion']['deform'].values()))[1]['time'],
+    assert b['tracks']['arm']==a['tracks']['arm']
+    for t in [b['tracks']['wrist'][1]['time'],next(iter(b['meshMotion']['deform'].values()))[1]['time'],
               next(iter(b['imageTracks'].values()))[0]['time']]:
-        assert abs(t-26/30)<1e-9,t
+        assert abs(t-25/30)<1e-9,t
     assert b['events']==a['events']
     p.focus('#timelineTracks')
     p.keyboard.press('Control+z')
@@ -135,6 +145,45 @@ def check(p):
     p.wait_for_function("saveState.textContent==='已保存到项目'")
     assert stored()==a
     print('PASS marquee, explicit event selection, mixed move and one undo')
+    p.click('[data-timeline=curves]')
+    p.click('#compareCurves')
+    def choose(node,field):
+        p.select_option('#compareActive',f'["{node}","{field}"]')
+    choose('arm','rotation')
+    p.click('#compareLock')
+    choose('wrist','x')
+    p.click('#compareLock')
+    p.click('[data-compare-key="1"]')
+    assert p.is_disabled('#compareValue') and p.is_disabled('#compareEase')
+    choose('wrist','rotation')
+    assert p.locator('[data-series]').count()==3
+    assert 'px' in p.inner_text('.t-scales') and '°' in p.inner_text('.t-scales')
+    p.click('[data-compare-key="1"]')
+    p.fill('#compareValue','42')
+    p.press('#compareValue','Enter')
+    p.click('#compareEase')
+    p.press('#easeHandle0','ArrowRight')
+    p.click('#easeApply')
+    p.wait_for_selector('#easeApply',state='detached')
+    p.click('[data-timeline=keys]')
+    assert p.inner_text('#timeDisplay').startswith('0.77')
+    assert p.locator('[data-channel=rotation] + [data-bid=wrist] .picked').count()==1
+    p.click('#saveBtn')
+    p.wait_for_function("saveState.textContent==='已保存到项目'")
+    c=stored()
+    wrist=c['tracks']['wrist'][1]
+    assert wrist['rotation']==42 and wrist['x']==130 and wrist['curve']==[.2,.4,.7,.9],wrist
+    assert abs(wrist['fieldEasing']['rotation']['curve'][0]-.21)<1e-8
+    assert c['tracks']['arm']==a['tracks']['arm']
+    p.click('[data-timeline=curves]')
+    choose('mist','emitter.rate')
+    p.click('[data-compare-key="1"]')
+    p.fill('#compareValue','60')
+    p.press('#compareValue','Enter')
+    p.click('#saveBtn')
+    p.wait_for_function("saveState.textContent==='已保存到项目'")
+    assert stored()['propertyTracks']['mist']['emitter.rate'][1]['value']==60
+    print('PASS locked curve overlay, independent scales, value, easing handle, selection and property')
 
 
 if __name__=='__main__':

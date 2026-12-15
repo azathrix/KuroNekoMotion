@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.64.0',kind:'feature',title:'多曲线对照与独立刻度',changes:[
+    '切到曲线并打开「对照」。选择变换或特效属性，锁定参考曲线后切换到另一条，点击键调整数值与缓动。相同单位共用刻度，切回关键帧保留选择。'
+  ],compatibility:'场景和项目保持 v2，工程目录保持 v1。参考锁定仅用于当前动作的曲线对照，不随工程保存。'},
   {version:'0.63.0',kind:'feature',title:'跨轨框选与整组移帧',changes:[
     '框选或 Ctrl 多选变换、属性、图片、IK、材质、变形和换装键，输入帧数整组移动。Ctrl 点击事件可明确加入选区。冲突时整组停止，成功后一次撤销。'
   ],compatibility:'场景和项目保持 v2，工程目录保持 v1。混选新增子轨时支持移帧，Clip 继续使用独立拖动与裁切。'},
