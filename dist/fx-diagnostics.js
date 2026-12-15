@@ -1,3 +1,4 @@
+import {meshIssue} from './fx-geometry.js';
 import {arcChannels} from './fx-render.js';
 import {EASING_TYPES,validCurve} from './easing.js';
 import {fxDefaults,hasLinkedFx,validGradientStops} from './fx-render.js';
@@ -73,7 +74,7 @@ function checkMaterialConflicts(layers,nodes,clips,add){
     const hasBase=usesImageMaterial(layer.material);
     const actions=keyed.get(layer.id);
     if(!hasBase&&!actions)continue;
-    const target=scopedTarget('layer',layer),usesFx=layer.fxMaterial!==undefined||layer.fxArc!==undefined;
+    const target=scopedTarget('layer',layer),usesFx=layer.fxMaterial!==undefined||layer.fxMesh!==undefined||layer.fxArc!==undefined;
     const name=nodeNames.get(layer.bone)||layer.bone,label=name===named(layer)?name:`${name} / ${named(layer)}`;
     const at={nodeId:layer.bone,layerId:layer.id};
     const resolution=layer.fxArc?'请清除弧面图层的旧图片材质和非中性材质键。':
@@ -98,6 +99,10 @@ export function fxDataDiagnostics(project,path=project.name||'预设'){
   if(library!==undefined&&!record(library))add('invalid-fx-material',{},'特效材质库格式无效');
   function inspect(kind,item){
     const label=named(item),at={nodeId:item.bone??item.id,...(kind==='layer'?{layerId:item.id}:{})};
+    if(item.fxMesh!==undefined){
+      const issue=kind!=='layer'||item.fxArc||item.skin||item.surface||item.carrier?'特效网格不能与其他几何共用图层':meshIssue(item.fxMesh);
+      if(issue)add('invalid-fx-geometry',at,label+' · '+issue);
+    }
     if(item.fxArc!==undefined){
       const a=item.fxArc;
       if(kind!=='layer'||item.skin||item.surface||item.carrier||!record(a))add('unsupported-fx-target',at,`${label} · 月牙弧面需要普通图片图层`);
@@ -107,7 +112,7 @@ export function fxDataDiagnostics(project,path=project.name||'预设'){
         add('invalid-fx-arc',at,`${label} · 弧面形状或半径与图层尺寸无效`);
     }
     const instance=item.fxInstance;
-    if(instance!==undefined&&(!record(instance)||!(item.fxMaterial||item.fxArc)||
+    if(instance!==undefined&&(!record(instance)||!(item.fxMaterial||item.fxArc||item.fxMesh)||
       Object.entries(instance).some(([key,value])=>!['color','intensity'].includes(key)||valueIssue(key,value,textures)||(key==='intensity'&&value>16))))
       add('invalid-fx-instance',at,`${label} · 实例颜色或强度无效`);
     if(item.fxArc)targets.set(scopedTarget(kind,item),{...at,label});
@@ -130,7 +135,7 @@ export function fxDataDiagnostics(project,path=project.name||'预设'){
   }
   for(const layer of layers)inspect('layer',layer);
   for(const node of nodes)inspect('node',node);
-  if(library!==undefined||layers.some(layer=>layer.fxMaterial!==undefined||layer.fxArc!==undefined)||clips.some(clip=>clip.fxKeys!==undefined))
+  if(library!==undefined||layers.some(layer=>layer.fxMaterial!==undefined||layer.fxMesh!==undefined||layer.fxArc!==undefined)||clips.some(clip=>clip.fxKeys!==undefined))
     checkMaterialConflicts(layers,nodes,clips,add);
   for(const [id,value] of Object.entries(library||{})){
     if(!id||!record(value)||value.name!==undefined&&typeof value.name!=='string'){
@@ -175,8 +180,8 @@ export function fxDataDiagnostics(project,path=project.name||'预设'){
         }
       }
     }
-    for(const layer of layers)if(layer.fxArc&&own(clip.imageTracks,layer.id))
-      add('unsupported-fx-target',{...at,nodeId:layer.bone,layerId:layer.id},`${named(clip)} · ${named(layer)} · 弧面使用程序几何，无法使用图片帧切换`);
+    for(const layer of layers)if((layer.fxArc||layer.fxMesh)&&own(clip.imageTracks,layer.id))
+      add('unsupported-fx-target',{...at,nodeId:layer.bone,layerId:layer.id},`${named(clip)} · ${named(layer)} · 弧面或特效网格使用程序几何，无法使用图片帧切换`);
   }
   return results;
 }

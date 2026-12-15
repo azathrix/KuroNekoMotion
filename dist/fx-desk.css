@@ -77,3 +77,8 @@
 .fx-life-curve polyline{fill:none;stroke:#ddaa73;stroke-width:1.5;vector-effect:non-scaling-stroke}
 .fx-life-curve i{position:absolute;background:#f0bb82;width:6px;height:6px;border:1px solid #28282b;border-radius:50%;transform:translate(-50%,-50%)}
 .fx-life-curve output:not(:empty){position:absolute;right:3px;top:3px;color:#ffc988;background:#19191bf0;padding:1px 4px;font-size:11px}
+
+.fx-geo-tools{display:flex;align-items:center;gap:4px;margin:6px 0;flex-wrap:wrap}
+.fx-geo-tools span{color:#b6aea5;margin-left:auto;font-size:11px}
+.fx-geo-tools button{background:#353538;color:#e3dbd2;border:1px solid #474749;border-radius:3px;padding:3px 6px}
+.fx-geo-tools button:hover,.fx-geo-tools button[aria-pressed=true]{background:#594433;color:#ffc37e}

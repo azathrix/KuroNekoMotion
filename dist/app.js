@@ -11,6 +11,7 @@ import {assetDesk} from './asset-desk.js';
 import {materialItems,saveDialog,textureField} from './fx-resource-field.js';
 import {createMaterialDesk} from './fx-material-desk.js';
 import {openFxStage} from './fx-stage.js';
+import {addFxGeometry,mountFxGeometry} from './fx-geometry-desk.js';
 import {addArc,mountArc} from './fx-arc.js';
 import {createFxDesk} from './fx-desk.js';
 import {createSceneDesk,instanceOverrides,resetInstanceOverride} from './scene-desk.js';
@@ -616,10 +617,11 @@ function renderSceneNodeProperties(){
       axisField('位置','X','nodeSceneX',setup.x)+axisField('位置','Y','nodeSceneY',setup.y)+field('旋转 °','nodeSceneRotation',setup.rotation,.1)+
       axisField('缩放','X','nodeSceneSx',setup.sx*100,'%')+axisField('缩放','Y','nodeSceneSy',setup.sy*100,'%')+field('动画透明度 %','nodeSceneOpacity',100,.1)+'</div>'+(positionHelp?'<p class="help-text">'+esc(positionHelp)+'</p>':'')+'</section>');
   $('editNodeBinding')?.addEventListener('click',()=>setStage('rig'));
-  const arcLayer=own.find(layer=>layer.fxArc);
+  const arcLayer=own.find(layer=>layer.fxArc),geometry=own.find(layer=>layer.fxMesh);
   if(arcLayer)mountArc(body,arcLayer,b,{commit,canEdit,refresh,state,animation,debug:arcDebug,inspect:value=>{arcDebug=value;draw();}});
+  else if(geometry)mountFxGeometry(body,geometry,b,{commit,toast,canEdit});
   else if(isLayered())imageDesk.mount(body,b,own,{hidden:b.hidden||inherited});
-  if(arcLayer||fx.isFx(b)||own.some(l=>l.fxMaterial)||soloFx){
+  if(arcLayer||geometry||fx.isFx(b)||own.some(l=>l.fxMaterial)||soloFx){
     const solo=document.createElement('button');
     solo.type='button';solo.dataset.fxSolo='';solo.className='node-eye';
     solo.title=soloFx?'退出独显 (Esc)':'独显当前节点';
@@ -2335,6 +2337,16 @@ const desktopShell=createDesktopShell({workspace,canEdit,toast,modal,closeDialog
     try{
       const context=captureContext(),next=copyScene(project),{node}=addArc(next);
       await installResourceChange(next,'添加月牙弧面',context,node.id,[],{onInstall:()=>{
+        state.inspectLayer=false;setNodeSelection(project,state,[node.id],{primary:node.id});
+      }});
+      desk.focus(node.id);
+    }catch(error){toast(error.message,true);}
+  }},
+  {id:'node.fxGeometry',label:'添加特效网格',group:'节点',section:1,mutates:true,run:async()=>{
+    stopForDialog();
+    try{
+      const context=captureContext(),next=copyScene(project),{node}=addFxGeometry(next);
+      await installResourceChange(next,'添加特效网格',context,node.id,[],{onInstall:()=>{
         state.inspectLayer=false;setNodeSelection(project,state,[node.id],{primary:node.id});
       }});
       desk.focus(node.id);

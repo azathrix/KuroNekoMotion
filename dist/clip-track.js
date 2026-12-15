@@ -656,7 +656,7 @@ function mergeLinkedVisuals(source,root,mapping,child,childPose,basePose,images,
     const depth=visible?layerDepth(layer,childPose,appearance,true):null;
     const texture=swap?.texture&&images.textureMap[swap.texture];
     const keys=child.fxKeys?.['layer:'+layer.id];
-    const fx=layer.fxArc||layer.fxMaterial||keys?{time,keys}:null;
+    const fx=layer.fxArc||layer.fxMesh||layer.fxMaterial||keys?{time,keys}:null;
     linked.set(id,{ordered:!!frame?.order,depth:null,appearance,texture,visible,...(fx?{fx}:{})});
     if(depth!==null)ordered.push({id,depth});
   }

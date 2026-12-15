@@ -9,6 +9,7 @@ import {applyTargets,bakeTargets,checkTargets} from './kinematics.js';
 import {sampleMaterials,materialFrame} from './mesh-motion.js';
 import {compileRuntimeClips} from './runtime-clips.js';
 import {evaluateEffects,drawEffect,validateEffects,emitterDefaults,trailDefaults} from './fx.js';
+import {meshGrid} from './fx-geometry.js';
 import {sampleArcLayer,arcMesh,drawFxArc,drawFxMesh,fxComposite,fxQuad as quad,fxShader,sampleFxMaterial} from './fx-render.js';
 import {fxDataDiagnostics,fxMaterialLinkDiagnostics,nestedFxDiagnostics} from './fx-diagnostics.js';
 import {assertEditableNode,assertEditableLayer,assertCanRetime,assertCanChangeLoop,hasLockedTiming,isSceneInstance,validateSceneStructure,isSpatialNode,VALID_NODE_KINDS,hiddenNodeIds} from './scene-guards.js';
@@ -354,6 +355,7 @@ function layerVertices(layer, matrices, project, corners=false) {
   }
   if (!skin) {
     const matrix = layerMatrix(layer,matrices[layer.bone]);
+    if(layer.fxMesh&&!corners)return layer.fxMesh.vertices.map(p=>transformPoint(matrix,p));
     if(layer.fxArc&&!corners)return arcMesh(layer.fxArc).points.map(p=>transformPoint(matrix,p));
     return [{x:0,y:0},{x:width,y:0},{x:width,y:height},{x:0,y:height}].map(p => transformPoint(matrix,p));
   }
@@ -618,7 +620,7 @@ function renderLayers(ctx, project, pose, opts) {
     const childFx=pose?.[surfaceFrame]?.linked?.get(layer.id)?.fx;
     const fxTime=childFx?.time??time;
     const fxClip=childFx?{fxKeys:{[target]:childFx.keys}}:clip;
-    const fx=layer.fxMaterial||layer.fxInstance||(!layer.fxArc&&fxClip?.fxKeys?.[target])?
+    const fx=layer.fxMesh||layer.fxMaterial||layer.fxInstance||(!layer.fxArc&&fxClip?.fxKeys?.[target])?
       sampleFxMaterial(project,layer.fxMaterial??{overrides:{color:layer.fxArc?.color}},fxClip,target,fxTime,layer.fxInstance):null;
     if(layer.fxArc){
       const mesh=arcMesh(layer.fxArc),mode=opts.fxDebug?.layerId===layer.id?opts.fxDebug.mode:null;
@@ -647,7 +649,7 @@ function renderLayers(ctx, project, pose, opts) {
       else if(layer.surface?.blend)ctx.globalCompositeOperation=layer.surface.blend;
     }
     const material=pose[materialFrame]?.get(layer.id)??layer.material;
-    const grid = layer.surface || (layer.skin && gridFor(layer.skin)) || ((material||fx)&&quad);
+    const grid = (layer.fxMesh&&meshGrid(layer.fxMesh)) || layer.surface || (layer.skin && gridFor(layer.skin)) || ((material||fx)&&quad);
     // Preserve exact source pixels in bind pose, including during layer splits.
     let submitted;
     if(fx){

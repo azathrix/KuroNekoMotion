@@ -48,3 +48,19 @@ test('shape tracks animate about the fixed pivot in editor and Godot, including 
   assert.throws(()=>exportRuntime(bad));
   await compareVertices(t,doc,layer);
 });
+
+import {addFxGeometry} from '../dist/fx-geometry-desk.js';
+import {meshIssue,radialMesh,splitFace,removeVertex} from '../dist/fx-geometry.js';
+test('ring and fan survive topology edits and export; degenerate faces identify the exact triangle',async t=>{
+  const doc=scene(),{layer}=addFxGeometry(doc),m=layer.fxMesh;
+  assert.equal(meshIssue(m),'');
+  assert.equal(meshIssue(radialMesh(512,512,false)),'');
+  splitFace(m,0);
+  assert.equal(meshIssue(m),'');
+  removeVertex(m,3);
+  assert.equal(meshIssue(m),'');
+  const invalid=structuredClone(doc);
+  invalid.layers.at(-1).fxMesh.triangles[0]=m.triangles[1];
+  assert.throws(()=>exportRuntime(invalid),/三角形 1/);
+  await compareVertices(t,doc,layer);
+});

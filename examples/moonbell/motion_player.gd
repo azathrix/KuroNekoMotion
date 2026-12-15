@@ -1015,6 +1015,19 @@ func _create_layer_nodes() -> void:
 		layer["_static_transform"] = Transform2D(0.0, center) * Transform2D(deg_to_rad(float(layer.get("rotation", 0.0))), Vector2.ZERO) * Transform2D(0.0, -half_size)
 		if layer.has("fxArc"):
 			_create_arc_layer(layer, node, half_size)
+		elif layer.has("fxMesh"):
+			var mesh: Dictionary = layer.fxMesh
+			var positions := PackedVector2Array()
+			var uv := PackedVector2Array()
+			var faces: Array = []
+			for point: Dictionary in mesh.vertices:
+				positions.append(Vector2(point.x, point.y))
+				uv.append(Vector2(point.u, point.v))
+			for i in range(0, mesh.triangles.size(), 3):
+				faces.append(PackedInt32Array(mesh.triangles.slice(i, i + 3)))
+			layer._grid = uv
+			node.polygon = positions
+			node.polygons = faces
 		elif layer.has("surface"):
 			var grid := PackedVector2Array()
 			for coord: Dictionary in layer.surface.uv:
@@ -1591,7 +1604,7 @@ func _has_fx_material(item: Dictionary, clip: Dictionary, target: String) -> boo
 
 func _layer_material(layer: Dictionary, node: Polygon2D, scope: Dictionary) -> void:
 	var target: String = "layer:" + layer.id
-	if layer.has("fxArc") or _has_fx_material(layer, scope.clip, target):
+	if layer.has("fxArc") or layer.has("fxMesh") or _has_fx_material(layer, scope.clip, target):
 		var arc: Dictionary = layer.get("fxArc", {})
 		var params := _fx_parameters(layer.get("fxMaterial", {}), target, scope.clip, scope.time, arc.get("color", "#ffffff"), layer.get("fxInstance", {}))
 		if not arc.is_empty():
@@ -2221,6 +2234,8 @@ func _validate_layers(data: Dictionary, bone_ids: Dictionary) -> String:
 				return "Layer placement and dimensions must be finite numbers."
 		if float(layer["width"]) <= 0.0 or float(layer["height"]) <= 0.0:
 			return "Layer width and height must be positive."
+		if layer.has("fxMesh") and not _valid_fx_geometry(layer):
+			return "Invalid FX mesh on layer " + str(layer.id)
 		if layer.has("fxArc") and not _valid_arc_layer(layer):
 			return "Invalid FX arc: " + layer.id
 		for field: String in ["rotation", "z", "opacity"]:
@@ -2258,6 +2273,29 @@ func _validate_layers(data: Dictionary, bone_ids: Dictionary) -> String:
 			if float(rect["x"]) + float(rect["width"]) > float(descriptor["width"]) + 0.0001 or float(rect["y"]) + float(rect["height"]) > float(descriptor["height"]) + 0.0001:
 				return "Layer %s rectangle exceeds texture %s." % [layer["id"], used_id]
 	return ""
+
+
+func _valid_fx_geometry(layer: Dictionary) -> bool:
+	var mesh: Variant = layer.fxMesh
+	if layer.has("fxArc") or layer.has("skin") or layer.has("surface") or not mesh is Dictionary:
+		return false
+	var points: Variant = mesh.get("vertices")
+	var indices: Variant = mesh.get("triangles")
+	if not points is Array or points.size() < 3 or points.size() > 512 or not indices is Array or indices.is_empty() or indices.size() > 3072 or indices.size() % 3 != 0:
+		return false
+	var positions := PackedVector2Array()
+	for point: Variant in points:
+		if not point is Dictionary or not _numbers([point.get("x"), point.get("y")], 2) or not _numbers([point.get("u"), point.get("v")], 2, true):
+			return false
+		positions.append(Vector2(point.x, point.y))
+	for index: Variant in indices:
+		if not _integer_in(index, 0, points.size() - 1):
+			return false
+	for i in range(0, indices.size(), 3):
+		var a := positions[int(indices[i])]
+		if absf((positions[int(indices[i+1])] - a).cross(positions[int(indices[i+2])] - a)) < 0.000001:
+			return false
+	return true
 
 
 const ARC_CHANNELS := {"arc.radius":[4,4096],"arc.angle":[1,359],"arc.thickness":[0.1,4096],"arc.direction":[-360,360]}
@@ -2352,7 +2390,7 @@ func _validate_fx_materials(data: Dictionary, ids: Dictionary) -> String:
 			targets[target] = item
 		if item.has("fxInstance"):
 			var override: Variant = item.fxInstance
-			if not supported or not override is Dictionary or not (item.has("fxMaterial") or item.has("fxArc")):
+			if not supported or not override is Dictionary or not (item.has("fxMaterial") or item.has("fxArc") or item.has("fxMesh")):
 				return "Invalid FX instance target: " + target
 			for name: Variant in override:
 				if name not in ["color", "intensity"] or not _valid_fx_value(name, override[name], textures) or (name == "intensity" and override[name] > 16.0):

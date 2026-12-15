@@ -199,7 +199,7 @@ function buildInstance(project,root,source,bindPose,sourceBindPose={}){
   const derived=[...result.layers.filter(l=>!baseLayers.has(l.id)),...result.bones.filter(n=>generated.has(n.id))];
   for(const item of derived){
     if(item.fxMaterial)(result.fxMaterialOwners??={})[item.fxMaterial.id]=root.id;
-    if(fxOverride&&(item.fxArc||item.fxMaterial))item.fxInstance=clone(fxOverride);
+    if(fxOverride&&(item.fxArc||item.fxMesh||item.fxMaterial))item.fxInstance=clone(fxOverride);
   }
   // Material keys, texture flow and effect windows use the actual child clock.
   if(childFx)for(const animation of result.animations)for(const id of generated)delete animation.effects?.[id];

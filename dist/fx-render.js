@@ -75,7 +75,7 @@ export function mixFxValue(from,toValue,t){
 }
 
 export function hasLinkedFx(scene,clip){
-  return (Array.isArray(scene?.layers)&&scene.layers.some(l=>l?.fxArc||l?.fxMaterial))||
+  return (Array.isArray(scene?.layers)&&scene.layers.some(l=>l?.fxArc||l?.fxMesh||l?.fxMaterial))||
     (Array.isArray(scene?.bones)&&scene.bones.some(n=>n?.fxMaterial))||
     (clip?!!clip.fxKeys:Array.isArray(scene?.animations)&&scene.animations.some(a=>a?.fxKeys));
 }

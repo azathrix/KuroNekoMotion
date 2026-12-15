@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.48',kind:'feature',title:'环形扇形和自由特效网格',changes:[
+    '从节点菜单添加特效网格。拖动轮廓、双击加点、细分、删点删面或 Shift 选三点成面，退化面会标出序号。'
+  ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},
   {version:'0.81.47',kind:'feature',title:'月牙弧面形状动画',changes:[
     '可用菱形或录制为半径、开角、方向和厚度打键。时间轴、检查器手柄与配套播放器按同一帧采样。'
   ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},
