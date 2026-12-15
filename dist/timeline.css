@@ -118,7 +118,7 @@
 .t-fx-heading .icon{flex:none}
 .t-fx-empty{position:absolute;top:5px;left:8px;color:var(--t-muted);font-size:11px;pointer-events:none}
 .t-fx-window{position:absolute;inset-inline:0;top:calc(3px + var(--fx-slot)*var(--fx-stride));height:var(--fx-height);pointer-events:none;z-index:2}
-.t-fx-window button{pointer-events:auto;min-height:0;padding:0;border:0;outline-offset:1px}
+.t-fx-window button{pointer-events:auto;touch-action:none;min-height:0;padding:0;border:0;outline-offset:1px}
 .t-fx-block{position:absolute;left:min(var(--fx-start),100% - 22px);width:max(22px,var(--fx-length));height:100%;z-index:1}
 .t-fx-window.is-point .t-fx-block{left:clamp(12px,var(--fx-start),100% - 12px);transform:translateX(-50%);width:46px}
 .t-fx-window .t-fx-body{position:absolute;inset:0;display:flex;align-items:center;justify-content:flex-start;padding-inline:8px;overflow:hidden;border:1px solid var(--fx-color);border-radius:4px;background:var(--fx-fill);color:var(--fx-ink);cursor:move;font:11px var(--font);white-space:nowrap;text-align:left}

@@ -1451,6 +1451,9 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
       if(!effectNode(fx.node))return;
       clearKeys();selectBone(fx.id);
       if(!fx.window||effectReadonly(fx.node)){seek(fx.window?.start??at(e,r));refresh();return;}
+      // Seeking can replace the lane and its buttons. Capture on the stable
+      // timeline host so releasing over a different panel still ends the drag.
+      if(e.isTrusted)host.setPointerCapture?.(e.pointerId);
       gesture({...g,...fx,kind:'fx-window',edge});
       return;
     }
@@ -1603,6 +1606,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
   function moving(e){
     const g=drag;if(!g||e.pointerId!==g.pointerId)return;
     if(!currentGesture(g)){finish(true);return;}
+    if(g.kind==='fx-window'&&e.type==='pointermove'&&e.buttons===0){finish(true);return;}
     if((g.kind==='key'||g.kind==='event')&&!editable()){finish(true);return;}
     const dx=e.clientX-g.x,dy=e.clientY-g.y,d=clip().duration,t=at(e,g.r);
     // Scrubbing is direct preview, even for sub-threshold pointer movement.
@@ -1687,6 +1691,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
   document.addEventListener('pointermove',moving);
   function finish(cancel){
     if(!drag)return;const g=drag;gesture(null);g.box?.remove();
+    if(g.kind==='fx-window'&&host.hasPointerCapture?.(g.pointerId))host.releasePointerCapture(g.pointerId);
     if(g.frame)cancelAnimationFrame(g.frame);
     if(cancel||!currentGesture(g)){
       if(currentGesture(g)){
@@ -1758,8 +1763,13 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     // The last move may be coalesced or precede a scroll. Use the release
     // point and current viewport for the final marquee, even off screen.
     if(g.kind==='box'&&e&&(g.changed||Math.hypot(e.clientX-g.x,e.clientY-g.y)>=3))sweep(g,e.clientX,e.clientY,true);
-    if(g.kind==='fx-window'&&(g.changed||Math.abs(e.clientX-g.x)>=3))moving(e);
+    if(g.kind==='fx-window'&&(g.changed||Math.abs(e.clientX-g.x)>=3)){
+      try{moving(e);}catch(error){finish(true);throw error;}
+    }
     finish(false);
+  });
+  host.addEventListener('lostpointercapture',e=>{
+    if(e.target===host&&drag?.kind==='fx-window'&&drag.pointerId===e.pointerId)finish(true);
   });
   document.addEventListener('pointercancel',e=>{if(drag&&e?.pointerId===drag.pointerId)finish(true);});
   document.addEventListener('keydown',e=>{

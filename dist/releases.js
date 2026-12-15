@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.28',kind:'fix',title:'录制中跨轨拖动特效时段',changes:[
+    '从拖尾直接拖粒子或反向拖动时，检查器按所属节点采样。松手结束拖动，丢失鼠标捕获时取消，时段秒数最多显示五位小数。'
+  ],compatibility:'沿用现有项目、场景和运行时格式。'},
   {version:'0.81.27',kind:'feature',title:'资源字段左侧圆点选择器',changes:[
     '点击圆点按项目目录浏览、搜索和预览匹配类型的资源。双击或回车引用，Esc 取消。保留拖放、下拉与右侧加号。'
   ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},

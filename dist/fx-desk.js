@@ -19,6 +19,9 @@ const integerFields=new Set(['seed','burst','samples','columns','rows']);
 const rangeFor=(kind,key)=>kind==='trail'&&key==='life'?[.01,5,.01]:ranges[key]||fxImageRanges[key]||trailImageRanges[key];
 const defaultsFor=kind=>kind==='emitter'?{...emitterDefaults,columns:1,rows:1,fps:0,spin:0}:{...trailDefaults,tileLength:0,scroll:0};
 const windowLabel={start:'开始',end:'停止',cutoff:'截断'};
+// Match the timeline labels without quantizing stored frame times. Round
+// the HTML bounds too, so a one-frame burst remains a valid input pair.
+const shownTime=t=>+t.toFixed(5);
 const windowRange=(w,key,duration)=>key==='start'?[0,w.end]:key==='end'?[w.start,w.cutoff??duration]:[w.end,duration];
 
 export function createFxDesk(api){
@@ -56,7 +59,7 @@ export function createFxDesk(api){
     const color=(key,label)=>`<label class="field fx-color" title="${baseTitle}"><span>${label}</span><input id="fx-param-${key}" class="input" aria-label="${label}" type="color" value="${esc(c[key])}"></label>`;
     const select=(key,label,items,help='')=>choose('fx-param-'+key,label,items,c[key],baseTitle+help);
     const details=(key,title,body)=>`<details class="fx-details" data-fx-section="${key}" ${sections.has(key)?'open':''}><summary>${title}${icon('chevron-down',14)}</summary><div class="property-grid">${body}</div></details>`;
-    const windowInput=(w,key,i,help)=>number('fx-'+key+'-'+i,windowLabel[key],w[key],...windowRange(w,key,a.duration),'any',
+    const windowInput=(w,key,i,help)=>number('fx-'+key+'-'+i,windowLabel[key],shownTime(w[key]),...windowRange(w,key,a.duration).map(shownTime),'any',
       {title:help,aria:windowLabel[key]+'时段 '+(i+1)+'（秒）'});
     const emitter=kind==='emitter',schedule=emitter?'发射时段':'拖尾采样时段';
     const scheduleHelp=emitter?'启动发射的区间。停止后粒子按寿命消散。':'记录挂点路径的区间。停止后光带按保留时间消散。';
@@ -66,7 +69,7 @@ export function createFxDesk(api){
       <button type="button" class="icon-btn" data-fx-remove="${i}" aria-label="删除时段 ${i+1}" title="删除时段">${icon('x',14)}</button>
       ${w.cutoff!==undefined?windowInput(w,'cutoff',i,'强制清除仍在消散的特效。'):''}</div>`).join('')}</div>`;
     const render=select('blend','混合方式',[['normal','普通透明'],['add','发光叠加']])+param('z','绘制层级 Z');
-    return `<section class="panel-section fx-panel" aria-label="特效参数"><h3 class="section-title">${nodeClassName(b)}<span class="fx-live badge" ${hidden?'':'id="fxLive"'}>${hidden?'已隐藏':''}</span></h3><fieldset ${editable?'':'disabled'}>
+    return `<section class="panel-section fx-panel" data-fx-owner="${esc(b.id)}" aria-label="特效参数"><h3 class="section-title">${nodeClassName(b)}<span class="fx-live badge" ${hidden?'':'id="fxLive"'}>${hidden?'已隐藏':''}</span></h3><fieldset ${editable?'':'disabled'}>
       ${b.instanceOwner?'':windowBody}
       ${emitter?details('basic','模拟',param('life','粒子寿命 s')+param('seed','随机种子','相同种子在同一时刻得到相同结果。')+select('space','模拟空间',[['asset','预设空间 · 脱离发射点'],['local','节点空间 · 跟随挂点']],'预设空间中的粒子离开发射点后仍随整个预设移动。'))+
         details('emission','发射',param('rate','每秒发射数')+param('burst','瞬时发射数','开始与停止时间相同可制作一次爆发。速率设为 0 可只保留瞬时发射。')+param('radius','发射半径 px'))+
@@ -139,7 +142,7 @@ export function createFxDesk(api){
         if(w[key]===undefined)continue;
         const input=find('fx-'+key+'-'+i);
         if(!input)continue;
-        const [min,max]=windowRange(w,key,a.duration);
+        const [min,max]=windowRange(w,key,a.duration).map(shownTime);
         let liveList,liveWindow;
         bindNumber(input,{label:'调整特效时段',min,max,step:.01,dragStep:.01,apply:(doc,value)=>{
           editableNode(doc);
@@ -149,6 +152,8 @@ export function createFxDesk(api){
           if(windows!==liveList){liveList=windows;liveWindow=windows?.[i];}
           if(!liveWindow)throw Error('特效时段已改变，请重新选择。');
           const [low,high]=windowRange(liveWindow,key,clip.duration);
+          if(value===shownTime(low))value=low;
+          else if(value===shownTime(high))value=high;
           if(!Number.isFinite(value)||value<low||value>high)throw Error('时段须满足开始 ≤ 停止 ≤ 截断。');
           liveWindow[key]=value;
           windows.sort((l,r)=>l.start-r.start);
@@ -173,14 +178,18 @@ export function createFxDesk(api){
   }
   function updateStats(frame){
     const el=$('fxLive');if(!el)return;
+    // Scrubbing another row changes selection before the Inspector remounts.
+    // Never sample a trail using the previous emitter's controls (or vice versa).
+    const panel=el.closest('.fx-panel');
+    if(panel.dataset.fxOwner!==state.selected)return;
     const b=nodeOf(project(),state.selected);if(!isFx(b))return;
     const sample=previewClip(animation(),state.time);
-    for(const input of el.closest('.fx-panel').querySelectorAll('[data-fx-record]')){
+    for(const input of panel.querySelectorAll('[data-fx-record]')){
       if(input===document.activeElement||input.classList.contains('numeric-scrubbing'))continue;
       const value=fmt(sampleProperty(project(),sample,b,input.dataset.fxRecord,state.time));
       if(input.value!==value)input.value=value;
     }
-    for(const output of el.closest('.fx-panel').querySelectorAll('[data-fx-preview]')){
+    for(const output of panel.querySelectorAll('[data-fx-preview]')){
       const value='预览 '+fmt(sampleProperty(project(),sample,b,output.dataset.fxPreview,state.time));
       if(output.textContent!==value)output.textContent=value;
     }
