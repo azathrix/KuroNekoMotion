@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.80.7',kind:'feature',title:'成组复制粘贴同类属性',changes:[
+    '支持跨节点复制位置、缩放、图片偏移与尺寸、粒子重力和拖尾偏移。整组一次撤销，不兼容或只读时说明原因。'
+  ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},
   {version:'0.80.6',kind:'feature',title:'分别还原基础值、当前键和实例覆盖',changes:[
     '变换、图片和特效数值按字段还原。实例可单独清除变换覆盖，录制时按基础值重置当前键。'
   ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},

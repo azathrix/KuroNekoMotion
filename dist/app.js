@@ -491,7 +491,37 @@ function sceneMoveError(id){
   try{assertCanTransformNodes(project,[id]);return '';}catch(error){return error.message;}
 }
 const nodeFields={nodeSceneX:'x',nodeSceneY:'y',nodeSceneRotation:'rotation',nodeSceneSx:'sx',nodeSceneSy:'sy',nodeSceneOpacity:'opacity'};
-let copiedNumber=null;
+let copiedNumber=null,copiedGroup=null;
+const propertyPairs=[
+  ['位置','nodeSceneX','nodeSceneY'],['缩放','nodeSceneSx','nodeSceneSy'],
+  ['图片偏移','imageKeyX','imageKeyY'],['图片尺寸','imageKeyWidth','imageKeyHeight'],
+  ['重力','fx-param-gravityX','fx-param-gravityY'],['拖尾偏移','fx-param-offsetX','fx-param-offsetY']
+];
+function pairActions(input){
+  const pair=propertyPairs.find(([,a,b])=>input.id===a||input.id===b);
+  if(!pair)return [];
+  const [name,...ids]=pair,inputs=ids.map($);
+  if(inputs.some(item=>!item))return [];
+  const context=captureContext(),values=inputs.map(el=>el.valueAsNumber);
+  const specs=inputs.map(el=>numericBindings.get(el));
+  const blocked=inputs.some(el=>el.matches(':disabled'))||specs.some(s=>!s)||!canEdit();
+  const reason=blocked?'这组属性包含只读项':!copiedGroup?'请先复制同类属性':
+    copiedGroup.name!==name?'只能粘贴同类属性，已复制'+copiedGroup.name:'';
+  return [{label:'复制'+name,disabled:!values.every(Number.isFinite),action:()=>{copiedGroup={name,values};}},
+    {label:'粘贴'+name,disabled:!!reason,reason,action:()=>{
+      if(!contextIsCurrent(context)||!canEdit()||inputs.some(el=>!el.isConnected||el.matches(':disabled')))return;
+      const [x,y]=copiedGroup.values;
+      const transform=ids[0].startsWith('nodeScene');
+      if(transform&&state.autoKey&&!requirePoseEdit([state.selected]))return;
+      specs[0].prepare?.();
+      commit('粘贴'+name,doc=>{
+        // Write XY together so a rotated setup never sees a half-updated pair.
+        if(transform)setNodeLocalTransform(doc,state.selected,name==='位置'?{x,y}:{sx:x/100,sy:y/100},
+          {recording:state.autoKey,animationId:state.animation,time:state.time});
+        else{specs[0].apply(doc,x);specs[1].apply(doc,y);}
+      });
+    }}];
+}
 function poseKeyState(input,id,field){
   const keys=animation().tracks[id]||[],has=k=>k.channels?k.channels.includes(field):Object.hasOwn(k,field);
   const now=keys.some(k=>Math.abs(k.time-state.time)<1e-5&&has(k));
@@ -516,6 +546,7 @@ function bindPoseMenu(input,id,field,blocked){
     openContextMenu({x:event.clientX,y:event.clientY,label:input.closest('.field').textContent,items:[
       {label:'复制数值',action:()=>{copiedNumber=value;}},
       {label:'粘贴数值',disabled:input.disabled||copiedNumber===null,action:()=>write(copiedNumber,state.autoKey)},
+      ...pairActions(input),
       ...(bone().sceneInstance&&!state.autoKey?[{
         label:'还原实例覆盖',disabled:input.disabled||!instanceOverrides(project,id).some(o=>o.key===field),
         action:()=>{prepareTransformEdit();commit('还原实例覆盖',p=>resetInstanceOverride(p,id,field));}
@@ -737,6 +768,7 @@ function bindValueMenu(input,spec,write){
     const items=[{label:'复制数值',disabled:!Number.isFinite(value),action:()=>{copiedNumber=value;}}];
     if(writable){
       items.push({label:'粘贴数值',disabled:copiedNumber===null,action:()=>apply(copiedNumber)});
+      items.push(...pairActions(input));
       if(spec.defaultValue)items.push({label:keyed?'重置当前键':'重置基础值',action:()=>apply(spec.defaultValue())});
       if(keyed)items.push({label:input.dataset.fxRecord?'记录此属性':'记录当前图片帧',action:()=>apply(value)});
     }

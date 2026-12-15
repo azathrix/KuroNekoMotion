@@ -55,6 +55,16 @@ def values(browser,args):
     assert float(p.input_value('#imageKeyHeight'))==w
     p.click('#undoBtn')
     assert float(p.input_value('#imageKeyHeight'))==h
+    action(p,'imageKeyWidth','复制图片尺寸')
+    p.fill('#layerSearch','风 3')
+    p.click('[data-bone=silk2] .tree-name')
+    old=[p.input_value('#imageKey'+k) for k in ['Width','Height']]
+    action(p,'imageKeyWidth','粘贴图片尺寸')
+    assert [float(p.input_value('#imageKey'+k)) for k in ['Width','Height']]==[w,h]
+    p.click('#undoBtn')
+    assert [p.input_value('#imageKey'+k) for k in ['Width','Height']]==old
+    p.fill('#layerSearch','月光倒影')
+    p.click('[data-bone=pool] .tree-name')
     p.fill('#imageKeyX','-9')
     p.press('#imageKeyX','Enter')
     action(p,'imageKeyX','重置基础值')
