@@ -21,13 +21,19 @@ def check(p):
     p.evaluate('''async()=>{
       const {createProject,addPreset,activateDocument}=await import('./project-model.js');
       const {saveProjectWorkspace}=await import('./project-store.js');
-      const {newPreset,addNode}=await import('./asset-model.js');
+      const {newPreset,addNode,addImageNode}=await import('./asset-model.js');
       function make(name){
         const scene=newPreset('generic',name,512,512,null,{rootKind:'group'});
         addNode(scene,'bone','root','手臂','arm',0,0);
         const a=scene.animations[0],t=23/30;
         a.events=[{name:'contact',time:.2},{name:'contact',time:t}];
         a.tracks.arm=[{time:t,x:2,y:3,rotation:14,scaleX:1,scaleY:1,opacity:.8}];
+        const canvas=document.createElement('canvas');canvas.width=canvas.height=12;
+        addImageNode(scene,'root',{src:canvas.toDataURL(),name:'袖口',width:12,height:12},0,0);
+        const layer=scene.layers[0];
+        layer.surface={version:1,active:true,hull:3,bind:[0,0,12,12],triangles:[[0,1,2]],
+          uv:[{x:0,y:0},{x:1,y:0},{x:0,y:1}],weights:[[0,0],[12,0],[0,12]].map(([x,y])=>[{bone:'root',x,y,weight:1}])};
+        a.meshMotion={version:1,order:[{time:0,ids:[layer.id]}],basis:{},deform:{[layer.id]:[{time:.4,values:Array(6).fill(0)}]}};
         return scene;
       }
       const initial=createProject(make('甲'));
@@ -51,6 +57,14 @@ def check(p):
     p.wait_for_function("document.activeElement===timelineTracks && timeDisplay.textContent.startsWith('0.77')")
     assert '乙' in p.inner_text('#documentTabs [aria-selected=true]')
     print('PASS search, cancel, cross-document exact event and focus')
+    p.click('#trackKeyed')
+    p.click('[data-detail-name=deform] + .t-lane [data-point]')
+    assert p.inner_text('#timeDisplay').startswith('0.40')
+    p.keyboard.press(']')
+    assert p.inner_text('#timeDisplay').startswith('0.77')
+    p.keyboard.press('[')
+    assert p.inner_text('#timeDisplay').startswith('0.40')
+    print('PASS deform-only row and adjacent keys')
 
 
 if __name__=='__main__':

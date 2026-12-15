@@ -10,3 +10,14 @@ test('search uses live draft and tab order, keeping subframe event times',()=>{
   assert.deepEqual(hits.map(h=>[h.documentId,h.time]),[['a',.5],['a',.501],['b',.5],['b',.501]]);
   assert.equal(scene.animations[0].events[0].time,.501);
 });
+
+import {detailTracks} from '../dist/timeline-tracks.js';
+test('index includes deform-only layers, action rows and Clip starts',()=>{
+  const scene={bones:[{id:'arm'},{id:'cloth'}],layers:[{id:'fabric',bone:'cloth'}]};
+  const keys=[{time:.45}],clip={ikTargets:{arm:{keys}},propertyTracks:{arm:{strength:keys}},
+    materials:{fabric:keys},meshMotion:{deform:{fabric:keys},order:keys},wardrobe:keys,clipTracks:{arm:[{start:.53}]}};
+  const {groups,starts}=detailTracks(scene,clip);
+  assert.deepEqual([...groups.values()].flat().map(r=>r.kind),['ik','property','material','deform','wardrobe','order']);
+  assert.equal(groups.get('cloth')[1].keys,keys);
+  assert.deepEqual(starts.get('arm'),[.53]);
+});

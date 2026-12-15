@@ -212,3 +212,6 @@
 #actionHits small{display:block;color:#b5b5b5;margin-top:3px}
 #actionHits [role=option]:hover{background:#323436}
 #actionHits [aria-selected=true]{box-shadow:inset 3px 0 var(--accent);background:#46372c;color:#ffbe88}
+
+.t-detail-key{position:absolute;top:50%;width:10px;height:10px;padding:0;transform:translate(-50%,-50%);border:1px solid #a0d5d3;background:#428684;border-radius:3px;z-index:2}
+.t-detail-key:is(:focus,:hover){background:var(--accent);border-color:white}

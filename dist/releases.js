@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.61.0',kind:'feature',title:'时间轴子轨与相邻键定位',changes:[
+    '仅有键和方括号跳转覆盖 IK、特效属性、图片材质、变形、换装、层序和 Clip 起点。点击子轨的键定位，用节点右侧箭头收起子轨。'
+  ],compatibility:'场景和项目保持 v2，工程目录保持 v1。此版新增子轨只支持定位。'},
   {version:'0.60.0',kind:'feature',title:'跨标签搜索动作和事件',changes:[
     '点击底部动作旁的放大镜，按名称、播放 ID 或事件名搜索。勾选所有已打开的场景后，用方向键和 Enter 跳到对应时刻，Esc 保留选区。'
   ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},

@@ -1,3 +1,4 @@
+import {getPropertyDescriptor} from './property-registry.js';
 import {orderedNodes} from './asset-model.js';
 
 // The timeline uses scene order, but never shares selection or fold state with
@@ -62,4 +63,33 @@ export function boxKeys(rows,{left,right,top,bottom,width,duration},add){
       if(cy>=top&&cy<=bottom)add(lane,key.time);
     }
   }
+}
+
+// Node tracks and clip-wide tracks share one index for filtering and navigation.
+// Keep references to authored arrays so nearby subframes remain distinguishable.
+export function detailTracks(scene,clip){
+  const groups=new Map(),starts=new Map();
+  function add(boneId,kind,label,keys,target=''){
+    if(!keys?.length)return;
+    if(!groups.has(boneId))groups.set(boneId,[]);
+    groups.get(boneId).push({boneId,kind,label,keys,target});
+  }
+  for(const node of scene.bones){
+    const id=node.id;
+    add(id,'ik','IK 目标',clip.ikTargets?.[id]?.keys);
+    for(const [field,keys] of Object.entries(clip.propertyTracks?.[id]||{})){
+      add(id,'property',getPropertyDescriptor(field,node)?.label||field,keys,field);
+    }
+    const times=clip.clipTracks?.[id]?.map(s=>s.start)||[];
+    const binding=node.sceneInstance?.bindings?.[clip.id];
+    if(!times.length&&binding)times.push(binding.at);
+    if(times.length)starts.set(id,times);
+  }
+  for(const {id,bone,name} of scene.layers||[]){
+    add(bone,'material','材质 · '+(name||id),clip.materials?.[id],id);
+    add(bone,'deform','变形 · '+(name||id),clip.meshMotion?.deform?.[id],id);
+  }
+  add('','wardrobe','动作 · 换装',clip.wardrobe);
+  add('','order','动作 · 层序',clip.meshMotion?.order);
+  return {groups,starts};
 }
