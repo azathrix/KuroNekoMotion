@@ -20,11 +20,28 @@ export function setupWorkspace({fit=()=>{},onPanelActivated=()=>{},onPanelShown=
   const panels=Object.fromEntries(Object.entries(workspacePanels).map(([id,def])=>[id,$(def.element)]));
   const zones={},grips={},guides={},floats={};
   const viewport=grid.querySelector('.viewport-section');
-  viewport.classList.add('ws-viewport');
+  viewport.classList.add('ws-viewport','is-view-focused');
+  let focusedView=viewport;
   const lower=el('div','ws-lower',grid);lower.id='dockLower';
   const parking=el('div','ws-parking',grid);parking.hidden=true;
   const floatLayer=el('div','ws-float-layer',grid);floatLayer.setAttribute('aria-label','浮动面板');
   const area=()=>({width:Math.max(1,grid.clientWidth||app.clientWidth||window.innerWidth),height:Math.max(1,grid.clientHeight||(app.clientHeight||window.innerHeight)-88)});
+  const visible=node=>node?.isConnected&&!node.closest('[hidden]')&&(!node.getClientRects||node.getClientRects().length);
+
+  function focusView(view){
+    if(!view||focusedView===view)return;
+    focusedView.classList.remove('is-view-focused');
+    focusedView=view;focusedView.classList.add('is-view-focused');
+  }
+  function trackViewFocus(e){
+    // Toolbars and menus can take DOM focus without changing the current view.
+    focusView(e.target.closest?.('.ws-viewport,.ws-zone,.ws-floating-window'));
+  }
+  function refreshViewFocus(){
+    if(!visible(focusedView))focusView(zones[panelZone(layout,maximized)]?.root||floats[maximized]?.root||viewport);
+  }
+  grid.addEventListener('pointerdown',trackViewFocus,true);
+  grid.addEventListener('focusin',trackViewFocus,true);
 
   function save(){try{localStorage.setItem(storageKey,JSON.stringify(layout));}catch{/* Layout still works when storage is unavailable. */}}
   function refit(){
@@ -40,7 +57,7 @@ export function setupWorkspace({fit=()=>{},onPanelActivated=()=>{},onPanelShown=
   function setFocusMode(value){
     finishResize(true);finishFloatResize(true);cancelDock();maximized=null;focus=value;app.classList.toggle('ws-focused',focus);app.classList.remove('ws-maximized');
     for(const panel of Object.values(panels))panel.classList.remove('open');
-    render();(focus?$('stageCanvas'):$('wsFocusBtn')).focus({preventScroll:true});refit();
+    render();focusView(viewport);(focus?$('stageCanvas'):$('wsFocusBtn')).focus({preventScroll:true});refit();
   }
   function setMaximized(id){
     finishResize(true);finishFloatResize(true);cancelDock();
@@ -61,7 +78,12 @@ export function setupWorkspace({fit=()=>{},onPanelActivated=()=>{},onPanelShown=
     if(!active)install(showWorkspacePanel(layout,id));
     const zone=panelZone(layout,id);
     if(window.innerWidth<=760){for(const group of Object.values(zones))group.root.classList.remove('ws-mobile-open');zones[zone]?.root.classList.add('ws-mobile-open');}
-    if(focusPanel)(panels[id].querySelector('input[type="search"],select,button,[tabindex="0"]')||panels[id]).focus({preventScroll:true});
+    if(focusPanel){
+      const title=layout.floating[id]?floats[id].title:$('dockTab-'+id);
+      const target=[...panels[id].querySelectorAll('input[type="search"],select,button,[tabindex="0"]')]
+        .find(node=>visible(node)&&!node.disabled)||title;
+      target?.focus({preventScroll:true});
+    }
     onPanelActivated(id);
   }
   function forceHidePanel(id){finishResize(true);finishFloatResize(true);cancelDock();if(maximized===id)maximized=null;install(closeWorkspacePanel(layout,id));}
@@ -81,7 +103,6 @@ export function setupWorkspace({fit=()=>{},onPanelActivated=()=>{},onPanelShown=
     install(next);
     if(preview)previewPreferences?.set?.(preview);
     if(!inGrid)return;
-    const visible=node=>node?.isConnected&&!node.closest('[hidden]')&&(!node.getClientRects||node.getClientRects().length);
     const zone=panelId&&panelZone(layout,panelId);
     const fallback=layout.floating[panelId]?floats[panelId].title:zone?$('dockTab-'+layout.active[zone]):null;
     const target=visible(active)?active:visible(fallback)?fallback:$('stageCanvas');
@@ -237,7 +258,7 @@ export function setupWorkspace({fit=()=>{},onPanelActivated=()=>{},onPanelShown=
     app.classList.toggle('ws-maximized',!!maximized);
     lower.hidden=!layout.zones.project.length&&!layout.zones.bottom.length;
     lower.dataset.only=!layout.zones.project.length?'bottom':!layout.zones.bottom.length?'project':'split';
-    layoutSizes();paintFloating();refit();
+    layoutSizes();paintFloating();refit();refreshViewFocus();
     for(const id of hidden)if(!panels[id].hidden)onPanelShown(id);
   }
 
@@ -274,8 +295,8 @@ export function setupWorkspace({fit=()=>{},onPanelActivated=()=>{},onPanelShown=
     tab.addEventListener('pointerdown',e=>{if(e.target?.closest?.('[data-tab-action]'))return;beginDock(e,id,tab);});
     tab.addEventListener('lostpointercapture',e=>{if(docking?.pointerId===e.pointerId)cancelDock();});
     tab.addEventListener('keydown',e=>{
-      if(e.isComposing)return;
-      if(e.key===' '||e.key==='Enter'){e.preventDefault();e.stopPropagation();tab.click();return;}
+      if(e.isComposing||e.target!==tab)return;
+      if(e.key==='Enter'){e.preventDefault();e.stopPropagation();tab.click();return;}
       if(e.key==='ContextMenu'||e.shiftKey&&e.key==='F10'){const rect=tab.getBoundingClientRect();panelMenu(id,rect.left,rect.bottom);e.preventDefault();e.stopPropagation();return;}
       const order=layout.zones[zone],index=order.indexOf(id);
       const next=e.key==='ArrowRight'?order[(index+1)%order.length]:e.key==='ArrowLeft'?order[(index+order.length-1)%order.length]:e.key==='Home'?order[0]:e.key==='End'?order.at(-1):null;
@@ -423,7 +444,7 @@ export function setupWorkspace({fit=()=>{},onPanelActivated=()=>{},onPanelShown=
   window.addEventListener('pointermove',updateFloatResize,{passive:false});
   window.addEventListener('pointercancel',e=>{if(docking?.pointerId===e.pointerId)cancelDock();if(floatResizing?.pointerId===e.pointerId)finishFloatResize(true);});
   window.addEventListener('blur',()=>{finishResize(true);finishFloatResize(true);cancelDock();});
-  window.addEventListener('resize',()=>{finishResize(true);finishFloatResize(true);cancelDock();layout=recoverFloatingPanels(layout,area());save();layoutSizes();paintFloating();refit();});
+  window.addEventListener('resize',()=>{finishResize(true);finishFloatResize(true);cancelDock();layout=recoverFloatingPanels(layout,area());save();layoutSizes();paintFloating();refit();refreshViewFocus();});
   document.addEventListener('pointerdown',e=>{
     if(window.innerWidth>760||e.target.closest?.('.ws-zone,.ws-floating-window,.mobile-panel-button,.ws-toolbar-button,[role="menu"]'))return;
     for(const group of Object.values(zones))group.root.classList.remove('ws-mobile-open');
@@ -442,8 +463,8 @@ export function setupWorkspace({fit=()=>{},onPanelActivated=()=>{},onPanelShown=
   },true);
   function toggleMobilePanel(id){
     const group=zones[panelZone(layout,id)];
-    if(group?.root.classList.contains('ws-mobile-open')&&group.root.dataset.activePanel===id)group.root.classList.remove('ws-mobile-open');
-    else showPanel(id);
+    if(group?.root.classList.contains('ws-mobile-open')&&group.root.dataset.activePanel===id){group.root.classList.remove('ws-mobile-open');focusView(viewport);}
+    else showPanel(id,true);
   }
   const controller={showPanel:id=>showPanel(id),focusPanel:id=>showPanel(id,true),toggleMobilePanel,setPreset,layoutSizes,getLayout:()=>JSON.parse(JSON.stringify(layout)),
     dockPanel,floatPanel,closePanel:hidePanel,saveNamedLayout,applyNamedLayout,listNamedLayouts:()=>loadNamedLayouts().map(entry=>entry.name)};

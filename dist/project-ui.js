@@ -19,7 +19,8 @@ const rootFolder=project=>Object.values(project?.folders||{}).find(folder=>!path
 const parentId=(project,folder)=>folder.parentId??(folder.id===rootFolder(project)?null:Object.values(project?.folders||{}).find(value=>pathOf(value.path)===parentPath(folder.path))?.id??rootFolder(project));
 const itemKey=item=>`${item.kind}:${item.id}`;
 const placeable=item=>item?.kind==='preset'&&item.projectAsset || item?.kind==='texture'&&typeof (item.draft?item.sourceDocumentId:item.sourceAssetId)==='string'&&typeof item.textureId==='string';
-const projectShortcut=event=>(event.ctrlKey||event.metaKey)&&(['s','n','o','w','z','y'].includes(event.key.toLowerCase())||event.key==='Tab');
+const projectShortcut=event=>event.code==='Space'&&!event.shiftKey||
+  (event.ctrlKey||event.metaKey)&&(['s','n','o','w','z','y'].includes(event.key.toLowerCase())||event.key==='Tab');
 
 export function projectTabItems(project){
   const tabs=(project?.openTabIds||[]).filter(id=>project.documents?.[id]).map(id=>{
@@ -172,7 +173,7 @@ export function createProjectUI(api={}){
       if(item&&api.onRename&&id!==rootFolder(project))items.push({separator:true},{label:'重命名文件夹…',shortcut:'F2',disabled:!writable(),action:()=>run(api.onRename,{kind:'folder',id})});
     }else if(item){
       if(['preset','texture'].includes(item.kind)&&api.onOpen)items.push({label:item.kind==='preset'?'打开场景':'打开贴图',shortcut:'Enter',action:()=>run(api.onOpen,item.id)});
-      if(item.kind==='preset'&&api.onPreview)items.push({label:'预览与封面',shortcut:'Space',action:()=>run(api.onPreview,item.id)});
+      if(item.kind==='preset'&&api.onPreview)items.push({label:'预览与封面',shortcut:'Shift+Space',action:()=>run(api.onPreview,item.id)});
       if(placeable(item)&&api.onInstantiate){
         const reason=!activeDocument||!getActiveScene()?'先新建或打开需要接收资源的场景。':item.kind==='preset'&&item.id===activeDocument.assetId?'当前场景不能引用自身。':!writable()?'当前场景暂不可编辑。':'';
         items.push({label:item.kind==='preset'?'实例化到当前场景':'放入当前场景',disabled:!!reason,reason,action:()=>run(api.onInstantiate,item.id)});
@@ -337,7 +338,7 @@ export function createProjectUI(api={}){
       const item=findItem(slot.closest('[data-pu-item]').dataset.puItem);
       if(item&&api.cover&&!slot.dataset.loading){
         slot.dataset.loading='1';
-        api.cover(item,slot).then(src=>{if(src&&slot.isConnected){const image=new Image();image.src=src;image.alt='';image.draggable=false;slot.replaceChildren(image);}}).catch(()=>{slot.title='空格预览已保存场景';});
+        api.cover(item,slot).then(src=>{if(src&&slot.isConnected){const image=new Image();image.src=src;image.alt='';image.draggable=false;slot.replaceChildren(image);}}).catch(()=>{slot.title='Shift+Space 预览已保存场景';});
       }
     }
     const count=visible.filter(item=>item.kind==='folder').length;
@@ -503,7 +504,7 @@ export function createProjectUI(api={}){
       showFolder(target);selectElement(tree,'data-pu-folder',target)?.focus();return;
     }
     if(!fileList?.contains(event.target))return;
-    if(event.code==='Space'&&api.onPreview&&findItem(selection)?.kind==='preset'){
+    if(event.code==='Space'&&event.shiftKey&&api.onPreview&&findItem(selection)?.kind==='preset'){
       event.preventDefault();if(!event.repeat)run(api.onPreview,findItem(selection).id);return;
     }
     event.stopPropagation();

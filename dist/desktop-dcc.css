@@ -48,7 +48,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 #app.ws-docked .ws-authoring-menu button:hover{background:#474749;color:#f3eee7}
 #app.ws-docked .editor-grid,#app.ws-docked .ws-lower{gap:3px;background:#151517}
 .ws-zone{background:var(--panel);border-color:#3f3f41}.ws-tabstrip{height:28px;min-height:28px;background:#2e2e30;border-color:#454547;gap:0}
-.ws-dock-tab{background:#2e2e30;border-color:#414143;color:#a29d96;min-width:74px;padding:0 4px 0 9px;font-size:12px;gap:4px}.ws-dock-tab.active{color:#ece7e0;background:var(--panel)}.ws-dock-tab:hover{background:#3c3c3e;color:#f1ece5}.ws-dock-tab.active:before{height:2px;background:#e8aa76}
+.ws-dock-tab{background:#2e2e30;border-color:#414143;color:#a29d96;min-width:74px;padding:0 4px 0 9px;font-size:12px;gap:4px}.ws-dock-tab.active{color:#ece7e0;background:var(--panel)}.ws-dock-tab:hover{background:#3c3c3e;color:#f1ece5}
 .ws-panel-button{height:22px;width:22px;border-radius:2px;color:#a8a39c}.ws-panel-button:hover{background:#48484a;color:#ede8e1}
 #app.ws-docked .side-panel,#app.ws-docked .timeline-panel,#app.ws-docked .project-panel{background:var(--panel)}
 #app.ws-docked .scene-tree-toolbar{display:flex;flex:none;align-items:center;min-height:34px;padding:3px 6px;gap:3px;background:#262628;border-bottom:1px solid #363638}
@@ -154,7 +154,6 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 #autoKeyBtn[aria-pressed=true]{background:#453b30;border-color:#877054;color:#e4c99c}
 #app.ws-docked .editing-context[data-mode=animate]{background:#2d2b29;border-bottom-color:#4d473e}
 #app.ws-docked .editing-context[data-mode=animate] strong{color:#d7c39e}
-#app.ws-docked .ws-dock-tab.active:before{background:var(--accent)}
 .project-assets-host{display:flex;flex:1;min-height:0;min-width:0}
 .project-dependencies{flex:none;border-top:1px solid var(--line);background:var(--panel)}
 .project-dependencies>summary{padding:4px 8px;color:var(--muted);font-size:11px;cursor:pointer;user-select:none}

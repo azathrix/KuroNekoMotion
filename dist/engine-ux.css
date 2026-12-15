@@ -47,6 +47,8 @@ input:hover:not(:disabled):not(:focus),select:hover:not(:disabled):not(:focus),t
 input:disabled,select:disabled,textarea:disabled{color:#8b857e;background:#242426;cursor:default}
 button:focus-visible,a:focus-visible,[tabindex]:focus-visible{outline:1px solid var(--accent);outline-offset:-2px}
 input:focus-visible,select:focus-visible,textarea:focus-visible{outline:1px solid var(--accent);outline-offset:-1px}
+/* The containing view's tab identifies focus on a full content surface. */
+#app.ws-docked :is(#stageCanvas,#timelineTracks,.pu-file-list,.rb-list,.ws-panel[tabindex],.ws-panel canvas[tabindex]):focus-visible{outline:none}
 ::-webkit-scrollbar-track{background:transparent}
 ::-webkit-scrollbar-thumb{background-color:#555252}
 ::-webkit-scrollbar-thumb:hover{background-color:#70685f}
@@ -146,15 +148,12 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:1px soli
 }
 .ws-dock-tab.active{background:var(--panel);color:var(--text)}
 .ws-dock-tab:hover{background:#2d2b2c;color:var(--text)}
-#app.ws-docked .ws-dock-tab.active:before{background:var(--accent);height:2px}
 .ws-panel-button{color:#a59d94}
 .ws-panel-button:hover{color:var(--text);background:#3a3633}
 .ws-grip:after{background:#53504c}
 .ws-grip:is(:hover,:focus-visible,:active):before{background:#e8aa7680}
 .ws-floating-window{background:var(--panel);border-color:#56514c;color:var(--text)}
-.ws-floating-window.is-front{border-color:#b28a64}
 .ws-floating-titlebar{background:#28282b;border-color:#484442}
-.ws-floating-window.is-front .ws-floating-titlebar{background:#39312a}
 .ws-floating-title,.ws-floating-actions .ws-panel-button{color:var(--text-secondary)}
 .ws-floating-title .icon,.ws-float-grip-se:after{color:var(--muted)}
 .ws-floating-title:focus-visible,.ws-floating-actions .ws-panel-button:focus-visible,.ws-float-grip-se:focus-visible{outline-color:var(--accent)}

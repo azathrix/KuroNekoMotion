@@ -401,6 +401,7 @@ export function initResourceBrowser(api) {
     // Do not let editor-global shortcuts interpret Project selection as a node
     // selection (Delete, for example, must only act on the selected resource).
     if(event.target.closest('input,textarea')){event.stopPropagation();return;}
+    if(event.code==='Space'&&!event.shiftKey)return;
     if(event.target.closest('[data-rb-sort]')){event.stopPropagation();return;}
     if(!event.ctrlKey&&!event.metaKey&&/^[fvhrk]$/i.test(event.key))event.stopPropagation();
     if(!list.contains(event.target)) {
@@ -423,7 +424,7 @@ export function initResourceBrowser(api) {
     if(event.key==='Enter'&&item)placeSelection();
     if(event.key==='F2'&&selection.length===1)beginRename(item);
     if(event.key==='Delete'||event.key==='Backspace')removeSelection();
-    if(event.key===' '&&item)openPreview(item);
+    if(event.key===' '&&event.shiftKey&&item&&!event.repeat)openPreview(item);
     if(event.key==='Escape'){closeContextMenu();select(null);}
     if((event.key==='ContextMenu'||event.key==='F10'&&event.shiftKey)&&item){const box=event.target.getBoundingClientRect();resourceMenu(item,box.left+12,box.bottom);}
   });

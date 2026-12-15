@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.29',kind:'fix',title:'空格播放和视图焦点',changes:[
+    '空格播放或暂停，资源预览改为 Shift+Space。当前视图标签顶边高亮，其余已选标签顶边灰显，内容区不再出现整片焦点框。'
+  ],compatibility:'沿用现有项目、场景和运行时格式。'},
   {version:'0.81.28',kind:'fix',title:'录制中跨轨拖动特效时段',changes:[
     '从拖尾直接拖粒子或反向拖动时，检查器按所属节点采样。松手结束拖动，丢失鼠标捕获时取消，时段秒数最多显示五位小数。'
   ],compatibility:'沿用现有项目、场景和运行时格式。'},

@@ -2,9 +2,8 @@
 .ws-float-layer{position:absolute;inset:0;z-index:30;pointer-events:none}
 .ws-floating-window{position:absolute;display:flex;flex-direction:column;min-width:0;min-height:0;box-sizing:border-box;background:var(--panel,#202328);color:var(--text,#d7dce2);border:1px solid var(--line,#454b53);border-radius:2px;box-shadow:none;pointer-events:auto}
 .ws-floating-window[hidden]{display:none!important}
-.ws-floating-window.is-front{border-color:var(--selection-border,#758b9d)}
-.ws-floating-titlebar{display:flex;align-items:center;flex:none;height:28px;min-height:28px;box-sizing:border-box;padding:0 3px 0 5px;background:var(--panel,#202328);border-bottom:1px solid var(--line,#454b53);user-select:none}
-.ws-floating-window.is-front .ws-floating-titlebar{background:var(--selection,#354553)}
+.ws-floating-titlebar{position:relative;display:flex;align-items:center;flex:none;height:28px;min-height:28px;box-sizing:border-box;padding:0 3px 0 5px;background:var(--panel,#202328);border-bottom:1px solid var(--line,#454b53);user-select:none}
+.ws-floating-titlebar:before{content:"";position:absolute;top:0;left:0;right:0;height:2px;background:var(--ws-tab-indicator);pointer-events:none}
 .ws-floating-title{display:flex;align-items:center;gap:7px;flex:1;min-width:0;height:100%;padding:0 4px;border:0;border-radius:0;background:transparent;color:var(--text,#d7dce2);font:12px var(--font,sans-serif);text-align:left;cursor:grab;touch-action:none}
 .ws-floating-title>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ws-floating-title .icon{flex:none;color:var(--muted,#9ba6b2)}

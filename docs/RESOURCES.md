@@ -53,7 +53,8 @@ KuroNeko Motion 支持将 PNG、JPEG 和 WebP 图片拖入画布、节点树和�
 | Shift + 方向键 / Home / End | 从原始选择点延伸或缩短连续选择 |
 | Ctrl / Command + A | 选择当前筛选结果 |
 | Enter | 将所选资源一起放入当前分层场景 |
-| Space | 放大当前主选资源的静态预览 |
+| Space | 播放或暂停当前动作 |
+| Shift+Space | 预览选中场景与设置封面，或放大当前依赖资源的静态预览 |
 | F2 | 重命名单个所选资源；多选时不执行 |
 | Delete / Backspace | 整批移除所选未使用资源；任一仍在使用则全部保留 |
 | Shift F10 / 菜单键 | 打开资源右键菜单 |

@@ -16,7 +16,7 @@
 .pu-document-tab{position:relative;display:flex;align-items:stretch;flex:0 1 auto;min-width:min(115px,100%);max-width:220px;border-right:1px solid var(--line-soft);border-top:2px solid transparent;background:transparent;color:var(--muted)}
 .pu-tabs-scroll.has-overflow .pu-document-tab{flex:0 0 calc(100% / var(--tab-slots));min-width:0;max-width:none}
 .pu-document-tab.is-active{background:var(--panel);color:var(--text)}
-.pu-document-tab.is-active:after{content:'';position:absolute;left:0;right:0;top:-2px;height:2px;background:var(--accent);pointer-events:none}
+.pu-document-tab.is-active:after{content:'';position:absolute;left:0;right:0;top:-2px;height:2px;background:var(--ws-tab-indicator,#69686a);pointer-events:none}
 .pu-document-tab:hover{background:var(--pu-hover);color:var(--text)}
 .pu-tab-button{display:flex;align-items:center;gap:6px;min-width:0;flex:1;height:29px;min-height:29px;padding:0 5px 0 10px;border:0;border-radius:0;background:transparent;color:inherit;font:12px var(--font);text-align:left}
 .pu-tab-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:165px}

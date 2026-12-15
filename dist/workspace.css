@@ -47,6 +47,8 @@
 }
 .ws-zone-left {grid-area:left}.ws-zone-right {grid-area:right}
 #app.ws-docked .ws-viewport {grid-area:view;min-width:0;container-type:inline-size}
+.ws-viewport,.ws-zone,.ws-floating-window {--ws-tab-indicator:#69686a}
+.is-view-focused {--ws-tab-indicator:var(--accent)}
 .ws-lower {grid-area:lower;display:grid;grid-template-columns:var(--ws-project) minmax(0,1fr);gap:4px;min-height:0;min-width:0;position:relative}
 .ws-zone-project {grid-column:1}.ws-zone-bottom {grid-column:2}
 #app.ws-docked .ws-lower[data-only=bottom],#app.ws-docked .ws-lower[data-only=project] {grid-template-columns:minmax(0,1fr)}
@@ -73,7 +75,7 @@
 .ws-tab-btn:hover {opacity:1;background:#4a3d33;color:#ffe4ca}
 .ws-dock-tab:hover {color:#f0ded0;background:#2c2f34}
 .ws-dock-tab.active {color:#f1d6c2;background:#1d1f23}
-.ws-dock-tab.active:before {content:"";position:absolute;top:0;left:0;right:0;height:2px;background:var(--accent)}
+.ws-dock-tab.active:before {content:"";position:absolute;top:0;left:0;right:0;height:2px;background:var(--ws-tab-indicator);pointer-events:none}
 .ws-dock-tab:focus-visible {outline-offset:-3px}
 .ws-panel-button {border:0;border-radius:3px;width:22px;height:24px;display:flex;align-items:center;justify-content:center;background:transparent;color:#8f969e;font-size:18px;padding:0;line-height:1}
 .ws-panel-button:hover {background:#3a3d43;color:#f0d4bd}
@@ -156,7 +158,6 @@
 #app.ws-focused .editor-grid {display:block;width:100%;height:100%}
 #app.ws-focused .ws-viewport {display:flex;width:100%;height:100%}
 #app.ws-focused .ws-exit {display:inline-flex}
-#app.ws-focused #stageCanvas:focus-visible {outline:none}
 
 @container (max-width:670px) {
   #app.ws-docked #timelinePanel .timeline-header {gap:4px;padding-inline:5px}

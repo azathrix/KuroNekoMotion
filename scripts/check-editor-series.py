@@ -1,6 +1,6 @@
 """Short UI checks for the scene library and animation tools."""
 import argparse,hashlib,json,zipfile
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect,sync_playwright
 
 parser=argparse.ArgumentParser()
 parser.add_argument('--url',default='http://127.0.0.1:3000/')
@@ -18,11 +18,34 @@ with sync_playwright() as pw:
     p.click('#pmExamples');p.click('#pmOpenLayered');p.click('#pmCreateConfirm')
     p.wait_for_selector('#app:not([inert]) #canvasWrap.is-ready')
     row=p.locator('[data-pu-item^="preset:"]').first
-    row.click();p.keyboard.press('Space');p.wait_for_selector('#puPreview')
+    play=p.locator('#playBtn')
+    def space_playback():
+        p.keyboard.down('Space')
+        expect(play).to_have_attribute('aria-label','暂停')
+        p.keyboard.down('Space')
+        p.keyboard.up('Space')
+        expect(play).to_have_attribute('aria-label','暂停')
+        expect(p.locator('#puPreview')).to_have_count(0)
+        p.keyboard.press('Space')
+        expect(play).to_have_attribute('aria-label','播放')
+    for surface in ['#stageCanvas','#timelineTracks','.pu-file-list','#dockTab-animation','#dockTab-resources',
+                    '#documentTabs .pu-document-tab.is-active [role=tab]']:
+        p.focus(surface)
+        space_playback()
+    row.click()
+    space_playback()
+    p.fill('#projectAssets input[type=search]','A')
+    p.keyboard.press('Space')
+    assert p.input_value('#projectAssets input[type=search]')=='A '
+    expect(play).to_have_attribute('aria-label','播放')
+    p.fill('#projectAssets input[type=search]','')
+    assert not errors,errors
+    print('PASS Space playback, auto-repeat, text editing and resource selection',args.width)
+    row.click();p.keyboard.press('Shift+Space');p.wait_for_selector('#puPreview')
     slider=p.locator('[aria-label="封面时间"]')
     slider.evaluate("s=>{s.value=0.4;s.dispatchEvent(new Event('input'))}")
     p.click('#puCover');p.wait_for_selector('[data-cover] img')
-    row.click();p.keyboard.press('Space');assert abs(float(slider.input_value())-.4)<.001
+    row.click();p.keyboard.press('Shift+Space');assert abs(float(slider.input_value())-.4)<.001
     p.keyboard.press('Escape');p.wait_for_selector('#puPreview',state='detached')
     assert not errors,errors
     print('PASS scene cover, shortcut, reopen and close',args.width)

@@ -2844,7 +2844,7 @@ function helpDialog(){
     <div><b>04</b><span><strong>预览与绑定工具</strong><small>拖动时间尺或播放头只改变时间。Shift 拖标尺建立循环选区；清除选区回到整段。循环按钮只控制预览，动作默认循环在“管理动作”里设置。骨骼绑定、网格、权重各从选中节点的检查器进入，完成工具后继续当前文档。</small></span></div>
     <div><b>05</b><span><strong>整理自己的工作区</strong><small>在场景标签上按左右键切换，配合 Alt 调整顺序。拖窗口标签可停靠或浮动，双击最大化，Esc 恢复。把场景或目录拖到文件夹或路径栏可移动资源。将节点拖进资源库能另存为场景。</small></span></div>
     <div><b>06</b><span><strong>属性动画与保存</strong><small>选中粒子或拖尾，点击参数旁的菱形，或打开属性动画窗口。改值或点击菱形在当前时间打帧，可调整曲线、移动和删除关键帧。Ctrl S 保存预设，完整项目备份可迁移工程。Godot 支持粒子初值、透明度和拖尾属性。</small></span></div></div>
-    <h3 class="section-title">常用快捷键</h3><div class="shortcut-grid">${[['空格','播放 / 暂停'],['K','记录当前姿势'],['Ctrl Z / Ctrl Shift Z','撤销 / 重做'],['Ctrl S / Ctrl Shift S','保存预设 / 另存为'],['Ctrl N / Ctrl Shift N','新建场景 / 新建 2D 场景'],['F / Home','聚焦选择 / 查看全部'],['W / E / R / H','移动 / 旋转 / 缩放 / 平移画布'],['拖动标尺','连续预览'],['Shift 拖标尺','建立循环选区'],['Ctrl C / V','时间轴内复制 / 粘贴关键帧'],['Ctrl D','层级内复制分支'],['Delete','删除所在面板选中的内容'],['F2','重命名节点或资源'],['Shift F','专注画布'],['Ctrl Shift P','搜索编辑器命令'],['F10','打开应用菜单']].map(([key,desc])=>'<span class="shortcut">'+key+'</span><span>'+desc+'</span>').join('')}</div>
+    <h3 class="section-title">常用快捷键</h3><div class="shortcut-grid">${[['空格','播放 / 暂停'],['Shift 空格','预览选中资源 / 设置场景封面'],['K','记录当前姿势'],['Ctrl Z / Ctrl Shift Z','撤销 / 重做'],['Ctrl S / Ctrl Shift S','保存预设 / 另存为'],['Ctrl N / Ctrl Shift N','新建场景 / 新建 2D 场景'],['F / Home','聚焦选择 / 查看全部'],['W / E / R / H','移动 / 旋转 / 缩放 / 平移画布'],['拖动标尺','连续预览'],['Shift 拖标尺','建立循环选区'],['Ctrl C / V','时间轴内复制 / 粘贴关键帧'],['Ctrl D','层级内复制分支'],['Delete','删除所在面板选中的内容'],['F2','重命名节点或资源'],['Shift F','专注画布'],['Ctrl Shift P','搜索编辑器命令'],['F10','打开应用菜单']].map(([key,desc])=>'<span class="shortcut">'+key+'</span><span>'+desc+'</span>').join('')}</div>
     <div class="connection-note">${folderHost?'Ctrl Shift O 打开 project.kuro。「项目 → 打开工程目录」查看当前工程。右键资源、文件夹或动作可在资源管理器中定位。<br>':''}「文件 → 导出场景」输出场景、图片、透明序列、运行包或 Godot Bank 工程。可展开查看受限的节点和通道。「项目 → 导出完整项目备份」保留全部场景与草稿。</div>`);
 }
 function fileData(file){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error('无法读取文件'));reader.readAsDataURL(file);});}
@@ -3278,7 +3278,10 @@ document.addEventListener('keydown',e=>{
   if(e.ctrlKey||e.metaKey){if(!['z','y'].includes(e.key.toLowerCase()))return;}
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undo(e.shiftKey);return;}
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'){e.preventDefault();undo(true);return;}
-  if(e.code==='Space'){e.preventDefault();if(!e.repeat)togglePlay();}
+  if(e.code==='Space'){
+    if(e.defaultPrevented||e.altKey||e.shiftKey||e.target.closest?.('[data-tab-action],[data-pu-close-tab],.ws-floating-actions button,#wsExitBtn'))return;
+    e.preventDefault();if(!e.repeat)togglePlay();return;
+  }
   if(e.key==='ContextMenu'||e.shiftKey&&e.key==='F10'){
     if(inScene||inTree){e.preventDefault();const box=(inScene?canvas:$('treeList').querySelector('.selected')||$('treeList')).getBoundingClientRect();desk.context(state.selected,{x:box.left+30,y:box.top+30},[{label:'聚焦选中节点',shortcut:'F',action:frameSelection}]);return;}
   }
