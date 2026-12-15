@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.82.13',kind:'feature',title:'合并排队中的自动恢复写入',changes:[
+    '连续编辑合并同一项目尚未开始的自动恢复任务，手动保存和切换仍独立执行。冲突或写入失败后保留草稿和提示。'
+  ],compatibility:'沿用现有工程格式，性能数据以同机实测为准。'},
   {version:'0.82.12',kind:'feature',title:'增量保存复用未变的动作数据',changes:[
     '目录存储复用独立快照的校验和序列化结果，记录写盘字节及分段耗时。对外部改动和异常签名继续报错。'
   ],compatibility:'沿用现有工程格式，性能数据以同机实测为准。'},

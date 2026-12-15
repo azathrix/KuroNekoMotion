@@ -16,6 +16,7 @@ const join=(folder,name)=>[String(folder||'').replace(/^\/+|\/+$/g,''),cleanName
 /** Project ownership and document lifecycle. The canvas remains an adapter. */
 export function createProjectController(api){
   let project=null,ui=null,busy=false,ready=false,lastCapture=null,saveQueue=Promise.resolve();
+  let queuedDraft=null;
   const publishedCopies=new WeakMap(),inlineScenes=new WeakSet();
   const writeWorkspace=createWorkspaceWriter(saveProjectWorkspace,publishedCopies);
   const folders=api.folders;
@@ -119,13 +120,22 @@ export function createProjectController(api){
     // every nested preset on each save would stall large image projects.
     return converted?refreshProjectReferences(result):result;
   }
-  async function persist(){
+  async function persist(draft=false){
     if(!ready)return false;
     capture();const snapshot=snapshotWorkspace(project),destination=folder;
+    if(draft&&queuedDraft?.destination===destination&&queuedDraft.snapshot.id===snapshot.id){
+      // Every caller waits for the newest queued recovery copy. An in-flight
+      // write or an explicit save/navigation keeps its own transaction.
+      queuedDraft.snapshot=snapshot;
+      await queuedDraft.task;return true;
+    }
+    const entry={snapshot,destination};
     const task=saveQueue.catch(()=>{}).then(async()=>{
-      const payload=await portable(snapshot);
+      if(queuedDraft===entry)queuedDraft=null;
+      const payload=await portable(entry.snapshot);
       return destination?destination.write(payload):writeWorkspace(payload);
-    }).catch(error=>{error.persistenceFailure=true;throw error;});saveQueue=task;await task;return true;
+    }).catch(error=>{error.persistenceFailure=true;throw error;});
+    entry.task=task;queuedDraft=draft?entry:null;saveQueue=task;await task;return true;
   }
   async function install(id,options={}){
     options.assertCurrent?.();
@@ -817,7 +827,7 @@ export function createProjectController(api){
       project={...project,session:{...project.session,covers:{...project.session.covers,[id]:choice}}};
       await persist();return true;
     }),
-    attachUI(value){ui=value;render();},capture,historySnapshot,render,persistDraft:persist,
+    attachUI(value){ui=value;render();},capture,historySnapshot,render,persistDraft:()=>persist(true),
     async initialize(fallback,{draft=true,example}={}){
       if(busy)throw Error('项目正在载入，请稍候。');
       ready=false;setBusy(true);
