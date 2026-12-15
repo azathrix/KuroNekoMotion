@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.83.0',stageStart:true,kind:'feature',title:'多骨骼局部调整',changes:[
+    '在工具菜单对选中的多根骨骼设置局部偏移、统一长度或按比例调整，整组撤销。'
+  ],compatibility:'沿用现有工程格式。'},
   {version:'0.82.19',kind:'feature',title:'性能复测与回归检查',changes:[
     '按窗口对照改键、撤销、保存和切换，列出最长帧间隔。再次按下已选中的当前帧时避免重复跳转。'
   ],compatibility:'沿用现有工程格式。'},

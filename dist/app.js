@@ -1,3 +1,4 @@
+import {openBoneBatch} from './bone-batch.js';
 import {openMeshAudit} from './mesh-audit.js';
 import {createMultiInspector} from './multi-inspector.js';
 import {createStageMesh} from './mesh-stage.js';
@@ -1860,6 +1861,12 @@ function persistTimelineView(){
     void projectController.persistDraft().catch(persistenceFailure);
   });
 }
+function boneBatchTool(open){
+  stopForDialog();
+  const current=project;
+  open({project,ids:selectedNodeIds(),modal,field,esc,close:closeDialog,toast,
+    commit:(label,fn)=>current===project&&commit(label,fn)});
+}
 function openArmIK(){
   const lower=bone(),upper=project.bones.find(n=>n.id===lower?.parent),a=animation(),t=state.time;
   if(![upper,lower].every(n=>n&&(n.kind||'bone')==='bone'&&!n.locked&&!n.instanceOwner)||hiddenNodeIds(project).has(lower.id))return toast('请选择两根相连可编辑骨骼中的下段。',true);
@@ -2405,6 +2412,7 @@ const desktopShell=createDesktopShell({workspace,canEdit,toast,modal,closeDialog
   {id:'editor.properties',label:'编辑属性动画',section:3,group:'动画',keywords:'particle curve key rate 发射速率',run:()=>openPropertyAnimation()},
   {id:'editor.bind',label:'编辑骨骼绑定姿势',section:1,group:'工具',mutates:true,run:()=>runEditorTool('skeleton.bind')},
   {id:'editor.draw-bone',label:'连续画骨',section:1,group:'工具',mutates:true,run:toggleBoneDrawing},
+  {id:'editor.bones',label:'批量调整绑定骨骼…',section:1,group:'工具',mutates:true,run:()=>boneBatchTool(openBoneBatch)},
   {id:'editor.ik',label:'双骨骼 IK…',section:1,group:'工具',mutates:true,run:openArmIK},
   {id:'editor.compare-motion',label:'动作对照…',group:'工具',section:1,run:async()=>{
     stopForDialog();
