@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.74.0',kind:'feature',title:'三角形内加点并迁移已有变形',changes:[
+    '插值 UV、权重与各动作变形，采样偏差超过 0.0001 像素时拦截。继续锁定删除旧点及重新布线。'
+  ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},
   {version:'0.73.0',kind:'feature',title:'跨动作检查网格并跳到异常顶点',changes:[
     '检查可见的本地自由网格，定位退化、局部翻面和异常权重，区分整身镜像。'
   ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},

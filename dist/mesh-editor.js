@@ -2,6 +2,8 @@ import {assertEditableLayer,hiddenNodeIds,isSpatialNode} from './scene-guards.js
 import {getLayerTextureId,getLayerVertices,renderCharacter,inverseMatrix,transformPoint} from './engine.js';
 import {surfaceFrame,sampleMeshMotion,layerDepth} from './mesh-motion.js';
 import {sampleEditorPose} from './node-transform.js';
+import {splitFace,splitAnimated} from './mesh-subdivide.js';
+export {splitFace};
 
 const area=(a,b,c)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
 const clamp=v=>Math.max(0,Math.min(1,v));
@@ -88,29 +90,6 @@ export function editableSurface(p,id){
     weights:uv.map(q=>[{bone:parent.id,weight:1,x:q.x*layer.width,y:q.y*layer.height}])};
 }
 
-// A new point inherits each influence in barycentric proportion. Combining
-// coincident bones requires averaging their positions by contribution, too.
-export function splitFace(s,q){
-  for(const [face,tri] of s.triangles.entries()){
-    const [a,b,c]=tri.map(i=>s.uv[i]),det=area(a,b,c);
-    if(Math.abs(det)<1e-10)continue;
-    const mix=[area(q,b,c),area(a,q,c),area(a,b,q)].map(x=>x/det);
-    if(Math.min(...mix)<1e-5)continue;
-    const row=new Map();
-    tri.forEach((i,j)=>{
-      for(const w of s.weights[i]){
-        const r=row.get(w.bone)||{bone:w.bone,x:0,y:0,weight:0},v=mix[j]*w.weight;
-        r.x+=w.x*v;r.y+=w.y*v;r.weight+=v;if(v>0)row.set(w.bone,r);
-      }
-    });
-    const index=s.uv.length;
-    s.weights.push([...row.values()].map(w=>({...w,x:w.x/w.weight,y:w.y/w.weight})));
-    s.uv.push(q);s.triangles.splice(face,1,...tri.map((i,j)=>[i,tri[(j+1)%3],index]));
-    delete s.region;return index;
-  }
-  throw Error('请在三角形内部加点，避开边线。');
-}
-
 export function movePoint(s,i,q){
   const prev=s.uv[i];
   for(const tri of s.triangles)if(tri.includes(i)){
@@ -174,7 +153,7 @@ export function openMeshEditor({project,layer,textureImages,modal,closeDialog,co
     <p class="help-text" id="meshHint"></p>`, '<button class="btn secondary" id="meshCancel">取消</button><button class="btn primary" id="meshApply">应用网格</button>');
   const $=id=>document.getElementById(id),view=$('meshView'),ctx=view.getContext('2d'),history=[];
   const scale=Math.min(890/r.width,474/r.height),w=r.width*scale,h=r.height*scale,x=(960-w)/2,y=(540-h)/2;
-  let selected=-1,drag=null;
+  let selected=-1,drag=null,tracks=new Map(),checking=false;
   const tool=()=>$('meshMode').value,bone=()=>$('meshBone').value;
   const used=new Set(surface.weights.flat().map(w=>w.bone)),hidden=hiddenNodeIds(project);
   for(const n of project.bones)if(used.has(n.id)||!fixed&&isSpatialNode(n)&&n.id!==layer.bone&&!hidden.has(n.id)&&!n.instanceOwner&&!n.locked)
@@ -187,6 +166,7 @@ export function openMeshEditor({project,layer,textureImages,modal,closeDialog,co
     brushSurface(surface,bone(),q,radius,value,fixed,tool()==='smooth');draw();
   }
   $('meshAssign').onclick=()=>{
+    if(checking||drag)return;
     const before=structuredClone(surface);
     try{
       if(!paintInfluence(surface.weights[selected],bone(),$('meshWeight').valueAsNumber/100,fixed))return draw('权重未变化。单骨点请先增加另一根影响骨，有变形时仅可调整原有影响。');
@@ -208,20 +188,37 @@ export function openMeshEditor({project,layer,textureImages,modal,closeDialog,co
       ctx.beginPath();ctx.arc(x+w*q.x,y+h*q.y,i===selected?7:5,0,2*Math.PI);ctx.fill();ctx.stroke();
     });
     $('meshStats').textContent=`${surface.uv.length} 个点 · ${surface.triangles.length} 个三角形`+(selected>=0?` · #${selected}`:'');
-    $('meshHint').textContent=message||(fixed?'已有变形键，保留原拓扑和影响顺序。':'点击三角形内部加点，拖动顶点调整轮廓和 UV。橙色为选中点。');
+    $('meshHint').textContent=message||(fixed?'已有变形，点击三角形内部加点并对照所有动作。移动、删点和更换影响骨已锁定。':'点击三角形内部加点，拖动顶点调整轮廓和 UV。橙色为选中点。');
     if(selected>=0)$('meshStats').textContent+=` · ${(influence(surface.weights[selected],bone())*100).toFixed(1)}%`;
     if(!message&&tool()!=='topology')$('meshHint').textContent='按住涂抹，蓝色为 0%，红色为 100%。Shift 点击只选点。'+(fixed?'已有变形，仅修改原有影响的权重。':'其他骨骼自动归一化。');
-    $('meshUndo').disabled=!history.length;$('meshRemove').disabled=fixed||selected<surface.hull||tool()!=='topology';$('meshAssign').disabled=selected<0;
+    $('meshUndo').disabled=checking||!history.length;$('meshRemove').disabled=fixed||selected<surface.hull||tool()!=='topology';$('meshAssign').disabled=checking||selected<0;
+    $('meshApply').disabled=$('meshMode').disabled=checking;
   }
   const pos=e=>{const b=view.getBoundingClientRect();return point(((e.clientX-b.left)*960/b.width-x)/w,((e.clientY-b.top)*540/b.height-y)/h);};
-  const remember=before=>{history.push(before);if(history.length>40)history.shift();};
-  view.onpointerdown=e=>{
-    if(e.button||drag)return;
+  const remember=before=>{history.push({surface:before,tracks});if(history.length>40)history.shift();};
+  view.onpointerdown=async e=>{
+    if(e.button||drag||checking)return;
     const q=pos(e);let distance=14;selected=-1;
     surface.uv.forEach((p,i)=>{const d=Math.hypot((q.x-p.x)*w,(q.y-p.y)*h);if(d<distance){distance=d;selected=i;}});
     if(e.shiftKey){draw();return;}
     if(tool()!=='topology'){drag=structuredClone(surface);view.setPointerCapture(e.pointerId);brush(q);return;}
-    if(fixed){draw();return;}
+    if(fixed){
+      if(selected>=0){draw();return;}
+      checking=true;draw('正在对照加点前后的动作…');
+      try{
+        const result=await splitAnimated(project,layer,q,{surface,tracks,progress:async(clip,t)=>{
+          if(!view.isConnected)return false;
+          $('meshHint').textContent='正在对照 '+clip.name+' · '+t.toFixed(3)+' s';
+          await new Promise(resolve=>requestAnimationFrame(resolve));
+          return view.isConnected;
+        }});
+        if(!result||!view.isConnected)return;
+        remember(surface);surface=result.surface;tracks=result.tracks;selected=result.index;
+        checking=false;
+        draw('已对照 '+project.animations.length+' 个动作 · '+result.samples+' 次采样 · 最大偏差 '+result.maxError.toFixed(6)+' px');
+      }catch(error){checking=false;if(view.isConnected)draw(error.message);}
+      return;
+    }
     const before=structuredClone(surface);
     try{
       if(selected<0){selected=splitFace(surface,q);remember(before);}
@@ -237,8 +234,15 @@ export function openMeshEditor({project,layer,textureImages,modal,closeDialog,co
   view.onpointerup=()=>{if(drag){remember(drag);drag=null;draw();}};
   view.onpointercancel=()=>{if(drag){surface=drag;drag=null;draw();}};
   $('meshRemove').onclick=()=>{try{const before=structuredClone(surface);dissolvePoint(surface,selected);remember(before);selected=-1;draw();}catch(e){draw(e.message);}};
-  $('meshUndo').onclick=()=>{surface=history.pop();selected=-1;draw();};
+  $('meshUndo').onclick=()=>{if(drag||checking)return;({surface,tracks}=history.pop());selected=-1;draw();};
   $('meshCancel').onclick=closeDialog;
-  $('meshApply').onclick=()=>{if(commit('编辑自由网格',p=>{editableSurface(p,layer.id);p.layers.find(l=>l.id===layer.id).surface=surface;}))closeDialog();};
+  $('meshApply').onclick=()=>{
+    if(checking||drag)return;
+    if(commit('编辑自由网格',p=>{
+      editableSurface(p,layer.id);
+      p.layers.find(l=>l.id===layer.id).surface=surface;
+      for(const clip of p.animations)if(tracks.has(clip.id))clip.meshMotion.deform[layer.id]=tracks.get(clip.id);
+    }))closeDialog();
+  };
   draw();
 }
