@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.80.11',kind:'feature',title:'同步场景树、画布和检查器的主选节点',changes:[
+    '在多选列表标出主选项，Shift 按可见行连选，各标签独立记住选区。拖动另一已选节点后按 Esc，恢复原来的主选和变换。'
+  ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},
   {version:'0.80.10',kind:'feature',title:'多选录制只写指定动画通道',changes:[
     '支持多选统一输入或按各节点当前值打键，整批验证后一次写入。基础变换使单轴录制牵动另一轴时会阻止写入。'
   ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},

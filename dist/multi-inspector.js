@@ -185,10 +185,12 @@ export function createMultiInspector({root,field,esc,getContext,setLocked,
   function render(){
     const context=getContext(),names=new Map(context.project.bones.map(node=>[node.id,node.name]));
     const mode=context.recording?'录制':context.preview?'预览':'基础值';
+    const shown=context.ids.slice(0,10);
+    if(context.primary&&context.ids.includes(context.primary)&&!shown.includes(context.primary))shown[9]=context.primary;
     const specs=values(context);
     const blocked=specs.length?blockReason(context):'';
     root.innerHTML=`<section class="panel-section"><h2>已选择 ${context.ids.length} 个节点</h2>
-      <div class="batch-selection-list">${context.ids.slice(0,10).map(id=>`<span>${esc(names.get(id)??id)}</span>`).join('')}</div></section>
+      <div class="batch-selection-list">${shown.map(id=>`<span${id===context.primary?' data-batch-primary="'+esc(id)+'" title="主选节点"':''}>${esc(names.get(id)??id)}</span>`).join('')}</div></section>
       ${specs.length?`<section class="panel-section node-transform-section" data-dcc-key="Node2D" data-multi-transform data-recording="${context.recording}">
         <h3 class="section-title">Node2D<span class="badge">${mode}${context.preview||context.recording?' <span data-multi-time></span>':''}</span></h3>
         <div class="property-grid setup-transform-grid">${specs.map(spec=>field(spec.label,'multiNode_'+spec.key,spec.value??0,.1)).join('')}</div>

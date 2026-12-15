@@ -1088,7 +1088,7 @@ function applyBatchTransform(){
 }
 const multiInspector=createMultiInspector({
   root:$('rightContent'),field,esc,commit,prepare:prepareTransformEdit,stop:stopForDialog,toast,openContextMenu,
-  getContext:()=>({project,ids:selectedNodeIds(),animationId:animation().id,time:state.time,
+  getContext:()=>({project,ids:selectedNodeIds(),primary:state.selected,animationId:animation().id,time:state.time,
     recording:state.autoKey,preview:isAnimationPreview(),canEdit:canEdit(),hasAutomaticContact}),
   setLocked:value=>desk.setSelectedLocked(value),
   readClipboard:()=>copiedNumber,writeClipboard:value=>{copiedNumber=value;}
@@ -1418,14 +1418,14 @@ function selectLayers(ids,{primary,refresh:render=true}={}){
 }
 function selectFromTree(id,e,layerId){
   if(layerId){
-    const visible=[...$('treeList').querySelectorAll('[data-layer]')].map(row=>row.dataset.layer);
+    const visible=[...$('treeList').querySelectorAll('[data-layer]')].filter(row=>row.getClientRects().length).map(row=>row.dataset.layer);
     const ids=clickedSelection(selectedLayerIds(),layerId,{toggle:e.ctrlKey||e.metaKey,range:e.shiftKey,anchor:state.layerSelectionAnchor,visible});
-    selectLayers(ids,{primary:layerId});if(!e.shiftKey)state.layerSelectionAnchor=layerId;
+    selectLayers(ids,{primary:layerId});if(!e.shiftKey)state.layerSelectionAnchor=state.selectedLayer;
     $('treeList').querySelector('[aria-selected="true"][tabindex="0"]')?.focus({preventScroll:true});return;
   }
-  const visible=[...$('treeList').querySelectorAll('[data-bone],[data-layer]')].map(row=>row.dataset.bone||project.layers.find(l=>l.id===row.dataset.layer)?.bone).filter(Boolean);
+  const visible=[...$('treeList').querySelectorAll('[data-bone],[data-layer]')].filter(row=>row.getClientRects().length).map(row=>row.dataset.bone||project.layers.find(l=>l.id===row.dataset.layer)?.bone).filter(Boolean);
   const ids=clickedSelection(selectedNodeIds(),id,{toggle:e.ctrlKey||e.metaKey,range:e.shiftKey,anchor:state.selectionAnchor,visible});
-  selectNodes(ids,{primary:id,layerId});if(!e.shiftKey)state.selectionAnchor=id;
+  selectNodes(ids,{primary:id,layerId});if(!e.shiftKey)state.selectionAnchor=state.selected;
   $('treeList').querySelector('[aria-selected="true"][tabindex="0"]')?.focus({preventScroll:true});
 }
 function boxSelection(a,b){
@@ -1535,7 +1535,7 @@ function activeGizmo(current=pose(),matrices=null){
   if(!node)return null;
   return getGizmo({tool:state.tool,world:getBoneWorld(project,current,node.id,matrices),zoom:state.zoom,locked:node.locked||node.instanceOwner});
 }
-function startNodeDrag(start,hit){
+function startNodeDrag(start,hit,previousSelection){
   if(!canEdit())return;
   try{
     prepareTransformEdit();
@@ -1549,7 +1549,7 @@ function startNodeDrag(start,hit){
     if(!gizmo)return;
     const scales=ids.map(id=>recording?initial[id]:getNodeSetupTransform(project,id));
     const limits=Object.fromEntries(['sx','sy'].map(key=>[key,{min:Math.max(...scales.map(v=>.001/(v[key]??1))),max:Math.min(...scales.map(v=>100/(v[key]??1)))}]));
-    drag={kind:recording?'pose':'scene',...gestureSnapshot(),projectRef:project,revision:state.revision,clipId:state.animation,time:state.time,stage:state.stage,
+    drag={kind:recording?'pose':'scene',previousSelection,...gestureSnapshot(),projectRef:project,revision:state.revision,clipId:state.animation,time:state.time,stage:state.stage,
       start,changed:false,ids,initial,primary:effective.primary,pivot,operation,gizmo,handle,limits,angle:Math.atan2(vector.y,vector.x),
       autoKey:recording,previewBefore:posePreview.capture(),last:{dx:0,dy:0,rotation:0,sx:1,sy:1}};
   }catch(error){toast(error.message,true);}
@@ -1596,12 +1596,14 @@ canvas.addEventListener('pointerdown',e=>{
   }
   timeline.clearKeys();const hit=sceneHit(p,{deep:e.altKey}),touched=hit?.layer,ids=selectedNodeIds();
   if(!hit){drag={kind:'box',start:p,current:p,previous:[...ids],additive:e.ctrlKey||e.metaKey||e.shiftKey,changed:false};draw();return;}
+  const previousSelection=!state.inspectLayer&&ids.length>1&&ids.includes(hit.b.id)&&hit.b.id!==state.selected?
+    {ids,primary:state.selected,anchor:state.selectionAnchor,layerId:state.selectedLayer}:null;
   if(state.stage==='assets'&&state.inspectLayer&&touched){
     const layerIds=selectedLayerIds();
     if(e.ctrlKey||e.metaKey){selectLayers(clickedSelection(layerIds,touched.id,{toggle:true}),{primary:touched.id});return;}
     selectLayers(layerIds.includes(touched.id)?layerIds:[touched.id],{primary:touched.id,refresh:false});
   }else{
-  if(e.ctrlKey||e.metaKey){selectNodes(clickedSelection(ids,hit.b.id,{toggle:true}),{primary:hit.b.id,layerId:touched?.id});state.selectionAnchor=hit.b.id;return;}
+  if(e.ctrlKey||e.metaKey){selectNodes(clickedSelection(ids,hit.b.id,{toggle:true}),{primary:hit.b.id,layerId:touched?.id});state.selectionAnchor=state.selected;return;}
   if(!ids.includes(hit.b.id))selectNodes([hit.b.id],{primary:hit.b.id,layerId:touched?.id,refresh:false});
   else if(touched&&state.layerSelectionSource==='layers')selectLayers(selectedLayerIds().includes(touched.id)?selectedLayerIds():[touched.id],{primary:touched.id,refresh:false});
   else selectNodes(ids,{primary:hit.b.id,layerId:touched?.id,refresh:false});
@@ -1609,13 +1611,13 @@ canvas.addEventListener('pointerdown',e=>{
   state.playing=false;state.right='properties';state.selectionAnchor=hit.b.id;
   if(state.tool==='select'&&state.stage!=='rig'&&!state.inspectLayer){refresh();return;}
   if(isAnimationPreview()&&!state.autoKey){
-    drag={kind:'preview-gesture',start:p,hit,projectRef:project,revision:state.revision,selected:state.selected,time:state.time};refresh();return;
+    drag={kind:'preview-gesture',previousSelection,start:p,hit,projectRef:project,revision:state.revision,selected:state.selected,time:state.time};refresh();return;
   }
   const selected=selectedNodeIds(),context={projectRef:project,revision:state.revision,clipId:state.animation,time:state.time,stage:state.stage,start:p,changed:false};
   const effective=transformSelection(project,selected,state.selected),editable=state.stage==='animate'||state.stage==='assets'&&!state.inspectLayer?effective.roots:selected;
   if(editable.some(id=>{const n=project.bones.find(b=>b.id===id);return n?.locked||n?.instanceOwner;})||!canEdit()){refresh();toast('选择中有锁定或引用节点，不能拖动。');return;}
   if(state.stage==='assets'&&isLayered()){
-    if(!state.inspectLayer){startNodeDrag(p,hit);refresh();return;}
+    if(!state.inspectLayer){startNodeDrag(p,hit,previousSelection);refresh();return;}
     const affected=new Set(selected.flatMap(id=>[...subtree(project,id)]));
     const layerIds=selectedLayerIds(),layers=state.layerSelectionSource==='layers'?project.layers.filter(l=>layerIds.includes(l.id)):project.layers.filter(l=>affected.has(l.bone)&&!l.carrier);
     if(layers.some(l=>l.locked||l.instanceOwner)){refresh();toast('选择中有锁定或引用图层。');return;}
@@ -1627,7 +1629,7 @@ canvas.addEventListener('pointerdown',e=>{
     if(selected.some(id=>project.bones.find(n=>n.id===id)?.sceneInstance)){refresh();toast('实例根节点请在动画模式调整。');return;}
     drag={...context,...gestureSnapshot(),kind:'bind',initial:pose(),id:hit.b.id,tip:hit.tip&&selected.length===1,binds:selected.map(id=>{const n=project.bones.find(b=>b.id===id);return{id,x:n.x,y:n.y,tipX:n.tipX,tipY:n.tipY};})};refresh();return;
   }
-  startNodeDrag(p,hit);refresh();
+  startNodeDrag(p,hit,previousSelection);refresh();
 });
 canvas.addEventListener('pointermove',e=>{
   const p=screenPoint(e.clientX,e.clientY);
@@ -1635,7 +1637,7 @@ canvas.addEventListener('pointermove',e=>{
   if(drag.kind==='preview-gesture'){
     if(drag.projectRef!==project||drag.revision!==state.revision||drag.selected!==state.selected||drag.time!==state.time){cancelCanvasDrag();return;}
     if(Math.hypot(p.x-drag.start.x,p.y-drag.start.y)*state.zoom<3)return;
-    const pending=drag;drag=null;startNodeDrag(pending.start,pending.hit);renderRight();renderEditingContext();if(!drag)return;
+    const pending=drag;drag=null;startNodeDrag(pending.start,pending.hit,pending.previousSelection);renderRight();renderEditingContext();if(!drag)return;
   }
   if(drag.kind==='pan'){state.panX=drag.panX+e.clientX-drag.x;state.panY=drag.panY+e.clientY-drag.y;draw();return;}
   if(drag.kind==='draw-bone'){
@@ -1728,9 +1730,15 @@ function endCanvasDrag(){
 function cancelCanvasDrag(){
   if(!drag)return;
   if(drag.kind==='pan'){state.panX=drag.panX;state.panY=drag.panY;drag=null;draw();return;}
+  const previous=drag.projectRef===project&&drag.revision===state.revision&&drag.previousSelection;
   if(drag.kind==='pose'&&!drag.autoKey)posePreview.restore(drag.previewBefore);
   else if(drag.before&&drag.projectRef===project&&drag.revision===state.revision)restoreGesture(drag);
-  drag=null;refresh();
+  drag=null;
+  if(previous){
+    selectNodes(previous.ids,{primary:previous.primary,layerId:previous.layerId,refresh:false});
+    state.selectionAnchor=previous.anchor;
+  }
+  refresh();
 }
 canvas.addEventListener('pointerup',endCanvasDrag);canvas.addEventListener('pointercancel',cancelCanvasDrag);
 window.addEventListener('blur',cancelCanvasDrag);
@@ -2283,7 +2291,7 @@ const desktopShell=createDesktopShell({workspace,canEdit,toast,extraCommands:[
   {id:'editor.spring',label:'弹性跟随…',section:1,group:'工具',mutates:true,run:springDialog},
   {id:'editor.compose',label:'动作合成…',section:1,group:'工具',mutates:true,run:composeDialog},
 ]});
-const viewKeys=['stage','tool','right','animation','selected','selectedIds','selectedLayer','selectedLayerIds','time','speed','loop','previewLoop','autoKey','zoom','panX','panY','manualView','bones','mesh','checker','timeline','inspectLayer','isolate','onionEnabled','onion','trajectory','importedTextureIds'];
+const viewKeys=['stage','tool','right','animation','selected','selectedIds','selectionAnchor','selectedLayer','selectedLayerIds','layerSelectionAnchor','time','speed','loop','previewLoop','autoKey','zoom','panX','panY','manualView','bones','mesh','checker','timeline','inspectLayer','isolate','onionEnabled','onion','trajectory','importedTextureIds'];
 function captureEditorView(){return{interactionVersion:19,...Object.fromEntries(viewKeys.map(key=>[key,clone(state[key])])),layerSearch:$('layerSearch').value};}
 async function activateProjectDocument(next,document={},options={}){
   const errors=validateProject(next);if(errors.length)throw Error(errors[0]);
@@ -2300,7 +2308,7 @@ async function activateProjectDocument(next,document={},options={}){
   if(!options.preserveView){timeline.reset();timeline.restoreGrid(document.view?.grid);}
   project=next;project.parts??=[];project.references??=[];imageLoadToken++;installImages(resources);scenes.restoreNavigation([]);
   history.splice(0,history.length,...(document.history?.past||[]));future.splice(0,future.length,...(document.history?.future||[]));
-  Object.assign(state,{stage:'assets',tool:'move',tree:'bones',right:'properties',manualView:false,selected:next.bones[0].id,selectedIds:[next.bones[0].id],selectedLayer:null,selectedLayerIds:[],animation:next.animations[0].id,time:0,autoKey:false,playing:false,bones:false,inspectLayer:false,isolate:false,previewLoop:null,cut:[]});
+  Object.assign(state,{stage:'assets',tool:'move',tree:'bones',right:'properties',manualView:false,selected:next.bones[0].id,selectedIds:[next.bones[0].id],selectionAnchor:null,layerSelectionAnchor:null,selectedLayer:null,selectedLayerIds:[],animation:next.animations[0].id,time:0,autoKey:false,playing:false,bones:false,inspectLayer:false,isolate:false,previewLoop:null,cut:[]});
   for(const key of viewKeys)if(document.view?.[key]!==undefined)state[key]=clone(document.view[key]);
   state.chainEnd=null;if(state.tool==='draw-bone'){state.tool='move';state.stage='assets';}
   if(!document.dirty||!Array.isArray(document.view?.importedTextureIds))state.importedTextureIds=[];
