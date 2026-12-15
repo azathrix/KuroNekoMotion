@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.1',kind:'feature',title:'内外弧编辑手柄',changes:[
+    '拖锚点、内外弧，调非对称厚度、两端收尖和细分。Esc 取消，一次撤销还原，急弯不翻面。'
+  ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},
   {version:'0.81.0',kind:'feature',stageStart:true,title:'静态月牙弧面预设',changes:[
     '在固定触点调开角、半径、朝向、厚度和颜色。保存重开，导出最小 Godot 场景，在两端静止播放均能辨认收尖与挥动方向。'
   ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},

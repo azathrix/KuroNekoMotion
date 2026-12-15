@@ -1,9 +1,12 @@
+import {arcMesh} from './fx-render.js';
 import {addImageNode,sceneOrigin,presetRoot} from './asset-model.js';
 
 // A single white texel is the neutral RGBA input for procedural surfaces.
 const white='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAABHNCSVQICAgIfAhkiAAAAAFzUkdCAK7OHOkAAAANSURBVAiZY/j///9/AAn7A/0I0egeAAAAAElFTkSuQmCC';
 const limits={
-  radius:['半径',4,4096],thickness:['厚度',.1,4096],angle:['开角 °',1,359],direction:['朝向 °',-360,360]
+  radius:['半径',4,4096],thickness:['厚度',.1,4096],angle:['开角 °',1,359],direction:['朝向 °',-360,360],
+  bias:['厚度偏向',-.95,.95],segments:['细分',4,256],tail:['尾部收尖',.05,8],tip:['前端收尖',.05,8],
+  cx:['中心偏移 X',-8192,8192],cy:['中心偏移 Y',-8192,8192]
 };
 export function setArc(layer,node,values){
   const arc={...layer.fxArc,...values};
@@ -46,5 +49,63 @@ export function mountArc(body,layer,node,api){
       if(['Escape','Enter'].includes(e.key)){e.preventDefault();e.stopPropagation();input.blur();}
     };
   }
+  arcHandles(section,arc,change,locked);
   color.onchange=()=>change({color:color.value});
+}
+
+function arcHandles(section,arc,change,locked){
+  const c=document.createElement('canvas');
+  c.width=560;c.height=330;c.tabIndex=0;c.id='arc-handles';
+  c.style.cssText='display:block;width:100%;background:#191a1e;touch-action:none;border-radius:4px';
+  c.title='橙色调整外弧 · 蓝色调整内弧 · 十字调整锚点 · Esc 取消';
+  section.querySelector('fieldset').before(c);
+  const ctx=c.getContext('2d'),s=134/arc.radius,origin={x:280,y:165};
+  let pending=null,grips=[];
+  function paint(data){
+    const {points,outline}=arcMesh(data);
+    const screen=({x,y})=>({x:origin.x+(x-data.radius)*s,y:origin.y+(y-data.radius)*s});
+    const mid=Math.round(data.segments/2)*2;
+    const line=(a,b)=>{ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();};
+    ctx.clearRect(0,0,c.width,c.height);
+    ctx.beginPath();
+    for(const i of outline){const {x,y}=screen(points[i]);ctx.lineTo(x,y);}
+    ctx.closePath();ctx.fillStyle=data.color+'80';ctx.fill();
+    ctx.lineWidth=2;ctx.strokeStyle=data.color;ctx.stroke();
+    grips=[{...screen(points[mid]),color:'#ffa65b'},{...screen(points[mid+1]),color:'#59cdec'},
+      {x:origin.x-data.cx*s,y:origin.y-data.cy*s,color:'#fff'}];
+    ctx.strokeStyle='#aaa';line(origin,grips[0]);
+    grips.forEach((g,i)=>{
+      ctx.beginPath();ctx.arc(g.x,g.y,10,0,Math.PI*2);ctx.fillStyle=g.color;ctx.fill();
+      if(i===2){ctx.strokeStyle='#fff';line({x:g.x-18,y:g.y},{x:g.x+18,y:g.y});line({x:g.x,y:g.y-18},{x:g.x,y:g.y+18});}
+    });
+  }
+  paint(arc);
+  if(locked)return;
+  const point=e=>{const r=c.getBoundingClientRect();return {x:(e.clientX-r.left)*c.width/r.width,y:(e.clientY-r.top)*c.height/r.height};};
+  c.onpointerdown=e=>{
+    if(e.button||pending)return;
+    const p=point(e),index=grips.findIndex(g=>Math.hypot(p.x-g.x,p.y-g.y)<22);
+    if(index<0)return;
+    e.stopPropagation();e.preventDefault();c.focus({preventScroll:true});c.setPointerCapture(e.pointerId);
+    pending={id:e.pointerId,index,p};
+  };
+  c.onpointermove=e=>{
+    if(!pending||pending.id!==e.pointerId)return;
+    const p=point(e),dx=p.x-origin.x,dy=p.y-origin.y;
+    const dist=Math.hypot(dx,dy)/s;
+    const clamp=(x,min,max)=>Math.max(min,Math.min(max,Math.round(x*10)/10));
+    pending.values=pending.index===0?{radius:clamp(dist,4,4096),direction:Math.atan2(dy,dx)*180/Math.PI}:
+      pending.index===1?{thickness:clamp(arc.radius-dist,.1,arc.radius*.98)}:
+      {cx:clamp(arc.cx-(p.x-pending.p.x)/s,-8192,8192),cy:clamp(arc.cy-(p.y-pending.p.y)/s,-8192,8192)};
+    paint({...arc,...pending.values});
+  };
+  function end(apply){
+    if(!pending)return;
+    const {id,values}=pending;pending=null;
+    if(c.hasPointerCapture(id))c.releasePointerCapture(id);
+    if(apply&&values)change(values);else paint(arc);
+  }
+  c.onpointerup=e=>{if(pending?.id===e.pointerId)end(true);};
+  c.onlostpointercapture=c.onpointercancel=c.onblur=()=>end(false);
+  c.onkeydown=e=>{if(e.key==='Escape'&&pending){e.preventDefault();e.stopPropagation();end(false);}};
 }

@@ -42,6 +42,23 @@ def check(p):
     p.locator('.tree-name').filter(has_text='月牙弧面').first.click()
     p.click('#dockTab-inspector')
     expect(p.locator('#arc-angle')).to_have_value('212')
+    change(p, '#arc-bias', -.6)
+    expect(p.locator('#arc-bias')).to_have_value('-0.6')
+    box = p.locator('#arc-handles')
+    box.scroll_into_view_if_needed()
+    r = box.bounding_box()
+    x, y = r['x']+r['width']/2, r['y']+r['height']/2
+    for cancel in [True, False]:
+        p.mouse.move(x, y)
+        p.mouse.down()
+        p.mouse.move(x+18, y, steps=4)
+        if cancel:
+            p.keyboard.press('Escape')
+        p.mouse.up()
+        assert (float(p.input_value('#arc-cx')) == 0) == cancel
+    p.click('#undoBtn')
+    assert float(p.input_value('#arc-cx')) == 0
+    print('PASS arc handles, cancel, asymmetric shape and undo')
     print('PASS stationary arc, editing, undo/redo and project reopen')
 
 
