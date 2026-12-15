@@ -9,7 +9,7 @@ const order=new Intl.Collator('zh-CN',{numeric:true,sensitivity:'base'});
 export function textureChoices(scene,assets){
   const local=new Map(),result=[];
   for(const [id,t] of Object.entries(scene.textures||{})){
-    if(scene.fxEmbedded?.[id]||t.placeholder||t.instanceOwner||!t.src)continue;
+    if(scene.fxEmbedded?.[id]||t.placeholder||t.instanceOwner||t.fxLinkTexture||!t.src)continue;
     local.set(t.src,{...t,id,kind:'texture',name:t.name||id});
   }
   for(const asset of assets){

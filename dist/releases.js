@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.45',kind:'feature',title:'跨场景链接材质或创建独立副本',changes:[
+    '跨场景选择材质时可链接已保存的共享源，或创建独立副本。链接更新保留实例覆盖，缺失来源可定位。'
+  ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},
   {version:'0.81.44',kind:'feature',title:'多层纹理组合',changes:[
     '可叠加第二层贴图，独立控制 UV、旋转、时钟、透明度与混合，共用固定遮罩。'
   ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},

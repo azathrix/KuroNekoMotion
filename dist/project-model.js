@@ -4,6 +4,7 @@ import {instantiateScene, refreshSceneInstances, relinkSceneInstance} from './sc
 import {sceneEditSignature} from './scene-session.js';
 import {copyScene} from './scene-copy.js';
 import {forEachImageTexture,retainImageTracks} from './image-tracks.js';
+import {materialLinkTargets,pruneFxMaterialLinks,resolveFxMaterialLinks} from './fx-material-links.js';
 import {forEachFxTexture,retainFxKeys} from './fx-diagnostics.js';
 
 export const PROJECT_FORMAT = 'atelier-motion-project';
@@ -271,7 +272,7 @@ function directAssetDependencies(scene) {
 // well, but never present them as authored instance links.
 export function projectDependencies(project) {
   const forward=new Map(), reverse=new Map(), caches=new Map();
-  const documentLinks=new Map(),documentUsers=new Map(),open=new Map();
+  const documentLinks=new Map(),documentUsers=new Map(),open=new Map(),materialUsers=new Map(),materialSources=new Map();
   function add(index,key,value){
     if(!index.has(key))index.set(key,new Set());
     index.get(key).add(value);
@@ -279,6 +280,10 @@ export function projectDependencies(project) {
   for(const {id,scene} of Object.values(project.assets)){
     const ids=directAssetDependencies(scene);
     forward.set(id,ids);
+    for(const {link} of materialLinkTargets(scene))if(own(project.assets,link.sourceAssetId)){
+      add(materialUsers,link.sourceAssetId,id);
+      add(materialSources,id,link.sourceAssetId);
+    }
     for(const source of ids)add(reverse,source,id);
     for(const entry of Object.values(scene.sceneLibrary||{}))if(entry.projectAssetId)add(caches,entry.projectAssetId,id);
   }
@@ -289,16 +294,18 @@ export function projectDependencies(project) {
       const id=doc.scene.sceneLibrary?.[node.sceneInstance.resourceId]?.projectAssetId;
       if(id&&own(project.assets,id)){ids.add(id);add(documentUsers,id,doc.id);}
     }
+    for(const {link} of materialLinkTargets(doc.scene))if(own(project.assets,link.sourceAssetId))add(documentUsers,link.sourceAssetId,doc.id);
     documentLinks.set(doc.id,[...ids]);
   }
   function affected(changed){
     const ids=new Set(changed);
+    for(const id of changed)for(const owner of materialUsers.get(id)||[])ids.add(owner);
     for(const id of ids)for(const owner of reverse.get(id)||[])ids.add(owner);
     const rebuild=new Set(ids);
     for(const id of ids)for(const owner of caches.get(id)||[])rebuild.add(owner);
     return rebuild;
   }
-  return {forward,reverse,documentLinks,documentUsers,open,affected};
+  return {forward,reverse,documentLinks,documentUsers,open,affected,materialUsers,materialSources};
 }
 function checkAssetGraph(project, {includeDocuments = false, index=projectDependencies(project)} = {}) {
   const visited = new Map(), visiting = [];
@@ -332,8 +339,10 @@ function checkSourceMappings(project, scene, {allowEmbedded = false} = {}) {
  */
 export function resolveProjectScene(project, scene, {allowEmbedded = false, fromHistory = false} = {}) {
   requireProject(project);
-  if (!object(scene.sceneLibrary) || !Object.keys(scene.sceneLibrary).length) return cleanScene(scene);
-  const result = cleanScene(scene), library = result.sceneLibrary, primary = new Map(), completed = new Set(), visiting = [];
+  const result = cleanScene(scene);
+  resolveFxMaterialLinks(result,project.assets);
+  if (!object(scene.sceneLibrary) || !Object.keys(scene.sceneLibrary).length) return result;
+  const library = result.sceneLibrary, primary = new Map(), completed = new Set(), visiting = [];
   for (const [id, entry] of Object.entries(library)) {
     if (!entry?.projectAssetId || !own(project.assets, entry.projectAssetId)) {
       check(allowEmbedded && object(entry?.scene), '资源「' + (entry?.name || id) + '」尚未登记到当前项目，请重新导入。');
@@ -384,18 +393,28 @@ export function refreshProjectReferences(project,changed=null,publishingId=null)
   const index=projectDependencies(project),order=checkAssetGraph(project,{index});
   const affected=changed&&index.affected(changed);
   const next = shallowProject(project);
+  // A material link reads only the source scene's own published material.
+  // Refresh these snapshots before rebuilding the scene-instance graph.
+  for(const [id,asset] of Object.entries(project.assets)){
+    if((!affected||affected.has(id))&&asset.scene.fxMaterialLinks){
+      const scene=cleanScene(asset.scene);
+      resolveFxMaterialLinks(scene,project.assets);
+      next.assets[id]={...asset,scene};
+    }
+  }
   // Resolve children before their parents so a renamed action is also current
   // inside the parent's definition cached by a third, possibly closed, scene.
   for (const id of order) {
     if(affected&&!affected.has(id))continue;
-    const asset=project.assets[id];
+    const asset=next.assets[id];
     if(Object.keys(asset.scene.sceneLibrary||{}).length)next.assets[id]={...asset,scene:resolveProjectScene(next,asset.scene)};
   }
   for (const [id, document] of Object.entries(project.documents)) {
     // The publisher installs its final document from the resolved asset below.
     if(id===publishingId)continue;
-    if(affected&&!affected.has(document.assetId)&&!Object.values(document.scene.sceneLibrary||{}).some(entry=>affected.has(entry.projectAssetId)))continue;
-    const scene = Object.keys(document.scene.sceneLibrary || {}).length ? resolveProjectScene(next, document.scene, {allowEmbedded:true}) : document.scene;
+    if(affected&&!affected.has(document.assetId)&&!Object.values(document.scene.sceneLibrary||{}).some(entry=>affected.has(entry.projectAssetId))&&
+      !materialLinkTargets(document.scene).some(({link})=>affected.has(link.sourceAssetId)))continue;
+    const scene = document.scene.fxMaterialLinks||Object.keys(document.scene.sceneLibrary || {}).length ? resolveProjectScene(next, document.scene, {allowEmbedded:true}) : document.scene;
     next.documents[id] = documentRecord(next.assets[document.assetId], scene, document);
   }
   return next;
@@ -429,6 +448,7 @@ export function importProjectBundle(project, value, directory) {
   function remap(scene) {
     if (remapped.has(scene)) return;
     remapped.add(scene);
+    for(const link of Object.values(scene.fxMaterialLinks||{}))if(assets.has(link.sourceAssetId))link.sourceAssetId=assets.get(link.sourceAssetId);
     for (const entry of Object.values(scene.sceneLibrary || {})) {
       if (assets.has(entry.projectAssetId)) entry.projectAssetId = assets.get(entry.projectAssetId);
       else delete entry.projectAssetId;
@@ -649,14 +669,16 @@ export function getAssetList(project, {folder, query = ''} = {}) {
 /** Return editor locations, keeping a dirty tab distinct from its saved copy. */
 export function projectAssetLocations(project,assetId,direction='users'){
   requireAsset(project,assetId);
-  const rows=[],{forward,reverse,documentLinks,documentUsers,open}=projectDependencies(project);
+  const rows=[],{forward,reverse,documentLinks,documentUsers,open,materialUsers,materialSources}=projectDependencies(project);
   const users=direction==='users',paths=new Map([[assetId,[assetId]]]);
   const draft=open.get(assetId)?.dirty?open.get(assetId):null;
   // One shortest route per scene avoids a combinatorial number of paths when
   // many parent scenes share a nested scene. Instances stay separate below.
   for(const [key,path] of paths){
     const edges=users?reverse.get(key):key===assetId&&draft?documentLinks.get(draft.id):forward.get(key);
-    for(const next of edges||[])if(!paths.has(next))paths.set(next,[...path,next]);
+    const materials=users?materialUsers.get(key):key===assetId&&draft?
+      materialLinkTargets(draft.scene).map(({link})=>link.sourceAssetId).filter(id=>own(project.assets,id)):materialSources.get(key);
+    for(const next of [...(edges||[]),...(materials||[])])if(!paths.has(next))paths.set(next,[...path,next]);
   }
   function locations(scene,owner,doc){
     if(!users&&!paths.has(owner?.id))return;
@@ -677,6 +699,14 @@ export function projectAssetLocations(project,assetId,direction='users'){
       }
       if(rows.length===before)rows.push(row);
     }
+    for(const {item,link,id} of materialLinkTargets(scene)){
+      const source=project.assets[link.sourceAssetId],route=paths.get(users?link.sourceAssetId:owner.id);
+      if(!route||users&&!source)continue;
+      const via=route.slice(1).map(key=>project.assets[key].name);
+      const name=scene.fxMaterials?.[id]?.name||link.materialId;
+      rows.push({...base,nodeId:item.bone??item.id,nodeName:item.name||item.id,...(item.bone?{layerId:item.id}:{}),
+        materialId:link.materialId,sourceId:source?.id,source:source?.path||link.sourceAssetId,materialName:name,via:users?via.reverse():via});
+    }
     if(!users)textureLocations(rows,scene,{...base,via:paths.get(owner.id).slice(1).map(key=>project.assets[key].name)});
   }
   const drafts=new Set();
@@ -693,7 +723,7 @@ export function projectAssetLocations(project,assetId,direction='users'){
 function textureLocations(rows,scene,base,src){
   const matches=new Map();
   for(const [id,texture] of Object.entries(scene.textures||{})){
-    if(texture.placeholder||texture.instanceOwner||!texture.src||(src&&texture.src!==src))continue;
+    if(texture.placeholder||texture.instanceOwner||texture.fxLinkTexture||!texture.src||(src&&texture.src!==src))continue;
     matches.set(id,{row:{...base,textureId:id,source:texture.name||id},uses:[]});
   }
   if(!matches.size)return;
@@ -870,6 +900,7 @@ export function extractBranchPreset(scene, nodeIds, {name, id = uid('preset'), d
     if(materials.length)result.fxMaterials=Object.fromEntries(materials);
     else delete result.fxMaterials;
   }
+  pruneFxMaterialLinks(result);
   for (const layer of result.layers) {
     if (layer.appearanceRoot && !retained.has(layer.appearanceRoot)) delete layer.appearanceRoot;
     for (const row of layer.skin?.weights || []) for (const influence of row) check(retained.has(influence.bone), '「' + layer.name + '」的蒙皮引用了分支外骨骼「' + (byId.get(influence.bone)?.name || influence.bone) + '」。请一并选择该骨骼的完整分支后保存。');

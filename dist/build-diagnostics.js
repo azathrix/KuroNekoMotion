@@ -1,14 +1,14 @@
 import {linkedVisualMappingIssue} from './mesh-motion.js';
 import {getPropertyDescriptor} from './property-registry.js';
 import {isSpatialNode} from './scene-guards.js';
-import {fxDataDiagnostics,nestedFxDiagnostics} from './fx-diagnostics.js';
+import {fxDataDiagnostics,fxMaterialLinkDiagnostics,nestedFxDiagnostics} from './fx-diagnostics.js';
 
 // Check target capabilities independently of document validation.
 export function godotExportDiagnostics(project){
   const diagnostics=project?nestedFxDiagnostics(project):[],seen=new Set();
   function visit(value,path,mapped=false){
     if(!value||seen.has(value))return;seen.add(value);
-    diagnostics.push(...fxDataDiagnostics(value,path));
+    diagnostics.push(...fxDataDiagnostics(value,path),...fxMaterialLinkDiagnostics(value,path));
     const root=value.bones?.find(n=>n&&!n.parent);
     if(root?.kind&&isSpatialNode(root)&&root.kind!=='group')diagnostics.push({code:'unsupported-root',path,nodeId:root.id,message:`${path} / ${root.name||root.id} (${root.kind}) 请使用 Node 或 Node2D 作为根`});
     if(value!==project&&!mapped&&(value.layers?.some(l=>l.surface)||value.animations?.some(a=>a.meshMotion))){

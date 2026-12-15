@@ -2,6 +2,7 @@ import {bindResourcePicker} from './resource-picker.js';
 import {icon} from './icons.js';
 import {copyScene} from './scene-copy.js';
 import {embedded,markEmbedded,releaseEmbedded,copyMaterialSource,resourceField,textureField,saveDialog} from './fx-resource-field.js';
+import {linkFxMaterial,pruneFxMaterialLinks} from './fx-material-links.js';
 import {keyPanel} from './fx-keys.js';
 import {fxDefaults,gradientLimit,sampleFxMaterial,validGradientStops} from './fx-render.js';
 
@@ -133,7 +134,7 @@ export const groups=[
 function control(esc,key,label,choices,params,doc){
   const value=params[key],id='fxm-'+key,type=typeof fxDefaults[key];
   let field;
-  if(key.endsWith('Texture'))choices=[['','默认'],...Object.entries(doc.textures).filter(([,v])=>!v.placeholder&&!v.instanceOwner).map(([id,v])=>[id,v.name||id])];
+  if(key.endsWith('Texture'))choices=[['','默认'],...Object.entries(doc.textures).filter(([,v])=>!v.placeholder&&!v.instanceOwner&&!v.fxLinkTexture).map(([id,v])=>[id,v.name||id])];
   if(Array.isArray(choices))field='<select class="input" id="'+id+'">'+choices.map(([v,title])=>'<option value="'+esc(v)+'" '+(value===v?'selected':'')+'>'+esc(title)+'</option>').join('')+'</select>';
   else if(type==='boolean')field='<input type="checkbox" id="'+id+'" '+(value?'checked':'')+'>';
   else if(type==='number')field='<input class="input" type="number" step="any" id="'+id+'" value="'+Number(value.toFixed(5))+'">';
@@ -181,7 +182,7 @@ function mountGradient(host,params,write,opened){
 export function createMaterialDesk(api){
   const {esc,commit,modal,closeDialog,toast}=api;
   let panels=[],editingSource=null,opened=new Set(),receivers=[];
-  const choices=doc=>Object.entries(doc.fxMaterials||{}).filter(([id])=>!embedded(doc,id)).map(([id,m])=>'<option value="'+esc(id)+'">'+esc(m.name)+'</option>').join('');
+  const choices=doc=>Object.entries(doc.fxMaterials||{}).filter(([id])=>!embedded(doc,id)&&!doc.fxMaterialLinks?.[id]).map(([id,m])=>'<option value="'+esc(id)+'">'+esc(m.name)+'</option>').join('');
   function library(target=null,copyId=''){
     api.stop();
     const doc=api.project(),context=api.captureContext();
@@ -215,7 +216,8 @@ export function createMaterialDesk(api){
     const resources=targets.length?api.materials():[];
     for(const [kind,item] of targets){
       const ref=item.fxMaterial,m=doc.fxMaterials?.[ref?.id],local=embedded(doc,ref?.id);
-      const recording=!!api.state.autoKey,source=!recording&&!local&&!!m&&editingSource===ref.id;
+      const link=doc.fxMaterialLinks?.[ref?.id];
+      const recording=!!api.state.autoKey,source=!recording&&!local&&!link&&!!m&&editingSource===ref.id;
       let keys;
       const section=document.createElement('section');
       const block=!!(locked||item.locked||item.instanceOwner||!api.canEdit());
@@ -223,18 +225,20 @@ export function createMaterialDesk(api){
       section.className='panel-section fx-material-slot';
       section.innerHTML='<fieldset '+(block?'disabled':'')+'><div class="field"><span title="'+title+'">'+title+'</span>'+
         '<select class="input" data-fxm-ref aria-label="引用特效材质"><option value="">无</option>'+
-        (local?'<option value="'+esc(ref.id)+'">内嵌 · '+esc(m.name)+'</option>':'')+choices(doc)+'</select></div></fieldset>';
+        (local||link?'<option value="'+esc(ref.id)+'">'+(local?'内嵌 · ':link.missing?'缺失链接 · ':'链接 · ')+esc(m?.name||link?.materialId)+'</option>':'')+choices(doc)+'</select></div></fieldset>';
       body.insertBefore(section,transform);
       const $=s=>section.querySelector(s),host=$('fieldset'),select=$('[data-fxm-ref]');
       const others=resources.filter(r=>!r.active);
       if(others.length){
-        const group=document.createElement('optgroup');group.label='从其他场景复制';
+        const group=document.createElement('optgroup');group.label='其他场景';
         for(const resource of others)group.append(new Option(resource.ownerName+' / '+resource.name,resource.id));
         select.append(group);
       }
       select.value=ref?.id||'';
-      function assign(next,id){
+      function assign(next,id,overrides){
         bindMaterial(next,kind,item.id,id);
+        if(id&&overrides)targetOf(next,kind,item.id).fxMaterial.overrides=overrides;
+        pruneFxMaterialLinks(next);
         releaseEmbedded(next);
       }
       async function choose(value,drag){
@@ -242,12 +246,27 @@ export function createMaterialDesk(api){
         const asset=resources.find(r=>r.id===value);
         if(asset&&!asset.active){
           const context=api.captureContext();
-          try{
-            const next=copyScene(doc),from=api.workspace()?.assets[asset.sourceAssetId]?.scene;
-            assign(next,copyMaterialSource(next,from,asset.materialId));
-            await api.install(next,'复制并引用项目材质',context);
-            api.toast('已复制到当前场景，引用本场景内的共享材质');
-          }catch(error){api.toast(error.message,true);api.refresh();}
+          api.stop();
+          modal('引用项目材质','<form id="fxm-link-form" class="stack"><p>'+esc(asset.ownerName+' / '+asset.name)+'</p>'+
+            '<label class="field"><span>引用方式</span><select id="fxm-link-mode" class="input">'+
+            '<option value="link">链接到共享源</option><option value="copy">创建独立副本</option></select></label></form>',
+            '<button type="submit" form="fxm-link-form" class="btn primary">引用</button>');
+          document.getElementById('fxm-link-form').onsubmit=async event=>{
+            event.preventDefault();
+            const linked=document.getElementById('fxm-link-mode').value==='link';
+            closeDialog();
+            try{
+              const from=await api.loadAsset(asset.sourceAssetId);
+              if(!api.contextIsCurrent(context))throw Error('当前场景已切换。');
+              const next=copyScene(doc);
+              const id=linked?linkFxMaterial(next,asset.sourceAssetId,from,asset.materialId):copyMaterialSource(next,from,asset.materialId);
+              if(linked&&link?.sourceAssetId===asset.sourceAssetId&&link.materialId===asset.materialId)return;
+              assign(next,id,link&&linked?targetOf(next,kind,item.id).fxMaterial?.overrides:null);
+              await api.install(next,linked?'链接项目材质':'复制项目材质',context);
+            }catch(error){api.toast(error.message,true);api.refresh();}
+          };
+          // The field displays the original reference while the choice is pending.
+          select.value=ref?.id||'';
           return;
         }
         if(drag&&!asset)return;
@@ -256,25 +275,38 @@ export function createMaterialDesk(api){
       }
       function create(copy=false){
         editingSource=null;
-        if(!commit(copy?'创建内嵌副本':'新建内嵌材质',next=>{
-          const initial=copy?{...m,...ref.overrides}:item.fxArc?{color:item.fxArc.color}:{};
-          const id='mat_'+crypto.randomUUID().replaceAll('-','');
+        const label=copy?'创建内嵌副本':'新建内嵌材质';
+        const apply=next=>{
+          const id=copy&&link?copyMaterialSource(next,next,ref.id,{allowLinked:true}):'mat_'+crypto.randomUUID().replaceAll('-','');
+          const initial=copy?{...(next.fxMaterials?.[id]??m),...ref.overrides}:item.fxArc?{color:item.fxArc.color}:{};
           (next.fxMaterials??={})[id]={...initial,name:copy?m.name.slice(0,76)+' 副本':'新材质'};
           assign(next,markEmbedded(next,id));
-        }))api.refresh();
+        };
+        if(copy&&link){
+          const context=api.captureContext(),next=copyScene(doc);
+          try{apply(next);void api.install(next,label,context).catch(error=>api.toast(error.message,true));}
+          catch(error){api.toast(error.message,true);api.refresh();}
+        }else if(!commit(label,apply))api.refresh();
       }
       if(!block)receivers.push({select,choose});
       resourceField(api,select,{kind:'material',id:ref?.id,locked:block,choose,create:()=>create(),clear:()=>choose(''),
         save:()=>saveDialog(api,'material',ref.id),extra:m?[
           {label:'创建内嵌副本',action:()=>create(true)},
-          ...(!local?[{label:'在资源库中定位',action:()=>api.reveal('material',ref.id)}]:[])
+          ...(!local?[{label:'在资源库中定位',action:()=>api.reveal('material',link?.materialId??ref.id,link?.sourceAssetId)}]:[])
         ]:[]});
+      if(link){
+        const asset=api.workspace()?.assets[link.sourceAssetId];
+        const note=document.createElement('p');note.className='help-text';
+        note.textContent=(link.missing?'缺少材质源 · ':'链接源 · ')+(asset?.path||link.sourceAssetId)+' / '+(m?.name||link.materialId);
+        host.append(note);
+      }
       if(!m)continue;
       const params=sampleFxMaterial(doc,source?{id:ref.id}:ref,null,'',0);
       if(!local){
         host.insertAdjacentHTML('beforeend','<div class="field fxm-scope"><span>编辑范围</span><div><select class="input" data-fxm-mode aria-label="编辑范围"><option value="instance">实例覆盖</option><option value="shared">共享源</option></select><button type="button" data-fxm-reset title="清除实例覆盖，恢复共享参数" aria-label="清除覆盖">'+icon('undo',14)+'</button></div></div>');
         const mode=$('[data-fxm-mode]');
-        mode.disabled=recording;
+        mode.disabled=recording||!!link;
+        if(link)mode.options[1].remove();
         if(recording)mode.options[0].textContent='录制 · 实例';
         mode.value=source?'shared':'instance';
         mode.onchange=()=>{editingSource=mode.value==='shared'?ref.id:null;api.refresh();};

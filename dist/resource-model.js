@@ -84,7 +84,7 @@ export function findResource(project, resource, images=null) {
   let entry;
   if (kind === 'texture' && own(project.textures, id)) {
     const texture = project.textures[id];
-    if (!texture || texture.instanceOwner || isCarrierTexture(project, id)) return null;
+    if (!texture || texture.instanceOwner || texture.fxLinkTexture || isCarrierTexture(project, id)) return null;
     entry = {kind, id, name:texture.name || id, src:texture.src, width:texture.width, height:texture.height};
   } else if (kind === 'scene' && own(project.sceneLibrary, id)) {
     const source = project.sceneLibrary[id];
@@ -216,7 +216,7 @@ export function addTextureResource(project, image) {
   if (project.renderMode !== 'layers' || project.version !== 2) throw Error('请先打开当前格式的预设，再导入纹理资源。');
   const {src, width, height} = image || {};
   if (typeof src !== 'string' || !src || ![width,height].every(n=>Number.isFinite(n) && n>0)) throw Error('图片需要有效内容与尺寸。');
-  const match = Object.entries(project.textures || {}).find(([id,texture])=>!project.fxEmbedded?.[id] && !texture.instanceOwner && !isCarrierTexture(project,id) && texture.src===src && texture.width===width && texture.height===height);
+  const match = Object.entries(project.textures || {}).find(([id,texture])=>!project.fxEmbedded?.[id] && !texture.instanceOwner && !texture.fxLinkTexture && !isCarrierTexture(project,id) && texture.src===src && texture.width===width && texture.height===height);
   if (match) return match[0];
   const name = cleanName(image.name || '图片'), id = fresh(Object.keys(project.textures || {}), 'texture');
   (project.textures ??= {})[id] = {src, width, height, name};

@@ -52,6 +52,11 @@ function editableScene(project){
   });
   result.layers=(project.layers||[]).filter(l=>!l.instanceOwner).map(layer=>({...layer,locked:layer.locked??false,visible:layer.visible??true,appearanceLinked:layer.appearanceLinked??true}));
   result.textures=Object.fromEntries(Object.entries(project.textures||{}).filter(([,texture])=>!texture.instanceOwner));
+  if(project.fxMaterialLinks){
+    result.fxMaterialLinks=Object.fromEntries(Object.entries(project.fxMaterialLinks).map(([id,{sourceAssetId,materialId}])=>[id,{sourceAssetId,materialId}]));
+    result.fxMaterials=Object.fromEntries(Object.entries(project.fxMaterials||{}).filter(([id])=>!Object.hasOwn(project.fxMaterialLinks,id)));
+    result.textures=Object.fromEntries(Object.entries(result.textures).filter(([,texture])=>!texture.fxLinkTexture));
+  }
   result.animations=(project.animations||[]).map(clip=>({...clip,
     tracks:Object.fromEntries(Object.entries(clip.tracks||{}).filter(([id])=>ids.has(id))),
     effects:Object.fromEntries(Object.entries(clip.effects||{}).filter(([id])=>ids.has(id)))}));

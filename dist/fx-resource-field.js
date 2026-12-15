@@ -50,7 +50,7 @@ export function materialItems(workspace,current){
     if(!scene)return;
     const folder=asset?asset.path.split('/').slice(0,-1).join('/'):doc?.suggestedFolder;
     for(const [materialId,material] of Object.entries(scene.fxMaterials||{})){
-      if(embedded(scene,materialId))continue;
+      if(embedded(scene,materialId)||scene.fxMaterialLinks?.[materialId])continue;
       const owner=asset?.id||doc?.id,name=material.name||materialId;
       items.push({id:'material:'+owner+':'+materialId,name,kind:'material',materialId,sourceAssetId:asset?.id,
         sourceDocumentId:active?doc?.id:undefined,active,color:material.color||'#ffffff',ownerName:scene.name,
@@ -61,9 +61,9 @@ export function materialItems(workspace,current){
   for(const asset of Object.values(workspace.assets))if(asset.id!==doc?.assetId)collect(asset.scene,asset,false);
   return items;
 }
-export function copyMaterialSource(scene,source,id){
+export function copyMaterialSource(scene,source,id,{allowLinked=false}={}){
   const material=source?.fxMaterials?.[id];
-  if(!material||embedded(source,id))throw Error('找不到共享材质。');
+  if(!material||embedded(source,id)||!allowLinked&&source.fxMaterialLinks?.[id])throw Error('找不到共享材质。');
   const textures=new Map();
   for(const field of fxTextureFields){
     const key=material[field];
@@ -161,7 +161,7 @@ export function textureField(api,select,apply,locked){
     const source=sources.find(item=>item.id===key);
     if(source){
       const next=copyScene(scene);
-      const entry=Object.entries(scene.textures).find(([k,t])=>!embedded(scene,k)&&!t.instanceOwner&&t.src===source.src);
+      const entry=Object.entries(scene.textures).find(([k,t])=>!embedded(scene,k)&&!t.instanceOwner&&!t.fxLinkTexture&&t.src===source.src);
       assign(next,entry?.[0]??addTextureResource(next,source));
       return api.install(next,'引用项目纹理',api.captureContext()).catch(error=>{api.toast(error.message,true);api.refresh();});
     }

@@ -206,6 +206,7 @@ export async function openFolderStore(directory,options={}) {
     for(const id of Object.keys(editor?.session?.covers||{}))required.add(id);
     function references(descriptor) {
       for (const entry of Object.values(descriptor?.data?.sceneLibrary||{})) if (entry.projectAssetId) required.add(entry.projectAssetId);
+      for (const link of Object.values(descriptor?.data?.fxMaterialLinks||{})) if (link.sourceAssetId) required.add(link.sourceAssetId);
     }
     // Read the active document's textures first without changing asset order.
     const active=editor?.documents?.[editor.activeDocumentId]?.assetId;
@@ -217,7 +218,7 @@ export async function openFolderStore(directory,options={}) {
       const header=await json(item.file,{index:true}),descriptor=header.value;
       indexed.set(id,header.references);
       headers.set(id,descriptor);references(descriptor);
-      if (Object.keys(descriptor?.data?.sceneLibrary || {}).length) required.add(id);
+      if (Object.keys(descriptor?.data?.sceneLibrary || {}).length||descriptor?.data?.fxMaterialLinks) required.add(id);
     }
     for (const [id,doc] of Object.entries(editor?.documents || {})) {
       if (doc.assetId) required.add(doc.assetId);

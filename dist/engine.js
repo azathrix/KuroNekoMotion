@@ -10,7 +10,7 @@ import {sampleMaterials,materialFrame} from './mesh-motion.js';
 import {compileRuntimeClips} from './runtime-clips.js';
 import {evaluateEffects,drawEffect,validateEffects,emitterDefaults,trailDefaults} from './fx.js';
 import {arcMesh,drawFxArc,drawFxMesh,fxComposite,fxQuad as quad,fxShader,sampleFxMaterial} from './fx-render.js';
-import {fxDataDiagnostics,nestedFxDiagnostics} from './fx-diagnostics.js';
+import {fxDataDiagnostics,fxMaterialLinkDiagnostics,nestedFxDiagnostics} from './fx-diagnostics.js';
 import {assertEditableNode,assertEditableLayer,assertCanRetime,assertCanChangeLoop,hasLockedTiming,isSceneInstance,validateSceneStructure,isSpatialNode,VALID_NODE_KINDS,hiddenNodeIds} from './scene-guards.js';
 import {validateSceneCache} from './scene-cache.js';
 import {EASING_TYPES,validCurve,evaluateEasing} from './easing.js';
@@ -1049,7 +1049,7 @@ export function exportRuntime(project) {
   const roots=Array.isArray(project.bones)?project.bones.filter(node=>!node?.parent):[];
   if(roots.length!==1||!VALID_NODE_KINDS.includes(roots[0].kind)||!['character','effect','scene','generic'].includes(roots[0].preset?.type))
     throw new Error('导出需要唯一的有效根节点与有效的 root.preset.type 用途声明。');
-  const unsupported=nestedFxDiagnostics(project);
+  const unsupported=[...fxMaterialLinkDiagnostics(project),...nestedFxDiagnostics(project)];
   if(unsupported.length)throw Error(unsupported[0].message);
   const errors = validateProject(project);
   if (errors.length) throw new Error(errors.join('\n'));
@@ -1079,9 +1079,10 @@ export function exportRuntime(project) {
   delete out.selectedLayer;
   delete out.sceneLibrary;
   delete out.sceneLibraryId;
+  delete out.fxMaterialLinks;
   out.bones = out.bones.map(({ locked, visible, instanceOwner, sceneInstance, sceneSourceLocked, editorPlacement, ...bone }) => bone);
   delete out.bones.find(node=>!node.parent).preset.placementOrigin;
   if (out.layers) out.layers = out.layers.map(({locked,instanceOwner,sceneSourceLocked,...layer}) => layer);
-  if (out.textures) out.textures=Object.fromEntries(Object.entries(out.textures).map(([id,{instanceOwner,...texture}])=>[id,texture]));
+  if (out.textures) out.textures=Object.fromEntries(Object.entries(out.textures).map(([id,{instanceOwner,fxLinkTexture,...texture}])=>[id,texture]));
   return out;
 }

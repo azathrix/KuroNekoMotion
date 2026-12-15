@@ -189,6 +189,15 @@ export function fxCopyIssue(scene,clip,{linked=false}={}){
   return null;
 }
 
+export function fxMaterialLinkDiagnostics(scene,path=scene.name||'预设'){
+  return [...fxNodes(scene),...fxLayers(scene)].flatMap(item=>{
+    const link=scene.fxMaterialLinks?.[item.fxMaterial?.id];
+    if(!link?.missing||item.instanceOwner)return [];
+    return [{code:'invalid-fx-project-material',path,nodeId:item.bone??item.id,...(item.bone?{layerId:item.id}:{}),
+      materialId:link.materialId,message:`${path} / ${named(item)} · 材质链接缺少源 ${link.sourceAssetId} / ${link.materialId}`}];
+  });
+}
+
 export function nestedFxDiagnostics(project){
   const results=[];
   function walk(scene,library,path,seen){

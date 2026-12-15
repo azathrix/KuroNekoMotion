@@ -1888,8 +1888,8 @@ const desk=assetDesk({project:()=>project,state,modal,closeDialog,beginProjectLo
   sceneAction:(action,id)=>{const node=project.bones.find(item=>item.id===id),root=node&&scenes.owner(node);if(!root)return;if(action==='settings')scenes.instanceDialog(root.sceneInstance.resourceId,root.id);else if(action==='source')scenes.openSource(root.sceneInstance.resourceId);},
   recordNew:(next,context,host,label)=>insertLayers(next,label,context,host,null,{preserveContext:true})});
 function fxMaterialItems(){return materialItems(projectController?.getProject(),project);}
-function revealFxResource(kind,id){
-  const item=kind==='material'?fxMaterialItems().find(m=>m.active&&m.materialId===id):
+function revealFxResource(kind,id,sourceAssetId){
+  const item=kind==='material'?fxMaterialItems().find(m=>(sourceAssetId?m.sourceAssetId===sourceAssetId:m.active)&&m.materialId===id):
     projectController.getBrowserTextures().find(t=>t.src===project.textures[id]?.src);
   if(item){
     workspace.focusPanel('resources');projectUI.focusAsset(item.id,{inspect:false});
@@ -1898,7 +1898,7 @@ function revealFxResource(kind,id){
 const materialApi={state,animation,seek,selectedLayers:selectedLayerIds,selectedNodes:selectedNodeIds,preview:isAnimationPreview,hidden:id=>hiddenNodeIds(project).has(id),
   project:()=>project,esc,commit,modal,closeDialog,toast,stop:stopForDialog,captureContext,contextIsCurrent,canEdit,refresh,
   menu:openContextMenu,drag:()=>projectUI?.getDrag(),materials:fxMaterialItems,workspace:()=>projectController.getProject(),
-  textures:()=>projectController?.getBrowserTextures()||[],install:installResourceChange,fileData,loadImage,reveal:revealFxResource};
+  textures:()=>projectController?.getBrowserTextures()||[],install:installResourceChange,fileData,loadImage,reveal:revealFxResource,loadAsset:id=>projectController.previewAsset(id)};
 const materialDesk=createMaterialDesk(materialApi);
 const fx=createFxDesk({project:()=>project,state,animation,commit,refresh,modal,closeDialog,toast,onAnimateProperty:openPropertyAnimation,bindNumeric,
   stop:stopForDialog,focus:(id)=>desk.focus(id),openLegacy:()=>desk.effectDialog()});

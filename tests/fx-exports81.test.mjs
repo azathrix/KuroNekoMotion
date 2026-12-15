@@ -8,9 +8,12 @@ import {addNode,deleteBranches,duplicateBranches,insertEffect,newAsset} from '..
 import {assertGodotExportSupported,godotExportDiagnostics} from '../dist/build-diagnostics.js';
 import {applyEdit,exportRuntime,validateProject} from '../dist/engine.js';
 import {addArc} from '../dist/fx-arc.js';
+import {linkFxMaterial} from '../dist/fx-material-links.js';
+import {copyMaterialSource,materialItems} from '../dist/fx-resource-field.js';
+import {sampleFxMaterial} from '../dist/fx-render.js';
 import {buildMotionBank,bankEntries} from '../dist/motion-bank.js';
 import {folderDelta} from '../dist/folder-project.js';
-import {createProject,extractBranchPreset,projectTextureLocations,updateDocument} from '../dist/project-model.js';
+import {addPreset,createProject,extractBranchPreset,projectAssetLocations,projectTextureLocations,removeProjectAsset,refreshProjectReferences,saveDocument,updateDocument} from '../dist/project-model.js';
 import {addSceneResource,instantiateScene} from '../dist/scene-model.js';
 import {removeUnusedResource,renameResource,resourceUsage} from '../dist/resource-model.js';
 import {openFolderStore} from '../desktop/electron/folder-store.mjs';
@@ -187,4 +190,51 @@ test('folder save/reopen and Bank retain the FX layout, curves, and relocatable 
     assert.ok(bankEntries(bank).some(entry=>entry.name===`motion_bank/objects/${hash}.kmo`));
     assert.equal(new TextDecoder().decode(bank.objects.get(hash)),scene.textures[id].src);
   }
+});
+
+test('project material links track saved source values and textures across scenes and reopen',async t=>{
+  const source=fixture().scene;
+  let project=createProject(source,{assetId:'source'});
+  for(const name of ['a','b','copy']){
+    const scene=newAsset('effect',name,320,240,null,{rootKind:'group'});
+    const layer=addArc(scene).layer;
+    const id=name==='copy'?copyMaterialSource(scene,source,'gold'):linkFxMaterial(scene,'source',source,'gold');
+    layer.fxMaterial={id,overrides:name==='a'?{color:'#0088ff'}:name==='b'?{intensity:.6}:{}};
+    project=addPreset(project,scene,{assetId:name,open:name==='a'});
+  }
+  const draft=structuredClone(project.documents.source.scene);
+  draft.fxMaterials.gold.color='#ff6600';draft.textures.grain=texture('green');
+  project=updateDocument(project,'source',{scene:draft});
+  assert.equal(sampleFxMaterial(project.assets.b.scene,project.assets.b.scene.layers[0].fxMaterial).color,'#ffcc80');
+  project=saveDocument(project,'source');
+  const a=project.assets.a.scene,b=project.assets.b.scene,copy=project.assets.copy.scene;
+  assert.equal(project.documents.a.dirty,false);
+  assert.equal(sampleFxMaterial(a,a.layers[0].fxMaterial).color,'#0088ff');
+  assert.equal(sampleFxMaterial(b,b.layers[0].fxMaterial).color,'#ff6600');
+  assert.equal(sampleFxMaterial(b,b.layers[0].fxMaterial).intensity,.6);
+  assert.equal(sampleFxMaterial(copy,copy.layers[0].fxMaterial).color,'#ffcc80');
+  assert.equal(a.textures[a.fxMaterials[a.layers[0].fxMaterial.id].noiseTexture].src,draft.textures.grain.src);
+  assert.deepEqual(projectAssetLocations(project,'source').map(row=>[row.assetId,row.materialId]).sort(),[['a','gold'],['b','gold']]);
+  assert.ok(!materialItems(project,project.documents.a.scene).some(row=>row.active));
+  delete project.documents.source;
+  project.openTabIds=project.openTabIds.filter(id=>id!=='source');
+  assert.throws(()=>removeProjectAsset(project,'source'),/仍在使用/);
+  const runtime=exportRuntime(a);
+  assert.equal(runtime.fxMaterialLinks,undefined);
+  assert.equal(runtime.textures[runtime.fxMaterials[a.layers[0].fxMaterial.id].noiseTexture].src,draft.textures.grain.src);
+
+  const root=await realpath(await mkdtemp(join(tmpdir(),'kuro-fxlinks-')));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  await (await openFolderStore(root,{create:true})).save(folderDelta(project));
+  const reopened=(await (await openFolderStore(root)).load()).project;
+  assert.deepEqual(reopened.assets.b.scene.fxMaterialLinks,b.fxMaterialLinks);
+  assert.equal(sampleFxMaterial(reopened.assets.b.scene,b.layers[0].fxMaterial).color,'#ff6600');
+  assert.equal(reopened.documents.a.dirty,false);
+
+  const missing=structuredClone(reopened);
+  delete missing.assets.source;
+  const orphan=refreshProjectReferences(missing).assets.a.scene;
+  const issue=godotExportDiagnostics(orphan).find(row=>row.code==='invalid-fx-project-material');
+  assert.deepEqual([issue.nodeId,issue.layerId,issue.materialId],[a.layers[0].bone,a.layers[0].id,'gold']);
+  assert.throws(()=>exportRuntime(orphan),/缺少源 source \/ gold/);
 });

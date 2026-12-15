@@ -549,7 +549,7 @@ export function createProjectController(api){
       host.innerHTML=rows.map((row,i)=>{
         const title=users?row.owner:row.source;
         const parts=[row.draft?'草稿':row.saved?'已保存':'',row.via.length?'经 '+row.via.join(' → '):'',row.nodeName,
-          users||row.textureId?row.clipName:row.sourceClipName,row.textureId?'贴图':row.mode==='independent'?'独立时钟':''].filter(Boolean);
+          users||row.textureId?row.clipName:row.sourceClipName,row.materialName?'材质 · '+row.materialName:row.textureId?'贴图':row.mode==='independent'?'独立时钟':''].filter(Boolean);
         if(![title,row.source,row.owner,row.clipName,row.sourceClipName,...parts].join(' ').toLowerCase().includes(query))return '';
         count++;
         return `<button type="button" class="pu-location-row" data-match="${i}">${icon(row.textureId?'image':'link',16)}<span><b>${escape(title)}</b><small>${escape(parts.join(' · ')||'场景引用')}</small></span><span>${row.time==null?'':row.time.toFixed(3)+' s'}</span>${icon('chevron-right',14)}</button>`;
@@ -728,7 +728,7 @@ export function createProjectController(api){
     for(const asset of Object.values(project.assets)){
       const scene=asset.scene;
       for(const [id,texture]of Object.entries(scene.textures||{})){
-        if(scene.fxEmbedded?.[id]||texture.placeholder||texture.instanceOwner||!texture.src||seen.has(texture.src))continue;seen.add(texture.src);
+        if(scene.fxEmbedded?.[id]||texture.placeholder||texture.instanceOwner||texture.fxLinkTexture||!texture.src||seen.has(texture.src))continue;seen.add(texture.src);
         textures.push({id:'texture:'+asset.id+':'+id,kind:'texture',name:texture.name||id,path:asset.path.split('/').slice(0,-1).concat(texture.name||id).join('/'),src:texture.src,width:texture.width,height:texture.height,sourceAssetId:asset.id,textureId:id});
       }
     }return textures;
