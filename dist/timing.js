@@ -4,7 +4,8 @@ import {sampleTarget} from './kinematics.js';
 import {rebakeContacts} from './kinematics.js';
 import {assertEditableNode,assertEditableLayer,assertCanRetime} from './scene-guards.js';
 import {EASING_TYPES,validCurve,sliceEasing} from './easing.js';
-import {retimePropertyTracks} from './property-timing.js';
+import {mixFxValue} from './fx-render.js';
+import {guardCuts as splitValues,retimePropertyTracks} from './property-timing.js';
 import {retimeMeshMotion} from './mesh-motion.js';
 import {retimeClipTracks,rebuildTimedInstances} from './clip-track.js';
 
@@ -351,6 +352,17 @@ function stretch(project,clip,cmd,bones) {
     if(!keys?.length||layer.instanceOwner)continue;
     if(layer.locked||bones.get(layer.bone)?.locked)check(!keys.some(k=>k.time>start),'区间涉及锁定的图片关键帧，请先解锁对应图层和节点。');
     for(const key of keys)key.time=remap(key.time);
+  }
+  for(const [target,fields] of Object.entries(clip.fxKeys||{})){
+    const layer=target.startsWith('layer:')?project.layers.find(l=>l.id===target.slice(6)):null;
+    const node=bones.get(layer?.bone??target.slice(5));
+    for(const lane of Object.values(fields)){
+      if(!lane.some(k=>k.time>start))continue;
+      check(!layer?.locked&&!node?.locked,'区间涉及锁定的特效材质关键帧，请先解锁。');
+      // Material sampling holds the endpoints even when the action loops.
+      splitValues(lane,{duration:clip.duration,loop:false},start,end,mixFxValue);
+      for(const key of lane)key.time=remap(key.time);
+    }
   }
   retimeMeshMotion(clip,remap,[start,end]);
   for(const [id,windows] of Object.entries(clip.effects||{})) {

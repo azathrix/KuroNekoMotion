@@ -18,7 +18,7 @@ export function assertPropertyTrackLimits(...groups){
 
 // Split only the affected spans. The outgoing easing belongs to the left key;
 // preserving each exact restriction also preserves an animated rate's area.
-function guardCuts(track,clip,start,end){
+export function guardCuts(track,clip,start,end,mix=(a,b,t)=>a+(b-a)*t){
   if(track.length<2||(start===0&&end===clip.duration))return;
   const extra=[],duration=clip.duration;
   for(let i=0;i<track.length;i++){
@@ -34,7 +34,7 @@ function guardCuts(track,clip,start,end){
       const pieces=sliceEasing(original,(bounds[j]-left.time)/span,(bounds[j+1]-left.time)/span);
       for(let index=0;index<pieces.length;index++){
         const piece=pieces[index],time=index===0?bounds[j]:left.time+span*piece.start;
-        const key=j===0&&index===0?left:{time:time>duration?time-duration:time,value:original.value+(right.value-original.value)*piece.from};
+        const key=j===0&&index===0?left:{time:time>duration?time-duration:time,value:mix(original.value,right.value,piece.from)};
         key.easing=piece.easing;
         if(piece.curve)key.curve=[...piece.curve];else delete key.curve;
         if(key!==left)extra.push(key);

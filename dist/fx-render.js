@@ -25,12 +25,15 @@ function fxKeyValue(keys,time){
   if(lo===0||lo===keys.length)return keys[Math.max(0,lo-1)].value;
   const a=keys[lo-1],b=keys[lo];
   const t=evaluateEasing(a,(time-a.time)/(b.time-a.time));
-  if(Number.isFinite(a.value)&&Number.isFinite(b.value))return lerp(a.value,b.value,t);
-  if(hexColor(a.value)&&hexColor(b.value)){
-    const to=rgb(b.value);
-    return '#'+rgb(a.value).map((v,i)=>Math.round(lerp(v,to[i],t)).toString(16).padStart(2,'0')).join('');
+  return mixFxValue(a.value,b.value,t);
+}
+export function mixFxValue(from,toValue,t){
+  if(Number.isFinite(from)&&Number.isFinite(toValue))return lerp(from,toValue,t);
+  if(hexColor(from)&&hexColor(toValue)){
+    const to=rgb(toValue);
+    return '#'+rgb(from).map((v,i)=>Math.round(lerp(v,to[i],t)).toString(16).padStart(2,'0')).join('');
   }
-  return a.value;
+  return from;
 }
 
 export function sampleFxMaterial(project,ref,clip,targetId,time=0){

@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.30',kind:'fix',title:'修复特效材质区间变速',changes:[
+    '区间变速同步移动材质参数键、接触事件与发射时段。跨越边界的曲线保留原节奏，锁定的图层和节点会阻止误改。'
+  ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},
   {version:'0.81.29',kind:'fix',title:'空格播放和视图焦点',changes:[
     '空格播放或暂停，资源预览改为 Shift+Space。当前视图标签顶边高亮，其余已选标签顶边灰显，内容区不再出现整片焦点框。'
   ],compatibility:'沿用现有项目、场景和运行时格式。'},

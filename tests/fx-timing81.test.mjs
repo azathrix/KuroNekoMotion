@@ -1,0 +1,24 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {editTiming,mapTime} from '../dist/timing.js';
+import {sampleFxMaterial} from '../dist/fx-render.js';
+
+const sample=()=>JSON.parse(readFileSync(new URL('../dist/assets/fx81/sweep-gold.json',import.meta.url)));
+const target='layer:sprite';
+test('material retiming follows contact and preserves easing across cuts, without mutating the source',()=>{
+  const p=sample(),a=p.animations[0],ref=p.layers.find(l=>l.id==='sprite').fxMaterial;
+  a.fxKeys[target].color=[{time:0,value:'#000000',easing:'smooth'},{time:.5,value:'#ffffff'}];
+  for(const duration of [.45,.16]){
+    const b=editTiming(p,a.id,{type:'stretch',start:0,end:.3,duration}).animations[0];
+    assert.equal(b.events[0].time,b.fxKeys[target].intensity.find(k=>k.value===1.29).time);
+    for(const t of [.1,.24,.30,.32,.36,.5]){
+      const orig=sampleFxMaterial(p,ref,a,target,t),next=sampleFxMaterial(p,ref,b,target,mapTime(t,0,.3,duration));
+      assert.ok(Math.abs(orig.progress-next.progress)<1e-6);
+      assert.ok(Math.abs(parseInt(orig.color.slice(1,3),16)-parseInt(next.color.slice(1,3),16))<=1);
+    }
+  }
+  assert.equal(a.fxKeys[target].intensity[2].time,.2);
+  p.layers.find(l=>l.id==='sprite').locked=true;
+  assert.throws(()=>editTiming(p,a.id,{type:'stretch',start:0,end:.3,duration:.45}),/锁定/);
+});
