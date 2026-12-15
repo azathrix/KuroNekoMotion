@@ -35,3 +35,20 @@ test('selection reduction keeps seam, both sides of steps, events and image/defo
   assert.ok(reduceMotion(a,{},.001).result.tracks.arm.some(k=>k.time===19/30));
   assert.equal(reduceMotion(a,{boneIds:['hand']},1).removed,0);
 });
+
+import {appendSpine,compareSpine} from '../dist/motion-transfer.js';
+test('reimport appends explicit new clips only and rejects missing or changed bones and remapped slots',()=>{
+  const doc=fixture(),source=structuredClone(doc),a=source.animations[0],old=structuredClone(doc.animations[0]);
+  a.tracks.arm[0].x=200;
+  source.animations.push({...a,id:'new',name:'挥手'},{...a,id:'renumbered'});
+  assert.deepEqual(compareSpine(doc,source).clips.map(c=>c.exists),[true,false,true]);
+  assert.throws(()=>appendSpine(doc,source,['new','renumbered']));
+  appendSpine(doc,source,['new']);
+  assert.deepEqual(doc.animations[0],old);
+  assert.equal(doc.animations.length,2);
+  source.bones[1].tipY++;
+  assert.throws(()=>appendSpine(doc,source,['new']),/绑定/);
+  doc.bones.pop();
+  source.bones.push({kind:'sprite',id:'slot_0',name:'手'});
+  assert.deepEqual(compareSpine(doc,source).issues,['目标缺少骨骼 肩','目标缺少插槽 手']);
+});

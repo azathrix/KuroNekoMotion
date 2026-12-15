@@ -1,3 +1,4 @@
+import {openReimport,appendSpine} from './motion-transfer.js';
 import {openReduction} from './motion-reduce.js';
 import {openComparison} from './motion-compare.js';
 import {importReader} from './import-reader.js';
@@ -2138,6 +2139,23 @@ const desktopShell=createDesktopShell({workspace,canEdit,toast,extraCommands:[
       })){closeDialog();state.animation=result.id;timeline.reset();seek(0);refresh();}
     }});
   }},
+  {id:'editor.reimport',label:'对照 Spine 再导入…',section:1,group:'工具',mutates:true,run:()=>pickSpineFolder(async files=>{
+    const context=captureContext();
+    stopForDialog();
+    try{
+      const source=await openSpineImport(files);
+      if(!source)return;
+      const valid=()=>contextIsCurrent(context)&&canEdit()||toast('当前场景已改变，请重新导入。',true);
+      if(!valid())return;
+      openReimport({target:project,source,modal,esc,append:ids=>{
+        if(valid()&&commit('追加 Spine 动作',doc=>appendSpine(doc,source,ids)))closeDialog();
+      },separate:async()=>{
+        if(!valid())return;
+        closeDialog();
+        try{await projectController.add(source,{open:true,folderId:projectUI.getFolder()});}catch(e){toast(e.message,true);}
+      }});
+    }catch(e){modal('Spine 导入失败','<p>'+esc(e.message)+'</p>');}
+  })},
   {id:'editor.mesh',label:'自由网格…',section:1,group:'工具',mutates:true,run:()=>{stopForDialog();openMeshEditor({project,layer:layer(),textureImages,modal,closeDialog,commit,toast});}},
   {id:'editor.deform',label:'顶点变形…',section:1,group:'工具',mutates:true,run:()=>{stopForDialog();openDeform({project,layer:layer(),clip:animation(),time:state.time,textureImages,modal,closeDialog,commit,toast,seek});}},
   {id:'editor.wardrobe',label:'外观与遮挡键…',section:1,group:'工具',mutates:true,run:wardrobeDialog},

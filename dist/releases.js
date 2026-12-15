@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.70.0',kind:'feature',title:'对照 Spine 骨架并追加新动作',changes:[
+    '从工具菜单再导入，核对骨骼、插槽与附件绑定。跳过同名或同 ID 动作，冲突时可另建场景。'
+  ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},
   {version:'0.69.0',kind:'feature',title:'按选区精简烘焙变换键',changes:[
     '预览移除数量和局部通道采样最大偏差，保留跳变和其他类型的轨道，输出独立动作。'
   ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},
