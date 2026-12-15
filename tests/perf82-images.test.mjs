@@ -14,3 +14,15 @@ test('first frame prioritises the active appearance and mask and verifies all la
   const missing=imagePool(src=>{if(src==='B')throw Error('bad page');return result.textures.hero;});
   await assert.rejects(missing.prepare(scene),/bad page/);
 });
+
+test('a live oversized atlas can be reused across tabs without flushing other pages',async()=>{
+  const reads=[];
+  const load=imagePool(src=>{
+    reads.push(src);return {src,naturalWidth:src==='atlas'?100:1,naturalHeight:2};
+  },16);
+  const first=await load('hero'),atlas=await load('atlas');
+  assert.equal(await load('hero'),first);
+  assert.equal(await load('atlas'),atlas);
+  assert.notEqual(await load('edited'),atlas);
+  assert.deepEqual(reads,['hero','atlas','edited']);
+});

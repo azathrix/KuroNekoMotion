@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.82.4',kind:'feature',title:'跨标签复用仍在使用的大图集',changes:[
+    '切回时复用仍由画布持有的同源大图。超大图集不再挤掉所有小贴图，替换源图后重新解码。'
+  ],compatibility:'沿用现有工程格式，性能数据以同机实测为准。'},
   {version:'0.82.3',kind:'feature',title:'首帧贴图优先解码',changes:[
     '按保存的动作和播放头优先请求当前外观、图片关键帧及材质贴图，所有页面验证后再切换。'
   ],compatibility:'沿用现有工程格式，性能数据以同机实测为准。'},

@@ -29,15 +29,38 @@ export function firstFrameTextures(scene,view={}){
 // Live documents retain their own decoded images. This budget only bounds
 // reusable entries between documents, including previews of closed scenes.
 export function imagePool(decode,budget=96*1024*1024){
-  const cache=new Map();let bytes=0;
+  const cache=new Map(),recent=new Map();let bytes=0;
+  // Retain no strong reference to evicted pixels. When two large documents
+  // share an atlas, the installed canvas may still own it during a switch.
+  let recentBytes=0;
+  function forget(src){
+    if(recent.delete(src))recentBytes-=src.length;
+  }
+  function evict(src,entry){
+    cache.delete(src);bytes-=entry.size;
+    if(!entry.weak||src.length>16*1024*1024)return;
+    forget(src);recent.set(src,entry.weak);recentBytes+=src.length;
+    while(recent.size>96||recentBytes>16*1024*1024)forget(recent.keys().next().value);
+  }
   function load(src,priority){
     const hit=cache.get(src);
     if(hit){cache.delete(src);cache.set(src,hit);return hit.task;}
+    const live=recent.get(src)?.deref();forget(src);
     const entry={size:0};cache.set(src,entry);
-    entry.task=Promise.resolve().then(()=>decode(src,priority)).then(image=>{
+    entry.task=Promise.resolve().then(()=>{
+      if(live)return live;
+      if(globalThis.kuroBenchmark)performance.measure('kuro.imageDecode',{start:performance.now(),duration:0});
+      return decode(src,priority);
+    }).then(image=>{
       if(cache.get(src)===entry){
         entry.size=4*image.naturalWidth*image.naturalHeight+src.length;bytes+=entry.size;
-        while(bytes>budget&&cache.size){const key=cache.keys().next().value;bytes-=cache.get(key).size;cache.delete(key);}
+        if((entry.size>budget||entry.size>=1024*1024)&&typeof WeakRef==='function')entry.weak=new WeakRef(image);
+        // A single oversize page must not flush the rest of the working set.
+        if(entry.size>budget)evict(src,entry);
+        else if(bytes>budget)for(const [key,item] of cache){
+          if(item.size)evict(key,item);
+          if(bytes<=budget)break;
+        }
       }
       return image;
     },error=>{if(cache.get(src)===entry)cache.delete(src);throw error;});
