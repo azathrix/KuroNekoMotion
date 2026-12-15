@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.18',kind:'feature',title:'起播、接触、停发与强制清空',changes:[
+    '四种指令独立。停发保留存量，清空立即失效。跳过、重开、退出和池复用后无旧色、挂点、发射或回调。'
+  ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},
   {version:'0.81.17',kind:'feature',title:'跟随后按事件脱离',changes:[
     '事件前跟随，跨帧时在事件时刻脱离，保留世界变换。脱离帧无跳变，旧粒子继续消退。'
   ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},
