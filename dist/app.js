@@ -2054,15 +2054,28 @@ if(folderHost&&globalThis.kuroMotion){
   });
   $('motionCancel').onclick=()=>motion.cancel().catch(error=>toast(error.message,true));
 }
-function compareRecovery(){
+function compareRecovery(id){
   stopForDialog();projectController.capture();
-  const doc=projectController.getDocument(),asset=projectController.getProject()?.assets[doc?.assetId];
+  const workspace=projectController.getProject(),doc=workspace.documents[id]||projectController.getDocument(),asset=workspace.assets[doc?.assetId];
   if(!doc)return;
   const rows=recoveryDiff(asset?.scene,doc.scene);
-  modal('对照恢复副本 · '+doc.scene.name,`<p>${asset?'已保存场景 → 当前草稿':'尚未保存的场景'} · ${rows.length} 项差异</p>
+  const tabs=workspace.openTabIds.map(key=>{
+    const item=workspace.documents[key];
+    return `<option value="${esc(key)}" ${item===doc?'selected':''}>${esc(item.scene.name)} · ${item.dirty?'草稿':'已保存'}</option>`;
+  }).join('');
+  const values=(scene,r)=>{
+    const group=({节点:'bones',图层:'layers',动作:'animations',贴图:'textures',外观:'appearances',引用:'sceneLibrary'})[r.name];
+    const data=group?scene?.[group]:scene;
+    const value=Array.isArray(data)?data.find(x=>x.id===r.id):data?.[r.id];
+    if(value===undefined)return '无';
+    const json=JSON.stringify(value,(k,v)=>typeof v==='string'&&v.startsWith('data:image/')?'内嵌图片 · '+v.length+' 字符':v);
+    return esc(json.length>240?json.slice(0,240)+'…':json);
+  };
+  modal('对照恢复副本 · '+doc.scene.name,`<select class="input" aria-label="对照标签" id="recoveryTab">${tabs}</select><p>${asset?'已保存场景 → 当前草稿':'尚未保存的场景'} · ${rows.length} 项差异</p>
     <p class="help-text">${esc(state.saveError|| (state.savePending||state.dirty?'当前修改仍在等待写入。':'重开工程时，自动恢复的内容在当前草稿中。'))}</p>
-    <div style="max-height:44vh;overflow:auto">${rows.map(r=>`<div class="sc-reset"><span>${r.name} · ${esc(r.label)} <small>${esc(r.id)}</small></span><span>${r.state}</span></div>`).join('')}</div>`,
+    <div style="max-height:44vh;overflow:auto">${rows.map(r=>`<details style="overflow-wrap:anywhere"><summary>${r.name} · ${esc(r.label)} · ${r.state}</summary><p>已保存　${values(asset?.scene,r)}</p><p>草稿　${values(doc.scene,r)}</p></details>`).join('')}</div>`,
     '<button class="btn secondary" id="draftDownload">导出项目备份</button><button class="btn primary" id="draftCopy">另存恢复副本</button>');
+  $('recoveryTab').onchange=e=>compareRecovery(e.target.value);
   $('draftDownload').onclick=()=>{closeDialog();projectController.backup();};
   $('draftCopy').onclick=()=>{closeDialog();projectController.saveAs(doc.id);};
 }

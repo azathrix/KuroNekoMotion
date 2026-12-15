@@ -257,6 +257,36 @@ export async function openFolderStore(directory,options={}) {
         deferred.set(id,{scene,file,descriptor,parts,defer});verified.set(scene,{});
       }
     }
+    const conflicts=[];
+    for(const [id,record] of Object.entries(editor?.documents||{})){
+      if(!record.dirty||record.assetId===null)continue;
+      const asset=project.assets[record.assetId],actual=asset?documentSignature(asset.scene):null;
+      if(actual===record.base&&asset)continue;
+      const name=asset?.name||record.assetId;
+      check(options.archiveConflicts,`「${name}」在外部被修改，已保留 .kuro/recovery 中的草稿。请恢复原场景版本 ${record.base} 后重新打开。`);
+      check(Array.isArray(record.overrides),'增量文件列表无效。');
+      const parts=[];
+      for(const part of record.overrides){
+        check(part==='scene'||part==='Skeleton.rig'||part==='Body.mesh'||/^(Animations|Skins)\/[^/]+\.(anim|skin)$/.test(part),'增量路径无效。');
+        const file=partPath(draftRoot(id)+'/Draft.scene',part);
+        parts.push({file,value:await json(file,{draft:true})});
+      }
+      conflicts.push({id,name,assetId:record.assetId,required:record.base,actual,parts});
+    }
+    if(conflicts.length){
+      const accepted=await options.archiveConflicts({format:'kuro-draft-fragments',version:1,project:meta.id,conflicts});
+      check(accepted,'已取消打开。保留原增量草稿，未合并外部修改。');
+      // The independently archived fragments have no verified common base.
+      // Start clean for these tabs only. Other dirty tabs still recover normally.
+      for(const {id,assetId} of conflicts){
+        const record=editor.documents[id];
+        if(project.assets[assetId]){record.dirty=false;delete record.overrides;delete record.base;}
+        else{
+          delete editor.documents[id];project.openTabIds=project.openTabIds.filter(k=>k!==id);
+          if(project.activeDocumentId===id)project.activeDocumentId=project.openTabIds[0]??null;
+        }
+      }
+    }
     for (const [id,{overrides,base,...doc}] of Object.entries(editor?.documents||{})) {
       check(!['__proto__','constructor','prototype'].includes(id),'文档 ID 无效。');
       const asset=project.assets[doc.assetId];
@@ -278,7 +308,7 @@ export async function openFolderStore(directory,options={}) {
     if (!project.openTabIds.length && headers.size) project=openDocument(project,headers.keys().next().value);
     validate(project);
     current=project;committed=layout(project,codec,deferred);
-    if (!editor) committed.files.delete(workspace);
+    if (!editor||conflicts.length) committed.files.delete(workspace);
     return {project,deferred:[...deferred.keys()]};
   }
   async function hydrate(id) {

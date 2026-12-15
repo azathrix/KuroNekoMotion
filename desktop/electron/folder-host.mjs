@@ -33,7 +33,20 @@ export function registerFolderHost({app,dialog,ipcMain,shell},getWindow) {
     await update([row,...rows.filter(r=>r.id!==key)]);entry.remembered=true;
   }
   async function attach(directory,create) {
-    const store=await openFolderStore(directory,{create,deferTextures:true,repairTextures:rows=>chooseTextures(dialog,getWindow(),rows),async findTexture({name,source}){
+    const store=await openFolderStore(directory,{create,deferTextures:true,
+      async archiveConflicts(bundle){
+        const detail=bundle.conflicts.map(c=>c.name+' · 原版 '+c.required+' · 磁盘 '+(c.actual||'缺失')+'\n'+c.parts.map(p=>p.file).join('\n')).join('\n');
+        const choice=await dialog.showMessageBox(getWindow(),{message:'草稿与磁盘版本冲突',detail:detail+'\n增量需要对应原版，不能直接打开。另存片段后，冲突标签将使用磁盘版本。其他草稿保留。',
+          buttons:['另存增量并打开磁盘版本','取消'],cancelId:1,defaultId:1});
+        if(choice.response!==0)return false;
+        const result=await dialog.showSaveDialog(getWindow(),{defaultPath:'草稿-'+Date.now()+'.kuro-fragments.json'});
+        if(result.canceled)return false;
+        const data=JSON.stringify(bundle),file=await fs.open(result.filePath,'wx');
+        try{await file.writeFile(data);await file.sync();}finally{await file.close();}
+        if(await fs.readFile(result.filePath,'utf8')!==data)throw Error('草稿副本校验失败。');
+        return true;
+      },
+      repairTextures:rows=>chooseTextures(dialog,getWindow(),rows),async findTexture({name,source}){
       const result=await dialog.showOpenDialog(getWindow(),{
         title:`${source} 缺少 ${name.slice(0,10)}… · 选择原图补回工程`,buttonLabel:'校验并补回',
         properties:['openFile'],filters:[{name:'原贴图',extensions:['png','jpg','jpeg','webp']}]

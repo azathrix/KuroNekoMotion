@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.67.0',kind:'feature',title:'跨标签对照草稿与隔离冲突增量',changes:[
+    '按标签查看已保存内容和草稿，恢复副本可另存。外部改动造成版本冲突时列出所需原版和受影响文件，支持单独保存增量片段。片段需要对应原版，不能直接作为完整场景打开。'
+  ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},
   {version:'0.66.0',kind:'feature',title:'按内容整批补回目录工程贴图',changes:[
     '打开目录工程时汇总包含未打开场景的缺失贴图，选择目录后按 SHA-256 匹配并预览来源。取消、缺图或校验失败时不补写部分文件。'
   ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},

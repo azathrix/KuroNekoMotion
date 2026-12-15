@@ -253,3 +253,22 @@ test('batch repair indexes closed scenes and never commits a partial or canceled
   await again.load();
   assert.equal(documentSignature(await again.hydrate('closed')),documentSignature(p.assets.closed.scene));
 });
+
+test('only conflicting draft fragments are archived, canceled archiving changes no files',async t=>{
+  const dir=await temp(t),store=await openFolderStore(dir,{create:true});
+  const p=createProject(actor(),{assetId:'hero'}),draft=rotate(p,69);
+  await store.save(folderDelta(p));await store.save(folderDelta(draft,p));
+  const file=path.join(dir,diskClip),external=await read(file);
+  external.tracks.chest[0].rotation=99;await writeFile(file,JSON.stringify(external));
+  const editor=path.join(dir,'.kuro/editor/workspace.json'),before=await readFile(editor);
+  const cancel=await openFolderStore(dir,{archiveConflicts:()=>false});
+  await assert.rejects(cancel.load(),/取消/);assert.deepEqual(await readFile(editor),before);
+  let backup;
+  const next=await openFolderStore(dir,{archiveConflicts:b=>{backup=structuredClone(b);return true;}});
+  const {project}=await next.load();
+  assert.equal(backup.conflicts[0].required,draft.documents.hero.savedSignature);
+  assert.equal(backup.conflicts[0].parts[0].value.tracks.chest[0].rotation,69);
+  assert.equal(angle(project.documents.hero.scene),99);
+  await next.save(folderDelta(project,project));
+  assert.equal(angle((await reopen(dir)).documents.hero.scene),99);
+});
