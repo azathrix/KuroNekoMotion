@@ -674,3 +674,23 @@ test('import previews survive draft recovery but remain local to the importing t
   assert.deepEqual(controller.getBrowserTextures(),published);
   await controller.openDocument(other);assert.deepEqual(controller.getBrowserTextures(),published);
 });
+
+test('numeric recording validates before publish and consumes exactly one detached document',async()=>{
+  const app=harness(),c=app.controller,initial=scene('Record');
+  initial.animations[0].tracks.root=[{time:0,rotation:5}];await c.initialize(initial);
+  const clip=app.scene().animations[0].id;
+  const invalid=copy(app.scene());invalid.animations[0].duration=-1;
+  assert.throws(()=>c.prepareRecording(invalid,clip));
+  assert.equal(c.status().dirty,false);
+  for(const value of [11,15,21]){
+    app.edit(p=>{
+      p.animations[0].tracks.root[0].rotation=value;
+      assert.equal(c.prepareRecording(p,clip),true);
+    });
+    c.capture({recordedAnimation:clip});
+    const snapshot=c.getDocument().scene;
+    assert.equal(snapshot.animations[0].tracks.root[0].rotation,value);
+    assert.notEqual(snapshot.animations[0],app.scene().animations[0]);
+    assert.deepEqual(validateProjectWorkspace(c.getProject()),[]);
+  }
+});

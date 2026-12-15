@@ -242,7 +242,13 @@ function commit(label,fn,keysOnly=false){
   // canvas to the snapshot used for an undo or a pending storage operation.
   const base=keysOnly&&projectController?.historySnapshot?.();
   const previous=base||project,next=base?{...project,animations:project.animations.map(a=>a.id===state.animation?copyScene(a):a)}:clone(project);
-  try{fn(next);const errors=validateProject(next);if(errors.length)throw new Error(errors[0]);project=next;record(label,previous,undefined,undefined,keysOnly);return true;}
+  try{
+    fn(next);
+    if(!base||!projectController.prepareRecording?.(next,state.animation)){
+      const errors=validateProject(next);if(errors.length)throw new Error(errors[0]);
+    }
+    project=next;record(label,previous,undefined,undefined,keysOnly);return true;
+  }
   catch(e){toast(e.message,true);return false;}
 }
 async function autoSave(){

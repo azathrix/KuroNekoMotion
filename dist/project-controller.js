@@ -41,6 +41,16 @@ export function createProjectController(api){
     historySignatures.set(scene,{projectId:project.id,documentId:active(),signature:current().signature});
     return scene;
   }
+  // Validate the detached model before making it visible. The synchronous
+  // record/capture pair consumes it once, only against the same revision.
+  const recordings=new WeakMap();
+  function prepareRecording(scene,id){
+    const base=historySnapshot(),clip=scene.animations.find(a=>a.id===id);
+    if(!base||scene.id!==base.id||!clip)return false;
+    const doc=updateDocument(project,active(),{recordedAnimation:clip}).documents[active()];
+    recordings.set(scene,{base,clip,doc});
+    return true;
+  }
   function capture({recordedAnimation,restoredScene}={}){
     if(!ready||!active()||!api.getScene())return;
     const scene=api.getScene(),revision=api.getRevision?.();
@@ -58,7 +68,12 @@ export function createProjectController(api){
         const base=recordedAnimation&&historySnapshot(revision-1);
         const clip=base&&scene.id===base.id&&scene.animations.find(a=>a.id===recordedAnimation);
         const change=clip&&base.animations.some(a=>a.id===clip.id)?{recordedAnimation:clip}:{scene};
-        project=updateDocument(project,active(),{...change,view,history});
+        const pending=recordings.get(scene);
+        recordings.delete(scene);
+        if(pending&&pending.base===base&&pending.clip===clip){
+          const doc={...pending.doc,view:copy(view),history};
+          project={...project,documents:{...project.documents,[active()]:doc}};
+        }else project=updateDocument(project,active(),{...change,view,history});
       }
       lastCapture={scene,revision,documentId:active()};
     }
@@ -775,7 +790,7 @@ export function createProjectController(api){
         await persist();return true;
       });
     },
-    projectKey,openFolder,displayPath,texturePath,folderPath:()=>folder?.path,
+    prepareRecording,projectKey,openFolder,displayPath,texturePath,folderPath:()=>folder?.path,
     reveal:item=>folder?.reveal(item),itemPath:item=>folder?.itemPath(item),
     get ready(){return ready;},get busy(){return busy;},getProject:()=>project,getActiveId:active,getActiveDocumentId:active,getActiveAssetId:()=>current()?.assetId||null,getDocument:current,
     getAssetList:options=>project?getAssetList(project,options):[],getAssetItems:assetItems,getBrowserTextures:browserTextures,
