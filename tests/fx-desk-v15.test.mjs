@@ -131,11 +131,50 @@ test('inherited effects show their values without offering local timing or key a
 
 test('parameter modules edit the real emitter, distinguish the two supported spaces and reject invalid transactions',t=>{
   const ui=harness(t);ui.desk.addDialog();ui.control('fxCreate').onclick();const id=ui.state.selected,html=ui.panel(id);
-  for(const section of ['basic','emission','motion','appearance','render','schedule'])assert.match(html,new RegExp('data-fx-section="'+section+'"'));
+  for(const section of ['basic','emission','motion','appearance','atlas'])assert.match(html,new RegExp('data-fx-section="'+section+'"'));
+  assert.match(html,/class="fx-schedule".*发射时段/s);
+  assert.doesNotMatch(html,/fx-note|fx-module-note|动作时段/);
   assert.match(ui.control('fx-param-space').innerHTML,/预设空间 · 脱离发射点/);
   assert.match(ui.control('fx-param-space').innerHTML,/节点空间 · 跟随挂点/);assert.doesNotMatch(ui.control('fx-param-space').innerHTML,/value="world"/);
   ui.change('fx-param-rate',45);ui.change('fx-param-space','local');
   let node=ui.project().bones.find(n=>n.id===id);assert.equal(node.emitter.rate,45);assert.equal(node.emitter.space,'local');
   const previous=structuredClone(ui.project()),count=ui.writes.length;ui.change('fx-param-life',-1);
   assert.deepEqual(ui.project(),previous);assert.equal(ui.writes.length,count);assert.ok(ui.messages.length>0);
+});
+
+test('recording routes only registered trail fields to the current property track',t=>{
+  const ui=harness(t);
+  ui.desk.addDialog('trail');ui.control('fxCreate').onclick();
+  const id=ui.state.selected;
+  const baseWidth=ui.project().bones.find(n=>n.id===id).trail.width;
+  Object.assign(ui.state,{autoKey:true,stage:'animate',time:.5});
+  const html=ui.panel(id);
+  assert.match(html,/data-fx-record="trail.width"[^>]*id="fx-param-width"/);
+  assert.doesNotMatch(html,/data-fx-record="trail.(life|samples)"/);
+  assert.equal(ui.control('fx-param-life').step,'any');
+  ui.change('fx-param-life',.345);
+  ui.change('fx-param-samples',36);
+  ui.change('fx-param-width',52.5);
+  const p=ui.project(),node=p.bones.find(n=>n.id===id),clip=p.animations[0];
+  assert.equal(node.trail.life,.345);
+  assert.equal(node.trail.samples,36);
+  assert.equal(node.trail.width,baseWidth);
+  assert.deepEqual(clip.propertyTracks[id],{'trail.width':[{time:.5,value:52.5}]});
+});
+
+test('sampling interval fields sort changed starts and preserve optional cutoffs',t=>{
+  const ui=harness(t);
+  ui.desk.addDialog('trail');ui.control('fxCreate').onclick();
+  const id=ui.state.selected;
+  ui.project().animations[0].effects[id]=[{start:.1,end:.8,cutoff:.91},{start:.2,end:.4}];
+  const html=ui.panel(id);
+  assert.match(html,/class="fx-schedule".*拖尾采样时段/s);
+  assert.match(html,/id="fx-cutoff-0"/);
+  assert.doesNotMatch(html,/id="fx-cutoff-1"/);
+  ui.change('fx-start-0',.345);
+  assert.deepEqual(ui.project().animations[0].effects[id],[{start:.2,end:.4},{start:.345,end:.8,cutoff:.91}]);
+  ui.panel(id);
+  ui.change('fx-end-1',.95);
+  assert.equal(ui.project().animations[0].effects[id][1].end,.8);
+  assert.match(ui.messages.at(-1),/开始 ≤ 停止 ≤ 截断/);
 });

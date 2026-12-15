@@ -113,7 +113,7 @@ const documentKey=p=>JSON.stringify([p.id||'',p.editorSceneResource||'',p.sceneL
 const captureContext=()=>({project,revision:state.revision});
 function contextIsCurrent(context){
   const editingDrag=drag&&['layer','scene','bind','pose','weights'].includes(drag.kind);
-  const editingKeyDrag=['key','event','box','clip-move','clip-resize'].includes(trackDrag?.kind);
+  const editingKeyDrag=['key','event','box','clip-move','clip-resize','fx-window'].includes(trackDrag?.kind);
   return project===context.project&&state.revision===context.revision&&!editingDrag&&!editingKeyDrag&&!numericTransaction&&(!workspaceBusy||workspaceBusy===context);
 }
 function beginProjectLoad(){return{...captureContext(),token:++projectLoadToken};}
@@ -825,7 +825,8 @@ function installNumericScrubbing(root){
       const found=resolveNumericField(target,root);if(!found)return false;
       const input=found.input,spec=numericBindings.get(input);
       const fine=input.step==='any'&&(/(time|duration|speed|scale|offset|start|end|rate|length|delay)/i.test(input.id)||input.max!==''&&Number(input.max)<=10);
-      return {...found,pixelsPerStep:spec?.pixelsPerStep??(fine?1:4),...(fine?{step:.01}:{})};
+      const step=spec?.dragStep??(fine ? .01 : undefined);
+      return {...found,pixelsPerStep:spec?.pixelsPerStep??(fine?1:4),...(step!==undefined?{step}:{})};
     },
     begin:({input})=>{
       if(drag)return false;

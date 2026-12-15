@@ -112,6 +112,33 @@
 .t-key[data-easing=bezier]:before{border-radius:50%;transform:none}
 .t-key.frozen{pointer-events:none;opacity:.7}
 .t-key.frozen:before{width:3px;height:6px;background:var(--t-muted);border:none;transform:none}
+.t-fx-row{--fx-color:#edb477;--fx-fill:#694827;--fx-ink:#fff1d6;--fx-height:19px;--fx-stride:23px;height:max(var(--t-row-height),calc(5px + var(--fx-rows)*var(--fx-stride)))}
+.t-fx-row.t-fx-trail{--fx-color:#e6a1c4;--fx-fill:#623d54;--fx-ink:#ffe2f3}
+.t-fx-heading{align-items:center;gap:5px;padding-left:calc(20px + var(--depth)*10px);color:var(--fx-color);font-size:11px;white-space:nowrap;overflow:hidden}
+.t-fx-heading .icon{flex:none}
+.t-fx-empty{position:absolute;top:5px;left:8px;color:var(--t-muted);font-size:11px;pointer-events:none}
+.t-fx-window{position:absolute;inset-inline:0;top:calc(3px + var(--fx-slot)*var(--fx-stride));height:var(--fx-height);pointer-events:none;z-index:2}
+.t-fx-window button{pointer-events:auto;min-height:0;padding:0;border:0;outline-offset:1px}
+.t-fx-block{position:absolute;left:min(var(--fx-start),100% - 22px);width:max(22px,var(--fx-length));height:100%;z-index:1}
+.t-fx-window.is-point .t-fx-block{left:clamp(12px,var(--fx-start),100% - 12px);transform:translateX(-50%);width:46px}
+.t-fx-window .t-fx-body{position:absolute;inset:0;display:flex;align-items:center;justify-content:flex-start;padding-inline:8px;overflow:hidden;border:1px solid var(--fx-color);border-radius:4px;background:var(--fx-fill);color:var(--fx-ink);cursor:move;font:11px var(--font);white-space:nowrap;text-align:left}
+.t-fx-body span{overflow:hidden;text-overflow:clip;pointer-events:none}
+.t-fx-block{container-type:inline-size}
+@container (min-width:116px){
+  .t-fx-window:not(.is-dragging) .t-fx-body span::after{content:attr(data-fx-duration);margin-left:8px;opacity:.76;font-variant-numeric:tabular-nums}
+}
+.is-point .t-fx-body{justify-content:center;padding:0;border-radius:9px;font-size:10px}
+.t-fx-window .t-fx-grip{position:absolute;top:1px;bottom:1px;width:7px;display:grid;place-items:center;background:transparent;border-radius:2px;color:var(--fx-color);cursor:ew-resize}
+.t-fx-grip[data-fx-edge=start]{left:1px}
+.t-fx-grip[data-fx-edge=end]{right:1px}
+.t-fx-grip:after{content:"";width:2px;height:8px;border-radius:2px;background:currentColor}
+.t-fx-body:hover,.t-fx-window .t-fx-grip:hover,.t-fx-window.is-dragging .t-fx-body{background:color-mix(in srgb,var(--fx-fill) 72%,var(--fx-color))}
+.t-fx-window button:focus-visible{outline:1px solid var(--fx-ink);z-index:2}
+.t-fx-window.is-readonly{opacity:.65}
+.t-fx-window.is-readonly button{cursor:default}
+.t-fx-tail{position:absolute;left:var(--fx-end);width:var(--fx-tail);bottom:4px;border-top:2px dashed var(--fx-color);opacity:.75}
+.t-fx-window .t-fx-grip[data-fx-edge=cutoff]{left:var(--fx-cutoff);top:auto;bottom:-2px;height:12px;width:8px;transform:translateX(-50%);z-index:2;color:var(--fx-ink)}
+.t-fx-grip[data-fx-edge=cutoff]:after{width:5px;height:5px;transform:rotate(45deg);border-radius:0}
 /* A picture cell spans its actual hold. The divider belongs to the next key. */
 .t-image-row{height:36px}
 .t-image-row.t-empty-slot{height:max(30px,var(--t-row-height))}

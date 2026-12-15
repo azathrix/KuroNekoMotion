@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.25',kind:'feature',title:'特效参数与时段直接编辑',changes:[
+    '录制中可编辑基础参数，为支持的属性打键。时间轴区分粒子发射、瞬发和拖尾采样，支持拖动、调整两端、取消与撤销。'
+  ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},
   {version:'0.81.24',kind:'feature',title:'内嵌资源和检查器引用字段',changes:[
     '材质、图片和特效纹理在字段旁点加号即内嵌，随场景重开。右键保存到资源库后可拖入其他字段。独显移至节点标题栏。'
   ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},

@@ -12,6 +12,7 @@ import {getClipTrackSegments,resolveSourceClip,addClipTrackSegment,updateClipTra
 import {refreshSceneInstances} from './scene-model.js';
 import {getImageTrack,getLayerAppearance,paintImageCrop} from './image-tracks.js';
 import {RESOURCE_MIME} from './resource-model.js';
+import {effectLimits} from './fx.js';
 
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[<>&"']/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'}[c]));
@@ -23,6 +24,53 @@ const match=(a,b)=>a.boneId===b.boneId&&a.kind===b.kind&&a.target===b.target&&a.
 const imageSlot=layerId=>'image\0'+layerId;
 const keyTrack=item=>item.kind&&!item.field?JSON.stringify([item.kind,item.boneId,item.target]):item.field?item.boneId+'\0'+item.field:item.layerId?imageSlot(item.layerId):item.boneId;
 const ordinaryImage=layer=>layer&&!layer.surface&&!layer.skin&&!layer.carrier;
+const effectNode=node=>node?.kind==='emitter'||node?.kind==='trail';
+const fxLabel=node=>node.kind==='emitter'?'粒子发射':'拖尾采样';
+
+export function dragEffectWindow(window,duration,edge,delta,fps=0){
+  const shift=time=>delta===0?time:fps?Math.round((time+delta)*fps)/fps:time+delta;
+  const {start,end,cutoff}=window;
+  if(edge==='start')return {...window,start:cap(shift(start),0,end)};
+  if(edge==='end')return {...window,end:cap(shift(end),start,cutoff??duration)};
+  if(edge==='cutoff')return {...window,cutoff:cap(shift(cutoff),end,duration)};
+  const last=cutoff??end;
+  const next=cap(shift(start),0,Math.max(0,duration-(last-start))),offset=next-start;
+  const stop=cap(end+offset,next,duration);
+  return {start:next,end:stop,...(cutoff===undefined?{}:{cutoff:cap(cutoff+offset,stop,duration)})};
+}
+
+// Pack the draggable parts separately when authored intervals overlap.
+// A zero-duration marker and the cutoff grip also need a little hit space.
+export function effectWindowSlots(windows,hitTime){
+  const ends=[];
+  return {slots:windows.map(window=>{
+    const left=window.start-(window.start===window.end?hitTime:0);
+    const right=Math.max(window.end,window.start+hitTime,window.cutoff===undefined?0:window.cutoff+hitTime*.2);
+    const slot=ends.findIndex(end=>end<=left),index=slot<0?ends.length:slot;
+    ends[index]=right;
+    return index;
+  }),count:ends.length};
+}
+
+const fxPct=(value,duration)=>100*value/duration+'%';
+function fxTimes(window,node){
+  const {start,end,cutoff}=window,point=start===end;
+  const label=point?(node.kind==='emitter'?'瞬发':'零时长'):fxLabel(node);
+  const timing=point?`${sec(start)} s`:`${sec(start)} – ${sec(end)} s`;
+  const tail=cutoff===undefined?(point&&node.kind==='trail'?'':' · 停止后自然消散'):` · 硬截断 ${sec(cutoff)} s`;
+  return {point,label,timing,summary:`${label} · ${timing}${tail}`};
+}
+function fxWindowMarkup(window,index,slot,node,duration,reason){
+  const {start,end,cutoff}=window,{point,label,summary}=fxTimes(window,node);
+  const name=esc(node.name||node.id),readonly=reason?' aria-disabled="true"':'';
+  const meaning=point?(node.kind==='emitter'?'&#10;按节点的瞬时发射数生成粒子。':'&#10;零时长拖尾没有采样区间。'):'';
+  const hint=reason||'拖动块身移动 · 两端调整时段 · 右键管理';
+  const grip=(edge,title)=>`<button type="button" class="t-fx-grip" data-fx-edge="${edge}" title="${esc(title)}" aria-label="${name} · ${esc(title)}"${readonly}></button>`;
+  return `<div class="t-fx-window${point?' is-point':''}${reason?' is-readonly':''}" data-fx-window="${index}" style="--fx-slot:${slot};--fx-start:${fxPct(start,duration)};--fx-length:${fxPct(end-start,duration)};--fx-end:${fxPct(end,duration)};--fx-cutoff:${fxPct(cutoff??end,duration)};--fx-tail:${fxPct((cutoff??end)-end,duration)}">
+    ${cutoff===undefined?'':`<i class="t-fx-tail"></i>${grip('cutoff',`硬截断 ${sec(cutoff)} s · ${reason||'拖动调整'}`)}`}
+    <div class="t-fx-block"><button type="button" class="t-fx-body" data-fx-edge="move" title="${name} · ${esc(summary)}${meaning}&#10;${esc(hint)}" aria-label="${name} · ${esc(summary)}"${readonly}><span data-fx-duration="${+(end-start).toFixed(3)} s">${label}</span></button>
+    ${grip('start',`开始 ${sec(start)} s · ${reason||'拖动调整'}`)}${grip('end',`停止 ${sec(end)} s · ${reason||'拖动调整'}`)}</div></div>`;
+}
 // Selection may include thousands of keys outside the current viewport.
 // Resolve to actual authored times before indexing. Some baked pairs are
 // closer than the editing tolerance and must still be independently pickable.
@@ -180,7 +228,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
   host.setAttribute('tabindex','-1');host.setAttribute('aria-label','动画时间轴');
   const tools=document.createElement('div');tools.className='time-tools';
   panel.insertBefore(tools,$('phaseRail'));
-  tools.innerHTML=`<div class="t-group t-track-view"><select id="trackView" aria-label="轨道显示范围" title="筛选只改变显示；时间选区仍对应整个动作"><option value="editable">可编辑轨道</option><option value="branch">选中分支</option><option value="all">全部轨道</option></select>${btn('trackKeyed','仅显示当前动作含键或 Clip 的轨道','key','仅有键')}<span id="trackCount"></span><button type="button" id="trackReturn" hidden>返回筛选</button></div><div id="timelineKeyActions" class="t-group t-actions" hidden>${btn('selMove','移动所选关键帧…','move-keys','移帧')}${btn('selCopy','复制关键帧 · Ctrl C','copy')}${btn('selPaste','从播放头粘贴 · Ctrl V','file')}${btn('selDelete','删除选中关键帧 · Delete','trash')}
+  tools.innerHTML=`<div class="t-group t-track-view"><select id="trackView" aria-label="轨道显示范围" title="筛选只改变显示；时间选区仍对应整个动作"><option value="editable">可编辑轨道</option><option value="branch">选中分支</option><option value="all">全部轨道</option></select>${btn('trackKeyed','仅显示当前动作含键、Clip 或特效时段的轨道','key','仅有键')}<span id="trackCount"></span><button type="button" id="trackReturn" hidden>返回筛选</button></div><div id="timelineKeyActions" class="t-group t-actions" hidden>${btn('selMove','移动所选关键帧…','move-keys','移帧')}${btn('selCopy','复制关键帧 · Ctrl C','copy')}${btn('selPaste','从播放头粘贴 · Ctrl V','file')}${btn('selDelete','删除选中关键帧 · Delete','trash')}
   <select id="selEase" aria-label="批量修改插值"><option value="">插值</option><option value="step">保持</option><option value="smooth">平滑</option><option value="linear">线性</option><option value="bezier">自定义缓动…</option></select><span id="keyStats"></span></div>
   <div class="t-group t-range-tools">${btn('editRange','设置区间与局部变速','curve','区间变速')}<button id="selectSpan" title="设置预览选区 · 也可按住 Shift 拖动标尺">设置选区</button>${btn('spanLoop','循环预览选区 · 按播放开始','loop','循环选区')}${btn('clearSpan','清除预览选区 · Esc','x','清除选区')}</div>
   <div class="t-group">${btn('togglePhases','展开或收起阶段栏','chevron-down')}${btn('tagsEdit','编辑动作阶段与游戏事件','key','阶段与事件')}${btn('footEdit','编辑脚底约束','ground','接地约束')}</div>
@@ -208,6 +256,9 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
   };
   function guarded(id,node=project().bones.find(b=>b.id===id),automated=automaticBones(project(),clip())){
     return !node||isInstanceChild(node)||node.locked||automated.has(id)||referenceLocked(id,channel);
+  }
+  function effectReadonly(node){
+    return !effectNode(node)||isInstanceChild(node)?'引用子节点只读，请进入源场景编辑':node.locked?'节点已锁定，请先解锁':!editable()?editHint:'';
   }
   const imageLayer=id=>project().layers?.find(l=>l.id===id);
   const imageLocked=layer=>{
@@ -376,7 +427,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
       pictures.get(layer.bone).push({layer,keys});if(keys.length)withImages.add(layer.bone);
     }
     details=detailTracks(doc,a);detailRows=[];
-    const eligible=prefs.keyed?scope.filter(n=>a.tracks[n.id]?.length||withImages.has(n.id)||details.groups.has(n.id)||details.starts.has(n.id)):scope;
+    const eligible=prefs.keyed?scope.filter(n=>a.tracks[n.id]?.length||a.effects?.[n.id]?.length||withImages.has(n.id)||details.groups.has(n.id)||details.starts.has(n.id)):scope;
     const searching=!!filter.trim(),rows=timelineRows(doc,eligible,{...prefs,searching,revealId});
     const visible=new Set(rows.filter(r=>!r.contextOnly).map(r=>r.node.id));
     pinned=pinned.filter(id=>visible.has(id));
@@ -428,7 +479,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
           <div class="t-lane" data-bid="${esc(id)}">${shade}${windowed?'<span data-track-keys></span>':drawKeys()}${line}</div></div>`;
       }
     }
-    let globalRows=false;
+    let globalRows=false,fxLaneWidth;
     for(const row of rows){
       const {node:b,folder,closed,contextOnly,fixed,depth}=row;
       if(fixed&&!inFixed){inFixed=true;content+=`<div class="t-pins" style="width:${100/zoom}%"><div class="t-pin-sheet" style="width:${100*zoom}%">`;}
@@ -451,7 +502,6 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
         else domain=` data-scale="${scale}"`;
         path=`<svg class="t-curve" viewBox="0 0 120 100" preserveAspectRatio="none"><polyline points="${points.map(p=>p.time/d*120+','+top(p.value)).join(' ')}" fill="none" stroke="currentColor" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>`;
       };
-      const windows=(a.effects?.[id]||[]).map(w=>`<i class="fx-emission ${b.kind==='trail'?'trail':''}" style="left:${pct(w.start)}%;width:${pct(w.end-w.start)}%" title="特效生成 ${sec(w.start)} – ${sec(w.end)} s"></i>`).join('');
       let clipBars='';
       if(isSceneInstance(b)){
         const resEntry=doc.sceneLibrary?.[b.sceneInstance.resourceId],srcName=resEntry?.name||resEntry?.scene?.name||b.name;
@@ -500,7 +550,17 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
       content+=`<div class="t-row ${active?'current':''} ${marked?'marked':''} ${curve?'graph':''} ${isSceneInstance(b)?'is-instance-track':''}" data-row-id="node:${nodeId}"><div class="t-heading" ${indent}>${disclosure}
       <button class="t-name" data-track="${esc(id)}" data-kind="${esc(b.kind||'bone')}" aria-pressed="${marked}" title="${esc(b.name)} · ${b.instanceOwner?'引用子轨道只读，请进入源场景编辑':isSceneInstance(b)?'子场景实例轨道 · 右键管理子动作 Clip':'Ctrl 多选轨道 · Shift 连选'}">${icon(b.instanceOwner||isSceneInstance(b)?'link':b.locked?'lock':locked?'link':nodeIcons[b.kind||'bone'],15)}<span>${esc(b.name)}</span><small>${windowed?'':count}</small></button>
       ${fields}${subtracks}<button type="button" class="t-pin" data-pin-track="${nodeId}" aria-label="${fixed?'取消固定':'固定轨道'} ${name}" title="${fixed?'取消固定':'固定轨道'}" aria-pressed="${!!fixed}">${icon('pin',13)}</button></div>
-      <div class="t-lane" data-bid="${esc(id)}"${domain}>${shade}${windows}${clipBars}${dots}${line}</div></div>`;
+      <div class="t-lane" data-bid="${esc(id)}"${domain}>${shade}${clipBars}${dots}${line}</div></div>`;
+      const windows=a.effects?.[id]||[];
+      if(effectNode(b)&&(windows.length||active)){
+        fxLaneWidth??=Math.max(1,Math.max(340,(trackWidth||host.clientWidth)*zoom)-(host.querySelector('.t-ruler .t-name')?.offsetWidth||238)-22);
+        const {slots,count}=effectWindowSlots(windows,d*23/fxLaneWidth),reason=effectReadonly(b),label=fxLabel(b);
+        const help=reason||`在轨道空白处右键添加时段。${b.kind==='emitter'?'粒子停止发射后按寿命消散。':'拖尾停止采样后按保留时间消散。'}`;
+        const bars=windows.length?windows.map((w,i)=>fxWindowMarkup(w,i,slots[i],b,d,reason)).join(''):reason?'':'<span class="t-fx-empty">右键添加时段</span>';
+        content+=`<div class="t-row t-fx-row ${b.kind==='trail'?'t-fx-trail':''}" data-row-id="fx:${nodeId}" style="--fx-rows:${Math.max(1,count)}">
+          <div class="t-heading t-fx-heading" ${indent} title="${esc(help)}">${icon(nodeIcons[b.kind],13)}<span>${label}</span></div>
+          <div class="t-lane" data-fx-window-lane="${nodeId}" aria-label="${name} · ${label}">${shade}${bars}${line}</div></div>`;
+      }
       if(!curve&&expandedFields.has(id)){
         const items=[];
         for(const [field,label] of Object.entries(channelNames)){
@@ -528,13 +588,13 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     // place. Swap the renderers too so scrolling sees the new document.
     const reuse=windowed&&!drag&&keyWindow?.content===content;
     if(!reuse){
-      host.innerHTML=content+(rows.length||detailRows.length?'':`<p class="t-empty">${trackView==='editable'&&state.selected&&isInstanceChild(doc.bones.find(n=>n.id===state.selected))?'所选节点属于引用场景。切换“选中分支”或“全部轨道”可只读查看。':prefs.keyed?'没有匹配的关键帧或 Clip。关闭「仅有键」查看其他轨道。':'当前范围没有匹配的轨道。可清空搜索或切换显示范围。'}</p>`)+'</div>';
+      host.innerHTML=content+(rows.length||detailRows.length?'':`<p class="t-empty">${trackView==='editable'&&state.selected&&isInstanceChild(doc.bones.find(n=>n.id===state.selected))?'所选节点属于引用场景。切换“选中分支”或“全部轨道”可只读查看。':prefs.keyed?'没有匹配的关键帧、Clip 或特效时段。关闭「仅有键」查看其他轨道。':'当前范围没有匹配的轨道。可清空搜索或切换显示范围。'}</p>`)+'</div>';
       pinPane=fixedCount?host.querySelector('.t-pins'):null;
       if(pinPane){
         pinPane.addEventListener('scroll',()=>updateKeyWindow(),{passive:true});
       }
       keyWindow=windowed?{content,fixedCount,holders:host.querySelectorAll('[data-track-keys]'),counts:host.querySelectorAll('[data-track] small,[data-image-track] small,[data-detail-name] small'),draw,painted:new Map()}:null;
-      if(keyWindow)keyWindow.cursors=host.querySelectorAll('.t-ruler .t-line,.t-events .t-line,.t-compare .t-line,.t-guide .t-line,.t-playhead');
+      if(keyWindow)keyWindow.cursors=host.querySelectorAll('.t-ruler .t-line,.t-events .t-line,.t-compare .t-line,.t-guide .t-line,.t-fx-row .t-line,.t-playhead');
       if(!windowed&&pictures.size)paintThumbnails(host);
     }
     if(keyWindow){
@@ -1123,6 +1183,13 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     }
     const button=e.target.closest('[data-track]');if(button)pickTrack(button,e);
     if(e.detail===0){
+      const handle=e.target.closest('[data-fx-edge]');
+      if(handle){
+        const fx=fxTarget(handle,handle.closest('[data-fx-window-lane]'));
+        if(!fx.window)return;
+        const edge=handle.dataset.fxEdge;
+        clearKeys();halt();selectBone(fx.id);seek(fx.window[edge==='move'?'start':edge]);refresh();host.focus?.({preventScroll:true});return;
+      }
       const cell=imageCell(e.target);
       if(cell){
         const layer=imageLayer(cell.layerId);if(imageLocked(layer))return;
@@ -1206,6 +1273,37 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
       {label:'清除选区',shortcut:'Esc',disabled:!range,action:clearRange}
     ];
   }
+  function writeFxWindow(id,index,replacement,label){
+    const a=clip(),node=project().bones.find(b=>b.id===id),windows=(a.effects?.[id]||[]).slice();
+    if(effectReadonly(node)||index<0||index>windows.length||index===windows.length&&!replacement)return false;
+    if(index===windows.length)windows.push(replacement);
+    else windows.splice(index,1,...(replacement?[replacement]:[]));
+    windows.sort((left,right)=>left.start-right.start);
+    return commitEditing(label,p=>{const action=p.animations.find(item=>item.id===a.id);(action.effects??={})[id]=windows.map(w=>({...w}));});
+  }
+  function fxTarget(target,lane){
+    const id=lane.dataset.fxWindowLane,el=target.closest('[data-fx-window]'),index=el?+el.dataset.fxWindow:-1;
+    const node=project().bones.find(b=>b.id===id),window=clip().effects?.[id]?.[index];
+    return {id,el,index,node,window};
+  }
+  function fxContext(e,lane){
+    const {id,index,node,window}=fxTarget(e.target,lane);
+    if(!effectNode(node))return;
+    const time=at(e,lane.getBoundingClientRect()),action=clip(),doc=project(),revision=state.revision;
+    const windows=action.effects?.[id]||[],reason=effectReadonly(node),kind=fxLabel(node);
+    const locate=t=>{clearKeys();selectBone(id);seek(t);refresh();host.focus?.({preventScroll:true});};
+    const write=(i,replacement,label)=>{if(doc===project()&&action===clip()&&revision===state.revision)writeFxWindow(id,i,replacement,label);};
+    const addReason=reason||(windows.length>=effectLimits.windows?'此节点的特效时段已达上限':time>=action.duration?'请在动作终点前添加时段':'');
+    const items=[{label:'在此添加'+kind+'时段',disabled:!!addReason,reason:addReason,action:()=>write(windows.length,{start:time,end:Math.min(action.duration,time+(node.kind==='trail'?.3:Math.max(.3,action.duration*.5)))},'添加特效时段')}];
+    if(window){
+      const {cutoff,end}=window,next={...window};
+      if(cutoff===undefined)next.cutoff=Math.min(action.duration,end+.2);else delete next.cutoff;
+      items.unshift({label:'定位时段起点',action:()=>locate(window.start)},{label:cutoff===undefined?'添加硬截断':'移除硬截断',disabled:!!reason,reason,action:()=>write(index,next,'调整特效截断')},
+        {label:'删除此时段',disabled:!!reason,reason,danger:true,action:()=>write(index,null,'删除特效时段')},{separator:true});
+    }
+    locate(window?.start??time);
+    contextMenu({x:e.clientX,y:e.clientY,label:window?fxTimes(window,node).summary:kind+' · '+sec(time)+' s',items});
+  }
   host.addEventListener('contextmenu',e=>{
     const detail=e.target.closest('[data-detail]');
     if(detail){
@@ -1219,6 +1317,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     const layerId=lane?.dataset.imageLayer||e.target.closest('[data-image-track]')?.dataset.imageTrack;
     if(!lane&&!button&&!layerId)return;
     e.preventDefault();e.stopPropagation?.();if(drag)finish(true);halt();
+    if(lane?.hasAttribute('data-fx-window-lane')){fxContext(e,lane);return;}
     const id=button?.dataset.track||lane?.dataset.bid,key=e.target.closest('[data-ki]'),mark=e.target.closest('[data-marker]');
     const node=project().bones.find(b=>b.id===id),readonly=!node||guarded(id);
     let time=lane?at(e,lane.getBoundingClientRect()):state.time,label='时间标尺',items=[];
@@ -1333,7 +1432,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
             for(const el of keyWindow.holders[i].querySelectorAll('.picked,[aria-pressed=true]'))markup[+el.dataset.ki]=null;
           }else keyWindow.painted.set(i,null);
         }
-      }else if(drag.kind==='event'||drag.seg)keyWindow.content=null;
+      }else if(drag.kind==='event'||drag.kind==='fx-window'||drag.seg)keyWindow.content=null;
     }
     drag=g;onDrag(g);
   }
@@ -1347,6 +1446,14 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     const g={r,x,y,track,pointerId:e.pointerId,revision:state.revision,clip:clip().id,doc:project(),previousTime:state.time,
       previousKeys:selected,previousTracks:pinned,previousAnchor:anchor,
       previousNode:{selected:state.selected,selectedIds:state.selectedIds,selectedLayer:state.selectedLayer,inspectLayer:state.inspectLayer}};
+    if(track.hasAttribute('data-fx-window-lane')){
+      const fx=fxTarget(e.target,track),edge=e.target.closest('[data-fx-edge]')?.dataset.fxEdge||'move';
+      if(!effectNode(fx.node))return;
+      clearKeys();selectBone(fx.id);
+      if(!fx.window||effectReadonly(fx.node)){seek(fx.window?.start??at(e,r));refresh();return;}
+      gesture({...g,...fx,kind:'fx-window',edge});
+      return;
+    }
     const point=e.target.closest('[data-point]');
     if(point){
       const row=detailRows[+point.closest('[data-detail]').dataset.detail];
@@ -1430,7 +1537,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
   host.addEventListener('dblclick',e=>{
     if(e.button!==undefined&&e.button!==0)return;
     if(e.target.closest('[data-detail]')||e.target.closest('.t-compare'))return;
-    if(e.target.closest('[data-ki]')||e.target.closest('[data-image-layer]'))return;
+    if(e.target.closest('[data-ki]')||e.target.closest('[data-image-layer]')||e.target.closest('[data-fx-window-lane]'))return;
     const clipSeg=e.target.closest?.('[data-clip-seg]');
     if(clipSeg){const lane=clipSeg.closest('[data-bid]');if(lane&&lastTap)openClipSource(lane.dataset.bid,clipSeg.dataset.clipSeg,at(e,lane.getBoundingClientRect()));lastTap=null;return;}
     if(!requireEditing())return;
@@ -1501,9 +1608,26 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     // Scrubbing is direct preview, even for sub-threshold pointer movement.
     // Other gestures retain a drag threshold so a click cannot change data.
     if(g.kind==='scrub'){g.changed=true;seek(t);return;}
-    if(!g.changed&&Math.hypot(dx,dy)<3)return;
+    if(!g.changed&&(g.kind==='fx-window'?Math.abs(dx):Math.hypot(dx,dy))<3)return;
     g.changed=true;
     if(g.kind==='event'){g.time=t;g.mark.style.left=t/d*100+'%';seek(t);return;}
+    if(g.kind==='fx-window'){
+      if(effectReadonly(g.node)){finish(true);return;}
+      g.next=dragEffectWindow(g.window,d,g.edge,dx/g.r.width*d,snap?fps:0);
+      seek(g.next[g.edge==='move'?'start':g.edge]);
+      if(!g.el?.isConnected){
+        const lane=[...host.querySelectorAll('[data-fx-window-lane]')].find(lane=>lane.dataset.fxWindowLane===g.id);
+        g.el=lane?.querySelector(`[data-fx-window="${g.index}"]`);
+      }
+      if(!g.el)return;
+      const {start,end,cutoff}=g.next;
+      for(const [key,value] of [['start',start],['length',end-start],['end',end],['cutoff',cutoff??end],['tail',(cutoff??end)-end]])g.el.style.setProperty('--fx-'+key,fxPct(value,d));
+      const {point,timing}=fxTimes(g.next,g.node);
+      g.el.classList.toggle('is-point',point);
+      g.el.classList.add('is-dragging');
+      g.el.querySelector('.t-fx-body span').textContent=g.edge==='cutoff'?sec(cutoff)+' s':timing;
+      return;
+    }
     if(g.seg){
       if(g.readonly)return;
       g.patch=clipDragPatch(g.seg,g.child,d,{edge:g.edge,stretch:g.stretch,delta:dx/g.r.width*d,fps:snap?fps:0});
@@ -1567,7 +1691,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     if(cancel||!currentGesture(g)){
       if(currentGesture(g)){
         if(g.kind==='span'||g.kind==='edge'){range=g.previous;loopRange=g.previousLoop;}
-        if(g.seg||g.kind==='key'||g.kind==='box'||g.kind==='event'){
+        if(g.seg||g.kind==='key'||g.kind==='box'||g.kind==='event'||g.kind==='fx-window'){
           selected=g.previousKeys;pinned=g.previousTracks;anchor=g.previousAnchor;
           Object.assign(state,g.previousNode);
           if(trackView==='branch')branchSelection=state.selected;
@@ -1575,6 +1699,14 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
         seek(g.previousTime);
       }
       lastTap=null;refresh();return;
+    }
+    if(g.kind==='fx-window'){
+      if(!g.changed)seek(g.window[g.edge==='move'?'start':g.edge]);
+      else if(g.next&&Object.keys(g.next).some(k=>Math.abs(g.next[k]-g.window[k])>1e-8)){
+        if(writeFxWindow(g.id,g.index,g.next,g.edge==='move'?'移动特效时段':'调整特效时段'))return;
+        seek(g.previousTime);
+      }
+      refresh();return;
     }
     if(g.seg){
       // Refresh replaces the block DOM between clicks in the desktop editor.
@@ -1626,9 +1758,14 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     // The last move may be coalesced or precede a scroll. Use the release
     // point and current viewport for the final marquee, even off screen.
     if(g.kind==='box'&&e&&(g.changed||Math.hypot(e.clientX-g.x,e.clientY-g.y)>=3))sweep(g,e.clientX,e.clientY,true);
+    if(g.kind==='fx-window'&&(g.changed||Math.abs(e.clientX-g.x)>=3))moving(e);
     finish(false);
   });
   document.addEventListener('pointercancel',e=>{if(drag&&e?.pointerId===drag.pointerId)finish(true);});
+  document.addEventListener('keydown',e=>{
+    if(drag?.kind!=='fx-window'||e.key!=='Escape')return;
+    e.preventDefault();e.stopImmediatePropagation();finish(true);
+  },true);
   window.addEventListener('blur',()=>finish(true));
   function shortcut(e){
     const mod=e.metaKey||e.ctrlKey,k=e.key.toLowerCase();
