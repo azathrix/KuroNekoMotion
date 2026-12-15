@@ -206,3 +206,9 @@
 @media(max-width:990px){#sceneCheckBtn span:last-child{display:none}#sceneCheckBtn{padding:6px}}
 @media(max-width:780px){#shelfBtn .wide-label{display:none}.app-header #shelfBtn{display:inline-flex;padding:5px}}
 @media(max-width:490px){.app-header .project-heading,.app-header .header-divider{display:none}.app-header .header-history{gap:0}.app-header .header-actions{gap:2px}.app-header #shelfBtn{padding:3px}}
+
+#actionHits{height:min(36vh,330px);overflow:auto;background:#191b1d;border:1px solid var(--line)}
+#actionHits [role=option]{padding:7px 10px;cursor:default;overflow-wrap:anywhere;font-size:13px}
+#actionHits small{display:block;color:#b5b5b5;margin-top:3px}
+#actionHits [role=option]:hover{background:#323436}
+#actionHits [aria-selected=true]{box-shadow:inset 3px 0 var(--accent);background:#46372c;color:#ffbe88}

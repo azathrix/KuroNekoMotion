@@ -1,3 +1,4 @@
+import {searchActions} from './action-search.js';
 import {transparent,sealEffect} from './sigil.js';
 import {assetDesk} from './asset-desk.js';
 import {createFxDesk} from './fx-desk.js';
@@ -2909,6 +2910,13 @@ $('newAnimationBtn').onclick=newAnimationDialog;$('addKeyBtn').onclick=()=>setKe
 $('enterAnimateBtn').onclick=()=>setStage(isAnimationPreview()?'assets':'preview');
 $('recordPreviewBtn').onclick=()=>setKey();$('discardPreviewBtn').onclick=()=>{discardPosePreview(false);refresh();};
 $('autoKeyBtn').onclick=()=>{if(state.stage==='rig')return;numericScrubber?.cancel('record-change');state.autoKey=!state.autoKey;state.stage=state.autoKey?'animate':'preview';state.playing=false;state.inspectLayer=false;refresh();toast(state.autoKey?'录制已开启，可动画字段将写入当前帧。':'录制已关闭，字段修改基础值。');};
+$('findAction').onclick=()=>searchActions({workspace:projectController.getProject(),current:project,modal,closeDialog,esc,
+  open:async hit=>{
+    if(hit.documentId!==projectController.getActiveDocumentId()&&!await projectController.openDocument(hit.documentId))return;
+    discardPosePreview(false);
+    revealLocation(hit);
+  }
+});
 $('actionSelect').onchange=e=>{
   discardPosePreview();if(state.transitionSession)state.transitionSession.previewActive=false;
   state.animation=e.target.value;state.time=0;state.previewLoop=null;state.loop=animation().loop;

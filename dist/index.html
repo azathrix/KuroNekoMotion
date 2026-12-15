@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#16181b">
   <meta name="description" content="KuroNeko Motion 黑猫动画编辑器 · 用场景、骨骼与关键帧制作可复用的 2D 角色动画和特效。">
-  <title>KuroNeko Motion · 黑猫动画编辑器 · 0.59.0</title>
+  <title>KuroNeko Motion · 黑猫动画编辑器 · 0.60.0</title>
   <link rel="icon" href="./assets/app-icon.svg" type="image/svg+xml">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="stylesheet" href="./styles.css">
@@ -47,7 +47,7 @@
   <div id="projectStartupScreen" class="pm-startup" data-active="true"><span class="pm-loading">正在读取最近项目…</span></div>
   <div class="app" id="app" data-stage="assets">
     <header class="app-header">
-      <div class="brand" aria-label="KuroNeko Motion" title="KuroNeko Motion · くろねこモーション · 0.59.0">
+      <div class="brand" aria-label="KuroNeko Motion" title="KuroNeko Motion · くろねこモーション · 0.60.0">
         <img class="brand-mark" src="./assets/app-icon.svg" alt="" draggable="false">
         <span class="brand-name">KuroNeko <span>Motion</span></span>
       </div>
@@ -156,7 +156,7 @@
 
     <section id="timelinePanel" class="timeline-panel" aria-label="动画时间轴">
       <div class="timeline-header">
-        <div class="animation-picker"><label class="sr-only" for="actionSelect">当前动作</label><select id="actionSelect"><option value="idle">待机循环</option></select><button id="newAnimationBtn" class="icon-btn" aria-label="新建动作" title="新建动作" data-icon="plus"></button><button id="manageClip" class="icon-btn" data-icon="more" aria-label="动作设置" title="动作设置"></button></div>
+        <div class="animation-picker"><label class="sr-only" for="actionSelect">当前动作</label><select id="actionSelect"><option value="idle">待机循环</option></select><button id="findAction" class="icon-btn" aria-label="搜索动作与事件" title="搜索动作与事件" data-icon="search"></button><button id="newAnimationBtn" class="icon-btn" aria-label="新建动作" title="新建动作" data-icon="plus"></button><button id="manageClip" class="icon-btn" data-icon="more" aria-label="动作设置" title="动作设置"></button></div>
         <div class="transport" role="group" aria-label="播放控制"><button id="prevBtn" class="icon-btn" aria-label="上一帧" title="上一帧" data-icon="skip-back"></button><button id="playBtn" class="icon-btn play-button" aria-label="播放" title="播放 · 空格" data-icon="play"></button><button id="nextBtn" class="icon-btn" aria-label="下一帧" title="下一帧" data-icon="skip-forward"></button><button id="loopBtn" class="icon-btn active" aria-label="循环播放" aria-pressed="true" title="循环" data-icon="loop"></button><label class="sr-only" for="speedSelect">播放速度</label><select id="speedSelect" class="speed-select"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option></select><span id="timeDisplay" class="time-display">0.00 / 0.00 s</span></div>
         <div class="timeline-actions"><div id="timelineMode" class="segmented" role="tablist" aria-label="时间轴模式"><button data-timeline="keys" role="tab" class="active" aria-selected="true"><span data-icon="key"></span>关键帧</button><button data-timeline="curves" role="tab" aria-selected="false"><span data-icon="curve"></span>曲线</button></div><button id="enterAnimateBtn" hidden>预览</button><button id="autoKeyBtn" class="btn secondary small auto-key-button" aria-pressed="false" aria-label="录制" title="开启后变换自动写入当前帧"><span class="auto-key-dot"></span><span class="auto-key-label">录制</span></button><button id="addKeyBtn" class="icon-btn" aria-label="添加关键帧" title="添加关键帧 · K" data-icon="key"></button></div>
       </div>

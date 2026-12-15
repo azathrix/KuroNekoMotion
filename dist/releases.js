@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.60.0',kind:'feature',title:'跨标签搜索动作和事件',changes:[
+    '点击底部动作旁的放大镜，按名称、播放 ID 或事件名搜索。勾选所有已打开的场景后，用方向键和 Enter 跳到对应时刻，Esc 保留选区。'
+  ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},
   {version:'0.59.0',kind:'feature',title:'Godot 多角色播放与透明序列交付',changes:[
     '同一固定 Bank 的多个角色复用已校验的动作数据与贴图，独立控制暂停、外观和事件。附带双角色 Godot 4.7 工程和 Windows 游戏验证脚本。',
     '叠影可按相邻关键帧、方向和所选分支预览。按时间轴选区或整个动作输出原画布透明 PNG 序列、接触表与事件清单，支持取消。',
