@@ -2,7 +2,7 @@
 const {_electron}=require(process.env.PLAYWRIGHT_PACKAGE||'playwright');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
-const {electronEnvironment,measure,workingSet}=require('./perf82-measure.cjs');
+const {electronEnvironment,measure}=require('./perf82-measure.cjs');
 
 const source=path.resolve(process.env.KURO_SOURCE||path.join(__dirname,'..'));
 const dir=fs.mkdtempSync(path.join(process.env.KURO_TEST_DIR||os.tmpdir(),'kuro-memory-'));
@@ -69,7 +69,12 @@ async function capture(p,app,cdp){
     return {images:document.images.length,canvases:document.querySelectorAll('canvas').length,
       ...(internal?Object.fromEntries(Object.entries(internal).filter(([,value])=>Number.isFinite(value))):{})};
   });
-  return {heap:usedSize,processKB:await workingSet(app),resources:{documents,nodes,jsEventListeners,...page}};
+  // Working sets may count shared pages more than once. Keep private
+  // allocations separate and retain process IDs to spot restarts.
+  const processes=await app.evaluate(({app})=>app.getAppMetrics().map(({pid,type,memory})=>({
+    pid,type,workingKB:memory.workingSetSize,privateKB:memory.privateBytes??null
+  })));
+  return {heap:usedSize,processKB:processes.map(p=>p.workingKB),processes,resources:{documents,nodes,jsEventListeners,...page}};
 }
 
 function median(list){
@@ -82,6 +87,15 @@ function summarize(cycles){
   if(!count)return null;
   const middle=cycles.slice(-2*count,-count),last=cycles.slice(-count);
   const metrics={heap:r=>r.heap,processKB:r=>r.processKB.reduce((a,b)=>a+b,0)};
+  const rows=[...middle,...last];
+  const types=new Set(rows.flatMap(row=>row.processes.map(p=>p.type)));
+  for(const type of types){
+    const only=row=>row.processes.filter(p=>p.type===type);
+    metrics[type+'.workingKB']=row=>only(row).reduce((sum,p)=>sum+p.workingKB,0);
+    if(rows.every(row=>only(row).every(p=>Number.isFinite(p.privateKB)))){
+      metrics[type+'.privateKB']=row=>only(row).reduce((sum,p)=>sum+p.privateKB,0);
+    }
+  }
   for(const key of Object.keys(last[0].resources))metrics[key]=row=>row.resources[key];
   return Object.fromEntries(Object.entries(metrics).map(([key,value])=>{
     const previous=median(middle.map(value)),final=median(last.map(value));
@@ -100,6 +114,10 @@ async function run(){
     const p=await app.firstWindow(),errors=[];
     p.setDefaultTimeout(15000);p.on('pageerror',e=>errors.push(e.message));
     await p.evaluate(()=>{window.kuroMemoryBenchmark=true;});
+    // Optional control group. Only the offscreen host stops producing native
+    // frame copies. Keep the renderer, gestures and assertions unchanged.
+    const noCapture=process.env.KURO_MEMORY_NO_CAPTURE==='1';
+    if(noCapture)await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].webContents.stopPainting());
     await p.waitForSelector('#pmNewToggle');
     assert(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().every(w=>!w.isVisible()&&!w.isFocused()&&w.webContents.isOffscreen())));
     await app.evaluate(({dialog,BrowserWindow},[dir,w,h])=>{
@@ -117,7 +135,7 @@ async function run(){
     await editTimeline(p);
     await closeScene(p);
     await importScene(p,cdp,effect);await closeScene(p);
-    const report={width,height,environment:await electronEnvironment(app),gc:'cdp',cycles:[],
+    const report={width,height,environment:await electronEnvironment(app),gc:'cdp',noCapture,cycles:[],
       memoryCycle:[],initial:await capture(p,app,cdp)};
     for(let i=0;i<runs;i++){
       const operation=await measure(p,async()=>{

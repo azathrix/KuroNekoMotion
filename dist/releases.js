@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.82.17',kind:'feature',title:'长期编辑内存定位',changes:[
+    '长期回收检查分开记录各进程工作集与私有内存，支持独立对照离屏帧复制的影响。'
+  ],compatibility:'沿用现有工程格式。'},
   {version:'0.82.16',kind:'fix',title:'百轨首次改键局部重绘',changes:[
     '单个变换键拖动保留相邻按钮。可复用已校验快照时只复制目标动作，接地、引用和混合键继续完整校验。'
   ],compatibility:'沿用现有工程格式。'},
