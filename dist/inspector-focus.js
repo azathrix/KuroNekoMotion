@@ -36,7 +36,12 @@ export function createInspectorFocus({root,getContext,isBlocked=()=>false}={}){
   if(!root?.ownerDocument||typeof getContext!=='function')throw new TypeError('Inspector focus requires a DOM root and a stable getContext callback.');
   const document=root.ownerDocument,view=document.defaultView||globalThis;
   let destroyed=false,restoring=false,suppressed=false,epoch=0,renderId=0,tabIntent=null,pending=null;
-  let focused=root.contains(document.activeElement)&&document.activeElement.matches(fields)?{element:document.activeElement,context:getContext()}:null;
+  let renderedContext=getContext();
+  const scrollPositions=new Map();
+  const scrollSelector='.inspector-properties-scroll';
+  const scrollArea=()=>[...root.querySelectorAll(scrollSelector)][0]||root;
+  const focusState=(element,context)=>({element,context,committedValue:element.value,dirty:false});
+  let focused=root.contains(document.activeElement)&&document.activeElement.matches(fields)?focusState(document.activeElement,renderedContext):null;
   const neutral=element=>!element||element===document.body||element===document.documentElement;
   const editable=element=>element?.nodeType===1&&root.contains(element)&&element.matches(fields);
   const blocked=()=>{try{return !!isBlocked();}catch(_){return true;}};
@@ -53,11 +58,26 @@ export function createInspectorFocus({root,getContext,isBlocked=()=>false}={}){
     if(restoring||neutral(event.target))return;
     epoch++;pending=null;tabIntent=null;
     suppressed=!editable(event.target);
-    focused=suppressed?null:{element:event.target,context:getContext()};
+    focused=suppressed?null:focusState(event.target,getContext());
+  }
+  function onInput(event){
+    if(focused?.element===event.target)focused.dirty=true;
+  }
+  function onChange(event){
+    if(focused?.element===event.target)focused=focusState(event.target,focused.context);
+  }
+  function discardEdit(){
+    if(!focused?.dirty||document.activeElement!==focused.element||getContext()!==focused.context)return false;
+    focused.element.value=focused.committedValue;
+    focused.dirty=false;
+    return true;
   }
   function onKey(event){
     if(!editable(event.target)){cancel();return;}
     epoch++;pending=null;tabIntent=null;suppressed=false;
+    if(event.key==='Escape'&&!event.isComposing&&!blocked()&&discardEdit()){
+      event.preventDefault();event.stopPropagation();return;
+    }
     if(event.key!=='Tab')return;
     if(event.altKey||event.ctrlKey||event.metaKey||event.isComposing){suppressed=true;return;}
     const context=getContext();
@@ -106,7 +126,14 @@ export function createInspectorFocus({root,getContext,isBlocked=()=>false}={}){
         // Match ordinary Tab entry into a value field without writing its value.
         try{target.select();}catch(_){}
       }
-      focused=editable(target)?{element:target,context:snapshot.context}:null;
+      if(snapshot.kind==='tab'){
+        const scroll=target.closest(scrollSelector),bounds=scroll?.getBoundingClientRect(),box=target.getBoundingClientRect?.();
+        if(bounds&&box){
+          if(box.top<bounds.top)scroll.scrollTop+=box.top-bounds.top;
+          else if(box.bottom>bounds.bottom)scroll.scrollTop+=box.bottom-bounds.bottom;
+        }
+      }
+      focused=editable(target)?focusState(target,snapshot.context):null;
       suppressed=!focused;tabIntent=null;
     }finally{restoring=false;}
   }
@@ -119,15 +146,25 @@ export function createInspectorFocus({root,getContext,isBlocked=()=>false}={}){
     queueMicrotask(()=>queueMicrotask(()=>apply(snapshot,id)));
   }
   function preserve(render){
-    const snapshot=capture();
-    try{return render();}finally{restore(snapshot);}
+    const snapshot=capture(),previousScroll=scrollArea();
+    if(previousScroll.clientHeight>0){
+      scrollPositions.delete(renderedContext);scrollPositions.set(renderedContext,previousScroll.scrollTop);
+      if(scrollPositions.size>96)scrollPositions.delete(scrollPositions.keys().next().value);
+    }
+    try{return render();}finally{
+      renderedContext=getContext();
+      scrollArea().scrollTop=scrollPositions.get(renderedContext)??0;
+      restore(snapshot);
+    }
   }
   function destroy(){
     if(destroyed)return;destroyed=true;cancel();
     document.removeEventListener('pointerdown',onPointer,true);document.removeEventListener('click',onClick,true);
     document.removeEventListener('focusin',onFocus,true);document.removeEventListener('keydown',onKey,true);document.removeEventListener('keyup',onKeyUp,true);
+    document.removeEventListener('input',onInput,true);document.removeEventListener('change',onChange,true);
   }
   document.addEventListener('pointerdown',onPointer,true);document.addEventListener('click',onClick,true);
   document.addEventListener('focusin',onFocus,true);document.addEventListener('keydown',onKey,true);document.addEventListener('keyup',onKeyUp,true);
-  return {capture,restore,preserve,cancel,destroy};
+  document.addEventListener('input',onInput,true);document.addEventListener('change',onChange,true);
+  return {capture,restore,preserve,cancel,discardEdit,destroy};
 }

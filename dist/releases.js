@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.80.4',kind:'feature',title:'保持属性编辑焦点与滚动位置',changes:[
+    '在同一对象上保留滚动位置和 Tab 编辑顺序。Esc 放弃输入，切换文档时隔离未提交的数值。'
+  ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},
   {version:'0.80.3',kind:'feature',title:'按画布当前帧刷新图片预览',changes:[
     '切换图片键、换装或查看链接附件时，预览与画布共用当前帧，核对实际尺寸和裁区。'
   ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},

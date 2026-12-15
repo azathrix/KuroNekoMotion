@@ -8,10 +8,10 @@ function harness(){
   const events=new Map(),document={defaultView:{getComputedStyle:node=>({visibility:node.visible?'visible':'hidden'})},activeElement:null};
   document.addEventListener=(type,fn)=>{const items=events.get(type)||[];items.push(fn);events.set(type,items);};
   document.removeEventListener=(type,fn)=>events.set(type,(events.get(type)||[]).filter(item=>item!==fn));
-  const emit=(type,target,values={})=>{const event={type,target,defaultPrevented:false,...values};for(const fn of events.get(type)||[])fn(event);return event;};
+  const emit=(type,target,values={})=>{const event={type,target,defaultPrevented:false,preventDefault(){this.defaultPrevented=true;},stopPropagation(){},...values};for(const fn of events.get(type)||[])fn(event);return event;};
   class Element{
     constructor(tag,id=''){this.nodeType=1;this.tagName=tag.toUpperCase();this.id=id;this.type=tag==='input'?'number':'';this.parentElement=null;this.children=[];this.ownerDocument=document;this.tabIndex=['input','select','textarea','button','summary','a'].includes(tag)?0:-1;this.disabled=false;this.visible=true;this.hidden=false;this.inert=false;this.value='';this.selectionStart=null;this.selectionEnd=null;this.selectionDirection='none';this.focusCalls=[];this.selectCalls=0;}
-    matches(query){return query.split(',').some(raw=>{const selector=raw.trim();if(selector==='[id]')return !!this.id;if(selector==='[tabindex]')return this.tabIndex>=0;if(selector==='a[href]')return this.tagName==='A';if(selector==='input[type="hidden"]')return this.tagName==='INPUT'&&this.type==='hidden';if(selector==='[hidden]')return this.hidden;if(selector==='[inert]')return this.inert;if(selector==='fieldset[disabled]')return this.tagName==='FIELDSET'&&this.disabled;return selector.toUpperCase()===this.tagName;});}
+    matches(query){return query.split(',').some(raw=>{const selector=raw.trim();if(selector.startsWith('.'))return selector.slice(1)===this.className;if(selector==='[id]')return !!this.id;if(selector==='[tabindex]')return this.tabIndex>=0;if(selector==='a[href]')return this.tagName==='A';if(selector==='input[type="hidden"]')return this.tagName==='INPUT'&&this.type==='hidden';if(selector==='[hidden]')return this.hidden;if(selector==='[inert]')return this.inert;if(selector==='fieldset[disabled]')return this.tagName==='FIELDSET'&&this.disabled;return selector.toUpperCase()===this.tagName;});}
     querySelectorAll(query){const all=[];for(const child of this.children){if(child.matches(query))all.push(child);all.push(...child.querySelectorAll(query));}return all;}
     contains(node){return node===this||this.children.some(child=>child.contains(node));}
     closest(query){let node=this;while(node){if(node.matches(query))return node;node=node.parentElement;}return null;}
@@ -92,4 +92,28 @@ test('a pointer on the already focused spinner permits same-field preservation w
 test('an application/native focus winner is left alone, and destruction cancels pending work and document listeners',async()=>{
   const h=harness(),x=h.field('x'),y=h.field('y');h.root.append(x,y);x.focus();h.key(x);const nextX=h.field('x'),nextY=h.field('y');h.controller.preserve(()=>h.root.replaceChildren(nextX,nextY));nextY.focus();await flush();assert.equal(nextY.focusCalls.length,1);
   nextX.focus();h.controller.preserve(()=>h.root.replaceChildren(h.field('x'),h.field('y')));h.controller.destroy();await flush();assert.equal(h.getListeners(),0);assert.equal(h.document.activeElement,h.document.body);
+});
+
+test('scroll follows the rendered document and selection even if the current context changed before rendering',()=>{
+  const h=harness();
+  const render=()=>h.controller.preserve(()=>{
+    const area=new h.Element('div');area.className='inspector-properties-scroll';area.clientHeight=200;area.scrollTop=0;
+    h.root.replaceChildren(area);return area;
+  });
+  const first=render();first.scrollTop=240;
+  const rebuilt=render();assert.equal(rebuilt.scrollTop,240);
+  h.setContext('another-tab');const second=render();assert.equal(second.scrollTop,0);second.scrollTop=30;
+  h.setContext('project:node:layout');assert.equal(render().scrollTop,240);
+  h.setContext('another-tab');assert.equal(render().scrollTop,30);h.controller.destroy();
+});
+
+test('Escape and a document switch discard local input without crossing contexts or firing change',()=>{
+  const h=harness(),field=h.field('width','123');h.root.append(field);field.focus();
+  const type=value=>{field.value=value;h.emit('input',field);};
+  type('456');assert.equal(h.emit('keydown',field,{key:'Escape'}).defaultPrevented,true);
+  assert.equal(h.document.activeElement,field);assert.equal(field.value,'123');
+  type('175');h.emit('change',field);type('888');
+  assert.equal(h.controller.discardEdit(),true);assert.equal(field.value,'175');
+  type('999');h.setContext('another-tab');assert.equal(h.controller.discardEdit(),false);assert.equal(field.value,'999');
+  h.controller.destroy();
 });
