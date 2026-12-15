@@ -27,7 +27,9 @@ export function bindMaterial(scene,kind,id,materialId){
 const groups=[
   ['颜色',[
     ["color","颜色"],
-    ["alpha","透明度",0,1]
+    ["alpha","透明度",0,1],
+    ["intensity","强度",0,16],
+    ["blend","混合",[["normal","普通透明"],["add","加法"],["premul","预乘透明"]]]
   ]],
   ['主纹理',[
     ["mainTexture","贴图"],

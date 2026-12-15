@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.5',kind:'feature',title:'混合与强度',changes:[
+    '普通透明、加法、预乘透明分别验证深浅底，无黑边。分开调整颜色、透明度和强度，说明 Alpha、颜色空间与 HDR、辉光依赖。'
+  ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},
   {version:'0.81.4',kind:'feature',title:'主图采样与流动',changes:[
     '独立调整通道、UV 缩放、偏移、旋转、U/V 速度和重复或钳制。测试基础 UV、弧长 UV、正反滚动及图集边界，轮廓不移动。'
   ],compatibility:'原场景沿用 v2。使用新特效时请配套更新播放器。'},
