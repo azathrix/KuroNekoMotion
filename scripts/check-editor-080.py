@@ -38,6 +38,42 @@ def visibility(p):
     print('PASS visibility, tree sync, history and inherited state')
 
 
+def action(p,field,command):
+    p.locator('#'+field).locator('xpath=ancestor::label[1]/span[1]').click(button='right')
+    p.get_by_role('menuitem',name=command,exact=True).click()
+
+
+def values(browser,args):
+    p=demo(browser,'Demo',args)
+    p.fill('#layerSearch','月光倒影')
+    p.click('[data-bone=pool] .tree-name')
+    w=float(p.input_value('#imageKeyWidth'))
+    h=float(p.input_value('#imageKeyHeight'))
+    assert w!=h
+    action(p,'imageKeyWidth','复制数值')
+    action(p,'imageKeyHeight','粘贴数值')
+    assert float(p.input_value('#imageKeyHeight'))==w
+    p.click('#undoBtn')
+    assert float(p.input_value('#imageKeyHeight'))==h
+    p.click('#autoKeyBtn')
+    action(p,'imageKeyWidth','记录当前图片帧')
+    assert p.locator('[data-image-key]').count()>0
+    assert not p.page_errors(),p.page_errors()
+    p.close()
+    p=demo(browser,'Properties',args)
+    p.locator('.tree-name').filter(has_text='脉冲 · 发射速率').click()
+    p.click('#dockTab-inspector')
+    action(p,'fx-param-rate','复制数值')
+    p.click('#autoKeyBtn')
+    action(p,'fx-param-rate','粘贴数值')
+    assert float(p.input_value('#fx-param-rate'))==25
+    p.click('#undoBtn')
+    assert float(p.input_value('#fx-param-rate'))==150
+    assert not p.page_errors(),p.page_errors()
+    p.close()
+    print('PASS image and particle property menus, writes and undo')
+
+
 if __name__=='__main__':
     with ThreadingHTTPServer(('127.0.0.1',0),partial(static,directory=str(here.parent/'dist'))) as server, sync_playwright() as pw:
         Thread(target=server.serve_forever,daemon=True).start()
@@ -46,6 +82,7 @@ if __name__=='__main__':
         try:
             page=demo(browser,'Demo',args)
             visibility(page)
+            values(browser,args)
             assert not page.page_errors(),page.page_errors()
         finally:
             browser.close()

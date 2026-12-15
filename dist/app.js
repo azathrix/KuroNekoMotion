@@ -713,6 +713,29 @@ function renderAiSettingsPanel(){
 function field(label,id,value,step=1){
   return '<label class="field"><span>'+label+'</span><input class="input" id="'+id+'" type="number" step="'+step+'" value="'+num(value)+'"></label>';
 }
+// The menu writes through the same binding as a keyboard edit. In particular,
+// an image field may represent an attachment or a key at the playhead.
+function bindValueMenu(input,spec,write){
+  const field=input.closest('label.field');
+  if(!field)return;
+  field.oncontextmenu=event=>{
+    if(event.target===input&&document.activeElement===input)return;
+    event.preventDefault();event.stopPropagation();stopForDialog();
+    const value=input.valueAsNumber,context=captureContext();
+    const keyed=!!input.dataset.fxRecord||input.id.startsWith('imageKey')&&state.autoKey;
+    const writable=!input.disabled&&canEdit();
+    const apply=n=>{
+      if(!input.isConnected||!contextIsCurrent(context)||input.disabled||!canEdit())return;
+      write(n);
+    };
+    const items=[{label:'复制数值',disabled:!Number.isFinite(value),action:()=>{copiedNumber=value;}}];
+    if(writable){
+      items.push({label:'粘贴数值',disabled:copiedNumber===null,action:()=>apply(copiedNumber)});
+      if(keyed)items.push({label:input.dataset.fxRecord?'记录此属性':'记录当前图片帧',action:()=>apply(value)});
+    }
+    openContextMenu({x:event.clientX,y:event.clientY,label:field.querySelector('span').textContent,items});
+  };
+}
 function bindNumeric(input,spec){
   if(!input)return;
   numericBindings.set(input,spec);
@@ -720,13 +743,14 @@ function bindNumeric(input,spec){
   if(label&&!input.disabled){label.classList.add('numeric-label');label.title='拖动调整 · Shift 精调 · Esc 取消 · 单击输入';}
   for(const key of ['min','max','step'])if(spec[key]!==undefined)input[key]=String(spec[key]);
   input.onfocus=()=>{if(state.playing){state.playing=false;updateTransport();}};
-  input.onchange=()=>{
-    const value=input.valueAsNumber;
+  const write=value=>{
     if(!Number.isFinite(value)||input.min!==''&&value<Number(input.min)||input.max!==''&&value>Number(input.max)){toast('数值超出允许范围。',true);renderRight();return;}
     if(!canEdit())return;
     spec.prepare?.();
     if(!commit(spec.label||'修改属性',doc=>{spec.apply(doc,value);},spec.keysOnly))refresh();
   };
+  input.onchange=()=>write(input.valueAsNumber);
+  if(/^imageKey(X|Y|Width|Height)$|^fx-param-/.test(input.id))bindValueMenu(input,spec,write);
 }
 function installNumericScrubbing(root){
   numericScrubber=createNumericScrubber({root,
