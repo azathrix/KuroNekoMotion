@@ -20,3 +20,12 @@ test('zoomed image lanes keep an exposure started earlier and end keys keep thei
   assert.deepEqual(keySlice(keys,{start:3.9,end:4.1},true),[[keys[1],1],[keys[2],2],[keys[3],3]]);
   assert.deepEqual(keySlice(keys,{start:3.9,end:4.1}),[[keys[2],2],[keys[3],3]]);
 });
+
+test('a key moving across a zoomed viewport draws only the current and translated time slices',()=>{
+  const keys=Array.from({length:20},(_,time)=>({time}));
+  const indices=(shift,exposure)=>keySlice(keys,{start:8,end:11,shift},exposure).map(([,i])=>i);
+  assert.deepEqual(indices(7,false),[1,2,3,8,9,10]);
+  assert.deepEqual(indices(-7,false),[8,9,10,15,16,17]);
+  assert.deepEqual(indices(1,false),[7,8,9,10]);
+  assert.deepEqual(indices(7,true),[0,1,2,3,7,8,9,10]);
+});

@@ -67,9 +67,20 @@ export function firstKeyAt(keys,time){
 
 export function keySlice(keys,view,exposure=false){
   if(!view)return keys.map((key,i)=>[key,i]);
-  const first=Math.max(0,firstKeyAt(keys,view.start)-(exposure?1:0));
-  const last=firstKeyAt(keys,view.end);
-  return keys.slice(first,last).map((key,i)=>[key,i+first]);
+  function indices(start,end){
+    return [Math.max(0,firstKeyAt(keys,start)-(exposure?1:0)),firstKeyAt(keys,end)];
+  }
+  const [first,last]=indices(view.start,view.end);
+  if(!view.shift)return keys.slice(first,last).map((key,i)=>[key,i+first]);
+  // A selected key can be visible at its preview time after its original
+  // time has scrolled away. Keep both local slices without mounting the gap.
+  const [from,to]=indices(view.start-view.shift,view.end-view.shift);
+  const result=[];
+  function add(start,end){for(let i=start;i<end;i++)result.push([keys[i],i]);}
+  if(from<first)add(from,Math.min(first,to));
+  add(first,last);
+  if(to>last)add(Math.max(from,last),to);
+  return result;
 }
 
 // Screen positions are recomputed from the pointer and the scroll offsets.

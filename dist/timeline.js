@@ -186,6 +186,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     const previousView=keyWindow.view;
     const scrolled=view?.start!==previousView?.start||view?.end!==previousView?.end;
     keyWindow.view=view;
+    if(view&&drag?.kind==='key'&&drag.changed)view.shift=drag.delta;
     // Image lanes, transform curves and ordinary tracks have different heights.
     const rowAt=(y,left,right)=>{
       while(left<right){
@@ -212,7 +213,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
       const holder=holders[i];
       // A live drag or keyboard focus still owns its element. Keep the
       // row mounted until the gesture finishes or focus moves away.
-      if(scrolled&&!repaint&&(holder.contains(document.activeElement)||holder.contains(drag?.key||null)))continue;
+      if(scrolled&&!repaint&&(holder.contains(document.activeElement)||holder.contains(drag?.value!=null?drag.key:null)))continue;
       const next=draw[i](holder.parentElement,view),previous=painted.get(i);
       if(!painted.has(i))holder.nextElementSibling.style.left=100*state.time/clip().duration+'%';
       if(next===previous)continue;
@@ -233,6 +234,10 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
   function syncScroll(){
     if(pinPane&&pinPane.scrollLeft!==host.scrollLeft)pinPane.scrollLeft=host.scrollLeft;
     updateKeyWindow();
+    if(drag?.kind==='key'&&drag.changed){
+      collectKeyPreview(drag);
+      paintKeyPreview(drag);
+    }
   }
   host.addEventListener('scroll',syncScroll,{passive:true});
   if(typeof ResizeObserver!=='undefined')new ResizeObserver(()=>{
@@ -618,7 +623,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
       host.innerHTML=content+(rows.length||detailRows.length?'':`<p class="t-empty">${trackView==='editable'&&state.selected&&isInstanceChild(doc.bones.find(n=>n.id===state.selected))?'所选节点属于引用场景。切换“选中分支”或“全部轨道”可只读查看。':prefs.keyed?'没有匹配的关键帧、Clip 或特效时段。关闭「仅有键」查看其他轨道。':'当前范围没有匹配的轨道。可清空搜索或切换显示范围。'}</p>`)+'</div>';
       pinPane=fixedCount?host.querySelector('.t-pins'):null;
       if(pinPane){
-        pinPane.addEventListener('scroll',()=>updateKeyWindow(),{passive:true});
+        pinPane.addEventListener('scroll',syncScroll,{passive:true});
       }
       keyWindow=windowed?{content,fixedCount,holders:host.querySelectorAll('[data-track-keys]'),counts:host.querySelectorAll('[data-track] small,[data-image-track] small,[data-detail-name] small'),draw,painted:new Map()}:null;
       if(keyWindow)keyWindow.cursors=host.querySelectorAll('.t-ruler .t-line,.t-events .t-line,.t-compare .t-line,.t-guide .t-line,.t-fx-row .t-line,.t-playhead');
@@ -1471,7 +1476,8 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     }});
     contextMenu({x:e.clientX,y:e.clientY,label:`${label} · ${sec(time)} s`,items:actions});
   });
-  function gesture(g){
+  function gesture(g,event){
+    const previous=drag;
     // On release, also invalidate rows mounted while scrolling a marquee.
     // The preview may have modified buttons without changing cached markup.
     if(keyWindow&&!g&&drag){
@@ -1482,6 +1488,11 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
       }else if(drag.kind==='event'||drag.kind==='fx-window'||drag.seg)keyWindow.content=null;
     }
     drag=g;onDrag(g);
+    if(!g&&previous?.capture&&host.hasPointerCapture?.(previous.pointerId))host.releasePointerCapture(previous.pointerId);
+    if(event?.isTrusted&&['key','box','fx-window'].includes(g?.kind)&&host.setPointerCapture){
+      host.setPointerCapture(event.pointerId);
+      g.capture=true;
+    }
   }
   let lastTap=null;
   host.addEventListener('pointerdown',e=>{
@@ -1490,7 +1501,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     const ctrl=e.ctrlKey||e.metaKey||e.shiftKey;
     const key=e.target.closest('[data-ki]'),id=track.dataset.bid,mark=e.target.closest('[data-marker]'),edge=e.target.closest('[data-range-edge]'),head=e.target.closest('[data-playhead]');
     const clipResize=e.target.closest?.('[data-clip-resize]'),clipSeg=e.target.closest?.('[data-clip-seg]');
-    const g={r,x,y,track,pointerId:e.pointerId,revision:state.revision,clip:clip().id,doc:project(),previousTime:state.time,
+    const g={r,x,y,track,startLeft:host.scrollLeft,pointerId:e.pointerId,revision:state.revision,clip:clip().id,doc:project(),previousTime:state.time,
       previousKeys:selected,previousTracks:pinned,previousAnchor:anchor,
       previousNode:{selected:state.selected,selectedIds:state.selectedIds,selectedLayer:state.selectedLayer,inspectLayer:state.inspectLayer}};
     if(track.hasAttribute('data-fx-window-lane')){
@@ -1500,8 +1511,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
       if(!fx.window||effectReadonly(fx.node)){seek(fx.window?.start??at(e,r));refresh();return;}
       // Seeking can replace the lane and its buttons. Capture on the stable
       // timeline host so releasing over a different panel still ends the drag.
-      if(e.isTrusted)host.setPointerCapture?.(e.pointerId);
-      gesture({...g,...fx,kind:'fx-window',edge});
+      gesture({...g,...fx,kind:'fx-window',edge},e);
       return;
     }
     const point=e.target.closest('[data-point]');
@@ -1522,8 +1532,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
       }
       if(row.kind==='material'||row.kind==='deform')state.selectedLayer=row.target;
       seek(k.time);paintSelection();stats();
-      if(editable())gesture({...g,kind:'key',id,k,key:point,channel:row.field,cells:[],...keyBounds(selected),
-        targets:[...host.querySelectorAll('.picked')],scale:0});
+      if(editable())beginKey({...g,kind:'key',id,k,key:point,channel:row.field,...keyBounds(selected),scale:0},e);
       return;
     }
     if(e.target.closest('[data-compare-key]'))return;
@@ -1564,18 +1573,9 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
       }
       if(!editable()){refresh();if(cell)onImageSelect?.(cell.layerId,k.time);return;}
       paintSelection();
-      const picked=selectionIndex;
-      const cells=[];
-      for(const el of host.querySelectorAll('[data-image-key]')){
-        const c=imageCell(el);if(!c)continue;
-        const next=c.keys[c.index+1],slot=imageSlot(c.layerId);
-        const left=picked.has(slot,c.point.time),right=next&&picked.has(slot,next.time);
-        el.classList.toggle('picked',left);
-        if(left||right)cells.push({el,left,right,start:c.point.time,end:next?.time??clip().duration});
-      }
       const limits=divider?{before:cell.keys[cell.index-1].time,after:cell.keys[cell.index+1]?.time}:null;
-      gesture({...g,kind:'key',id,k,key:key||imageKey,channel,cell,cells,limits,...keyBounds(selected),
-        targets:[...host.querySelectorAll('.picked')].filter(el=>el.dataset.ki!==undefined||el.dataset.point!==undefined||el.dataset.marker!==undefined),scale:+track.dataset.scale});stats();return;
+      beginKey({...g,kind:'key',id,k,key:key||imageKey,channel,cell,limits,...keyBounds(selected),scale:+track.dataset.scale},e);
+      stats();return;
     }
     if(track.hasAttribute('data-ruler')||!id&&!track.closest('[data-detail]')){
       gesture({...g,kind:track.hasAttribute('data-ruler')&&e.shiftKey?'span':'scrub',start:at(e,r),previous:range&&{...range},previousLoop:loopRange});seek(at(e,r));return;
@@ -1585,8 +1585,8 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     const inPins=!!pinPane?.contains(track);
     seek(at(e,r));
     const view=inPins?pinPane:host;
-    gesture({...g,kind:'box',old:selected.slice(),view,inPins,startLeft:host.scrollLeft,
-      originY:y-view.getBoundingClientRect().top+view.scrollTop});
+    gesture({...g,kind:'box',old:selected.slice(),view,inPins,
+      originY:y-view.getBoundingClientRect().top+view.scrollTop},e);
   });
   host.addEventListener('dblclick',e=>{
     if(e.button!==undefined&&e.button!==0)return;
@@ -1605,6 +1605,10 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
       const row=detailRows[+el.closest('[data-detail]').dataset.detail];
       el.classList.toggle('picked',selectionIndex.has(keyTrack(row),row.keys[+el.dataset.point].time));
     }
+    for(const el of host.querySelectorAll('[data-marker]')){
+      const marker=clip().events[+el.dataset.marker];
+      if(marker)el.classList.toggle('picked',selectionIndex.has(keyTrack({boneId:'',kind:'event',target:marker.name}),marker.time));
+    }
     for(const el of host.querySelectorAll('.t-key,[data-image-key]')){
       const lane=el.closest('[data-bid]'),id=lane.dataset.bid,layer=lane.dataset.imageLayer;
       const time=layer?getImageTrack(clip(),layer)[+el.dataset.imageKey]?.time:clip().tracks[id]?.[+el.dataset.ki]?.time;
@@ -1612,6 +1616,32 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
       if(el.classList.contains('picked')!==on){el.classList.toggle('picked',on);el.setAttribute('aria-pressed',String(on));}
     }
   }
+  function collectKeyPreview(g){
+    g.targets=[...host.querySelectorAll('.picked')].filter(el=>el.dataset.ki!==undefined||el.dataset.point!==undefined||el.dataset.marker!==undefined);
+    g.cells=[];
+    for(const el of host.querySelectorAll('[data-image-key]')){
+      const c=imageCell(el);if(!c)continue;
+      const next=c.keys[c.index+1],slot=imageSlot(c.layerId);
+      const left=selectionIndex.has(slot,c.point.time),right=next&&selectionIndex.has(slot,next.time);
+      if(left||right)g.cells.push({el,left,right,start:c.point.time,end:next?.time??clip().duration});
+    }
+  }
+  function beginKey(g,e){
+    g.delta=0;
+    g.lastLeft=host.scrollLeft;
+    collectKeyPreview(g);
+    gesture(g,e);
+  }
+  function paintKeyPreview(g){
+    const d=clip().duration;
+    for(const el of g.targets)el.style.translate=g.delta/d*g.r.width+'px 0';
+    for(const {el,start,end,left,right} of g.cells){
+      const from=start+(left?g.delta:0),to=end+(right?g.delta:0),length=Math.max(0,to-from);
+      el.style.left=from/d*100+'%';el.style.width=length/d*100+'%';
+      const duration=el.querySelector('small');if(duration)duration.textContent=sec(length)+' s';
+    }
+  }
+  const scrollSpeed=(p,lo,hi)=>p<lo+12?-cap(lo+12-p,2,36):p>hi-12?cap(p-hi+12,2,36):0;
   const currentGesture=g=>g.doc===project()&&g.clip===clip().id&&g.revision===state.revision;
   function sweep(g,x,y,released=false){
     if(drag!==g)return;
@@ -1644,8 +1674,7 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     if(released)return; // finish() paints the committed selection.
     paintSelection();
     if(g.count!==selected.length){stats();g.count=selected.length;}
-    const speed=(p,lo,hi)=>p<lo+12?-cap(lo+12-p,2,36):p>hi-12?cap(p-hi+12,2,36):0;
-    const dx=speed(x,x0,x1),dy=speed(y,y0,y1);
+    const dx=scrollSpeed(x,x0,x1),dy=scrollSpeed(y,y0,y1);
     if(g.frame)cancelAnimationFrame(g.frame);
     if(dx||dy)g.frame=requestAnimationFrame(()=>{
       if(drag!==g)return;
@@ -1654,10 +1683,26 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
       if(sx!==host.scrollLeft||sy!==view.scrollTop){syncScroll();sweep(g,x,y);}
     });
   }
+  function scrollDraggedKeys(g,e,vertical){
+    if(g.frame)cancelAnimationFrame(g.frame);
+    g.frame=0;
+    if(vertical||zoom<=1||e.type!=='pointermove')return;
+    const rect=bounds(),heading=host.querySelector('.t-name').offsetWidth;
+    const speed=scrollSpeed(e.clientX,rect.left+heading,rect.left+host.clientWidth);
+    if(!speed)return;
+    const {clientX,clientY,pointerId}=e;
+    g.frame=requestAnimationFrame(()=>{
+      if(drag!==g)return;
+      const before=host.scrollLeft;
+      host.scrollLeft+=speed;
+      if(before===host.scrollLeft)return;
+      moving({clientX,clientY,pointerId,type:'pointermove',buttons:1});
+    });
+  }
   function moving(e){
     const g=drag;if(!g||e.pointerId!==g.pointerId)return;
     if(!currentGesture(g)){finish(true);return;}
-    if(g.kind==='fx-window'&&e.type==='pointermove'&&e.buttons===0){finish(true);return;}
+    if(g.capture&&e.type==='pointermove'&&e.buttons===0){finish(true);return;}
     if((g.kind==='key'||g.kind==='event')&&!editable()){finish(true);return;}
     const dx=e.clientX-g.x,dy=e.clientY-g.y,d=clip().duration,t=at(e,g.r);
     // Scrubbing is direct preview, even for sub-threshold pointer movement.
@@ -1711,7 +1756,9 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     }
     if(g.kind==='box'){sweep(g,e.clientX,e.clientY);return;}
     const {min,max}=g;
-    const raw=g.k.time+dx/g.r.width*d;
+    const scroll=host.scrollLeft;
+    const raw=g.k.time+(dx+scroll-g.startLeft)/g.r.width*d;
+    const lastDelta=g.delta,lastValue=g.value,lastOutside=g.outside;
     const offset=(snap?Math.round(raw*fps)/fps:raw)-g.k.time;
     g.delta=cap(offset,-min,d-max);
     if(g.limits){
@@ -1731,18 +1778,16 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
       g.value=null;if(g.key.dataset.baseY)g.key.style.top=g.key.dataset.baseY+'%';
       $('keyStats').textContent=g.outside?'超出动作范围':g.limits?'停留 '+sec(g.k.time+g.delta-g.limits.before)+' s':`${g.delta>0?'+':''}${+(g.delta*fps).toFixed(2)} 帧 · ${sec(g.k.time+g.delta)} s`;
     }
-    for(const el of g.targets)el.style.translate=g.delta/d*g.r.width+'px 0';
-    for(const {el,start,end,left,right} of g.cells){
-      const from=start+(left?g.delta:0),to=end+(right?g.delta:0),length=Math.max(0,to-from);
-      el.style.left=from/d*100+'%';el.style.width=length/d*100+'%';
-      const duration=el.querySelector('small');if(duration)duration.textContent=sec(length)+' s';
-    }
-    seek(g.k.time+g.delta);
+    if(g.lastLeft!==scroll){
+      g.lastLeft=scroll;
+      syncScroll();
+    }else if(lastDelta!==g.delta||lastValue!==g.value||lastOutside!==g.outside)paintKeyPreview(g);
+    if(lastDelta!==g.delta)seek(g.k.time+g.delta);
+    scrollDraggedKeys(g,e,vertical);
   }
   document.addEventListener('pointermove',moving);
   function finish(cancel){
     if(!drag)return;const g=drag;gesture(null);g.box?.remove();
-    if(g.kind==='fx-window'&&host.hasPointerCapture?.(g.pointerId))host.releasePointerCapture(g.pointerId);
     if(g.frame)cancelAnimationFrame(g.frame);
     if(cancel||!currentGesture(g)){
       if(currentGesture(g)){
@@ -1814,17 +1859,18 @@ export function createTimeline({state,project,clip,seek,refresh,updateTransport,
     // The last move may be coalesced or precede a scroll. Use the release
     // point and current viewport for the final marquee, even off screen.
     if(g.kind==='box'&&e&&(g.changed||Math.hypot(e.clientX-g.x,e.clientY-g.y)>=3))sweep(g,e.clientX,e.clientY,true);
-    if(g.kind==='fx-window'&&(g.changed||Math.abs(e.clientX-g.x)>=3)){
+    if(e&&Number.isFinite(e.clientX)&&(g.kind==='key'||g.kind==='fx-window')&&
+      (g.changed||Math.hypot(e.clientX-g.x,e.clientY-g.y)>=3)){
       try{moving(e);}catch(error){finish(true);throw error;}
     }
     finish(false);
   });
   host.addEventListener('lostpointercapture',e=>{
-    if(e.target===host&&drag?.kind==='fx-window'&&drag.pointerId===e.pointerId)finish(true);
+    if(e.target===host&&drag?.capture&&drag.pointerId===e.pointerId)finish(true);
   });
   document.addEventListener('pointercancel',e=>{if(drag&&e?.pointerId===drag.pointerId)finish(true);});
   document.addEventListener('keydown',e=>{
-    if(drag?.kind!=='fx-window'||e.key!=='Escape')return;
+    if(!drag||!['key','box','fx-window'].includes(drag.kind)||e.key!=='Escape')return;
     e.preventDefault();e.stopImmediatePropagation();finish(true);
   },true);
   window.addEventListener('blur',()=>finish(true));

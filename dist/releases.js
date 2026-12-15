@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.82.9',kind:'feature',title:'混合关键帧跨视口拖动与取消',changes:[
+    '混合键组拖至视口边缘可连续滚动，整组按同一偏移吸附。冲突、Esc 和丢失指针捕获时不写入。'
+  ],compatibility:'沿用现有工程格式，性能数据以同机实测为准。'},
   {version:'0.82.8',kind:'feature',title:'密集属性与材质轨按可见范围绘制',changes:[
     '包含少量节点、大量材质或属性键的动作可按可见时间段绘制，保留长曝光、原始键索引和完整框选。'
   ],compatibility:'沿用现有工程格式，性能数据以同机实测为准。'},
