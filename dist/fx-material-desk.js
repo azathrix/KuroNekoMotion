@@ -29,6 +29,25 @@ export function bindMaterial(scene,kind,id,materialId){
   if(materialId)item.fxMaterial={id:materialId,overrides:{}};
   else delete item.fxMaterial;
 }
+const batchFields=[['color','颜色'],['intensity','强度']];
+function batchTargets(scene,kind,ids){
+  if(kind==='layer')return scene.layers.filter(item=>ids.includes(item.id)&&item.fxMaterial);
+  const nodes=scene.bones.filter(node=>ids.includes(node.id));
+  return nodes.filter(node=>node.fxMaterial).concat(scene.layers.filter(layer=>ids.includes(layer.bone)&&layer.fxMaterial));
+}
+
+export function writeBatchMaterialOverrides(scene,kind,ids,field,value){
+  if(field!==null&&!(field==='color'?typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value):
+    field==='intensity'&&Number.isFinite(value)&&value>=0&&value<=16))throw Error('请输入有效的材质颜色或强度。');
+  const targets=batchTargets(scene,kind,ids);
+  if(new Set(ids).size<2||!targets.length)throw Error('请选择含特效材质的多个对象。');
+  for(const item of targets)targetOf(scene,scene.layers.includes(item)?'layer':'node',item.id);
+  for(const {fxMaterial} of targets){
+    if(field)(fxMaterial.overrides??={})[field]=value;
+    else for(const [key] of batchFields)delete fxMaterial.overrides?.[key];
+  }
+}
+
 export const groups=[
   ['颜色',[
     ["color","颜色"],
@@ -251,10 +270,52 @@ export function createMaterialDesk(api){
       }
     }
   }
+  function mountBatch(body,kind,ids){
+    const scene=api.project(),targets=batchTargets(scene,kind,ids);
+    if(!targets.length)return;
+    const context=api.captureContext();
+    const selected=kind==='layer'?api.selectedLayers:api.selectedNodes;
+    const isCurrent=()=>{
+      const currentIds=selected();
+      return api.contextIsCurrent(context)&&currentIds.length===ids.length&&ids.every(id=>currentIds.includes(id));
+    };
+    let disabled=!api.canEdit()||!!api.state.autoKey;
+    for(const item of targets){
+      try{targetOf(scene,scene.layers.includes(item)?'layer':'node',item.id);}
+      catch{disabled=true;break;}
+    }
+    const section=document.createElement('section');
+    section.className='panel-section';
+    const values=targets.map(item=>sampleFxMaterial(scene,item.fxMaterial));
+    const reset=targets.some(({fxMaterial})=>batchFields.some(([key])=>Object.hasOwn(fxMaterial.overrides||{},key)));
+    section.innerHTML='<fieldset '+(disabled?'disabled':'')+'><h3 class="section-title">特效材质 · 实例覆盖</h3>'+
+      '<div class="property-grid">'+batchFields.map(([key,label])=>{
+        const mixed=values.some(params=>params[key]!==values[0][key]);
+        return '<label class="field"><span>'+label+(mixed?' · 混合值':'')+'</span>'+
+          '<input class="input" data-fxm-batch="'+key+'" '+(key==='color'?(mixed?'type="text" maxlength="7"':'type="color"'):'type="number" step="any" min="0" max="16"')+
+          ' value="'+(mixed?'':values[0][key])+'" '+(mixed?'placeholder="混合值"':'')+'></label>';
+      }).join('')+'</div><button type="button" class="btn secondary" data-fxm-batch-reset '+(!reset?'disabled':'')+'>清除颜色与强度覆盖</button>'+
+      (api.state.autoKey?'<p class="help-text">关闭录制后可批量修改材质覆盖。</p>':'')+'</fieldset>';
+    body.append(section);
+    function apply(label,key,value){
+      if(!isCurrent()||!api.canEdit()||api.state.autoKey)return;
+      if(!commit(label,next=>writeBatchMaterialOverrides(next,kind,ids,key,value)))api.refresh();
+    }
+    for(const input of section.querySelectorAll('[data-fxm-batch]')){
+      input.onchange=()=>apply('批量修改材质覆盖',input.dataset.fxmBatch,input.type==='number'?input.valueAsNumber:input.value);
+      input.onkeydown=event=>{
+        if(!['Enter','Escape'].includes(event.key))return;
+        event.preventDefault();event.stopPropagation();
+        if(event.key==='Escape')input.value=input.defaultValue;
+        input.blur();
+      };
+    }
+    section.querySelector('[data-fxm-batch-reset]').onclick=()=>apply('批量清除材质覆盖',null);
+  }
   function assignSelected(item){
     const live=receivers.filter(r=>r.select.isConnected);
     if(live.length!==1)return api.toast('请将材质拖到目标节点的特效材质字段。');
     live[0].choose(item.id,item);
   }
-  return {mount,library,assignSelected,tick:()=>{for(const panel of panels)panel.tick();}};
+  return {mount,mountBatch,library,assignSelected,tick:()=>{for(const panel of panels)panel.tick();}};
 }

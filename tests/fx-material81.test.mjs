@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {newAsset} from '../dist/asset-model.js';
 import {exportRuntime} from '../dist/engine.js';
 import {addArc} from '../dist/fx-arc.js';
-import {createMaterial,bindMaterial} from '../dist/fx-material-desk.js';
+import {createMaterial,bindMaterial,writeBatchMaterialOverrides} from '../dist/fx-material-desk.js';
 import {sampleFxMaterial} from '../dist/fx-render.js';
 
 test('shared material follows source, copies and instance overrides remain independent',()=>{
@@ -21,4 +21,33 @@ test('shared material follows source, copies and instance overrides remain indep
   assert.throws(()=>createMaterial(p,'备份'));
   a.locked=true;
   assert.throws(()=>bindMaterial(p,'layer',a.id,copy));
+});
+
+test('batch material edits and resets affect only selected instance channels',()=>{
+  const p=newAsset('effect','卡框流光',600,400,null,{rootKind:'group'});
+  const id=createMaterial(p,'流光');
+  p.fxMaterials[id].intensity=2;
+  const [a,b,c]=Array.from({length:3},()=>addArc(p).layer);
+  for(const item of [a,b,c])bindMaterial(p,'layer',item.id,id);
+  a.fxMaterial.overrides.alpha=.4;
+  c.fxMaterial.overrides.color='#7fcdef';
+  const ids=[a.bone,b.bone];
+  const source=structuredClone(p.fxMaterials);
+  writeBatchMaterialOverrides(p,'node',ids,'color','#cecbff');
+  writeBatchMaterialOverrides(p,'layer',[a.id,b.id],'intensity',.8);
+  assert.deepEqual(a.fxMaterial.overrides,{alpha:.4,color:'#cecbff',intensity:.8});
+  assert.deepEqual(b.fxMaterial.overrides,{color:'#cecbff',intensity:.8});
+  assert.deepEqual(c.fxMaterial.overrides,{color:'#7fcdef'});
+  assert.deepEqual(p.fxMaterials,source);
+  b.locked=true;
+  assert.throws(()=>writeBatchMaterialOverrides(p,'node',ids,null),/只读或已锁定/);
+  assert.equal(a.fxMaterial.overrides.intensity,.8);
+  b.locked=false;
+  writeBatchMaterialOverrides(p,'node',ids,null);
+  assert.deepEqual(a.fxMaterial.overrides,{alpha:.4});
+  assert.deepEqual(b.fxMaterial.overrides,{});
+  p.fxMaterials[id].intensity=5;
+  assert.equal(sampleFxMaterial(p,a.fxMaterial).intensity,5);
+  assert.equal(sampleFxMaterial(p,b.fxMaterial).intensity,5);
+  assert.equal(sampleFxMaterial(p,c.fxMaterial).color,'#7fcdef');
 });

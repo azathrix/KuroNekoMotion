@@ -1134,6 +1134,7 @@ function renderMultiSelection(){
   const transformable=state.stage!=='rig'&&!byLayer;
   if(transformable&&isLayered()){
     multiInspector.render();
+    materialDesk.mountBatch($('rightContent'),'node',ids);
     const common=$('rightContent').querySelector('[data-multi-transform]');
     if(common){
       common.insertAdjacentHTML('afterend','<details class="panel-section"><summary>增量变换</summary><p class="help-text">'+mode+'</p><div class="property-grid">'+
@@ -1144,6 +1145,7 @@ function renderMultiSelection(){
     return;
   }
   $('rightContent').innerHTML='<section class="panel-section"><h2>已选择 '+ids.length+' 个'+unit+'</h2><div class="batch-selection-list">'+items.slice(0,10).map(n=>'<span>'+esc(n.name)+'</span>').join('')+'</div><p class="help-text">'+mode+'</p><div class="property-grid">'+field('平移增量 X','multiX',0)+field('平移增量 Y','multiY',0)+(transformable?field('旋转增量 °','multiRotation',0,.5)+field('缩放倍率 %','multiScale',100,1):'')+'</div><button class="btn primary full" id="applyMultiTransform">'+'应用增量'+'</button><div class="stack" style="margin-top:14px"><button class="btn secondary" id="lockSelection">锁定选中'+unit+'</button><button class="btn secondary" id="unlockSelection">解锁选中'+unit+'</button></div></section>';
+  materialDesk.mountBatch($('rightContent'),byLayer?'layer':'node',ids);
   const lock=locked=>byLayer?commit(locked?'锁定选中图层':'解锁选中图层',doc=>{for(const id of ids)assertEditableLayer(doc,id).locked=locked;}):desk.setSelectedLocked(locked);
   $('applyMultiTransform').onclick=applyBatchTransform;$('lockSelection').onclick=()=>lock(true);$('unlockSelection').onclick=()=>lock(false);
   if(state.stage==='assets'&&!isLayered()){
@@ -1893,7 +1895,7 @@ function revealFxResource(kind,id){
     workspace.focusPanel('resources');projectUI.focusAsset(item.id,{inspect:false});
   }
 }
-const materialApi={state,animation,seek,preview:isAnimationPreview,hidden:id=>hiddenNodeIds(project).has(id),
+const materialApi={state,animation,seek,selectedLayers:selectedLayerIds,selectedNodes:selectedNodeIds,preview:isAnimationPreview,hidden:id=>hiddenNodeIds(project).has(id),
   project:()=>project,esc,commit,modal,closeDialog,toast,stop:stopForDialog,captureContext,contextIsCurrent,canEdit,refresh,
   menu:openContextMenu,drag:()=>projectUI?.getDrag(),materials:fxMaterialItems,workspace:()=>projectController.getProject(),
   textures:()=>projectController?.getBrowserTextures()||[],install:installResourceChange,fileData,loadImage,reveal:revealFxResource};

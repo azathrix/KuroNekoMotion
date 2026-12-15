@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.81.42',kind:'feature',title:'批量编辑材质实例覆盖',changes:[
+    '多选节点或图层后可统一修改或清除颜色、强度覆盖，保留其他参数、未选实例和共享源。'
+  ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},
   {version:'0.81.41',kind:'feature',title:'手绘帧连续叠加特效材质',changes:[
     '切换图集帧或插入透明空帧时，溶解和 UV 继续按动作时间采样。修正空帧 PNG 在 Godot 中的解码，主贴图不会覆盖空帧。'
   ],compatibility:'保留旧场景。使用新增特效数据时请同步更新配套播放器。'},
