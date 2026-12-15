@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createTimeline,curveValue,curveDomain,formatCurveValue,dragCurveValue} from '../dist/timeline.js';
 import {tangentSegments,tangentMode,setTangentMode,dragTangent} from '../dist/timeline-curves.js';
+import {comparisonOffsets,shiftedComparisonValue} from '../dist/curve-comparison.js';
 import {evaluateEasing,validCurve} from '../dist/easing.js';
 import {applyEdit} from '../dist/engine.js';
 import {presetFixture} from './helpers/preset-fixture.mjs';
@@ -182,4 +183,27 @@ test('horizontal tangents preserve the opposite handles and skip holds and angle
   assert.equal(tangentMode(setTangentMode(base,'aligned')),'flat','an extremum cannot share a nonzero slope');
   assert.deepEqual(tangentSegments([{...keys[0],easing:'step'},...keys.slice(1)],1,scalar).map(s=>s.side),['out']);
   assert.deepEqual(tangentSegments([{time:0,value:175},{time:1,value:-175}],0,scalar,'rotation'),[]);
+});
+
+
+test('a mixed curve selection bounds common value offsets per axis without shrinking spacing',()=>{
+  const opacity={unit:'%',field:'opacity'};
+  const scale={unit:'×',field:'sx'};
+  const rate={unit:'个/秒',field:'emitter.rate',property:true,bounds:[0,240]};
+  const records=[
+    {c:opacity,key:{opacity:.2}},{c:opacity,key:{opacity:.8}},
+    {c:scale,key:{sx:.01}},{c:scale,key:{sx:1}},
+    {c:rate,key:{value:30}},{c:rate,key:{value:237}}
+  ];
+  const offsets=comparisonOffsets(records,unit=>unit==='×'?-.5:10);
+  near(offsets.get('%'),.2);
+  near(offsets.get('×'),-.009);
+  near(offsets.get('个/秒'),3);
+  const values=records.map(({c,key})=>shiftedComparisonValue(c,key,offsets.get(c.unit)));
+  near(values[1]-values[0],.6);
+  near(values[3]-values[2],.99);
+  near(values[5]-values[4],207);
+  assert.equal(values[1],1);
+  assert.equal(values[2],.001);
+  assert.equal(values[5],240);
 });

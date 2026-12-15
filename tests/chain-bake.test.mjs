@@ -91,3 +91,21 @@ test('baked linked target follows actual motion, copies fixed bindings on add, a
   assert.deepEqual(instanceNode.sceneInstance.bindings[id],instanceNode.sceneInstance.bindings[a.id]);
   assert.deepEqual(validateProject(p),[]);
 });
+
+test('coincident sparse lanes retain independent time and easing through a rotation bake',()=>{
+  const {p,a}=fixture();
+  a.tracks.upper=[{time:0,x:7,channels:['x']},{time:0,y:18,channels:['y'],easing:'step'},
+    {time:1,x:33,y:35,channels:['x','y']}];
+  const b=bakePoseConstraints(p,a,{start:.2,end:.8,constraints:[{type:'limit',nodeId:'upper',min:20,max:20}]}).clip;
+  for(const t of [0,.1,.5,.99,1]){
+    const before=samplePose(p,a,t),after=samplePose(p,b,t);
+    for(const field of ['x','y'])near(before.upper[field],after.upper[field]);
+  }
+});
+
+test('maximum error is measured after later joint limits',()=>{
+  const {p,a}=fixture();a.tracks={};
+  const result=bakePoseConstraints(p,a,{fps:2,ik:{endId:'lower',count:2,target:{x:40,y:50}},
+    constraints:['upper','lower'].map(nodeId=>({type:'limit',nodeId,min:0,max:0}))});
+  near(result.maxReachError,Math.hypot(30,30));
+});

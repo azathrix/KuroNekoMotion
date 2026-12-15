@@ -11,7 +11,7 @@ export const shortRotation=value=>((value+180)%360+360)%360-180;
 export function poseConstraintContext(project,clip){
   const nodes=new Map(project.bones.map(node=>[node.id,node]));
   const hidden=hiddenNodeIds(project);
-  const protectedIds=new Set(),drivenIds=new Set(clip?.derivedTracks);
+  const protectedIds=new Set(),drivenIds=new Set(clip?.contactConstraintsEnabled===false?[]:clip?.derivedTracks);
   if(clip){
     for(const id of automaticBones(project,clip)){
       drivenIds.add(id);

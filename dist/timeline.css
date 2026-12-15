@@ -268,3 +268,8 @@
 .t-tangent{position:absolute;z-index:4;width:12px;height:12px;padding:0;transform:translate(-50%,-50%);border:1px solid var(--accent);border-radius:50%;background:#2e2320;cursor:grab}
 .t-tangent:is(:hover,:focus-visible){background:var(--accent);outline:1px solid var(--text)}
 .t-tangent-dragging .t-tangent{cursor:grabbing}
+
+#compareOverlay[aria-pressed=true]{color:var(--accent)}
+.t-compare-key{border-color:var(--curve-color);background:color-mix(in srgb,var(--curve-color) 50%,var(--t-surface));cursor:move}
+.t-compare-key.at-time{outline:1px solid var(--text);outline-offset:1px}
+.t-compare-key.picked{z-index:3}

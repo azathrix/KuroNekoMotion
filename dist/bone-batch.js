@@ -1,3 +1,5 @@
+import {automaticBones} from './timing.js';
+import {isSpatialNode} from './scene-guards.js';
 import {boneCoords,setBoneCoord} from './rig-authoring.js';
 import {assertCanTransformNodes} from './scene-authoring.js';
 import {hiddenNodeIds} from './scene-guards.js';
@@ -12,8 +14,22 @@ function editableBones(p,ids){
   });
 }
 
+function protectContactChains(p,ids){
+  const byId=new Map(p.bones.map(n=>[n.id,n])),targets=new Set(ids);
+  for(const clip of p.animations){
+    const visited=new Set();
+    for(const end of automaticBones(p,clip)){
+      for(let n=byId.get(end);isSpatialNode(n)&&!visited.has(n.id);n=byId.get(n.parent)){
+        if(targets.has(n.id))throw Error(clip.name+' 启用了接地约束，请先解除接地再修改 '+n.name+'。');
+        visited.add(n.id);
+      }
+    }
+  }
+}
+
 export function adjustBones(p,ids,{dx=0,dy=0,scale=1,length=null}={}){
   const bones=editableBones(p,ids);
+  protectContactChains(p,ids);
   if(![dx,dy,scale,length??1].every(Number.isFinite)||scale<=0||(length??1)<=0)throw Error('请输入有效的偏移和正长度。');
   // Compute from the original geometry so parent/child order is immaterial.
   const patches=bones.map(n=>{
@@ -50,6 +66,7 @@ export function mirrorBones(project,pairs,axis){
   const ids=pairs.map(pair=>pair[1]);
   if(new Set(ids).size!==ids.length)throw Error('每个目标骨骼只能配对一次。');
   editableBones(project,pairs.flat());
+  protectContactChains(project,ids);
   // Capture sources before writing either side. Mirrored parents change their
   // descendants' world transforms, so write targets from the root downward.
   const copy={...project,bones:project.bones.map(b=>({...b}))};

@@ -1,4 +1,4 @@
-import {keyedFields,poseFields,samplePose} from './engine.js';
+import {getBoneWorld,keyedFields,poseFields,samplePose} from './engine.js';
 import {sliceEasing} from './easing.js';
 import {solveChainIK,shortRotation} from './chain-ik.js';
 import {applyPoseConstraints} from './pose-constraints.js';
@@ -67,7 +67,7 @@ function sampleTimes(clip,start,end,fps){
 }
 
 export function replacePoseTrackInterval(clip,id,lanes,start,end){
-  const original=clip.tracks[id]??[],combined=new Map();
+  const original=clip.tracks[id]??[],combined=new Map(),preserved=[];
   const previouslyKeyed=poseFields.filter(field=>original.some(key=>keyedFields(key).includes(field)));
   for(const point of original){
     const channels=(point.channels??previouslyKeyed).filter(field=>!lanes.has(field));
@@ -76,13 +76,15 @@ export function replacePoseTrackInterval(clip,id,lanes,start,end){
     if(point.fieldEasing)key.fieldEasing={...point.fieldEasing};
     for(const field of lanes.keys()){delete key[field];if(key.fieldEasing)delete key.fieldEasing[field];}
     for(const field of channels)key[field]??=neutral(field);
-    combined.set(key.time,key);
+    // Separate lanes can author the same instant with different easing.
+    if(combined.has(key.time))preserved.push(key);else combined.set(key.time,key);
   }
   const put=(field,point)=>{
     const key=combined.get(point.time)??{time:point.time,channels:[]};
     key.channels.push(field);key[field]=point.value;
     (key.fieldEasing??={})[field]=easing(point);
-    combined.set(key.time,key);
+    // Separate lanes can author the same instant with different easing.
+    if(combined.has(key.time))preserved.push(key);else combined.set(key.time,key);
   };
   const held=point=>({...point,easing:'step',curve:undefined});
   for(const [field,inside] of lanes){
@@ -98,7 +100,7 @@ export function replacePoseTrackInterval(clip,id,lanes,start,end){
       for(const point of slicePoseLane(points,field,clip,after,clip.duration))put(field,point);
     }
   }
-  return [...combined.values()].sort(byTime);
+  return [...combined.values(),...preserved].sort(byTime);
 }
 
 export function bakePoseConstraints(project,clip,{start=0,end=clip?.duration,fps=60,ik=null,constraints=[]}={}){
@@ -115,16 +117,20 @@ export function bakePoseConstraints(project,clip,{start=0,end=clip?.duration,fps
     // Duration is the incoming loop seam key. Ordinary playback still wraps
     // to zero at the next cycle; sample just before the seam to keep both sides.
     let pose=samplePose(project,clip,clip.loop&&time===clip.duration?time-Math.min(edgeGap,(time-start)/4):time);
+    const goal=ik&&typeof ik.target==='string'?getBoneWorld(project,pose,ik.target):ik?.target;
     if(ik){
       const solved=solveChainIK(project,pose,{...ik,clip});
       pose=solved.pose;
       if(ik.weight!==0){
         for(const id of solved.chain)take(id,['rotation']);
-        maxReachError=Math.max(maxReachError,solved.error);
       }
     }
     const applied=applyPoseConstraints(project,pose,constraints,{clip});
     for(const [id,fields] of Object.entries(applied.channels))take(id,fields);
+    if(ik&&ik.weight!==0){
+      const tip=getBoneWorld(project,applied.pose,ik.endId);
+      maxReachError=Math.max(maxReachError,Math.hypot(tip.tipX-goal.x,tip.tipY-goal.y));
+    }
     const frame=Object.fromEntries([...owned].map(([id,fields])=>[id,
       Object.fromEntries([...fields].map(field=>[field,applied.pose[id]?.[field]??neutral(field)]))
     ]));

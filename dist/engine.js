@@ -796,9 +796,12 @@ export function applyEdit(project, edit) {
           const values=Object.fromEntries(fields.map(field=>[field,k[field]]));
           if(index>=0){
             // Old whole-pose keys still supply their original neutral samples.
-            const key=keys[index];
-            Object.assign(key,values);
-            if(key.channels)key.channels=[...new Set([...key.channels,...fields])];
+            const at=keys[index],same=keys.filter(key=>key.time===at.time);
+            for(const field of fields){
+              const key=same.find(k=>k.channels?.includes(field))??at;
+              key[field]=values[field];
+              if(key.channels&&!key.channels.includes(field))key.channels=[...key.channels,field];
+            }
           }else{
             keys.push({time,...values,channels:[...fields],easing:'smooth'});
             keys.sort((a,b)=>a.time-b.time);

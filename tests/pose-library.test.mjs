@@ -89,3 +89,12 @@ test('comparison frames include the selected branch keys and preserve phase labe
   ]);
   assert.deepEqual(poseComparisonFrames(p,a,['hand_l'],false).map(frame=>frame.time),[0,.4,.7,a.duration]);
 });
+
+test('pasting into coincident sparse keys updates the existing lane',async()=>{
+  const {applyEdit}=await import('../dist/engine.js');
+  const {newAsset}=await import('../dist/asset-model.js');
+  const p=newAsset('generic','分轨',200,200,'',{rootKind:'group'}),a=p.animations[0];
+  a.tracks.root=[{time:0,channels:['x'],x:4},{time:0,channels:['y'],y:5}];
+  const q=applyEdit(p,{type:'set_key',boneId:'root',animationId:a.id,time:0,key:{channels:['y'],y:12}});
+  assert.deepEqual(q.animations[0].tracks.root,[a.tracks.root[0],{time:0,channels:['y'],y:12}]);
+});

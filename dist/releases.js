@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.83.8',kind:'feature',title:'多曲线框选与批量改键',changes:[
+    '叠看并框选多条曲线，批量调整时间、值与插值。保护接地骨链和同一时刻的独立通道，按约束最终结果报告偏差。'
+  ],compatibility:'沿用现有工程格式。'},
   {version:'0.83.7',kind:'feature',title:'曲线手柄与切线',changes:[
     '在曲线图拖动贝塞尔手柄，按相邻段实际时间和值对齐、断开或拉平切线。保持帧和跨缝继续使用原缓动入口。'
   ],compatibility:'沿用现有工程格式。'},

@@ -1,5 +1,5 @@
 import {moveRecordedKeys} from './timing.js';
-import {curveId,curveOptions,compareMarkup,propertyPoints} from './curve-comparison.js';
+import {curveId,curveOptions,compareMarkup,propertyPoints,comparisonSeries,comparisonScale,comparisonValue,comparisonOffsets,shiftedComparisonValue} from './curve-comparison.js';
 import {curveSignature,createCurveCache,tangentSegments,tangentMode,setTangentMode,dragTangent,tangentMarkup,paintTangents} from './timeline-curves.js';
 import {detailKeys,automaticBones,editTiming,evenTimes,mapTime,TIMING_EPS} from './timing.js';
 import {timelineRows,trackPreferences,detailTracks,laneRef,rangeKeys,boxKeys,keySlice} from './timeline-tracks.js';
@@ -329,13 +329,28 @@ export function createTimeline({controller,state,project,clip,seek,refresh,updat
   function requireEditing(){if(editable())return true;toast(editHint,true);return false;}
   function commitEditing(label,change){if(!requireEditing())return false;return commit(label,change);}
   let comparing=false,activeCurve=null,comparison=null;
-  const references=new Set(),curveCache=createCurveCache(),tangentRows=new Map(),brokenTangents=new Set();
+  const references=new Set(),overlays=new Set(),curveCache=createCurveCache(),tangentRows=new Map(),brokenTangents=new Set();
   const curveRef=(c,time)=>c.fx?laneRef(c.fx,time):c.property?{boneId:c.node.id,kind:'property',target:c.field,time}:{boneId:c.node.id,field:c.field,time};
+  const comparedId=k=>curveId(k.boneId,k.field||k.target);
+  const compareWritable=(c,automated)=>editable()&&!c.node.locked&&!isInstanceChild(c.node)&&!referenceLocked(c.node.id,c.field)&&
+    (c.fx?!detailLocked(c.fx):c.property||!automated.has(c.node.id));
+  const comparedTrack=(a,c)=>c.fx?detailKeys(a,c.fx):c.property?a.propertyTracks[c.node.id][c.field]:a.tracks[c.node.id];
+  function writeCurveEasing(track,point,c,values){
+    if(c.property){
+      delete point.curve;Object.assign(point,values);return;
+    }
+    if(!point.channels){
+      // Keep the neutral samples supplied by a whole-pose key on other
+      // authored channels when making its easing channel-specific.
+      point.channels=poseFields.filter(f=>f===c.field||!nodeChannels.has(f)||track.some(key=>keyedFields(key).includes(f)));
+      for(const f of point.channels)point[f]=curveValue(point,f);
+    }
+    (point.fieldEasing??={})[c.field]=values;
+  }
   function tangentData(c,time,y){
     const {field,property,keys,node}=c;
     const id=curveId(node.id,field);
-    const writable=()=>editable()&&!node.locked&&!isInstanceChild(node)&&!referenceLocked(node.id,field)&&
-      (c.fx?!detailLocked(c.fx):property||!automaticBones(project(),clip()).has(node.id));
+    const writable=()=>compareWritable({...c,id},automaticBones(project(),clip()));
     if(!writable())return;
     const value=property?key=>key.value:key=>curveValue(key,field);
     const segments=tangentSegments(keys,keys.findIndex(key=>key.time===time),value,property?undefined:field);
@@ -351,25 +366,13 @@ export function createTimeline({controller,state,project,clip,seek,refresh,updat
       return segment.easing==='bezier'&&(old.easing!=='bezier'||segment.curve.some((value,i)=>value!==old.curve[i]));
     });
     if(!changed.length)return false;
-    const {node,field,property,fx}=data.c,actionId=clip().id;
+    const actionId=clip().id;
     return commitEditing(label,p=>{
-      const a=p.animations.find(a=>a.id===actionId);
-      const track=fx?detailKeys(a,fx):property?a.propertyTracks[node.id][field]:a.tracks[node.id];
-      const fields=property?[]:poseFields.filter(f=>f===field||!nodeChannels.has(f)||track.some(key=>keyedFields(key).includes(f)));
+      const a=p.animations.find(a=>a.id===actionId),track=comparedTrack(a,data.c);
       for(const {from,curve} of changed){
         const point=track.find(key=>key.time===from.time);
         if(!point)throw Error('曲线关键帧已改变，请重新选择。');
-        if(property){
-          point.easing='bezier';point.curve=curve;
-        }else{
-          if(!point.channels){
-            // Whole-pose keys supplied channel defaults before they were split.
-            // Preserve those samples when introducing a channel-specific easing.
-            point.channels=fields;
-            for(const f of fields)point[f]=curveValue(point,f);
-          }
-          (point.fieldEasing??={})[field]={easing:'bezier',curve};
-        }
+        writeCurveEasing(track,point,data.c,{easing:'bezier',curve});
       }
     });
   }
@@ -388,6 +391,7 @@ export function createTimeline({controller,state,project,clip,seek,refresh,updat
   }
   const referenceLocked=(id,field)=>comparing&&state.timeline==='curves'&&references.has(curveId(id,field));
   $('compareCurves').onclick=()=>{
+    if(drag)finish(true);
     halt();comparing=!comparing;
     if(comparing){
       const item=selected[0];
@@ -396,8 +400,8 @@ export function createTimeline({controller,state,project,clip,seek,refresh,updat
     }
     render();
   };
-  function guarded(id,node=project().bones.find(b=>b.id===id),automated=automaticBones(project(),clip())){
-    return !node||isInstanceChild(node)||node.locked||automated.has(id)||referenceLocked(id,channel);
+  function guarded(id,node=project().bones.find(b=>b.id===id),automated=automaticBones(project(),clip()),field=channel){
+    return !node||isInstanceChild(node)||node.locked||automated.has(id)||referenceLocked(id,field);
   }
   function effectReadonly(node){
     return !effectNode(node)||isInstanceChild(node)?'引用子节点只读，请进入源场景编辑':node.locked?'节点已锁定，请先解锁':!editable()?editHint:'';
@@ -426,7 +430,7 @@ export function createTimeline({controller,state,project,clip,seek,refresh,updat
     }
     return false;
   }
-  const keyLocked=k=>k.kind?detailLocked(k):k.layerId?imageLocked(imageLayer(k.layerId)):guarded(k.boneId);
+  const keyLocked=k=>k.kind?detailLocked(k):k.layerId?imageLocked(imageLayer(k.layerId)):guarded(k.boneId,undefined,undefined,k.field||channel);
   function keyValue(k){
     if(k.kind==='event')return clip().events.find(m=>m.name===k.target&&Math.abs(k.time-m.time)<1e-12);
     const keys=k.kind?detailKeys(clip(),k):k.layerId?getImageTrack(clip(),k.layerId):clip().tracks[k.boneId];
@@ -453,7 +457,7 @@ export function createTimeline({controller,state,project,clip,seek,refresh,updat
         clipboard=[];trackView='editable';branchRoot=null;branchSelection=null;lastTap=null;
       }
       const viewport=restoring&&restoredViewport?.clipId===a.id?restoredViewport:null;
-      comparing=false;references.clear();brokenTangents.clear();curveCache.clear();activeCurve=null;expandedFields.clear();hiddenDetails.clear();restoring=false;revealId=null;lastMode=null;
+      comparing=false;references.clear();overlays.clear();brokenTangents.clear();curveCache.clear();activeCurve=null;expandedFields.clear();hiddenDetails.clear();restoring=false;revealId=null;lastMode=null;
       lastDoc=docKey;lastId=a.id;reset();filter='';zoom=viewport?.zoom??1;anchor=null;
       pendingScroll=viewport?.scroll??initialScroll;restoredViewport=null;
     }else if(oldDuration!==a.duration){
@@ -506,6 +510,7 @@ export function createTimeline({controller,state,project,clip,seek,refresh,updat
     if(selected.some(k=>k.layerId))$('selEase').disabled=true;
     if(selected.some(k=>k.kind&&k.kind!=='fx')){
       for(const id of ['selCopy','selDelete','selEase'])$(id).disabled=true;
+      if(editable()&&comparison&&selected.length===comparedSelection(comparison).length)$('selEase').disabled=false;
     }
     $('selPaste').disabled=!editable()||!canPaste();
     for(const [id,title] of Object.entries({selDelete:'删除选中关键帧 · Delete',selEase:'批量修改插值',selPaste:'从播放头粘贴 · Ctrl V'}))$(id).title=editable()?title:editHint;
@@ -593,7 +598,7 @@ export function createTimeline({controller,state,project,clip,seek,refresh,updat
     const searching=!!filter.trim(),rows=timelineRows(doc,eligible,{...prefs,searching,revealId});
     const visible=new Set(rows.filter(r=>!r.contextOnly).map(r=>r.node.id));
     pinned=pinned.filter(id=>visible.has(id));
-    selected=selected.filter(k=>!k.boneId||visible.has(k.boneId));
+    selected=selected.filter(k=>!k.boneId||visible.has(k.boneId)||curve&&comparing&&(comparedId(k)===activeCurve||overlays.has(comparedId(k))));
     selectionIndex=selectedTimes(selected);
     $('trackCount').textContent=visible.size+' / '+total;
     let pointCount=0;
@@ -639,18 +644,24 @@ export function createTimeline({controller,state,project,clip,seek,refresh,updat
       const options=context.options??=curveOptions(doc,a,channelNames,details);
       const active=options.find(c=>c.id===activeCurve)||options.find(c=>c.id===curveId(state.selected,channel))||options[0];
       activeCurve=active?.id;
-      const readonly=!active||!editable()||active.node.locked||isInstanceChild(active.node)||(active.fx?detailLocked(active.fx):automated.has(active.node.id));
-      comparison={options,active,readonly,doc,a,revision:state.revision};
-      content+=compareMarkup({options,active,refs:references,clip:a,time:state.time,esc,readonly,
-        tangents:(c,y)=>{
-          if(readonly||references.has(c.id)||selected.length!==1)return '';
-          const item=curveRef(c,selected[0].time);
-          if(!match(item,selected[0]))return '';
-          comparison.tangents=tangentData(c,item.time,y);
-          return tangentMarkup(comparison.tangents,d);
-        },
-        pointsFor:c=>trackCurve(c.node.id,c.field,a.tracks[c.node.id]).points,
-        propertyPointsFor:c=>curveCache.get(c.id,false,()=>curveSignature(a,c.keys,c.field,c.fx?'fx':c.node.kind),()=>propertyPoints(a,c)).points});
+      if(active){
+        const canWrite=c=>compareWritable(c,automated);
+        const series=comparisonSeries({options,active,refs:references,overlays,
+          pointsFor:c=>trackCurve(c.node.id,c.field,a.tracks[c.node.id]).points,
+          propertyPointsFor:c=>curveCache.get(c.id,false,()=>curveSignature(a,c.keys,c.field,c.fx?'fx':c.node.kind),()=>propertyPoints(a,c)).points});
+        const scales=comparisonScale(series);
+        const records=new Map(series.map(c=>[c.id,new Map(c.keys.map(key=>[key.time,{c,key,item:curveRef(c,key.time)}]))]));
+        comparison={options,active,doc,a,revision:state.revision,series,scales,records,canWrite};
+        content+=compareMarkup({options,active,refs:references,overlays,series,scales,clip:a,time:state.time,esc,canWrite,
+          selected:comparedSelection(comparison),isSelected:(c,key)=>selectionIndex.has(keyTrack(curveRef(c,key.time)),key.time),
+          tangents:(c,y)=>{
+            if(!canWrite(c)||selected.length!==1)return '';
+            const item=curveRef(c,selected[0].time);
+            if(!match(item,selected[0]))return '';
+            comparison.tangents=tangentData(c,item.time,y);
+            return tangentMarkup(comparison.tangents,d);
+          }});
+      }else content+=compareMarkup({options,active,refs:references,clip:a,time:state.time,esc});
     }
     let fixedCount=0,inFixed=false;
     function addDetails(id,depth,fixed,items=details.groups.get(id)||[]){
@@ -837,71 +848,143 @@ export function createTimeline({controller,state,project,clip,seek,refresh,updat
     $('timelineEventBtn').onclick=()=>editable()?marker('events'):markers();
     stats();
   }
+  const comparisonCurrent=session=>session===comparison&&session.doc===project()&&session.a===clip()&&session.revision===state.revision&&state.timeline==='curves';
+  function comparedSelection(session,items=selected){
+    return items.map(item=>session.records.get(comparedId(item))?.get(item.time))
+      .filter(record=>record&&session.canWrite(record.c));
+  }
+  function comparedDot(session,dot){
+    const track=session.records.get(dot.dataset.compareCurve),c=track&&session.series.find(c=>c.id===dot.dataset.compareCurve);
+    return c&&track.get(c.keys[+dot.dataset.compareKey]?.time);
+  }
+  function comparisonEdit(session,records,label,update){
+    if(!comparisonCurrent(session)||!records.length||records.some(record=>!session.canWrite(record.c)))return false;
+    halt();
+    return commitEditing(label,p=>{
+      const action=p.animations.find(item=>item.id===session.a.id),tracks=new Map();
+      for(const {c,key} of records){
+        if(!tracks.has(c.id)){
+          const track=comparedTrack(action,c);
+          tracks.set(c.id,{track,points:new Map(track.map(point=>[point.time,point]))});
+        }
+        const {track,points}=tracks.get(c.id),point=points.get(key.time);
+        if(!point)throw Error('曲线关键帧已改变，请重新选择。');
+        update(track,point,c);
+      }
+    });
+  }
+  function comparisonEasing(session,records,values){
+    return comparisonEdit(session,records,'修改曲线插值',(track,point,c)=>writeCurveEasing(track,point,c,{...values}));
+  }
+  function openComparisonEasing(session,records,custom=false){
+    const first=records[0];if(!first)return;
+    const {key,c}=first,mode=key.fieldEasing?.[c.field]??key;
+    const bezier=custom||!c.property;
+    const curve=mode.curve??(mode.easing==='smooth'?[1/3,0,2/3,1]:!mode.easing||mode.easing==='linear'?[1/3,1/3,2/3,2/3]:undefined);
+    openEasingEditor({modal,closeModal:closeDialog,toast,easing:bezier?'bezier':mode.easing||'linear',curve,
+      description:records.length>1?`调整 ${records.length} 个关键帧到各自下一关键帧的变化。`:c.label,
+      canEdit:()=>comparisonCurrent(session)&&records.every(({c})=>session.canWrite(c)),
+      onApply:values=>comparisonEasing(session,records,values)});
+  }
+  function setComparedOffsets(session,records,offsets){
+    if(!records.some(({c})=>offsets.get(c.unit)))return false;
+    return comparisonEdit(session,records,'调整曲线数值',(_track,point,c)=>{
+      point[c.property?'value':c.field]=shiftedComparisonValue(c,point,offsets.get(c.unit));
+    });
+  }
+  function pickCompared(record,add){
+    const {c,key,item}=record,already=selected.some(k=>match(k,item));
+    if(!comparison.canWrite(c))clearKeys();
+    else if(add&&already)selected=selected.filter(k=>!match(k,item));
+    else if(!already)selected=add?[...selected,item]:[item];
+    pinned=[];anchor=null;
+    const only=selected.length===1&&comparedSelection(comparison)[0],scope=only?.c??c;
+    // Picking an already displayed curve should not remove a different
+    // active curve from a multi-selection or displace its pending edits.
+    if(selected.length<=1)activeCurve=scope.id;
+    selectBone(scope.node.id);
+    if(!scope.property){channel=scope.field;expandedFields.add(scope.node.id);}
+    return !(add&&already);
+  }
+  function paintComparedSelection(session){
+    for(const {el,record} of session.dots){
+      const picked=selectionIndex.has(keyTrack(record.item),record.item.time);
+      if(el.classList.contains('picked')!==picked){
+        el.classList.toggle('picked',picked);el.setAttribute('aria-pressed',String(picked));
+      }
+    }
+  }
   function bindComparison(session){
-    const {active,readonly,doc,a,revision}=session;
-    const {node,field,property,keys,id,unit}=active;
-    const valid=()=>comparison===session&&doc===project()&&a===clip()&&revision===state.revision;
+    const {active,records}=session,{id,unit,field,property}=active;
+    const valid=()=>comparisonCurrent(session);
     function choose(next){
       if(!valid())return;
+      if(drag)finish(true);
+      if(next!==id&&!overlays.has(id)&&!references.has(id))selected=selected.filter(k=>comparedId(k)!==id);
       halt();activeCurve=next;render();
     }
     $('compareActive').onchange=e=>choose(e.target.value);
     for(const link of host.querySelectorAll('[data-compare-id]'))link.onclick=()=>choose(link.dataset.compareId);
-    $('compareLock').onclick=()=>{
+    $('compareOverlay').onclick=()=>{
       if(!valid())return;
-      if(!references.delete(id))references.add(id);
+      if(!overlays.delete(id))overlays.add(id);
       halt();render();
     };
-    for(const dot of host.querySelectorAll('[data-compare-key]'))dot.onclick=()=>{
+    $('compareLock').onclick=()=>{
       if(!valid())return;
-      const key=keys[+dot.dataset.compareKey];
-      halt();selectBone(node.id);clearKeys();
-      if(!property){channel=field;expandedFields.add(node.id);}
-      if(!readonly&&!references.has(id)){
-        selected=[active.fx?laneRef(active.fx,key.time):property?{boneId:node.id,kind:'property',target:field,time:key.time}:{boneId:node.id,field,time:key.time}];
+      if(!references.delete(id)){
+        references.add(id);selected=selected.filter(k=>comparedId(k)!==id);
       }
-      seek(key.time);refresh();host.focus({preventScroll:true});
+      halt();render();
     };
-    const input=$('compareValue'),ease=$('compareEase'),dots=host.querySelectorAll('[data-compare-key]');
-    const indices=new Map(keys.map((k,i)=>[k.time,i]));
-    let key=keys[indices.get(state.time)];
-    // A preview seek only updates the playhead. Keep the editor on the exact
-    // sample without rebuilding the curves or scanning dense tracks each tick.
-    session.sync=()=>{
-      const index=indices.get(state.time),next=keys[index];
-      if(key===next)return;
-      if(key)dots[indices.get(key.time)].classList.remove('picked');
-      key=next;
-      if(key)dots[index].classList.add('picked');
-      input.disabled=ease.disabled=readonly||references.has(id)||!key;
-      input.value=key?key[property?'value':field]*(unit==='%'?100:1):'';
-    };
-    const canWrite=()=>valid()&&editable()&&!readonly&&!references.has(id)&&key&&key.time===state.time;
-    function write(label,update){
-      if(!canWrite())return false;
-      return commitEditing(label,p=>{
-        const action=p.animations.find(item=>item.id===a.id);
-        const track=active.fx?detailKeys(action,active.fx):property?action.propertyTracks[node.id][field]:action.tracks[node.id];
-        const point=track.find(k=>k.time===key.time);
-        if(!point)throw Error('关键帧已改变，请重新选择。');
-        update(point);
-      });
+    const input=$('compareValue'),ease=$('compareEase'),dotTracks=new Map();
+    session.dots=Array.from(host.querySelectorAll('[data-compare-key]'),el=>({el,record:comparedDot(session,el)})).filter(row=>row.record);
+    session.dotFor=new Map(session.dots.map(({el,record})=>[record,el]));
+    for(const {el,record} of session.dots){
+      const {c,key}=record;
+      if(!dotTracks.has(c.id))dotTracks.set(c.id,new Map());
+      dotTracks.get(c.id).set(key.time,el);
+      el.onclick=e=>{
+        if(e.detail||!valid())return;
+        halt();
+        const picked=pickCompared(record,e.ctrlKey||e.metaKey||e.shiftKey);
+        seek(!picked&&selected.length===1?selected[0].time:key.time);refresh();host.focus({preventScroll:true});
+      };
     }
+    let time=state.time;
+    const multiple=comparedSelection(session).length>1;
+    // A seek changes only time overlays and the editor for the exact active
+    // key. Track selection remains independent of preview playback.
+    session.sync=()=>{
+      if(state.time===time)return;
+      const previous=time;time=state.time;
+      for(const dots of dotTracks.values()){
+        dots.get(previous)?.classList.remove('at-time');dots.get(time)?.classList.add('at-time');
+      }
+      if(multiple)return;
+      const key=records.get(id).get(time)?.key;
+      input.disabled=ease.disabled=!session.canWrite(active)||!key;
+      input.value=key?comparisonValue(active,key)*(unit==='%'?100:1):'';
+    };
+    const targets=()=>{
+      const selection=comparedSelection(session),current=records.get(id).get(state.time);
+      return selection.length>1?selection:current&&session.canWrite(active)?[current]:[];
+    };
     input.onfocus=halt;
     input.onchange=()=>{
-      const value=input.valueAsNumber/(unit==='%'?100:1);
-      if(!Number.isFinite(value)||!write('调整曲线数值',point=>{point[property?'value':field]=value;}))render();
+      const items=targets(),value=input.valueAsNumber/((items[0]?.c.unit??unit)==='%'?100:1);
+      if(Number.isFinite(value)&&items.length){
+        if(items.length>1){
+          if(items.every(({c})=>c.unit===items[0].c.unit)&&setComparedOffsets(session,items,comparisonOffsets(items,()=>value)))return;
+        }else if(comparisonEdit(session,items,'调整曲线数值',(_track,point)=>{point[property?'value':field]=value;}))return;
+      }
+      render();
     };
     input.onkeydown=e=>{
       if(e.key==='Enter'){e.preventDefault();input.blur();}
       if(e.key==='Escape'){e.stopPropagation();render();host.focus({preventScroll:true});}
     };
-    $('compareEase').onclick=()=>{
-      if(!canWrite())return;
-      if(!property)return configureEasing([{boneId:node.id,field,time:key.time}]);
-      openEasingEditor({modal,closeModal:closeDialog,toast,canEdit:canWrite,description:active.label,easing:key.easing||'linear',curve:key.curve,
-        onApply:values=>write('调整属性缓动',point=>{delete point.curve;Object.assign(point,values);})});
-    };
+    ease.onclick=()=>{if(valid()){halt();openComparisonEasing(session,targets());}};
   }
   function position(){
     comparison?.sync?.();
@@ -1074,7 +1157,15 @@ export function createTimeline({controller,state,project,clip,seek,refresh,updat
       onApply:values=>current()&&apply({type:'ease',keys:targets,field,...values},'修改关键帧插值',()=>{selected=targets;pinned=[];})});
   }
   $('selCopy').onclick=()=>copy();$('selPaste').onclick=()=>paste();$('selDelete').onclick=remove;
-  $('selEase').onchange=e=>{if(!e.target.value||!selected.length)return;if(e.target.value==='bezier')configureEasing();else apply({type:'ease',keys:selected,easing:e.target.value},'修改关键帧插值');};
+  $('selEase').onchange=e=>{
+    const easing=e.target.value;if(!easing||!selected.length)return;
+    const items=comparison&&comparedSelection(comparison);
+    if(items?.length===selected.length){
+      if(easing==='bezier')openComparisonEasing(comparison,items,true);
+      else comparisonEasing(comparison,items,{easing});
+    }else if(easing==='bezier')configureEasing();
+    else apply({type:'ease',keys:selected,easing},'修改关键帧插值');
+  };
   $('gridFps').onchange=e=>{fps=Number(e.target.value);onViewChange?.();};
   $('gridSnap').onclick=()=>{snap=!snap;stats();};
   $('zoomMore').onclick=()=>changeZoom(Math.min(12,zoom+1));
@@ -1520,12 +1611,15 @@ export function createTimeline({controller,state,project,clip,seek,refresh,updat
     const handle=e.target.closest('[data-tangent]'),compareLane=e.target.closest('[data-comparison-lane]');
     const compareDot=e.target.closest('[data-compare-key]');
     if(handle||compareLane&&compareDot){
-      const c=comparison?.active,time=compareDot&&c?.keys[+compareDot.dataset.compareKey]?.time;
-      const data=handle?tangentsFor(handle.closest('.t-lane')):Number.isFinite(time)?tangentData(c,time):null;
+      const record=compareDot&&comparison&&comparedDot(comparison,compareDot);
+      const data=handle?tangentsFor(handle.closest('.t-lane')):record?tangentData(record.c,record.key.time):null;
       e.preventDefault();e.stopPropagation?.();
       if(drag)finish(true);
       if(data?.canWrite()){
-        selected=[curveRef(data.c,data.time)];pinned=[];halt();selectBone(data.c.node.id);seek(data.time);refresh();
+        const item=curveRef(data.c,data.time);
+        if(!selected.some(k=>match(k,item))){selected=[item];pinned=[];}
+        if(compareLane&&selected.length===1)activeCurve=curveId(data.c.node.id,data.c.field);
+        halt();selectBone(data.c.node.id);seek(data.time);refresh();
         contextMenu({x:e.clientX,y:e.clientY,label:'曲线切线 · '+sec(data.time)+' s',items:tangentItems(data)});
       }
       return;
@@ -1688,7 +1782,7 @@ export function createTimeline({controller,state,project,clip,seek,refresh,updat
     }
     drag=g;onDrag(g);
     if(!g&&previous?.capture&&host.hasPointerCapture?.(previous.pointerId))host.releasePointerCapture(previous.pointerId);
-    if(event?.isTrusted&&['key','box','fx-window','tangent'].includes(g?.kind)&&host.setPointerCapture){
+    if(event?.isTrusted&&['key','box','fx-window','tangent','compare-box','compare-keys'].includes(g?.kind)&&host.setPointerCapture){
       host.setPointerCapture(event.pointerId);
       g.capture=true;
     }
@@ -1761,7 +1855,18 @@ export function createTimeline({controller,state,project,clip,seek,refresh,updat
       if(editable())beginKey({...g,kind:'key',id,k,key:point,channel:row.field,...keyBounds(selected),scale:0},e);
       return;
     }
-    if(e.target.closest('[data-compare-key]'))return;
+    if(track.dataset.comparisonLane!==undefined&&comparison){
+      const session=comparison,dot=e.target.closest('[data-compare-key]'),previousCurve=activeCurve,previousChannel=channel;
+      const record=dot&&comparedDot(session,dot),initial=ctrl?comparedSelection(session).map(({item})=>item):[];
+      if(!record){gesture({...g,kind:'compare-box',session,initial,add:ctrl},e);return;}
+      const writable=session.canWrite(record.c),picked=pickCompared(record,ctrl);
+      if(!writable||!picked){seek(!picked&&selected.length===1?selected[0].time:record.key.time);refresh();return;}
+      const records=comparedSelection(session);
+      selected=records.map(({item})=>item);
+      gesture({...g,kind:'compare-keys',session,record,records,previousCurve,previousChannel,...keyBounds(selected)},e);
+      selectionIndex=selectedTimes(selected);paintComparedSelection(session);stats();
+      return;
+    }
     if(head){gesture({...g,kind:'scrub'});seek(at(e,r));return;}
     if(edge&&range){gesture({...g,kind:'edge',edge:edge.dataset.rangeEdge,previous:{...range},previousLoop:loopRange});return;}
     if(mark&&!editable()){seek(clip().events[+mark.dataset.marker]?.time||0);return;}
@@ -1831,6 +1936,7 @@ export function createTimeline({controller,state,project,clip,seek,refresh,updat
   });
   function paintSelection(){
     selectionIndex=selectedTimes(selected);
+    if(comparison?.dots)paintComparedSelection(comparison);
     for(const el of host.querySelectorAll('[data-point]')){
       const row=detailRows[+el.closest('[data-detail]').dataset.detail];
       el.classList.toggle('picked',selectionIndex.has(keyTrack(row),row.keys[+el.dataset.point].time));
@@ -1929,6 +2035,44 @@ export function createTimeline({controller,state,project,clip,seek,refresh,updat
       moving({clientX,clientY,pointerId,type:'pointermove',buttons:1});
     });
   }
+  function sweepCompared(g,x,y){
+    const r=g.track.getBoundingClientRect(),viewport=host.getBoundingClientRect();
+    const left=Math.max(viewport.left,r.left),right=Math.min(viewport.right,r.right);
+    const top=Math.max(viewport.top+stickyHeight(),r.top),bottom=Math.min(viewport.bottom,r.bottom);
+    const x1=cap(Math.min(g.x,x),left,right),x2=cap(Math.max(g.x,x),left,right);
+    const y1=cap(Math.min(g.y,y),top,bottom),y2=cap(Math.max(g.y,y),top,bottom);
+    if(!g.box){g.box=document.createElement('div');g.box.className='t-box';document.body.append(g.box);}
+    Object.assign(g.box.style,{left:x1+'px',top:y1+'px',width:(x2-x1)+'px',height:(y2-y1)+'px'});
+    const items=new Map(g.initial.map(item=>[JSON.stringify([keyTrack(item),item.time]),item]));
+    for(const {el,record:{c,item}} of g.session.dots){
+      if(!g.session.canWrite(c))continue;
+      const px=r.left+parseFloat(el.style.left)*r.width/100,py=r.top+parseFloat(el.style.top)*r.height/100;
+      if(px<x1||px>x2||py<y1||py>y2)continue;
+      const id=JSON.stringify([keyTrack(item),item.time]);
+      items.set(id,item);
+    }
+    selected=[...items.values()];pinned=[];anchor=null;
+    selectionIndex=selectedTimes(selected);paintComparedSelection(g.session);stats();
+  }
+  function previewCompared(g,x,y){
+    const r=g.track.getBoundingClientRect(),dx=x-g.x,dy=y-g.y,{a,scales}=g.session;
+    const vertical=Math.abs(dy)>Math.abs(dx),time=g.record.key.time;
+    const offset=time+(dx+host.scrollLeft-g.startLeft)*a.duration/r.width;
+    const delta=(snap?Math.round(offset*fps)/fps:offset)-time;
+    g.delta=vertical?0:cap(delta,-g.min,a.duration-g.max);
+    g.outside=!vertical&&(g.min+delta< -1e-9||g.max+delta>a.duration+1e-9);
+    g.offsets=vertical?comparisonOffsets(g.records,unit=>{
+      const {high,low}=scales.get(unit);
+      return -dy*(high-low)/r.height;
+    }):null;
+    for(const record of g.records){
+      const {c,key}=record,el=g.session.dotFor.get(record);
+      const scale=scales.get(c.unit),value=comparisonValue(c,key);
+      const dy=vertical?(scale.y(shiftedComparisonValue(c,key,g.offsets.get(c.unit)))-scale.y(value))*r.height/100:0;
+      el.style.translate=`${g.delta/a.duration*r.width}px ${dy}px`;
+    }
+    $('keyStats').textContent=g.outside?'关键帧超出动作范围':vertical?`调整 ${g.records.length} 个键的数值`:`${g.delta>0?'+':''}${+(g.delta*fps).toFixed(2)} 帧 · ${sec(time+g.delta)} s`;
+  }
   function moving(e){
     const g=drag;if(!g||e.pointerId!==g.pointerId)return;
     if(!currentGesture(g)){finish(true);return;}
@@ -1940,6 +2084,12 @@ export function createTimeline({controller,state,project,clip,seek,refresh,updat
     if(g.kind==='scrub'){g.changed=true;seek(t);return;}
     if(!g.changed&&(g.kind==='fx-window'?Math.abs(dx):Math.hypot(dx,dy))<3)return;
     g.changed=true;
+    if(g.kind==='compare-box'||g.kind==='compare-keys'){
+      if(!comparisonCurrent(g.session)||!g.track.isConnected){finish(true);return;}
+      if(g.kind==='compare-box')sweepCompared(g,e.clientX,e.clientY);
+      else previewCompared(g,e.clientX,e.clientY);
+      return;
+    }
     if(g.kind==='tangent'){
       if(!g.data.canWrite()||!g.track.isConnected){finish(true);return;}
       g.segments=changeTangent(g,dx,dy,e.altKey);
@@ -2027,14 +2177,24 @@ export function createTimeline({controller,state,project,clip,seek,refresh,updat
     if(cancel||!currentGesture(g)){
       if(currentGesture(g)){
         if(g.kind==='span'||g.kind==='edge'){range=g.previous;loopRange=g.previousLoop;}
-        if(g.seg||g.kind==='key'||g.kind==='box'||g.kind==='event'||g.kind==='fx-window'){
+        if(g.seg||g.kind==='key'||g.kind==='box'||g.kind==='event'||g.kind==='fx-window'||g.kind==='compare-box'||g.kind==='compare-keys'){
           selected=g.previousKeys;pinned=g.previousTracks;anchor=g.previousAnchor;
           Object.assign(state,g.previousNode);
           if(trackView==='branch')branchSelection=state.selected;
         }
+        if(g.kind==='compare-keys'){activeCurve=g.previousCurve;channel=g.previousChannel;}
         seek(g.previousTime);
       }
       lastTap=null;refresh();return;
+    }
+    if(g.kind==='compare-box'||g.kind==='compare-keys'){
+      if(g.kind==='compare-box'){
+        if(!g.changed){if(!g.add)clearKeys();seek(at({clientX:g.x},g.r));}
+      }else if(!g.changed)seek(g.record.key.time);
+      else if(g.offsets&&setComparedOffsets(g.session,g.records,g.offsets)){seek(g.record.key.time);return;}
+      else if(g.outside)toast('关键帧超出动作范围，请调整时间。',true);
+      else if(g.delta&&moveKeys(selected,g.delta)){seek(g.record.key.time+g.delta);return;}
+      refresh();return;
     }
     if(g.kind==='tangent'){
       if(!g.segments||!writeTangents(g.data,g.segments,'调整曲线手柄'))refresh();
@@ -2098,7 +2258,7 @@ export function createTimeline({controller,state,project,clip,seek,refresh,updat
     // The last move may be coalesced or precede a scroll. Use the release
     // point and current viewport for the final marquee, even off screen.
     if(g.kind==='box'&&e&&(g.changed||Math.hypot(e.clientX-g.x,e.clientY-g.y)>=3))sweep(g,e.clientX,e.clientY,true);
-    if(e&&Number.isFinite(e.clientX)&&(g.kind==='key'||g.kind==='fx-window'||g.kind==='tangent')&&
+    if(e&&Number.isFinite(e.clientX)&&(g.kind==='key'||g.kind==='fx-window'||g.kind==='tangent'||g.kind==='compare-box'||g.kind==='compare-keys')&&
       (g.changed||Math.hypot(e.clientX-g.x,e.clientY-g.y)>=3)){
       try{moving(e);}catch(error){finish(true);throw error;}
     }
@@ -2109,7 +2269,7 @@ export function createTimeline({controller,state,project,clip,seek,refresh,updat
   });
   document.addEventListener('pointercancel',e=>{if(drag&&e?.pointerId===drag.pointerId)finish(true);});
   document.addEventListener('keydown',e=>{
-    if(!drag||!['key','box','fx-window','tangent'].includes(drag.kind)||e.key!=='Escape')return;
+    if(!drag||!['key','box','fx-window','tangent','compare-box','compare-keys'].includes(drag.kind)||e.key!=='Escape')return;
     e.preventDefault();e.stopImmediatePropagation();finish(true);
   },true);
   window.addEventListener('blur',()=>finish(true));
@@ -2125,7 +2285,8 @@ export function createTimeline({controller,state,project,clip,seek,refresh,updat
     if(mod&&k==='c'&&selected.length){copy();return true;}
     if(mod&&k==='v'&&clipboard.length){paste();return true;}
     if(mod&&k==='a'&&state.stage!=='rig'){
-      selected=rangeKeys(lanes,range);pinned=[];anchor=null;
+      selected=comparison?comparison.dots.filter(({record:{c,key}})=>comparison.canWrite(c)&&(!range||key.time>=range.start&&key.time<=range.end)).map(({record:{item}})=>item):rangeKeys(lanes,range);
+      pinned=[];anchor=null;
       render();host.focus?.({preventScroll:true});return true;
     }
     if(k==='delete'||k==='backspace'){

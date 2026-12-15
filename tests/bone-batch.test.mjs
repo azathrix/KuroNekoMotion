@@ -32,3 +32,18 @@ test('world mirroring takes original endpoints even for simultaneous swaps under
   });
   assert.throws(()=>mirrorBones(p,[[a.id,b.id],[a.id,b.id]],0),/一次/);
 });
+
+import {poseConstraintContext} from '../dist/chain-ik.js';
+test('editing the ancestor of a planted foot is refused until contact is disabled',()=>{
+  const {p,a,b}=rig(),clip=p.animations[0];
+  clip.contactConstraints=[{bone:b.id}];clip.derivedTracks=[a.id,b.id];
+  const s=structuredClone(p);
+  assert.throws(()=>adjustBones(p,[a.id],{dx:1}),/接地/);
+  assert.throws(()=>mirrorBones(p,[[a.id,b.id]],150),/接地/);
+  assert.deepEqual(p,s);
+  clip.contactConstraintsEnabled=false;
+  assert(!poseConstraintContext(p,clip).protectedIds.has(a.id));
+  adjustBones(p,[a.id],{dx:1});assert.equal(a.x,11);
+  clip.ikTargets={[b.id]:{upper:a.id}};
+  assert(poseConstraintContext(p,clip).protectedIds.has(a.id));
+});

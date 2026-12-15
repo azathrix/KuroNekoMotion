@@ -8,6 +8,15 @@ import {fxKeyValue} from './fx-render.js';
 const colors=['#ffad69','#64cfca','#be9afe','#e2cf72','#ef91b7','#87b6fa'];
 const units={rotation:'°',x:'px',y:'px',opacity:'%',sx:'×',sy:'×'};
 export const curveId=(id,field)=>JSON.stringify([id,field]);
+export const comparisonValue=(c,key)=>key[c.property?'value':c.field];
+const transformBounds={sx:[.001,100],sy:[.001,100],opacity:[0,1]};
+const comparisonBounds=c=>c.bounds??(c.property?undefined:transformBounds[c.field])??[-Infinity,Infinity];
+
+export function shiftedComparisonValue(c,key,offset){
+  const [min,max]=comparisonBounds(c);
+  return Math.min(max,Math.max(min,comparisonValue(c,key)+offset));
+}
+
 
 export function curveOptions(doc,clip,labels,details=detailTracks(doc,clip)){
   const options=[];
@@ -25,7 +34,10 @@ export function curveOptions(doc,clip,labels,details=detailTracks(doc,clip)){
     }
     for(const [field,points] of Object.entries(clip.propertyTracks?.[id]||{})){
       const spec=getPropertyDescriptor(field,node);
-      if(points.length&&spec)add(field,spec.label,spec.unit,points,true);
+      if(points.length&&spec){
+        add(field,spec.label,spec.unit,points,true);
+        options.at(-1).bounds=[spec.min,spec.max];
+      }
     }
     for(const row of details.groups.get(id)||[]){
       if(row.kind!=='fx'||!Number.isFinite(row.keys[0]?.value))continue;
@@ -80,32 +92,62 @@ function comparisonPath(points,duration,scale){
   return path;
 }
 
-export function compareMarkup({options,active,refs,clip,pointsFor,propertyPointsFor=c=>propertyPoints(clip,c),time,esc,readonly,tangents}){
-  if(!active)return '<div class="t-empty">当前动作没有可对照的数值曲线</div>';
-  const series=[active,...options.filter(c=>refs.has(c.id)&&c!==active)].map((c,i)=>({
-    ...c,color:colors[i%colors.length],points:c.property?propertyPointsFor(c):pointsFor(c)
+export function comparisonSeries({options,active,refs,overlays,pointsFor,propertyPointsFor}){
+  if(!active)return [];
+  const visible=new Set([active.id,...refs,...overlays]);
+  const colorsById=new Map(options.filter(c=>visible.has(c.id)).map((c,i)=>[c.id,colors[i%colors.length]]));
+  return [active,...options.filter(c=>c!==active&&visible.has(c.id))].map(c=>({
+    ...c,color:colorsById.get(c.id),points:c.property?propertyPointsFor(c):pointsFor(c)
   }));
-  const scales=comparisonScale(series);
-  const factor=active.unit==='%'?100:1;
-  const value=k=>k[active.property?'value':active.field],current=active.keys.find(k=>k.time===time);
-  const locked=refs.has(active.id),disabled=readonly||locked||!current?'disabled':'';
+}
+
+export function comparisonOffsets(records,offset){
+  // Every curve with the same axis moves by the same value. Constrain the
+  // group once so a bounded opacity or property cannot compress its spacing.
+  const byUnit=new Map();
+  for(const {c,key} of records){
+    const limit=byUnit.get(c.unit)??{min:-Infinity,max:Infinity};
+    const authored=comparisonValue(c,key),[low,high]=comparisonBounds(c);
+    if(Number.isFinite(low))limit.min=Math.max(limit.min,low-authored);
+    if(Number.isFinite(high))limit.max=Math.min(limit.max,high-authored);
+    byUnit.set(c.unit,limit);
+  }
+  return new Map([...byUnit].map(([unit,{min,max}])=>[unit,Math.min(max,Math.max(min,offset(unit)))]));
+}
+
+export function compareMarkup({options,active,refs,overlays=new Set(),clip,pointsFor,propertyPointsFor=c=>propertyPoints(clip,c),
+  series=comparisonSeries({options,active,refs,overlays,pointsFor,propertyPointsFor}),scales=comparisonScale(series),
+  time,esc,readonly,canWrite=()=>!readonly,isSelected=()=>false,selected=[],tangents}){
+  if(!active)return '<div class="t-empty">当前动作没有可对照的数值曲线</div>';
+  const factor=active.unit==='%'?100:1,current=active.keys.find(k=>k.time===time);
+  const locked=refs.has(active.id),disabled=!canWrite(active)||!current?'disabled':'';
+  const multiple=selected.length>1,shared=multiple&&selected.every(({c})=>c.unit===selected[0].c.unit);
+  const unit=multiple?shared?selected[0].c.unit:'':active.unit;
   const x=t=>100*t/clip.duration,fmt=(v,u)=>+(v*(u==='%'?100:1)).toFixed(3)+u;
-  const grid=series.map(({label,id,color,unit,points},i)=>{
-    return `<polyline data-series="${esc(id)}" stroke="${color}" stroke-width="${i?1.5:2}" ${i||locked?'stroke-dasharray="5 3"':''} vector-effect="non-scaling-stroke" points="${comparisonPath(points,clip.duration,scales.get(unit))}"/>`;
+  const grid=series.map(({id,color,unit,points},i)=>{
+    return `<polyline data-series="${esc(id)}" stroke="${color}" stroke-width="${i?1.5:2}" ${refs.has(id)?'stroke-dasharray="5 3"':''} vector-effect="non-scaling-stroke" points="${comparisonPath(points,clip.duration,scales.get(unit))}"/>`;
   }).reverse().join('');
   const legend=series.map(({color,label,unit,id})=>{
     const {high,low}=scales.get(unit);
     return `<button type="button" data-compare-id="${esc(id)}" style="color:${color}" title="${esc(label)}"><span>${refs.has(id)?'◆ ':''}${esc(label)}</span>${fmt(low,unit)} … ${fmt(high,unit)}</button>`;
   }).join('');
-  const dots=active.keys.map((k,i)=>`<button class="t-detail-key ${k===current?'picked':''}" data-compare-key="${i}" style="left:${x(k.time)}%;top:${scales.get(active.unit).y(value(k))}%" title="${k.time} s · ${fmt(value(k),active.unit)}" aria-label="${esc(active.label)} · ${k.time} s"></button>`).join('');
+  const dots=series.slice().reverse().map(c=>{
+    if(c.id!==active.id&&!canWrite(c))return '';
+    return c.keys.map((key,i)=>{
+      const value=comparisonValue(c,key),picked=isSelected(c,key);
+      return `<button type="button" class="t-detail-key t-compare-key${picked?' picked':''}${key.time===time?' at-time':''}" data-compare-key="${i}" data-compare-curve="${esc(c.id)}" style="--curve-color:${c.color};left:${x(key.time)}%;top:${scales.get(c.unit).y(value)}%" aria-pressed="${picked}" title="${esc(c.label)} · ${key.time} s · ${fmt(value,c.unit)}" aria-label="${esc(c.label)} · ${key.time} s"></button>`;
+    }).join('');
+  }).join('');
+  const inputLabel=multiple?'所选键数值偏移':'所选键数值';
   return `<div class="t-row t-compare">
     <div class="t-comparison-controls">
-      <div><select id="compareActive" aria-label="编辑曲线">${options.map(c=>`<option value="${esc(c.id)}" ${c===active?'selected':''}>${refs.has(c.id)?'◆ ':''}${esc(c.label)}</option>`).join('')}</select>
-      <button id="compareLock" aria-pressed="${locked}" title="锁定后切换曲线即可叠看">${locked?'解锁':'锁定'}</button></div>
-      <div><input id="compareValue" type="number" step="any" aria-label="所选键数值" placeholder="选择曲线键" value="${current?value(current)*factor:''}" ${disabled}>${esc(active.unit)}
-      <button id="compareEase" ${disabled}>缓动…</button></div>
+      <div><select id="compareActive" aria-label="编辑曲线">${options.map(c=>`<option value="${esc(c.id)}" ${c===active?'selected':''}>${refs.has(c.id)?'◆ ':overlays.has(c.id)?'＋ ':''}${esc(c.label)}</option>`).join('')}</select>
+      <button id="compareOverlay" type="button" aria-pressed="${overlays.has(active.id)}" title="切换曲线时保持显示，可一起框选">叠看</button>
+      <button id="compareLock" type="button" aria-pressed="${locked}" title="作为只读参考">${locked?'解锁':'锁定'}</button></div>
+      <div><input id="compareValue" type="number" step="any" aria-label="${inputLabel}" placeholder="${multiple?shared?'数值偏移':'拖动调整':'选择曲线键'}" value="${!multiple&&current?comparisonValue(active,current)*factor:''}" ${multiple?shared?'':'disabled':disabled}>${esc(unit)}
+      <button id="compareEase" type="button" ${multiple?'':disabled}>缓动…</button></div>
       <div class="t-scales">${legend}</div>
     </div>
-    <div class="t-lane" data-scrub data-comparison-lane><svg viewBox="0 0 100 100" preserveAspectRatio="none" fill="none">${grid}</svg>${dots}${tangents?.(active,scales.get(active.unit).y)||''}<div class="t-line" style="left:${x(time)}%"></div></div>
+    <div class="t-lane" data-scrub data-comparison-lane title="拖空白框选 · 拖选中键改时间或数值 · Ctrl / Shift 增减选择"><svg viewBox="0 0 100 100" preserveAspectRatio="none" fill="none">${grid}</svg>${dots}${tangents?.(active,scales.get(active.unit).y)||''}<div class="t-line" style="left:${x(time)}%"></div></div>
   </div>`;
 }
