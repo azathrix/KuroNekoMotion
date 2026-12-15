@@ -1,4 +1,4 @@
-import {openBoneBatch} from './bone-batch.js';
+import {openBoneBatch,openMirrorBones} from './bone-batch.js';
 import {openMeshAudit} from './mesh-audit.js';
 import {createMultiInspector} from './multi-inspector.js';
 import {createStageMesh} from './mesh-stage.js';
@@ -2413,6 +2413,7 @@ const desktopShell=createDesktopShell({workspace,canEdit,toast,modal,closeDialog
   {id:'editor.bind',label:'编辑骨骼绑定姿势',section:1,group:'工具',mutates:true,run:()=>runEditorTool('skeleton.bind')},
   {id:'editor.draw-bone',label:'连续画骨',section:1,group:'工具',mutates:true,run:toggleBoneDrawing},
   {id:'editor.bones',label:'批量调整绑定骨骼…',section:1,group:'工具',mutates:true,run:()=>boneBatchTool(openBoneBatch)},
+  {id:'editor.mirror-bones',label:'镜像绑定骨骼…',section:1,group:'工具',mutates:true,run:()=>boneBatchTool(openMirrorBones)},
   {id:'editor.ik',label:'双骨骼 IK…',section:1,group:'工具',mutates:true,run:openArmIK},
   {id:'editor.compare-motion',label:'动作对照…',group:'工具',section:1,run:async()=>{
     stopForDialog();

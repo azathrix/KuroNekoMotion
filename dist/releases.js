@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.83.1',kind:'feature',title:'绑定骨骼镜像',changes:[
+    '可指定场景对称轴与左右骨骼配对，按父子顺序镜像起点和末端，不改贴图和权重。'
+  ],compatibility:'沿用现有工程格式。'},
   {version:'0.83.0',stageStart:true,kind:'feature',title:'多骨骼局部调整',changes:[
     '在工具菜单对选中的多根骨骼设置局部偏移、统一长度或按比例调整，整组撤销。'
   ],compatibility:'沿用现有工程格式。'},

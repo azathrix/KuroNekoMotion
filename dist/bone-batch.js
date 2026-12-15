@@ -1,3 +1,4 @@
+import {boneCoords,setBoneCoord} from './rig-authoring.js';
 import {assertCanTransformNodes} from './scene-authoring.js';
 import {hiddenNodeIds} from './scene-guards.js';
 
@@ -41,5 +42,50 @@ export function openBoneBatch({project,ids,modal,field,esc,commit,close,toast}){
     const opts={dx:get('batchDX').valueAsNumber,dy:get('batchDY').valueAsNumber,
       ...(get('boneLengthMode').value==='ratio'?{scale:v/100}:{length:v})};
     if(commit('批量调整绑定骨骼',p=>adjustBones(p,ids,opts)))close();
+  };
+}
+
+export function mirrorBones(project,pairs,axis){
+  if(!Number.isFinite(axis)||!pairs.length)throw Error('请指定镜像轴和目标骨骼。');
+  const ids=pairs.map(pair=>pair[1]);
+  if(new Set(ids).size!==ids.length)throw Error('每个目标骨骼只能配对一次。');
+  editableBones(project,pairs.flat());
+  // Capture sources before writing either side. Mirrored parents change their
+  // descendants' world transforms, so write targets from the root downward.
+  const copy={...project,bones:project.bones.map(b=>({...b}))};
+  const byId=new Map(copy.bones.map(n=>[n.id,n]));
+  const depth=id=>{let level=0;for(let n=byId.get(id);n;n=byId.get(n.parent))level++;return level;};
+  const plans=pairs.map(([source,id])=>{
+    if(source===id)throw Error('请选择另一根骨骼作为镜像目标。');
+    const {x,y,tipX,tipY}=boneCoords(project,source,'world');
+    return {id,values:{x:axis*2-x,y,tipX:axis*2-tipX,tipY}};
+  }).sort((a,b)=>depth(a.id)-depth(b.id));
+  for(const {id,values} of plans){
+    for(const [key,value] of Object.entries(values))setBoneCoord(copy,id,'world',key,value);
+    const actual=boneCoords(copy,id,'world');
+    if(Object.keys(values).some(k=>!(Math.abs(values[k]-actual[k])<1e-5)))throw Error('当前父级变换无法精确镜像。');
+  }
+  for(const id of ids)Object.assign(project.bones.find(n=>n.id===id),byId.get(id));
+}
+
+export function openMirrorBones({project,ids,modal,field,esc,commit,close,toast}){
+  let bones;
+  try{bones=editableBones(project,ids);}catch(e){return toast(e.message,true);}
+  const choices=project.bones.filter(n=>(n.kind||'bone')==='bone'&&!n.locked&&!n.instanceOwner&&!hiddenNodeIds(project).has(n.id));
+  const flip=s=>s.replace(/左|右|(?:^|[._-])(L|R|left|right)(?=$|[._-])/i,(word,side)=>{
+    const pairs={左:'右',右:'左',l:'r',r:'l',left:'right',right:'left'};
+    return side?word.slice(0,-side.length)+pairs[side.toLowerCase()]:pairs[word];
+  }).toLowerCase();
+  modal('镜像绑定骨骼',field('场景对称轴 X','mirrorAxis',project.canvas.width/2,.1)+
+    bones.map((b,i)=>{
+      const candidates=choices.filter(n=>n!==b),matches=candidates.filter(n=>
+        n.id.toLowerCase()===flip(b.id)||flip(b.name)!==b.name.toLowerCase()&&n.name.toLowerCase()===flip(b.name));
+      return `<label class="field"><span>${esc(b.name)} →</span><select id="mirrorBone${i}" class="input"><option value="">选择目标骨骼</option>${candidates.map(n=>`<option value="${esc(n.id)}" ${matches.length===1&&matches[0]===n?'selected':''}>${esc(n.name)} · ${esc(n.id)}</option>`).join('')}</select></label>`;
+    }).join('')+'<p class="help-text">仅更新目标骨骼的绑定起点和末端。动画、贴图和权重保持原值。</p>',
+    '<button class="btn primary" id="applyMirrorBones">写入镜像</button>');
+  document.getElementById('applyMirrorBones').onclick=()=>{
+    const pairs=bones.map((b,i)=>[b.id,document.getElementById('mirrorBone'+i).value]);
+    const axis=document.getElementById('mirrorAxis').valueAsNumber;
+    if(commit('镜像绑定骨骼',p=>mirrorBones(p,pairs,axis)))close();
   };
 }

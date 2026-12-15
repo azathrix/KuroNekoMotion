@@ -19,3 +19,16 @@ test('local moves and absolute lengths are order independent and atomic',()=>{
   assert.throws(()=>adjustBones(p,[a.id,b.id],{dx:9}));
   assert.deepEqual(p,s);
 });
+
+import {mirrorBones} from '../dist/bone-batch.js';
+test('world mirroring takes original endpoints even for simultaneous swaps under scaled parents',()=>{
+  const {p,a,b}=rig();p.bones[0].setupTransform={rotation:18,sx:1.4,sy:.65};
+  a.setupTransform={rotation:33,sx:1.1,sy:1.3};
+  const world=n=>boneCoords(p,n.id,'world'),before=[world(a),world(b)];
+  mirrorBones(p,[[a.id,b.id],[b.id,a.id]],150);
+  [b,a].forEach((n,i)=>{
+    const after=world(n);
+    for(const k of ['x','tipX','y','tipY'])assert.ok(Math.abs(after[k]-(k.toLowerCase().endsWith('x')?300-before[i][k]:before[i][k]))<1e-5);
+  });
+  assert.throws(()=>mirrorBones(p,[[a.id,b.id],[a.id,b.id]],0),/一次/);
+});
