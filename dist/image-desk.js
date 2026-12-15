@@ -447,6 +447,10 @@ export function createImageDesk({project,animation,state,step,canEdit,commit,sto
     for(const [suffix,field] of Object.entries(fields)){
       const offset=field==='x'||field==='y';
       bindNumeric(el('imageKey'+suffix),{label:'调整图片位置与尺寸',prepare:prepareEdit,step:.1,pixelsPerStep:.2,
+        // A keyed reset follows the base attachment. A new attachment defaults
+        // to centered offsets and the original crop size.
+        defaultValue:()=>state.autoKey?(offset?local(layer,field):layer[field]):
+          offset?-layer[field==='x'?'width':'height']/2:layer.rect[field],
         scrubStart:()=>state.autoKey?undefined:offset?local(layer,field):layer[field],
         apply:(next,value)=>editImageField(next,writeOptions(),(key,item)=>{key[field]=offset?value-local(item,field):value;})});
       let originalRect;

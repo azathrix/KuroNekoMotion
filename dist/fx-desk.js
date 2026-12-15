@@ -91,7 +91,9 @@ export function createFxDesk(api){
       if(input.type==='number'&&api.bindNumeric){
         const [min,max,step]=kind==='trail'&&key==='life'?[.01,5,.01]:ranges[key]||fxImageRanges[key]||trailImageRanges[key];
         const property=getPropertyDescriptor(kind+'.'+key,b);
-        api.bindNumeric(input,{label:state?.autoKey&&property?'记录'+property.label:label,min,max,step:property?.step??step,apply});
+        const defaults={columns:1,rows:1,fps:0,spin:0,tileLength:0,scroll:0,...(kind==='emitter'?emitterDefaults:trailDefaults)};
+        api.bindNumeric(input,{label:state?.autoKey&&property?'记录'+property.label:label,min,max,step:property?.step??step,apply,
+          defaultValue:Number.isFinite(defaults[key])?()=>state?.autoKey&&property?(b[kind]?.[key]??defaults[key]):defaults[key]:null});
       }else input.onchange=()=>edit(label,doc=>apply(doc,input.type==='number'?input.valueAsNumber:input.value));
     }
     const find=id=>host?.querySelector?.('#'+id)||$(id);

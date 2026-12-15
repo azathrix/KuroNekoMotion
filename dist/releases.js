@@ -1,5 +1,8 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.80.6',kind:'feature',title:'分别还原基础值、当前键和实例覆盖',changes:[
+    '变换、图片和特效数值按字段还原。实例可单独清除变换覆盖，录制时按基础值重置当前键。'
+  ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},
   {version:'0.80.5',kind:'feature',title:'图片与特效数值共用属性右键菜单',changes:[
     '支持复制、粘贴偏移、尺寸和特效数值。录制时按字段能力显示图片帧或单项属性打键命令，保留文本编辑菜单。'
   ],compatibility:'场景和项目保持 v2，工程目录保持 v1。'},

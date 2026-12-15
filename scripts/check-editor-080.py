@@ -55,8 +55,16 @@ def values(browser,args):
     assert float(p.input_value('#imageKeyHeight'))==w
     p.click('#undoBtn')
     assert float(p.input_value('#imageKeyHeight'))==h
+    p.fill('#imageKeyX','-9')
+    p.press('#imageKeyX','Enter')
+    action(p,'imageKeyX','重置基础值')
+    assert float(p.input_value('#imageKeyX'))==-w/2
+    p.click('#undoBtn')
+    assert float(p.input_value('#imageKeyX'))==-9
     p.click('#autoKeyBtn')
     action(p,'imageKeyWidth','记录当前图片帧')
+    action(p,'nodeSceneOpacity','重置当前键')
+    assert float(p.input_value('#nodeSceneOpacity'))==100
     assert p.locator('[data-image-key]').count()>0
     assert not p.page_errors(),p.page_errors()
     p.close()
@@ -69,6 +77,11 @@ def values(browser,args):
     assert float(p.input_value('#fx-param-rate'))==25
     p.click('#undoBtn')
     assert float(p.input_value('#fx-param-rate'))==150
+    action(p,'fx-param-rate','重置当前键')
+    assert float(p.input_value('#fx-param-rate'))==25
+    p.click('#autoKeyBtn')
+    action(p,'fx-param-rate','重置基础值')
+    assert float(p.input_value('#fx-param-rate'))==30
     assert not p.page_errors(),p.page_errors()
     p.close()
     print('PASS image and particle property menus, writes and undo')

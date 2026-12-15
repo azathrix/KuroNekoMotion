@@ -8,7 +8,7 @@ import {searchActions} from './action-search.js';
 import {transparent,sealEffect} from './sigil.js';
 import {assetDesk} from './asset-desk.js';
 import {createFxDesk} from './fx-desk.js';
-import {createSceneDesk} from './scene-desk.js';
+import {createSceneDesk,instanceOverrides,resetInstanceOverride} from './scene-desk.js';
 import {refreshSceneInstances,getSceneBindPose} from './scene-model.js';
 import {typeOf,presetRoot,presetRootNames,setPresetType,newPreset,addNode,assetNames,nodeNames,nodeIcons,nodeTypeCatalog,fresh,selectedBranchRoots,reorderLayers,subtree,isSpatialNode,nodeClassName,sceneOrigin,nodeCreationSupport} from './asset-model.js';
 import {createProjectController} from './project-controller.js';
@@ -516,7 +516,13 @@ function bindPoseMenu(input,id,field,blocked){
     openContextMenu({x:event.clientX,y:event.clientY,label:input.closest('.field').textContent,items:[
       {label:'复制数值',action:()=>{copiedNumber=value;}},
       {label:'粘贴数值',disabled:input.disabled||copiedNumber===null,action:()=>write(copiedNumber,state.autoKey)},
-      {label:'重置',disabled:input.disabled,action:()=>write(scale===100?100:0,state.autoKey)},
+      ...(bone().sceneInstance&&!state.autoKey?[{
+        label:'还原实例覆盖',disabled:input.disabled||!instanceOverrides(project,id).some(o=>o.key===field),
+        action:()=>{prepareTransformEdit();commit('还原实例覆盖',p=>resetInstanceOverride(p,id,field));}
+      }]:[{
+        label:state.autoKey?'重置当前键':'重置基础值',disabled:input.disabled,
+        action:()=>write(state.autoKey?(field==='opacity'?100:getNodeLocalTransform(project,id)[field]*scale):scale===100?100:0,state.autoKey)
+      }]),
       {separator:true},{label:'记录此属性',disabled,action:()=>write(value,true)},
       {label:'删除此属性的键',disabled:disabled||input.dataset.keyState!=='current',action:()=>commit('删除单项属性键',p=>removeFieldKey(p,id,state.animation,state.time,field),true)},
       {label:'查看属性曲线',action:()=>{workspace.showPanel('animation');timeline.reveal(id,null,field);tabs('[data-timeline]','timeline','curves');}}
@@ -731,6 +737,7 @@ function bindValueMenu(input,spec,write){
     const items=[{label:'复制数值',disabled:!Number.isFinite(value),action:()=>{copiedNumber=value;}}];
     if(writable){
       items.push({label:'粘贴数值',disabled:copiedNumber===null,action:()=>apply(copiedNumber)});
+      if(spec.defaultValue)items.push({label:keyed?'重置当前键':'重置基础值',action:()=>apply(spec.defaultValue())});
       if(keyed)items.push({label:input.dataset.fxRecord?'记录此属性':'记录当前图片帧',action:()=>apply(value)});
     }
     openContextMenu({x:event.clientX,y:event.clientY,label:field.querySelector('span').textContent,items});
