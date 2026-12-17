@@ -1,5 +1,14 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.84.2',kind:'feature',title:'通用动画片段导出与多视觉事件标记',changes:[
+    '图片轨导出补齐 recovery_hold、loop_hold 与多视觉事件表（eventSources）、逐帧源帧索引（sourceFrames）、帧曝光表（exposures）、hasMainLight 与 actorProfileRevision，并支持独立特效工程（effect）与自定义多挂点，不再绑定特定游戏角色名。'
+  ],compatibility:'沿用现有 .kuro 工程与 Bank v1 导出格式，旧工程可无损打开并按需补充视觉事件。'},
+  {version:'0.84.1',kind:'feature',title:'整套角色与独立特效双管线候选管理',changes:[
+    '新增整套角色序列（h3.actor.character）与独立特效序列（h3.fx.independent / h3.fx.text）外置 ComfyUI 工作流模板，支持动态槽位界面、候选四态管理（待挑/备选/仅参考/已采用/舍弃）、断线恢复防重提与受保护批量清理确认。'
+  ],compatibility:'沿用现有工坊任务元数据格式，新增候选状态字段向后兼容。'},
+  {version:'0.84.0',stageStart:true,kind:'feature',title:'外置 ComfyUI 工作流热刷新与角色生产规格',changes:[
+    '新增外置 ComfyUI 工作流仓库与 slots.json 参数契约，支持修改本地工作流后免重新打包热刷新、按 (template_id, revision) 锁定内容摘要、连线冲突/孤岛/无损校验、参考图删除自动重排与角色生产规格导入及版本冲突提示。'
+  ],compatibility:'沿用现有工程格式，保留原有内建提交接口。'},
   {version:'0.83.11',kind:'feature',title:'局部动作复用',changes:[
     '从来源动作截取所选分支和通道，写入新动作的指定时段。已有键默认拒绝覆盖，保留区间外曲线和目标事件，改进同帧冲突检测。'
   ],compatibility:'沿用现有工程格式。'},

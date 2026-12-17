@@ -4,7 +4,13 @@
   "executableName": "KuroNekoMotion",
   "beforePack": "./scripts/version.mjs",
   "afterAllArtifactBuild": "./scripts/version.mjs",
-  "extraResources": ["LICENSE"],
+  "extraResources": [
+    "LICENSE",
+    {
+      "from": "workflows",
+      "to": "workflows"
+    }
+  ],
   "directories": {
     "output": "release"
   },

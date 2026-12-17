@@ -1,4 +1,4 @@
-import {clipInfo,examine,canAppend,toScene} from './cel-frames.js';
+import {clipInfo,examine,canAppend,canAppendEffect,toScene} from './cel-frames.js';
 import {download,makeZip} from './io.js';
 
 export function surface(width,height){
@@ -21,11 +21,14 @@ export function review({root,get,num,note,bind,api,onPick}){
   const screen=get('screen'),ctx=screen.getContext('2d');
   const cache=new Map(),replacements=new Map();let baseline;
   const opts=()=>({key:get('key').checked,color:get('color').value,threshold:num('threshold')});
-  const buttons=['play','prev','next','pick','seek','mark','zip','append','create','scan','replace','revert','resetFoot'];
+  const buttons=['play','prev','next','pick','seek','mark','mark-hold','mark-loop','zip','append','create','scan','replace','revert','resetFoot'];
   function controls(){
-    for(const id of buttons)get(id).disabled=!source||busy;
-    get('append').disabled||=!canAppend(api.captureContext().project);
-    get('append').title=get('append').disabled?'先打开工坊创建的整身角色':'向当前整身角色追加动作';
+    for(const id of buttons){const el=get(id);if(el)el.disabled=!source||busy;}
+    const kind=get('kind')?.value||'character';
+    const proj=api.captureContext().project;
+    get('append').disabled||=!(kind==='effect'?canAppendEffect(proj):canAppend(proj));
+    get('append').title=get('append').disabled?(kind==='effect'?'先打开工坊创建的独立特效预设':'先打开工坊创建的整身角色'):'向当前预设追加动作';
+    get('create').textContent=kind==='effect'?'新建独立特效':'新建角色';
   }
   controls();
   function stop(){
@@ -106,7 +109,8 @@ export function review({root,get,num,note,bind,api,onPick}){
     try{const info=settings();get('duration').textContent=`${info.frameCount} 张 · ${info.totalFrames} 帧 · ${(info.totalFrames/info.fps).toFixed(3)} s`;}
     catch(error){get('duration').textContent=error.message;}
   }
-  for(const id of ['in','out','skip','holds','fps','hit'])get(id).oninput=()=>{stop();resetFlags();duration();};
+  for(const id of ['in','out','skip','holds','fps','hit','recovery-hold','loop-hold']){const el=get(id);if(el)el.oninput=()=>{stop();resetFlags();duration();};}
+  if(get('kind'))get('kind').addEventListener('change',()=>controls());
   bind('resetFoot',()=>{get('x').value=baseline[0];get('y').value=baseline[1];duration();redraw();});
   bind('replace',()=>{stop();get('replacement').click();});
   get('replacement').onchange=async e=>{
@@ -157,6 +161,8 @@ export function review({root,get,num,note,bind,api,onPick}){
     }finally{busy=false;controls();root.inert=false;}
   });
   bind('mark',()=>{stop();get('hit').value=index;duration();note('选段内的接触帧会写入 hit_frame 事件。');});
+  if(get('mark-hold'))bind('mark-hold',()=>{stop();get('recovery-hold').value=index;duration();note('已标记收势定格 recovery_hold = F'+index+'（供溢出快播期间保持姿态）。');});
+  if(get('mark-loop'))bind('mark-loop',()=>{stop();get('loop-hold').value=index;duration();note('已标记循环保持 loop_hold = F'+index+'。');});
   bind('play',async()=>{
     if(playing)return stop();
     const {sourceFrames:sequence,fps,exposures}=settings();
@@ -192,7 +198,15 @@ export function review({root,get,num,note,bind,api,onPick}){
     }catch(error){note(error.message,true);}
   };
   function settings(){
-    return clipInfo({...source,action:get('motion').value,name:get('title').value,loop:get('loop').checked,
+    const events={};
+    const rh=get('recovery-hold')?.value;
+    const lh=get('loop-hold')?.value;
+    if(rh!==undefined&&rh!=='')events.recovery_hold=Number(rh);
+    if(lh!==undefined&&lh!=='')events.loop_hold=Number(lh);
+    const kind=get('kind')?.value||'character';
+    const hasMainLight=get('main-light')?get('main-light').checked:true;
+    const actorProfileRevision=Number.isInteger(source?.profileRevision)?source.profileRevision:null;
+    return clipInfo({...source,kind,events,hasMainLight,actorProfileRevision,action:get('motion').value,name:get('title').value,loop:get('loop').checked,
       holds:get('holds').value,replacements:[...replacements.keys()],first:num('in'),last:num('out'),omit:get('skip').value,contact:get('hit').value===''?null:num('hit'),fps:num('fps'),foot:[num('x'),num('y')]});
   }
   async function apply(mode){

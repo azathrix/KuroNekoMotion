@@ -4,8 +4,10 @@ const {randomUUID} = require('node:crypto');
 const fs = require('node:fs/promises');
 const {join} = require('node:path');
 const {createCelAssistant} = require('./cel-assistant.cjs');
+const {createWorkflowStore} = require('./cel-workflows.cjs');
 
-const providers = new Map([['art','GRSai · GPT Image 2.6'], ['h3','本地 H3'], ['wan3','GRSai · Wan 3'], ['seedance','EVA · Seedance 2.5']]);
+const providers = new Map([['art','GRSai · GPT Image 2.6'], ['h3','本地 H3'], ['wan3','GRSai · Wan 3'], ['seedance','EVA · Seedance 2.5'], ['workflow','外置 ComfyUI 工作流']]);
+const CANDIDATE_STATES = new Set(['pending', 'backup', 'reference', 'adopted', 'discarded']);
 const validId = id => typeof id === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id);
 const fail = publicMessage => { throw Object.assign(Error(publicMessage), {publicMessage}); };
 const message = error => error?.publicMessage || '无法处理本次请求，请检查本机环境及工作目录。';
@@ -42,10 +44,11 @@ async function write(dir, job) {
   await fs.rename(tmp,join(dir,'job.json'));
 }
 
-function createWorkshop({root,assistant,confirm,open,models=require('./cel-models.cjs'),decoder=require('./cel-decode.cjs')}) {
+function createWorkshop({root,assistant,confirm,open,models=require('./cel-models.cjs'),decoder=require('./cel-decode.cjs'),workflowDirs=[]}) {
   let sending = false, current;
   const reading = new Set();
-  const keyFor = job => job.provider === 'h3' ? undefined : assistant.key(job.provider === 'seedance' ? 'eva' : 'grsai');
+  const workflowStore = createWorkflowStore({ dirs: workflowDirs });
+  const keyFor = job => (job.provider === 'h3' || job.provider === 'workflow') ? undefined : assistant.key(job.provider === 'seedance' ? 'eva' : 'grsai');
   async function read(localId) {
     if (!validId(localId)) fail('无效任务。');
     const dir = join(root,localId);
@@ -98,7 +101,17 @@ function createWorkshop({root,assistant,confirm,open,models=require('./cel-model
     reading.add(localId);
     try {
       const {job,dir} = await read(localId);
-      if (job.status !== 'running') return job;
+      if (!['running', 'queued', 'pending_check', 'pending_fetch'].includes(job.status)) return job;
+      if (job.provider === 'workflow') {
+        const entry = workflowStore.get(job.templateId, job.templateRevision);
+        const result = await models.pollWorkflow(job, entry, {dir});
+        Object.assign(job, result);
+        if (result.status === 'done' && result.lossy && await hasFile(join(dir, 'video.mp4')) && await decoder.hasDecoder()) {
+          Object.assign(job, await decoder.decode(dir, job));
+        }
+        await write(dir, job);
+        return job;
+      }
       const downloaded = video(job) && await hasFile(join(dir,'video.mp4'));
       const result = downloaded ? {status:'done'} : await models.poll(job,{dir,key:await keyFor(job)});
       if (result.status === 'done' && video(job)) Object.assign(job,await decoder.decode(dir,job));
@@ -108,10 +121,138 @@ function createWorkshop({root,assistant,confirm,open,models=require('./cel-model
       return job;
     } finally { reading.delete(localId); }
   }
+  async function refreshWorkflows(dirs) {
+    return workflowStore.refresh(dirs);
+  }
+  async function probeWorkflow(port, templateId, revision, options = {}) {
+    const entry = workflowStore.get(templateId, revision);
+    if (!entry) fail(`未找到工作流模板 ${templateId}@${revision}。`);
+    return models.probeWorkflow(port, entry, options);
+  }
+  async function submitWorkflow(data) {
+    if (sending) fail('正在提交，请勿重复点击。');
+    sending = true;
+    try {
+      const { templateId, revision, port = 18826, values = {}, uploads = {}, requireLossless = false } = data || {};
+      const entry = workflowStore.get(templateId, revision);
+      if (!entry) fail(`未找到已加载的工作流模板 ${templateId}@${revision}。`);
+      if (!integer(port, 1, 65535)) fail('ComfyUI 端口无效。');
+      const localId = randomUUID();
+      const dir = join(root, localId);
+      const job = {
+        provider: 'workflow',
+        templateId: entry.manifest.template_id,
+        templateRevision: entry.manifest.revision,
+        templateTitle: entry.manifest.title,
+        kind: entry.manifest.kind,
+        slotsSha256: entry.slotsSha256,
+        graphSha256: entry.graphSha256,
+        outputs: entry.manifest.outputs,
+        port,
+        width: Number(values.width || 1280),
+        height: Number(values.height || 768),
+        frames: Number(values.length || 39),
+        fps: entry.manifest.fps || 24,
+        seed: Number(values.seed || 0),
+        prompt: String(values.action || values.effect || values.prompt || ''),
+        character: label(data.character),
+        action: label(data.action || entry.manifest.kind),
+        batchId: label(data.batchId),
+        profileRevision: Number.isInteger(data.profileRevision) ? data.profileRevision : null,
+        foot: Array.isArray(data.foot) && data.foot.length === 2 ? data.foot : [640, 680],
+        color: typeof data.color === 'string' && /^#[0-9a-f]{6}$/i.test(data.color) ? data.color : '#17b58c',
+        candidateState: 'pending',
+        candidateNote: '',
+        created: Date.now(),
+        localId,
+        status: 'submitting',
+      };
+      current = localId;
+      await fs.mkdir(root, { recursive: true });
+      await fs.mkdir(dir);
+      await write(dir, job);
+      try {
+        const res = await models.submitWorkflow(job, entry, values, { dir, uploads, requireLossless });
+        job.id = res.id;
+        job.resolvedValues = res.resolved;
+        job.status = 'running';
+      } catch (error) {
+        const sent = await hasFile(join(dir, '.cel-submitted'));
+        job.status = sent ? 'pending_check' : 'failed';
+        job.error = message(error) + (sent ? ' 请核对服务记录，勿重复提交。' : '');
+      }
+      await write(dir, job);
+      return job;
+    } finally { sending = false; current = undefined; }
+  }
+  async function setCandidateState(localId, state, note = '') {
+    if (!CANDIDATE_STATES.has(state)) fail('无效的候选状态。');
+    const { job, dir } = await read(localId);
+    if (state === 'adopted' && job.status !== 'done') fail('请先取回完整原片后再标记采用。');
+    job.candidateState = state;
+    job.candidateNote = typeof note === 'string' ? note.trim().slice(0, 300) : '';
+    job.updated = Date.now();
+    await write(dir, job);
+    return job;
+  }
+  async function dirBytes(dir) {
+    let total = 0;
+    const files = [];
+    async function walk(cur) {
+      const items = await fs.readdir(cur, { withFileTypes: true }).catch(() => []);
+      for (const it of items) {
+        const full = join(cur, it.name);
+        if (it.isDirectory()) await walk(full);
+        else if (it.isFile()) {
+          const st = await fs.lstat(full);
+          total += st.size;
+          files.push(full);
+        }
+      }
+    }
+    await walk(dir);
+    return { total, files };
+  }
+  async function planCleanup(localIds = []) {
+    const removable = [];
+    const protectedItems = [];
+    let totalBytes = 0;
+    for (const id of [...new Set(localIds)]) {
+      try {
+        const { job, dir } = await read(id);
+        if (job.candidateState === 'adopted') {
+          protectedItems.push({ localId: id, reason: '已采用版本受保护，禁止删除。' });
+          continue;
+        }
+        if (['submitting', 'running', 'queued', 'pending_check', 'pending_fetch'].includes(job.status)) {
+          protectedItems.push({ localId: id, reason: '未完成或待查任务受保护，禁止删除。' });
+          continue;
+        }
+        const info = await dirBytes(dir);
+        totalBytes += info.total;
+        removable.push({ localId: id, dir, bytes: info.total, files: info.files, character: job.character, action: job.action });
+      } catch {
+        protectedItems.push({ localId: id, reason: '任务目录无效或已不存在。' });
+      }
+    }
+    return { removable, protected: protectedItems, totalBytes };
+  }
+  async function confirmCleanup(localIds = [], confirmed = false) {
+    if (confirmed !== true) fail('淘汰清理必须经用户明确确认后才可执行。');
+    const plan = await planCleanup(localIds);
+    const deleted = [];
+    for (const item of plan.removable) {
+      await fs.rm(item.dir, { recursive: true, force: true });
+      deleted.push(item.localId);
+    }
+    return { deleted, protected: plan.protected, freedBytes: plan.totalBytes };
+  }
   return {
     async status() {return {...await assistant.status(), decoder:await decoder.hasDecoder()};},
     save:assistant.save, clear:assistant.clear, plan:assistant.plan, cancel:assistant.cancel,
     probe:port=>models.probe(port), submit, poll,
+    workflows:()=>workflowStore.snapshot(), refreshWorkflows, probeWorkflow, submitWorkflow,
+    setCandidateState, planCleanup, confirmCleanup,
     async list() {
       const jobs = [];
       const files = await fs.readdir(root).catch(e=>{if(e.code==='ENOENT')return [];throw e;});
@@ -138,7 +279,8 @@ function createWorkshop({root,assistant,confirm,open,models=require('./cel-model
 function registerCelHost({app,ipcMain,safeStorage,dialog,shell},window) {
   const userData = app.getPath('userData');
   const assistant = createCelAssistant({safeStorage,userData});
-  const api = createWorkshop({root:join(userData,'cel-workshop'),assistant,open:dir=>shell.openPath(dir),
+  const defaultWorkflowDirs = [join(userData, 'workflows'), join(__dirname, '..', '..', 'workflows')];
+  const api = createWorkshop({root:join(userData,'cel-workshop'),assistant,workflowDirs:defaultWorkflowDirs,open:dir=>shell.openPath(dir),
     async confirm(job,name) {
       const media = job.provider === 'art' ? '仅发送提示词，生成一张透明原画' :
         '发送提示词和首' + (job.end ? '尾' : '') + '帧，生成 4 秒视频';

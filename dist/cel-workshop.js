@@ -3,14 +3,17 @@ import {createLocalPoll} from './cel-poll.js';
 import {panel} from './cel-panel.js';
 import {motions,suggestion} from './cel-frames.js';
 import {review,surface,png,picture} from './cel-review.js';
+import {validateActorProfile,detectProfileImpact} from './cel-workflows.js';
 
 const hints={
+  workflow:'读取外部 ComfyUI 工作流与参数槽清单，修改节点或增减参考图后点刷新即可生效，无需重新打包黑猫。',
   h3:'常规动作与衔接优先。用上一段末姿起步，必要时补中间姿势。',
   wan3:'连续演出与弧光。远端 4 秒，原片通常为 30 fps。',
   seedance:'单次发力与重击。远端 4 秒，给动作上方和前方多留空间。',
   art:'透明整身原画，1024 × 1536。请在提示词里补充角色特征和画风。'
 };
-const states={running:'待取回',done:'完成',failed:'失败',submitting:'提交中',unknown:'需核对'};
+const states={running:'待取回',queued:'排队中',pending_check:'待核对',pending_fetch:'待取回原格',done:'完成',failed:'失败',submitting:'提交中',unknown:'需核对'};
+const candLabels={pending:'待选',backup:'备选',reference:'仅参考',adopted:'采用',discarded:'淘汰'};
 const credentials={none:'未设置',saved:'已保存',env:'环境变量',locked:'已锁定'};
 
 export function openWorkshop(api){
@@ -48,11 +51,86 @@ export function openWorkshop(api){
     get('last-row').hidden=true;
     if(!value('prompt')||Object.keys(motions).some(key=>suggestion(key)===value('prompt')))get('prompt').value=suggestion(action);
   }
+  let loadedProfile=null;
+  let workflowSnap={templates:[],diagnostics:[]};
+  const slotUploads=new Map();
+
+  function renderWorkflowSlots(){
+    const box=get('workflow-slots');
+    if(!box)return;
+    box.replaceChildren();
+    slotUploads.clear();
+    const key=get('workflow-select')?.value||'';
+    const tpl=workflowSnap.templates.find(t=>t.key===key);
+    if(!tpl)return;
+    for(const slot of tpl.slots){
+      const row=document.createElement('div');
+      row.className='cel-row';
+      const label=document.createElement('label');
+      label.textContent=(slot.label||slot.id)+(slot.required?' *':'');
+      let ctrl;
+      if(slot.type==='text'){
+        ctrl=document.createElement('textarea');ctrl.rows=2;ctrl.dataset.slotId=slot.id;ctrl.dataset.slotType='text';
+      }else if(slot.type==='image'||slot.type==='video'){
+        ctrl=document.createElement('input');ctrl.type='file';ctrl.accept=slot.type==='video'?'video/mp4,.mp4':'.png,image/png';
+        ctrl.dataset.slotId=slot.id;ctrl.dataset.slotType=slot.type;
+        ctrl.onchange=async()=>{const f=ctrl.files[0];if(f)slotUploads.set(slot.id,await f.arrayBuffer());else slotUploads.delete(slot.id);};
+      }else if(slot.type==='bool'){
+        ctrl=document.createElement('input');ctrl.type='checkbox';ctrl.dataset.slotId=slot.id;ctrl.dataset.slotType='bool';
+      }else if(slot.type==='enum'||slot.type==='model'){
+        ctrl=document.createElement('select');ctrl.dataset.slotId=slot.id;ctrl.dataset.slotType=slot.type;
+        for(const ch of (slot.choices||[]))ctrl.add(new Option(ch,ch));
+      }else{
+        ctrl=document.createElement('input');ctrl.type='number';ctrl.dataset.slotId=slot.id;ctrl.dataset.slotType=slot.type;
+        if(slot.min!==undefined)ctrl.min=slot.min;
+        if(slot.max!==undefined)ctrl.max=slot.max;
+        if(slot.step!==undefined)ctrl.step=slot.step;
+        if(slot.type==='seed')ctrl.value=value('seed')||'321106';
+      }
+      label.append(ctrl);row.append(label);box.append(row);
+    }
+  }
+
+  async function refreshWorkflowList(){
+    if(!host.refreshWorkflows)return;
+    workflowSnap=await host.refreshWorkflows();
+    const kind=get('kind')?.value||'character';
+    const sel=get('workflow-select');
+    if(!sel)return;
+    const filtered=workflowSnap.templates.filter(t=>t.kind===kind);
+    sel.replaceChildren(...(filtered.length?filtered.map(t=>new Option(`${t.title} (r${t.revision})`,t.key)):[new Option('未发现匹配外置模板','')]));
+    const errs=workflowSnap.diagnostics.filter(d=>!d.ok);
+    const diag=get('workflow-diag');
+    if(diag)diag.textContent=errs.length?'模板告警：'+errs.map(e=>e.errors[0]).join('；'):`已热加载 ${workflowSnap.templates.length} 份外置模板`;
+    renderWorkflowSlots();
+  }
+
+  if(get('workflow-refresh'))bind('workflow-refresh',async()=>{await refreshWorkflowList();note('外置工作流模板已热刷新，无需重启或重新打包。');});
+  if(get('workflow-select'))get('workflow-select').onchange=renderWorkflowSlots;
+  if(get('kind'))get('kind').addEventListener('change',()=>refreshWorkflowList().catch(report));
+  if(get('profile'))get('profile').onchange=async e=>{
+    const f=e.target.files[0];e.target.value='';if(!f)return;
+    try{
+      const parsed=JSON.parse(await f.text());
+      const checked=validateActorProfile(parsed);
+      if(!checked.ok)throw Error(checked.errors.join(' '));
+      loadedProfile=parsed;
+      get('character').value=parsed.character_id;
+      get('x').value=Math.round(parsed.foot[0]);get('y').value=Math.round(parsed.foot[1]);
+      const affected=detectProfileImpact(api.captureContext().project,parsed);
+      const pnote=get('profile-note');
+      if(pnote)pnote.textContent=`档案 ${parsed.character_id}/${parsed.appearance_id} r${parsed.revision} · ${parsed.size[0]}×${parsed.size[1]} · 脚底 (${parsed.foot[0]},${parsed.foot[1]})`+(affected.length?` · 原稿修订变更影响 ${affected.length} 条已有动画`:'');
+      note(affected.length?`已导入角色档案 r${parsed.revision}，检测到 ${affected.length} 条旧稿动画，不自动覆盖。`:`已导入角色档案 ${parsed.character_id} r${parsed.revision}。`,affected.length>0);
+    }catch(error){report(error);}
+  };
+
   function changeModel(){
-    const id=value('model'),local=id==='h3',art=id==='art';
-    get('plates').hidden=art;get('length').hidden=get('guides').hidden=!local;
-    get('seed-wrap').hidden=!(local||id==='wan3');
-    get('hint').textContent=hints[id];get('send').textContent=local?'本地生成':'确认付费生成…';
+    const id=value('model'),wf=id==='workflow',local=id==='h3',art=id==='art';
+    if(get('workflow-box'))get('workflow-box').hidden=!wf;
+    get('plates').hidden=art||wf;get('length').hidden=get('guides').hidden=!local;
+    get('seed-wrap').hidden=!(local||id==='wan3'||wf);
+    get('hint').textContent=hints[id];get('send').textContent=wf?'按外置模板生成':(local?'本地生成':'确认付费生成…');
+    if(wf){void refreshWorkflowList().catch(report);return;}
     const sizes=local?['1280×672','960×704','640×640','1280×736','1280×768','1152×736','1728×800','1024×1536','1536×1024']:['1280×720','640×640'];
     get('dim').replaceChildren(...sizes.map(s=>new Option(s,s)));
     if(art||value('motion')==='art'){
@@ -180,7 +258,7 @@ export function openWorkshop(api){
   });
   bind('use',()=>{get('prompt').value=proposal;});
   let jobs=[];
-  const jobLabel=j=>[new Date(j.created).toLocaleString(),j.character,j.action,j.provider,states[j.status]].join('  ');
+  const jobLabel=j=>[new Date(j.created).toLocaleString(),j.character,j.action,j.templateId||j.provider,states[j.status]||j.status,j.candidateState?candLabels[j.candidateState]:''].filter(Boolean).join('  ');
   const showResult=job=>player.load({...job,locked:true,key:job.provider!=='art',
     read:async i=>new Blob([await host.frame(job.localId,i)],{type:'image/png'})});
   const cancel=document.createElement('button');
@@ -210,11 +288,35 @@ export function openWorkshop(api){
   root.addEventListener('click',e=>{if(e.target.closest('button,canvas'))watch.edited();},true);
   function select(){
     const job=jobs.find(j=>j.localId===value('library'));
-    get('poll').disabled=!job||!['running','done'].includes(job.status);get('open').disabled=!job;
+    get('poll').disabled=!job||!['running','queued','pending_check','pending_fetch','done'].includes(job.status);get('open').disabled=!job;
+    if(get('candidate-state')){
+      get('candidate-state').disabled=!job;
+      get('candidate-state').value=job?.candidateState||'pending';
+    }
     get('poll').textContent=job?.status==='done'?'载入结果':'取回结果';
-    if(job)note(job.error||states[job.status]+' · '+(job.id||job.localId),!!job.error);
+    if(job)note(job.error||(states[job.status]||job.status)+' · '+(job.id||job.localId)+(job.lossy?' · 有损 MP4 来源':''),!!job.error);
     return job;
   }
+  if(get('candidate-state'))get('candidate-state').onchange=async()=>{
+    const id=value('library');if(!id||!host.setCandidateState)return;
+    try{
+      await host.setCandidateState(id,get('candidate-state').value,'');
+      await library(id);
+      note('候选状态已更新为「'+(candLabels[get('candidate-state').value]||get('candidate-state').value)+'」。');
+    }catch(error){report(error);}
+  };
+  if(get('cleanup'))bind('cleanup',async()=>{
+    if(!host.planCleanup||!host.confirmCleanup)return;
+    const discarded=jobs.filter(j=>j.candidateState==='discarded').map(j=>j.localId);
+    if(!discarded.length)return note('没有标记为「淘汰」的候选记录。');
+    const plan=await host.planCleanup(discarded);
+    const kb=Math.round(plan.totalBytes/1024);
+    if(!plan.removable.length)return note('待清理项均受保护（已采用或运行中），未删除任何文件。');
+    if(!window.confirm(`确认清理 ${plan.removable.length} 条已淘汰候选（约 ${kb} KiB）？已采用版本与共享原稿受保护。`))return;
+    const res=await host.confirmCleanup(discarded,true);
+    await library();
+    note(`已清理 ${res.deleted.length} 条淘汰候选，释放 ${Math.round(res.freedBytes/1024)} KiB。`);
+  });
   async function library(selected){
     jobs=await host.list();
     get('library').replaceChildren(new Option('生成记录 · '+jobs.length,''),
@@ -224,6 +326,32 @@ export function openWorkshop(api){
   }
   get('library').onchange=()=>{watch.stop();select();};
   bind('send',async()=>{
+    if(value('model')==='workflow'){
+      const key=get('workflow-select')?.value||'';
+      const tpl=workflowSnap.templates.find(t=>t.key===key);
+      if(!tpl)throw Error('请先选择有效的外置 ComfyUI 工作流模板。');
+      const values={};
+      for(const ctrl of get('workflow-slots').querySelectorAll('[data-slot-id]')){
+        const sid=ctrl.dataset.slotId,stype=ctrl.dataset.slotType;
+        if(stype==='image'||stype==='video')continue;
+        if(stype==='bool')values[sid]=ctrl.checked;
+        else if(stype==='int'||stype==='float'||stype==='seed'){if(ctrl.value!=='')values[sid]=Number(ctrl.value);}
+        else if(ctrl.value!=='')values[sid]=ctrl.value;
+      }
+      const uploads=Object.fromEntries(slotUploads.entries());
+      watch.stop();root.inert=true;
+      try{
+        note('正在按外置模板预检并提交任务，勿重复点击。');
+        const created=await host.submitWorkflow({
+          templateId:tpl.template_id,revision:tpl.revision,port:num('port'),values,uploads,
+          character:value('character'),action:value('motion'),foot:[num('x'),num('y')],color:value('color'),
+          profileRevision:loadedProfile?.revision??null
+        });
+        await library(created.localId);
+        if(watch.start(created))note('已按外置模板提交，完成后自动取回。');
+      }finally{root.inert=false;}
+      return;
+    }
     const job=spec(),dx=num('dx'),dy=num('dy');
     if(!job.prompt.trim())throw Error('请先填写提示词。');
     if(!job.character.trim()&&job.provider==='art')throw Error('请填写角色名并在提示词里描述造型。');

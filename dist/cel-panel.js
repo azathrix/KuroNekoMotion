@@ -10,13 +10,27 @@ export const panel=`<div id="celWorkshop">
   <aside>
     <h3>动作设计</h3>
     <div class="cel-row">
-      <label>角色<input id="cel-character" maxlength="60" placeholder="角色名"></label>
-      <label>动作<select id="cel-motion">${Object.entries(motions).map(([id,[name]])=>`<option value="${id}">${name}</option>`).join('')}</select></label>
+      <label>用途<select id="cel-kind"><option value="character">角色整套动画（先不分层）</option><option value="effect">独立特效（刀光/爆炸/法术）</option></select></label>
+      <label>角色/特效名<input id="cel-character" maxlength="60" placeholder="角色或特效名"></label>
     </div>
-    <label>生成模型<select id="cel-model">
-      <option value="h3">H3 · 本机 ComfyUI</option><option value="wan3">Wan 3 · GRSai</option>
+    <div class="cel-row">
+      <label>动作<select id="cel-motion">${Object.entries(motions).map(([id,[name]])=>`<option value="${id}">${name}</option>`).join('')}</select></label>
+      <label class="cel-file">导入角色档案<input id="cel-profile" type="file" accept=".json,application/json"></label>
+    </div>
+    <small id="cel-profile-note"></small>
+    <label>生成方式<select id="cel-model">
+      <option value="workflow">外置 ComfyUI 工作流（热刷新）</option>
+      <option value="h3">H3 · 内置本地</option><option value="wan3">Wan 3 · GRSai</option>
       <option value="seedance">Seedance 2.5 · EVA</option><option value="art">GPT Image 2.6 · GRSai 原画</option>
     </select></label>
+    <div id="cel-workflow-box" hidden>
+      <div class="cel-row">
+        <label>外置模板<select id="cel-workflow-select"><option value="">加载中…</option></select></label>
+        <button id="cel-workflow-refresh" type="button">刷新模板</button>
+      </div>
+      <div id="cel-workflow-slots"></div>
+      <small id="cel-workflow-diag"></small>
+    </div>
     <small id="cel-hint"></small>
     <div id="cel-plates">
       <div class="cel-row">
@@ -50,6 +64,11 @@ export const panel=`<div id="celWorkshop">
   <section>
     <div class="cel-row cel-library"><select id="cel-library" aria-label="本地生成记录"><option value="">生成记录</option></select>
       <button id="cel-poll">取回结果</button><button id="cel-open">目录</button>
+      <select id="cel-candidate-state" aria-label="候选状态" disabled>
+        <option value="pending">待选</option><option value="backup">备选</option>
+        <option value="reference">仅作参考</option><option value="adopted">采用</option><option value="discarded">淘汰</option>
+      </select>
+      <button id="cel-cleanup" type="button">清理淘汰</button>
       <button id="cel-load">导入 PNG 序列</button><input type="file" hidden id="cel-sequence" multiple accept=".png,image/png"></div>
     <div id="cel-stage">
       <canvas id="cel-screen" hidden></canvas>
@@ -69,9 +88,14 @@ export const panel=`<div id="celWorkshop">
       <button id="cel-pick">设为首帧</button>
     </div>
     <div class="cel-row cel-range">
-      ${num('x','脚底 X',370,0,4096)}${num('y','脚底 Y',600,0,4096)}${num('fps','原帧率',24,1,60)}
+      ${num('x','脚底/原点 X',370,0,4096)}${num('y','脚底/原点 Y',600,0,4096)}${num('fps','原帧率',24,1,60)}
       ${num('in','起帧',0)}${num('out','止帧',0)}${num('hit','接触帧','')}
       <button id="cel-mark">标记接触</button>
+    </div>
+    <div class="cel-row cel-events">
+      ${num('recovery-hold','收势定格','')}<button id="cel-mark-hold" type="button">标记定格</button>
+      ${num('loop-hold','保持循环','')}<button id="cel-mark-loop" type="button">标记保持</button>
+      ${check('main-light','含随身主光',true)}
     </div>
     <div class="cel-row cel-scan">
       <label>排除原片帧<input id="cel-skip" placeholder="例如 3, 15-19" maxlength="300" spellcheck="false"></label>

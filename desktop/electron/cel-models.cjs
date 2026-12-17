@@ -350,4 +350,190 @@ async function poll(job, { key, dir, signal } = {}) {
   return { status: 'done' };
 }
 
-module.exports = { submit, poll, probe };
+async function probeWorkflow(port, entry, { signal, requireLossless = false } = {}) {
+  const result = { ready: false, busy: false, missing: [], unsupportedOutputs: [], choicesBySlot: {} };
+  if (!entry?.manifest || !entry?.graph) {
+    result.error = '缺少有效的工作流模板。';
+    return result;
+  }
+  if (requireLossless && !entry.manifest.outputs.some(o => o.role === 'frames' && o.media === 'png_sequence')) {
+    result.unsupportedOutputs.push('frames/png_sequence');
+  }
+  const base = server(port);
+  try {
+    const get = suffix => request(base + suffix, { signal, ms: 4500 });
+    const queue = await get('/queue');
+    result.busy = Boolean(queue.queue_running.length || queue.queue_pending.length);
+    const nodeTypes = [...new Set(Object.values(entry.graph).map(n => n?.class_type).filter(Boolean))];
+    const infos = await Promise.all(nodeTypes.map(type => get('/object_info/' + encodeURIComponent(type))));
+    const infoMap = new Map();
+    nodeTypes.forEach((type, i) => {
+      const detail = infos[i]?.[type];
+      if (!detail) result.missing.push(type);
+      else infoMap.set(type, detail);
+    });
+    // Check declared model/weight filenames on loader nodes & enum/model slots
+    for (const [nid, node] of Object.entries(entry.graph)) {
+      const detail = infoMap.get(node.class_type);
+      if (!detail) continue;
+      for (const [key, val] of Object.entries(node.inputs || {})) {
+        if (Array.isArray(val) || typeof val !== 'string') continue;
+        const spec = detail.input?.required?.[key] || detail.input?.optional?.[key];
+        const choices = Array.isArray(spec?.[0]) ? spec[0] : null;
+        if (choices && (key.endsWith('_name') || key === 'ckpt_name') && !choices.includes(val)) {
+          result.missing.push(`${node.class_type}(${nid}).${key}:${val}`);
+        }
+      }
+    }
+    for (const slot of entry.manifest.slots) {
+      if (slot.type !== 'enum' && slot.type !== 'model') continue;
+      const detail = infoMap.get(slot.class_type);
+      const spec = detail?.input?.required?.[slot.input] || detail?.input?.optional?.[slot.input];
+      if (Array.isArray(spec?.[0])) {
+        result.choicesBySlot[slot.id] = spec[0];
+      }
+    }
+    result.ready = result.missing.length === 0 && result.unsupportedOutputs.length === 0;
+  } catch {
+    result.error = '无法读取本地 ComfyUI 队列或工作流节点信息，请检查端口和服务。';
+  }
+  return result;
+}
+
+async function submitWorkflow(job, entry, values, { dir, uploads = {}, signal, requireLossless = false } = {}) {
+  const { createWorkflowStore } = require('./cel-workflows.cjs');
+  const base = server(job.port);
+  const info = await probeWorkflow(job.port, entry, { signal, requireLossless });
+  if (!info.ready) {
+    const reasons = [...info.missing, ...info.unsupportedOutputs.map(o => '缺少输出能力 ' + o)];
+    fail(info.error || '工作流预检未通过：' + reasons.join('、'));
+  }
+  if (info.busy) fail('ComfyUI 仍有任务，请待其完成后再生成。');
+
+  const resolvedValues = { ...values };
+  const folder = 'kuro-' + randomUUID();
+  for (const slot of entry.manifest.slots) {
+    if (slot.type !== 'image' && slot.type !== 'video') continue;
+    const rawBuf = uploads[slot.id];
+    if (!rawBuf) continue;
+    const ext = slot.type === 'video' ? 'mp4' : 'png';
+    const fileName = `${folder}-${slot.id}.${ext}`;
+    const body = new FormData();
+    body.append('image', new Blob([Buffer.from(rawBuf)], { type: slot.type === 'video' ? 'video/mp4' : 'image/png' }), fileName);
+    const up = await request(base + '/upload/image', { method: 'POST', body, signal });
+    if (up.name !== fileName || up.subfolder || up.type !== 'input') fail(`ComfyUI 未接收预期的素材 ${slot.id}。`);
+    resolvedValues[slot.id] = fileName;
+  }
+
+  const coreUrl = require('node:url').pathToFileURL(join(__dirname, '..', '..', 'dist', 'cel-workflows.js')).href;
+  const core = await import(coreUrl);
+  const bound = core.bindWorkflowGraph(entry.manifest, entry.graph, resolvedValues, {
+    choicesBySlot: info.choicesBySlot,
+    requireLossless,
+  });
+
+  // Ensure unique filename_prefix on SaveImage/SaveVideo outputs to avoid cross-job collisions
+  for (const out of entry.manifest.outputs) {
+    const outNode = bound.graph[String(out.node)];
+    if (outNode?.inputs && typeof outNode.inputs.filename_prefix === 'string') {
+      outNode.inputs.filename_prefix = `${folder}/${out.role}`;
+    }
+  }
+
+  try {
+    await fs.writeFile(
+      join(dir, '.cel-submitted'),
+      JSON.stringify({
+        provider: 'comfyui-workflow',
+        template_id: entry.manifest.template_id,
+        revision: entry.manifest.revision,
+        slotsSha256: entry.slotsSha256,
+        graphSha256: entry.graphSha256,
+      }),
+      { flag: 'wx', flush: true }
+    );
+  } catch (error) {
+    if (error.code === 'EEXIST') fail('该任务已请求生成，请核对服务记录，不要重复提交。');
+    throw error;
+  }
+
+  const result = await post(base + '/prompt', { prompt: bound.graph }, {}, signal);
+  if (result.status === 'violation') fail('服务拒绝了本次工作流请求。');
+  return { id: ticket(result.prompt_id), graph: bound.graph, resolved: bound.resolved };
+}
+
+async function pollWorkflow(job, entry, { dir, signal } = {}) {
+  const id = ticket(job.id);
+  const base = server(job.port);
+  const task = (await request(base + '/history/' + id, { signal }))[id];
+  if (!task) {
+    const q = await request(base + '/queue', { signal });
+    if (q.queue_running.some(row => row[1] === id)) return { status: 'running' };
+    if (q.queue_pending.some(row => row[1] === id)) return { status: 'queued' };
+    return { status: 'pending_check', error: '队列和历史暂未查到该任务，请先核对服务端记录，不要自动重发。' };
+  }
+  if (task.status?.status_str === 'error') return { status: 'failed', error: '本地工作流执行失败，请检查 ComfyUI 控制台。' };
+  if (!task.status?.completed) return { status: 'running' };
+
+  const outputs = entry?.manifest?.outputs || job.outputs || [];
+  const framesOut = outputs.find(o => o.role === 'frames' && o.media === 'png_sequence');
+  const previewOut = outputs.find(o => o.role === 'preview' && o.media === 'mp4');
+
+  if (framesOut) {
+    const images = task.outputs?.[String(framesOut.node)]?.images;
+    if (!Array.isArray(images) || images.length === 0) {
+      return { status: 'failed', error: '工作流未返回预期的 PNG 原格序列。' };
+    }
+    const raw = await frameFolder(dir);
+    let width = job.width || 0;
+    let height = job.height || 0;
+    for (const [index, image] of images.entries()) {
+      const { filename, subfolder = '', type = 'output' } = image;
+      if (type !== 'output' || !/^[\w.-]+\.png$/i.test(filename) || !/^[\w/-]*$/.test(subfolder) || subfolder.includes('..')) {
+        fail('工作流返回了非法的画格路径。');
+      }
+      const file = join(raw, String(index).padStart(4, '0') + '.png');
+      let data;
+      try {
+        const stat = await fs.lstat(file);
+        if (stat.isFile() && stat.size <= 24 * MB) {
+          data = await fs.readFile(file);
+        }
+      } catch (err) {
+        if (err.code !== 'ENOENT') throw err;
+      }
+      if (!data) {
+        const query = new URLSearchParams({ filename, subfolder, type });
+        data = await request(base + '/view?' + query, { signal, png: true });
+        await save(file, data);
+      }
+      if (data.length < 33 || data.toString('hex', 0, 8) !== '89504e470d0a1a0a') fail('返回的原格不是有效 PNG。');
+      const w = data.readUInt32BE(16), h = data.readUInt32BE(20);
+      if (!width) { width = w; height = h; }
+      else if (w !== width || h !== height) fail('返回原格尺寸不一致。');
+    }
+    return {
+      status: 'done',
+      frames: images.length,
+      width,
+      height,
+      lossy: false,
+      background: framesOut.background || 'chroma',
+    };
+  }
+
+  if (previewOut) {
+    const vids = task.outputs?.[String(previewOut.node)]?.videos || task.outputs?.[String(previewOut.node)]?.gifs || [];
+    const firstVid = vids[0];
+    if (!firstVid) return { status: 'failed', error: '工作流未返回预览视频。' };
+    const { filename, subfolder = '', type = 'output' } = firstVid;
+    const query = new URLSearchParams({ filename, subfolder, type });
+    const data = await request(base + '/view?' + query, { signal, content: true, ms: 120000 });
+    await save(join(dir, 'video.mp4'), data);
+    return { status: 'done', lossy: true, background: previewOut.background || 'chroma' };
+  }
+
+  return { status: 'failed', error: '模板未声明可取回的输出介质。' };
+}
+
+module.exports = { submit, poll, probe, probeWorkflow, submitWorkflow, pollWorkflow };

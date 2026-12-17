@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "template_id": "h3.fx.independent",
+  "revision": 1,
+  "title": "独立特效 · 风格参考（刀光 / 爆炸 / 法术）",
+  "kind": "effect",
+  "graph": "fx.api.json",
+  "profile": "h3.ref2va.int8.turbo8.v1_1",
+  "fps": 24,
+  "slots": [
+    {"id": "style_ref", "type": "image", "role": "style", "node": "5", "class_type": "LoadImage", "input": "image", "label": "笔触/色彩参考图", "required": true},
+    {"id": "effect", "type": "text", "node": "7", "class_type": "MiniMaxH3ReferenceToVideo", "input": "prompt", "label": "特效描述", "required": true},
+    {"id": "width", "type": "int", "node": "7", "class_type": "MiniMaxH3ReferenceToVideo", "input": "width", "min": 32, "max": 2048, "step": 32, "label": "宽度"},
+    {"id": "height", "type": "int", "node": "7", "class_type": "MiniMaxH3ReferenceToVideo", "input": "height", "min": 32, "max": 2048, "step": 32, "label": "高度"},
+    {"id": "length", "type": "int", "node": "7", "class_type": "MiniMaxH3ReferenceToVideo", "input": "length", "min": 5, "max": 175, "step": 17, "label": "帧数 (17n+5)"},
+    {"id": "seed", "type": "seed", "node": "12", "class_type": "RandomNoise", "input": "noise_seed", "label": "随机种子"}
+  ],
+  "outputs": [
+    {"role": "frames", "node": "15", "class_type": "SaveImage", "media": "png_sequence", "background": "black"}
+  ]
+}

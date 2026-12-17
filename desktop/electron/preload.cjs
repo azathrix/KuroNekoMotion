@@ -15,7 +15,7 @@ contextBridge.exposeInMainWorld('atelierHost', Object.freeze({
   maintainBank: (mode,token) => ipcRenderer.invoke('kuro:bank-maintenance',mode,token),
   updateBank: runtime => ipcRenderer.invoke('kuro:bank',runtime),
   folders: Object.freeze(folders),
-  cel: Object.freeze(Object.fromEntries(['status','save','clear','plan','cancel','probe','submit','poll','list','frame','reveal'].map(name =>
+  cel: Object.freeze(Object.fromEntries(['status','save','clear','plan','cancel','probe','submit','poll','list','frame','reveal','workflows','refreshWorkflows','probeWorkflow','submitWorkflow','setCandidateState','planCleanup','confirmCleanup'].map(name =>
     [name,async (...args) => {
       const result = await ipcRenderer.invoke('kuro:cel:'+name,...args);
       if (result.error) throw Error(result.error);

@@ -62,11 +62,12 @@ export function selectedFrames(first,last,omit=''){
   return keep;
 }
 
-export function clipInfo({action,name,first,last,contact,loop,fps,width,height,foot,frames,omit='',holds='',replacements=[]}){
+export function clipInfo({action,name,first,last,contact,loop,fps,width,height,foot,frames,omit='',holds='',replacements=[],events={},kind='character',hasMainLight=true,actorProfileRevision=null,sockets=['foot']}){
   if(!Number.isInteger(first)||!Number.isInteger(last)||first<0||last<first||last>=frames)throw Error('请核对起止帧，首帧从 0 开始。');
   if(contact!=null&&(!Number.isInteger(contact)||contact<first||contact>last))throw Error('接触帧应在选段内，也可以留空。');
   if(!foot.every(Number.isInteger)||foot[0]<0||foot[0]>width||foot[1]<0||foot[1]>height)throw Error('脚底坐标超出画布。');
   if(!Number.isFinite(fps)||fps<1||fps>60)throw Error('请填写 1 到 60 的原始帧率。');
+  if(kind!=='character'&&kind!=='effect')throw Error('用途须为 character 或 effect。');
   const sourceFrames=selectedFrames(first,last,omit),frameCount=sourceFrames.length;
   const hit=contact==null?null:sourceFrames.indexOf(contact);
   if(hit===-1)throw Error('接触帧已排除，请先修改标记或排除区间。');
@@ -81,9 +82,23 @@ export function clipInfo({action,name,first,last,contact,loop,fps,width,height,f
   const exposures=sourceFrames.map(n=>counts.get(n)??1);
   let totalFrames=0;const starts=exposures.map(count=>{const start=totalFrames;totalFrames+=count;return start;});
   if(totalFrames/fps>120)throw Error('选段超过 120 秒，请缩短停留或选段。');
-  return {action,name:name.trim()||motions[action][0],size:[width,height],anchor:foot,fps,frameCount,loop,
+  const visualEvents=[];
+  if(hit!=null)visualEvents.push({name:'hit_frame',sourceFrame:contact,index:hit,frame:starts[hit],time:starts[hit]/fps});
+  if(events&&typeof events==='object'){
+    for(const [evName,srcFrame] of Object.entries(events)){
+      if(srcFrame==null||srcFrame==='')continue;
+      if(!Number.isInteger(srcFrame)||srcFrame<first||srcFrame>last)throw Error(`事件 ${evName} 帧号超出选段范围。`);
+      const idx=sourceFrames.indexOf(srcFrame);
+      if(idx===-1)throw Error(`事件 ${evName} 所在帧 F${srcFrame} 已被排除，请重新指定。`);
+      if(evName==='hit_frame'&&hit!=null)continue;
+      visualEvents.push({name:evName,sourceFrame:srcFrame,index:idx,frame:starts[idx],time:starts[idx]/fps});
+    }
+  }
+  return {action,name:name.trim()||(motions[action]?.[0]||action),kind,size:[width,height],anchor:foot,fps,frameCount,loop,
     exposures,starts,totalFrames,contactFrame:hit==null?null:starts[hit],replacements:replacements.filter(n=>sourceFrames.includes(n)),
-    sourceRange:[first,last],sourceFrames,contact:hit};
+    sourceRange:[first,last],sourceFrames,contact:hit,visualEvents,hasMainLight:Boolean(hasMainLight),
+    actorProfileRevision:Number.isInteger(actorProfileRevision)?actorProfileRevision:null,
+    sockets:Array.isArray(sockets)&&sockets.length?sockets:[kind==='effect'?'origin':'foot']};
 }
 
 export function canAppend(scene){
@@ -93,29 +108,79 @@ export function canAppend(scene){
     scene.layers.filter(l=>l.bone==='body').length===1;
 }
 
+export function canAppendEffect(scene){
+  return scene?.bones?.some(n=>n.id==='root'&&n.preset?.type==='effect')&&
+    scene.bones.some(n=>n.id==='origin'&&n.kind==='anchor'&&n.parent==='root')&&
+    scene.bones.some(n=>n.id==='fx'&&n.kind==='sprite'&&n.parent==='root')&&
+    scene.layers.filter(l=>l.bone==='fx').length===1;
+}
+
+export function sourceFrameForEvent(anim,eventName){
+  if(!anim||!Array.isArray(anim.events))return null;
+  if(anim.eventSources&&Number.isInteger(anim.eventSources[eventName]))return anim.eventSources[eventName];
+  const ev=anim.events.find(e=>e.name===eventName);
+  if(!ev)return null;
+  const fps=anim.fps||24;
+  const starts=anim.starts;
+  const sourceFrames=anim.sourceFrames;
+  if(Array.isArray(starts)&&Array.isArray(sourceFrames)){
+    const frame=Math.round(ev.time*fps);
+    let idx=0;
+    for(let i=0;i<starts.length;i++)if(starts[i]<=frame)idx=i;
+    return sourceFrames[idx]??null;
+  }
+  return null;
+}
+
 export function toScene(info,images,character,existing=null){
   const {size:[width,height],anchor:[x,y],frameCount,fps,contact}=info;
+  const isEffect=info.kind==='effect';
+  const anchorId=isEffect?'origin':'foot';
+  const spriteId=isEffect?'fx':'body';
   if(images.length!==frameCount||images.some(f=>f.width!==width||f.height!==height))throw Error('片段帧数或尺寸不一致。');
-  if(existing&&!canAppend(existing))throw Error('请先新建或打开工坊的整身角色预设。');
-  const scene=existing?copyScene(existing):newAsset('character',character,width,height,null,{rootKind:'group',rootOrigin:{x,y}});
+  if(existing&&!(isEffect?canAppendEffect(existing):canAppend(existing)))throw Error(isEffect?'请先新建或打开独立特效预设。':'请先新建或打开工坊的整身角色预设。');
+  const scene=existing?copyScene(existing):newAsset(isEffect?'effect':'character',character,width,height,null,{rootKind:'group',rootOrigin:{x,y}});
   if(!existing){
-    addNode(scene,'anchor','root','脚底','foot',x,y);
-    addNode(scene,'sprite','root','整身','body',x,y);
+    addNode(scene,'anchor','root',isEffect?'特效原点':'脚底',anchorId,x,y);
+    if(!isEffect&&Array.isArray(info.sockets)){
+      for(const sock of info.sockets){
+        if(sock&&sock!=='foot'&&!scene.bones.some(b=>b.id===sock)){
+          addNode(scene,'anchor','root',sock,sock,x,Math.max(0,y-Math.round(height*0.35)));
+        }
+      }
+    }
+    addNode(scene,'sprite','root',isEffect?'特效':'整身',spriteId,x,y);
     scene.animations=[];
   }
-  const foot=scene.bones.find(n=>n.id==='foot'),layer=scene.layers.find(l=>l.bone==='body');
+  const anchor=scene.bones.find(n=>n.id===anchorId),layer=scene.layers.find(l=>l.bone===spriteId);
   const id=fresh(scene.animations,info.action);
   const name=scene.animations.some(a=>a.name===info.name)?info.name+' · '+id:info.name;
-  scene.animations.push({id,name,duration:(info.totalFrames??frameCount)/fps,loop:info.loop,tracks:{},
-    events:contact==null?[]:[{name:'hit_frame',time:(info.contactFrame??contact)/fps}]});
-  const result=insertImageSequence(scene,{nodeId:'body',layerId:layer?.id,animationId:id,time:0,
+  const animEvents=(info.visualEvents&&info.visualEvents.length)
+    ? info.visualEvents.map(ev=>({name:ev.name,time:ev.time}))
+    : (contact==null?[]:[{name:'hit_frame',time:(info.contactFrame??contact)/fps}]);
+  const eventSources=info.visualEvents&&info.visualEvents.length
+    ? Object.fromEntries(info.visualEvents.map(ev=>[ev.name,ev.sourceFrame]))
+    : undefined;
+  scene.animations.push({
+    id,name,duration:(info.totalFrames??frameCount)/fps,loop:info.loop,tracks:{},
+    events:animEvents,
+    ...(eventSources?{eventSources}:{}),
+    fps,
+    sourceRange:info.sourceRange,
+    sourceFrames:info.sourceFrames,
+    starts:info.starts,
+    exposures:info.exposures,
+    hasMainLight:info.hasMainLight!==false,
+    actorProfileRevision:info.actorProfileRevision??null
+  });
+  const result=insertImageSequence(scene,{nodeId:spriteId,layerId:layer?.id,animationId:id,time:0,
     interval:1/fps,images,actualSize:true});
   const dest=result.next.layers.find(l=>l.id===result.layerId);
-  if(!existing)Object.assign(dest,{x:0,y:0,width,height,name:'整身'});
+  if(!existing)Object.assign(dest,{x:0,y:0,width,height,name:isEffect?'特效':'整身'});
   const keys=result.next.animations.at(-1).imageTracks[dest.id];
   for(const [i,key] of keys.entries()){
     if(info.starts)key.time=Number((info.starts[i]/fps).toFixed(9));
-    key.x=foot.x-x-dest.x;key.y=foot.y-y-dest.y;
+    key.x=anchor.x-x-dest.x;key.y=anchor.y-y-dest.y;
   }
   return {...result,id};
 }

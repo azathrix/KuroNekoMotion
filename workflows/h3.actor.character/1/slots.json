@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "template_id": "h3.actor.character",
+  "revision": 1,
+  "title": "角色整套动画 · 多参考（先不分层）",
+  "kind": "character",
+  "graph": "character.api.json",
+  "profile": "h3.ref2va.int8.turbo8.v1_1",
+  "fps": 24,
+  "slots": [
+    {"id": "appearance", "type": "image", "role": "appearance", "node": "5", "class_type": "LoadImage", "input": "image", "label": "角色批准站姿", "required": true},
+    {"id": "identity", "type": "text", "node": "30", "class_type": "PrimitiveStringMultiline", "input": "value", "label": "角色外观描述"},
+    {"id": "style", "type": "text", "node": "31", "class_type": "PrimitiveStringMultiline", "input": "value", "label": "画风与镜头固定"},
+    {"id": "action", "type": "text", "node": "32", "class_type": "PrimitiveStringMultiline", "input": "value", "label": "招式与随身主光", "required": true},
+    {"id": "ref_size", "type": "enum", "node": "7", "class_type": "MiniMaxH3ReferenceToVideo", "input": "ref_image_size", "choices": ["match", "max"], "label": "参考图尺寸模式"},
+    {"id": "width", "type": "int", "node": "7", "class_type": "MiniMaxH3ReferenceToVideo", "input": "width", "min": 32, "max": 2048, "step": 32, "label": "宽度"},
+    {"id": "height", "type": "int", "node": "7", "class_type": "MiniMaxH3ReferenceToVideo", "input": "height", "min": 32, "max": 2048, "step": 32, "label": "高度"},
+    {"id": "length", "type": "int", "node": "7", "class_type": "MiniMaxH3ReferenceToVideo", "input": "length", "min": 5, "max": 175, "step": 17, "label": "帧数 (17n+5)"},
+    {"id": "steps", "type": "int", "node": "11", "class_type": "BasicScheduler", "input": "steps", "min": 1, "max": 60, "step": 1, "label": "步数"},
+    {"id": "seed", "type": "seed", "node": "12", "class_type": "RandomNoise", "input": "noise_seed", "label": "随机种子"}
+  ],
+  "outputs": [
+    {"role": "frames", "node": "15", "class_type": "SaveImage", "media": "png_sequence", "background": "chroma"}
+  ]
+}
