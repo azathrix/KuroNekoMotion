@@ -279,7 +279,12 @@ function createWorkshop({root,assistant,confirm,open,models=require('./cel-model
 function registerCelHost({app,ipcMain,safeStorage,dialog,shell},window) {
   const userData = app.getPath('userData');
   const assistant = createCelAssistant({safeStorage,userData});
-  const defaultWorkflowDirs = [join(userData, 'workflows'), join(__dirname, '..', '..', 'workflows')];
+  const defaultWorkflowDirs = [
+    process.env.PORTABLE_EXECUTABLE_DIR ? join(process.env.PORTABLE_EXECUTABLE_DIR, 'workflows') : '',
+    join(userData, 'workflows'),
+    process.resourcesPath ? join(process.resourcesPath, 'workflows') : '',
+    join(__dirname, '..', '..', 'workflows'),
+  ].filter(Boolean);
   const api = createWorkshop({root:join(userData,'cel-workshop'),assistant,workflowDirs:defaultWorkflowDirs,open:dir=>shell.openPath(dir),
     async confirm(job,name) {
       const media = job.provider === 'art' ? '仅发送提示词，生成一张透明原画' :

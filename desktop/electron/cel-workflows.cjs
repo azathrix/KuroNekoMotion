@@ -99,6 +99,10 @@ function createWorkflowStore({ dirs = [] } = {}) {
             continue;
           }
           if (staged.has(key)) {
+            const existing = staged.get(key);
+            if (existing.slotsSha256 === slotsSha256 && existing.graphSha256 === graphSha256) {
+              continue;
+            }
             diagnostics.push({ origin: label, ok: false, key, errors: [`发现重复的模板修订 ${key}，已忽略后者。`] });
             continue;
           }
