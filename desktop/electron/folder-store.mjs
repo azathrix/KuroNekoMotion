@@ -114,16 +114,31 @@ function createOwnedSignatureCache() {
 function layout(project,codec,deferred) {
   const files=new Map(),directories=new Set(['Assets']),paths=new Map(),partsByAsset=new Map();
   const assets={},documents={},revisions={},owners=new Set(),roots=new Set();
+  const structured=project.textureLayout==='structured';
+  const textureOwners=new Map();
+  const textureRoles=new Map();
+  const texturePaths={};
   function reserve(dir){
     const key=dir.toLowerCase();
     check(!roots.has(key),'场景与目录名称冲突 · '+dir);roots.add(key);
   }
-  function put(name,part,draft=false) {
+  function put(name,part,draft=false,assetDir='',sceneObj=null) {
     const key=name.toLowerCase();
     check(!owners.has(key),'工程文件名冲突 · '+name);owners.add(key);
     files.set(name,part);
     for (const [image,value] of part?.textures || []) {
-      const dest='Textures/'+image;
+      let dest='Textures/'+image;
+      if (structured && !draft) {
+        const ownersSet=textureOwners.get(image);
+        const isShared=!assetDir || (ownersSet && ownersSet.size>1);
+        if (isShared) {
+          dest='SharedTextures/'+image;
+        } else {
+          const role=textureRoles.get(image)||'Textures';
+          dest=`${assetDir}/${role}/${image}`;
+        }
+        texturePaths[image]=dest;
+      }
       if (!files.has(dest)) files.set(draft?'.kuro/recovery/'+dest:dest,value);
     }
   }
@@ -132,12 +147,57 @@ function layout(project,codec,deferred) {
     reserve(dir);
     directories.add(dir);paths.set('folder:'+folder.id,dir);
   }
+  const encodedAssets=[];
   for (const [id,{scene,revision,...record}] of Object.entries(project.assets)) {
     const file=scenePath(record),lazy=deferred.get(id);
-    reserve(path.posix.dirname(file));
+    const assetDir=path.posix.dirname(file);
+    reserve(assetDir);
     check(!lazy || (lazy.scene===scene && lazy.file===file),'移动或修改前请先加载场景 · '+record.name);
     const parts=lazy?.parts || codec.split(scene);
-    for (const [name,part] of parts) put(partPath(file,name),part);
+    if (structured) {
+      // Classify each texture by ownership & role (Sheets vs Frames vs Textures)
+      const frameTexIds=new Set();
+      for (const clip of scene?.animations || []) {
+        for (const keys of Object.values(clip?.imageTracks || {})) {
+          for (const k of keys || []) if (k?.texture) frameTexIds.add(k.texture);
+        }
+      }
+      const sheetHashes=new Set(), frameHashes=new Set();
+      for (const [tid, tex] of Object.entries(scene?.textures || {})) {
+        const src=tex?.src;
+        if (typeof src==='string' && src.startsWith('data:image/')) {
+          const m=imageURL.exec(src);
+          if (m) {
+            const h=hash(Buffer.from(m[2],'base64'))+'.'+m[1].toLowerCase().replace('jpeg','jpg');
+            if (Array.isArray(tex.sprites) && tex.sprites.length) sheetHashes.add(h);
+            else if (frameTexIds.has(tid) || tex.folder==='Frames') frameHashes.add(h);
+          }
+        }
+      }
+      for (const [,part] of parts) {
+        for (const [image] of part?.textures || []) {
+          if (!textureOwners.has(image)) textureOwners.set(image, new Set());
+          textureOwners.get(image).add(assetDir);
+          if (sheetHashes.has(image)) textureRoles.set(image, 'Sheets');
+          else if (frameHashes.has(image) && textureRoles.get(image)!=='Sheets') textureRoles.set(image, 'Frames');
+        }
+      }
+    }
+    encodedAssets.push({id,scene,revision,record,file,assetDir,parts});
+  }
+  for (const {id,scene,revision,record,file,assetDir,parts} of encodedAssets) {
+    for (const [name,part] of parts) put(partPath(file,name),part,false,assetDir,scene);
+    // Emit readable .sprites.json sidecars for sliced Sprite Sheets under structured layout
+    if (structured) {
+      for (const [tid, tex] of Object.entries(scene?.textures || {})) {
+        if (!Array.isArray(tex?.sprites) || !tex.sprites.length) continue;
+        const safe=folderResourceName(tex.name || tid);
+        const sidecar=`${assetDir}/Sheets/${safe}.sprites.json`;
+        if (!owners.has(sidecar.toLowerCase())) {
+          put(sidecar, codec.encodeManifest({format:'kuro-sprites',version:1,texture:tex.name||tid,width:tex.width,height:tex.height,sprites:tex.sprites}));
+        }
+      }
+    }
     partsByAsset.set(id,parts);paths.set('asset:'+id,file);
     revisions[id]=revision;assets[id]={...record,file};
   }
@@ -152,16 +212,22 @@ function layout(project,codec,deferred) {
     }
     documents[id]={...doc,...(doc.dirty?{overrides,base:savedSignature}:{})};
   }
-  put(manifest,codec.encodeManifest({format:'kuro-project',version:1,workspaceVersion:project.version,id:project.id,name:project.name,folders:project.folders,assets}));
+  const projectHeader={format:'kuro-project',version:1,workspaceVersion:project.version,id:project.id,name:project.name,folders:project.folders,assets};
+  if (structured) {
+    projectHeader.textureLayout='structured';
+    if (Object.keys(texturePaths).length) projectHeader.texturePaths=texturePaths;
+  }
+  put(manifest,codec.encodeManifest(projectHeader));
   put(workspace,codec.encode({version:1,project:project.id,revisions,documents,openTabIds:project.openTabIds,
     activeDocumentId:project.activeDocumentId,session:project.session}),true);
-  return {files,directories,paths};
+  return {files,directories,paths,texturePaths};
 }
 
 export async function openFolderStore(directory,options={}) {
   const disk=await openFiles(directory,options),codec=createCodec(),verified=new WeakMap(),deferred=new Map();
   const signature=createOwnedSignatureCache();
   let current=null,committed={files:new Map()},writing=false,saveStats=null;
+  let manifestTexturePaths={};
   const textures=new Map();
   const prefetchedActions=new Map();
   // Reuse the already decoded base files of a dirty tab during this load only.
@@ -221,16 +287,33 @@ export async function openFolderStore(directory,options={}) {
     }
   }
   async function expand(file,value,references,draft=false){
+    const assetDir=file.includes('/')?path.posix.dirname(file):'';
     for (const [owner,key,{$kuroImage:name,type}] of references) {
       check(textureName.test(name) && /^(png|jpe?g|webp)$/i.test(type),'贴图引用无效 · '+file);
       if (!textures.has(name)) {
-        let fileName='Textures/'+name,data=await disk.read(fileName,true);
-        if (!data&&draft){fileName='.kuro/recovery/Textures/'+name;data=await disk.read(fileName,true);}
+        const candidates=[];
+        const mapped=manifestTexturePaths[name]?checkPath(manifestTexturePaths[name]):null;
+        if (mapped) candidates.push(mapped);
+        if (draft) candidates.push('.kuro/recovery/Textures/'+name);
+        candidates.push('Textures/'+name,'SharedTextures/'+name);
+        if (assetDir && assetDir.startsWith('Assets/')) {
+          const baseDir=assetDir.replace(/\/(?:Animations|Skins)$/,'');
+          candidates.push(`${baseDir}/Sheets/${name}`,`${baseDir}/Frames/${name}`,`${baseDir}/Textures/${name}`);
+        }
+        const defaultTarget=mapped||(draft?'.kuro/recovery/Textures/'+name:'Textures/'+name);
+        let fileName=defaultTarget, data=null;
+        const seen=new Set();
+        for (const cand of candidates) {
+          if (seen.has(cand)) continue;
+          seen.add(cand);
+          data=await disk.read(cand,true);
+          if (data) { fileName=cand; break; }
+        }
         if (!data&&options.findTexture){
           data=await options.findTexture({name,source:file});
           if(data){
             check(hash(data)===name.slice(0,64),'所选文件与原贴图内容不同 · '+name);
-            await disk.commit(new Map(),new Map([[fileName,fileData(data)]]),new Set());
+            await disk.commit(new Map(),new Map([[defaultTarget,fileData(data)]]),new Set());
           }
         }
         check(data,'找不到工程资源 · '+fileName);
@@ -291,6 +374,7 @@ export async function openFolderStore(directory,options={}) {
   async function readWorkspace() {
     const meta=await json(manifest);
     check(meta?.format==='kuro-project' && meta.version===1 && meta.workspaceVersion===PROJECT_VERSION,'不支持的 project.kuro 版本。');
+    manifestTexturePaths=(meta.texturePaths && typeof meta.texturePaths==='object')?meta.texturePaths:{};
     const sessionHeader=await json(workspace,{optional:true,index:true}),editor=sessionHeader?.value;
     check(!editor || (editor.version===1 && editor.project===meta.id),'本地恢复记录与工程不匹配，请检查 .kuro 目录。');
     const indexed=new Map(),headers=new Map(),required=new Set(),drafts=new Map();
@@ -333,6 +417,7 @@ export async function openFolderStore(directory,options={}) {
     if(!firstSurviving&&headers.size)required.add(headers.keys().next().value);
     if(active&&!headers.has(active)&&firstSurviving)required.add(editor.documents[firstSurviving].assetId);
     let project={format:PROJECT_FORMAT,version:PROJECT_VERSION,id:meta.id,name:meta.name,folders:meta.folders,
+      ...(meta.textureLayout?{textureLayout:meta.textureLayout}:{}),
       assets:{},documents:{},session:editor?.session||{},openTabIds:editor?.openTabIds||[],activeDocumentId:editor?.activeDocumentId??null};
     for (const id of order)project.assets[id]=null;
     const openAssets=new Set((editor?.openTabIds||[]).map(id=>editor.documents[id]?.assetId));
@@ -479,7 +564,10 @@ export async function openFolderStore(directory,options={}) {
     if (item.kind==='preset') file=committed.paths.get('asset:'+item.id);
     if (item.kind==='texture') {
       const src=current.assets[item.sourceAssetId]?.scene.textures?.[item.textureId]?.src;
-      if (src) file='Textures/'+codec.encode({src}).textures.keys().next().value;
+      if (src) {
+        const imgName=codec.encode({src}).textures.keys().next().value;
+        file=committed.texturePaths?.[imgName] || ('Textures/'+imgName);
+      }
     }
     if (item.kind==='animation') {
       const scene=current.assets[item.sourceAssetId]?.scene;

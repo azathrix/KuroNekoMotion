@@ -758,7 +758,9 @@ export function createProjectController(api){
       const destination=opened&&folderSession(folders,opened,publishedCopies);
       try{
         const initial=loadScene?await loadScene():scene||api.newPreset('主场景',rootKind,{rootName:'主场景',rootOrigin:{x:0,y:0}});
-        return {project:createProject(initial,{name:projectName,path:join('',initial.name)}),folder:destination};
+        const created=createProject(initial,{name:projectName,path:join('',initial.name)});
+        if(destination)created.textureLayout='structured';
+        return {project:created,folder:destination};
       }catch(error){destination?.close();throw error;}
     });
   }
@@ -775,7 +777,7 @@ export function createProjectController(api){
       const scene=asset.scene;
       for(const [id,texture]of Object.entries(scene.textures||{})){
         if(scene.fxEmbedded?.[id]||texture.placeholder||texture.instanceOwner||texture.fxLinkTexture||!texture.src||seen.has(texture.src))continue;seen.add(texture.src);
-        textures.push({id:'texture:'+asset.id+':'+id,kind:'texture',name:texture.name||id,path:asset.path.split('/').slice(0,-1).concat(texture.name||id).join('/'),src:texture.src,width:texture.width,height:texture.height,sourceAssetId:asset.id,textureId:id});
+        textures.push({id:'texture:'+asset.id+':'+id,kind:'texture',name:texture.name||id,path:asset.path.split('/').slice(0,-1).concat(texture.name||id).join('/'),src:texture.src,width:texture.width,height:texture.height,sourceAssetId:asset.id,textureId:id,sprites:Array.isArray(texture.sprites)&&texture.sprites.length?texture.sprites:null,folder:texture.folder||''});
       }
     }return textures;
   }
@@ -796,7 +798,7 @@ export function createProjectController(api){
       seen.add(image.src);
       textures.push({id:'texture:draft:'+doc.id+':'+id,kind:'texture',name:image.name||id,
         path:[folder,image.name||id].filter(Boolean).join('/'),src:image.src,width:image.width,height:image.height,
-        sourceDocumentId:doc.id,textureId:id,draft:true});
+        sourceDocumentId:doc.id,textureId:id,draft:true,sprites:Array.isArray(image.sprites)&&image.sprites.length?image.sprites:null,folder:image.folder||''});
     }
     return textures;
   }

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "template_id": "h3.fx.independent",
   "revision": 1,
-  "title": "独立特效 · 风格参考（刀光 / 爆炸 / 法术）",
+  "title": "独立特效序列",
   "kind": "effect",
   "graph": "fx.api.json",
   "profile": "h3.ref2va.int8.turbo8.v1_1",

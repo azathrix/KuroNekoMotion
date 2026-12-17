@@ -2,7 +2,7 @@
   "schema_version": 1,
   "template_id": "h3.actor.character",
   "revision": 1,
-  "title": "角色整套动画 · 多参考（先不分层）",
+  "title": "整身角色序列",
   "kind": "character",
   "graph": "character.api.json",
   "profile": "h3.ref2va.int8.turbo8.v1_1",

@@ -1,4 +1,5 @@
 import {surfaceFrame} from './mesh-motion.js';
+import {findSprite,spriteKeyGeometry} from './sprite-slicer.js';
 
 // Discrete picture changes live on the sampled pose, never on the shared layer.
 // A symbol keeps them out of bone iteration and serialized animation data.
@@ -8,7 +9,7 @@ const resolved=Symbol('resolvedImageLayer');
 const EPS=1e-9,KEY_EPS=1e-7;
 const record=value=>!!value&&typeof value==='object'&&!Array.isArray(value);
 const id=value=>typeof value==='string'&&value.trim().length>0;
-const allowed=new Set(['time','texture','textureOverrides','rect','width','height','x','y','empty']);
+const allowed=new Set(['time','texture','textureOverrides','rect','spriteId','width','height','x','y','empty']);
 
 export function getImageTrack(animation,layerId){
   const track=animation?.imageTracks?.[layerId];
@@ -128,6 +129,13 @@ export function resolveImageLayer(project,layer,pose,appearance){
   const state=key.textureOverrides&&getLayerAppearance(project,layer,appearance).id;
   const texture=state&&Object.hasOwn(key.textureOverrides,state)?key.textureOverrides[state]:key.texture;
   const meta=project.textures?.[texture];
+  const spr=key.spriteId?findSprite(meta,key.spriteId):null;
+  if(spr){
+    const geom=spriteKeyGeometry(spr,layer,key.width===undefined||key.width===spr.rect.width);
+    return {...layer,[resolved]:true,texture,appearanceLinked:false,textureOverrides:undefined,
+      x:layer.x+(key.x??geom.x),y:layer.y+(key.y??geom.y),width:key.width??geom.width,height:key.height??geom.height,
+      rect:geom.rect};
+  }
   return {...layer,[resolved]:true,texture,appearanceLinked:false,textureOverrides:undefined,
     x:layer.x+(key.x??0),y:layer.y+(key.y??0),width:key.width??layer.width,height:key.height??layer.height,
     rect:key.rect??{x:0,y:0,width:meta?.width,height:meta?.height}};

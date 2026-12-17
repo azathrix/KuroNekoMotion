@@ -85,7 +85,11 @@ export function findResource(project, resource, images=null) {
   if (kind === 'texture' && own(project.textures, id)) {
     const texture = project.textures[id];
     if (!texture || texture.instanceOwner || texture.fxLinkTexture || isCarrierTexture(project, id)) return null;
-    entry = {kind, id, name:texture.name || id, src:texture.src, width:texture.width, height:texture.height};
+    const sprites = Array.isArray(texture.sprites) ? texture.sprites : [];
+    const uses = (images ?? imageUsages(project, id)).get(id) || [];
+    const isFrame = texture.folder === 'Frames' || uses.some(u => u.detail?.startsWith('图片关键帧'));
+    const subkind = sprites.length ? 'sheet' : isFrame ? 'frame' : 'texture';
+    entry = {kind, id, name:texture.name || id, src:texture.src, width:texture.width, height:texture.height, sprites, subkind, folder:texture.folder || (subkind==='sheet'?'Sheets':subkind==='frame'?'Frames':'Textures')};
   } else if (kind === 'scene' && own(project.sceneLibrary, id)) {
     const source = project.sceneLibrary[id];
     if (!source?.scene) return null;

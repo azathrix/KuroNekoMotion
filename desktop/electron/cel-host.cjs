@@ -276,7 +276,7 @@ function createWorkshop({root,assistant,confirm,open,models=require('./cel-model
   };
 }
 
-function registerCelHost({app,ipcMain,safeStorage,dialog,shell},window) {
+function registerCelHost({app,ipcMain,safeStorage,dialog,shell,aiStore},window) {
   const userData = app.getPath('userData');
   const assistant = createCelAssistant({safeStorage,userData});
   const defaultWorkflowDirs = [
@@ -294,6 +294,12 @@ function registerCelHost({app,ipcMain,safeStorage,dialog,shell},window) {
         buttons:['取消','上传并生成一次'],defaultId:0,cancelId:0});
       return choice.response === 1;
     }});
+  const origRefresh = api.refreshWorkflows;
+  api.refreshWorkflows = async extraDirs => {
+    const customDir = aiStore ? (await aiStore.get().catch(() => null))?.comfyui?.workflowDir : '';
+    const dirs = Array.isArray(extraDirs) && extraDirs.length ? extraDirs : [customDir, ...defaultWorkflowDirs].filter(Boolean);
+    return origRefresh(dirs);
+  };
   for (const [name,handler] of Object.entries(api)) {
     ipcMain.handle('kuro:cel:'+name,async (event,...args)=>{
       const contents = window()?.webContents;

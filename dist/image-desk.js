@@ -4,6 +4,8 @@ import {applyEdit,getLayerTextureId} from './engine.js';
 import {assertEditableLayer,assertEditableNode,isSceneInstance} from './scene-guards.js';
 import {copyScene} from './scene-copy.js';
 import {getImageTrack,getLayerAppearance,sampleImageKey,upsertImageKey,paintImageCrop,imageFrame,resolveImageLayer} from './image-tracks.js';
+import {openSpriteEditor} from './sprite-editor.js';
+import {spriteKeyGeometry} from './sprite-slicer.js';
 import {applyLayerSwapsToProject} from './animation-blend.js';
 import {costumeAt,wardrobeFrame} from './mesh-motion.js';
 import {embedded,addEmbeddedTexture,releaseEmbedded} from './fx-resource-field.js';
@@ -167,12 +169,16 @@ export function insertImageSequence(project,{nodeId,layerId,animationId,time,int
     const keys=ids.map((texture,index)=>{
       const key={time:index?round(time+index*interval):time,texture};
       const t=next.textures[texture],rect=ordered[index].rect;
+      if(ordered[index].spriteId)key.spriteId=ordered[index].spriteId;
       if(rect){
         if(rect.x<0||rect.y<0||rect.width<=0||rect.height<=0||rect.x+rect.width>t.width||rect.y+rect.height>t.height)
           throw Error('图集裁区超出纹理范围。');
         key.rect={...rect};
       }
-      if(actualSize||placeholder){
+      if(ordered[index].pivot){
+        const geom=spriteKeyGeometry({rect:rect??full(t),pivot:ordered[index].pivot},layer,actualSize||placeholder);
+        key.width=geom.width;key.height=geom.height;key.x=geom.x;key.y=geom.y;
+      }else if(actualSize||placeholder){
         const {width,height}=rect??t;
         const scale=actualSize?1:Math.min(1,next.canvas.width/width,next.canvas.height/height);
         key.width=width*scale;key.height=height*scale;
@@ -442,6 +448,7 @@ export function createImageDesk({project,animation,state,step,canEdit,commit,sto
       <div class="image-import-options"><label class="field"><span>每张停留</span><input type="number" min="1" step="1" id="imageHoldFrames" class="input" value="${hold}"><span>帧</span></label><label><input type="checkbox" id="imageImportOriginal" ${actualSize?'checked':''}>原尺寸</label></div>
       <button class="btn secondary small" id="imageSequence">${layer?'导入图片序列':'导入序列'}</button>
       <button class="btn secondary small" id="imageAtlas">导入图集序列…</button>
+      <button class="btn primary small" id="imageSpriteEditor">Sprite 切片编辑器…</button>
       <small class="image-key-hint" id="imageImportHint"></small>
       <div class="image-key-pair">${!attachment?'<button class="btn secondary small" id="imageAttach">添加附件</button>':''}${layer?'<button class="btn ghost small" id="imageDetach" title="仅解除该图片，保留节点和纹理资源，可撤销">解除附件</button>':''}</div></details></fieldset>`;
     if(attachment)host.firstElementChild.after(root);
@@ -529,6 +536,31 @@ export function createImageDesk({project,animation,state,step,canEdit,commit,sto
     };
     el('imageSequence').onclick=()=>pick(node.id,layer?.id,false);
     el('imageAtlas').onclick=()=>atlas(node.id,layer?.id,layer?.texture);
+    el('imageSpriteEditor').onclick=()=>{
+      const tid=layer?.texture||Object.keys(doc.textures).find(k=>doc.textures[k]?.src&&!doc.textures[k]?.placeholder);
+      const tex=tid&&project().textures[tid];
+      const img=tid&&getTextureImage(tid);
+      if(!tex||!img){toast('请先为节点指定或导入一张图集纹理。',true);return;}
+      openSpriteEditor({
+        textureId:tid,texture:tex,image:img,modal,closeDialog,toast,
+        onApply:async sprites=>{
+          commit(`更新 Sprite 切片（${sprites.length} 张）`,next=>{
+            if(next.textures[tid]){
+              next.textures[tid]={...next.textures[tid],sprites:structuredClone(sprites),folder:sprites.length?'Sheets':next.textures[tid].folder};
+            }
+          });
+          refresh();
+          toast(`已保存 ${sprites.length} 个 Sprite 切片`);
+        },
+        onInsertSequence:async (sprites,holdFrames)=>{
+          const prevHold=hold;hold=holdFrames;
+          try{
+            const cells=sprites.map(s=>({id:tid,name:s.name,spriteId:s.id,rect:{...s.rect},pivot:{...s.pivot}}));
+            await request(node.id,layer?.id,state.time,false)(Promise.resolve(cells));
+          }finally{hold=prevHold;}
+        }
+      });
+    };
     function hint(){
       el('imageImportHint').textContent=hidden&&state.autoKey?'显示节点后可录制。':disabled?'节点或图层已锁定，或工作区只读。':`按文件名自然排序 · ${Math.round(1/step())} FPS · 每张 ${+(hold*step()).toFixed(3)} 秒`;
     }

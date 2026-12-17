@@ -16,7 +16,8 @@ function managed(relative) {
   checkPath(relative);
   if (relative !== 'project.kuro' && relative !== '.kuro/editor/workspace.json' &&
       !/^(?:Assets|\.kuro\/recovery)\/.+\.(?:scene|rig|mesh|skin|anim)$/.test(relative) &&
-      !/^(?:\.kuro\/recovery\/)?Textures\/[0-9a-f]{64}\.(?:png|jpg|webp)$/.test(relative))
+      !/^(?:\.kuro\/recovery\/)?(?:Textures|SharedTextures)\/[0-9a-f]{64}\.(?:png|jpg|webp)$/.test(relative) &&
+      !/^Assets\/.+\/(?:Sheets|Frames|Textures)\/.+\.(?:png|jpg|webp|sprites\.json)$/.test(relative))
     throw Error('文件不属于工程资源 · '+relative);
 }
 const missing = error => { if (error.code !== 'ENOENT') throw error; return null; };

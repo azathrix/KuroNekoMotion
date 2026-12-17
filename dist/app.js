@@ -2026,7 +2026,22 @@ const legacyScenes=createSceneDesk({project:()=>project,state,animation,modal,cl
   recordNew:(next,context,host,label)=>insertLayers(next,label,context,host,null,{preserveContext:true})});
 const scenes={...legacyScenes,openSource:(id,location)=>projectController?.ready?projectController.openSource(id,location):legacyScenes.openSource(id)};
 const resourceBrowser=initResourceBrowser({container:$('resourcePanel'),getProject:()=>project,commit,canEdit,toast,
-  onImport:importResources,onImportFiles:importResourceFiles,onPlace:placeResource,onPlaceMany:placeResources,onReimport:reimportTexture,onOpenScene:id=>scenes.openSource(id),onReveal:revealResourceUsage});
+  onImport:importResources,onImportFiles:importResourceFiles,onPlace:placeResource,onPlaceMany:placeResources,onReimport:reimportTexture,onOpenScene:id=>scenes.openSource(id),onReveal:revealResourceUsage,
+  onEditSprites:async res=>{
+    const tid=res?.id, tex=tid&&project.textures?.[tid], img=tid&&getTextureImage(tid);
+    if(!tex||!img){toast('纹理尚未加载完成，请稍后重试。',true);return;}
+    const {openSpriteEditor}=await import('./sprite-editor.js');
+    openSpriteEditor({
+      textureId:tid,texture:tex,image:img,modal,closeDialog,toast,
+      onApply:async sprites=>{
+        commit(`更新 Sprite 切片（${sprites.length} 张）`,next=>{
+          if(next.textures[tid])next.textures[tid]={...next.textures[tid],sprites:structuredClone(sprites),folder:sprites.length?'Sheets':next.textures[tid].folder};
+        });
+        resourceBrowser.render();
+        toast(`已保存 ${sprites.length} 个 Sprite 切片`);
+      }
+    });
+  }});
 $('projectDependenciesDrawer').addEventListener('toggle',event=>{if(event.target.open)resourceBrowser.render();});
 registerWorkspacePanel('tools',{element:'editorToolsPanel',title:'工具',icon:'settings',home:'left',defaultVisible:true,floatingSize:{width:290,height:510}});
 registerWorkspacePanel('property-animation',{element:'propertyAnimationPanel',title:'属性动画',icon:'key',home:'right',defaultVisible:true,floatingSize:{width:430,height:600}});
@@ -2368,6 +2383,7 @@ const desktopShell=createDesktopShell({workspace,canEdit,toast,modal,closeDialog
       const {openWorkshop}=await import('./cel-workshop.js');
       if(!canEdit())return;
       openWorkshop({host:globalThis.atelierHost.cel,modal,closeDialog,toast,captureContext,contextIsCurrent,canEdit,
+        openAISettings:()=>openAiSettingsPanel(),
         add:next=>projectController.add(next,{untitled:true}),
         append:(result,context)=>installResourceChange(result.next,'追加整身动作',context,'body',result.ids,{
           onInstall(){state.animation=result.id;state.time=0;}

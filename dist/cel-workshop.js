@@ -201,12 +201,23 @@ export function openWorkshop(api){
       note('已读取 '+frames+' 帧配方和 '+guides.length+' 张中间姿势。请核对动作名及提示词，尚未提交。');
     }catch(error){report(error);}
   };
+  let aiPort=8000;
+  async function syncComfyPort(){
+    try{
+      const saved=await globalThis.atelierHost?.ai?.get?.();
+      if(saved?.comfyui?.url){
+        const u=new URL(saved.comfyui.url);
+        aiPort=Number(u.port)||(u.protocol==='https:'?443:80);
+      }
+    }catch{}
+    return aiPort;
+  }
   function spec(){
     const provider=value('model'),art=provider==='art';
     const [width,height]=art?[1024,1536]:value('dim').split('×').map(Number);
     return {provider,width,height,character:value('character'),action:value('motion'),prompt:value('prompt'),
       frames:art?1:provider==='h3'?num('frames'):provider==='wan3'?120:96,fps:provider==='wan3'?30:24,
-      foot:[num('x'),num('y')],port:num('port'),seed:['seedance','art'].includes(provider)?0:num('seed'),color:value('color'),
+      foot:[num('x'),num('y')],port:aiPort,seed:['seedance','art'].includes(provider)?0:num('seed'),color:value('color'),
       end:!art&&value('end')!=='no',guides:[],poses:[]};
   }
   async function board(file,job,dx,dy){
@@ -225,24 +236,26 @@ export function openWorkshop(api){
     note('已按 1∶1 放置首帧。单击画面设置脚底，十字线不参与生成。');
   });
   async function status(){
-    const info=await host.status();
+    const [info, aiSaved, cliInfo] = await Promise.all([
+      host.status(),
+      globalThis.atelierHost?.ai?.get?.().catch(() => null),
+      globalThis.atelierHost?.ai?.scanClis?.().catch(() => null),
+    ]);
+    await syncComfyPort();
+    const clis = (cliInfo?.clis || []).filter(c => c.installed).map(c => `${c.name} ${c.version}`);
     get('environment').textContent=[
-      info.codex?'Codex '+info.version:'未找到 Codex CLI',info.decoder?'FFmpeg 就绪':'缺 FFmpeg 或 ffprobe',
-      'GRSai '+credentials[info.grsai],'EVA '+credentials[info.eva],info.encrypted?'系统加密可用':'系统加密不可用'
+      clis.length ? clis.join(' / ') : (info.codex ? 'Codex '+info.version : '未检测到本机 CLI'),
+      info.decoder ? 'FFmpeg 就绪' : '缺 FFmpeg',
+      'ComfyUI :' + aiPort,
+      aiSaved?.video?.model ? '视频 ' + aiSaved.video.model : '视频模型未配置',
+      aiSaved?.image?.model ? '生图 ' + aiSaved.image.model : '生图模型未配置',
     ].join(' · ');
   }
-  for(const id of ['grsai','eva']){
-    bind(id+'-save',async()=>{
-      const key=value(id);get(id).value='';
-      await host.save(id,key);await status();note('已加密保存本机凭据。');
-    });
-    bind(id+'-clear',async()=>{
-      get(id).value='';await host.clear(id);await status();note('已清除工坊保存的凭据。');
-    });
-  }
+  if(get('open-ai-settings'))bind('open-ai-settings',()=>{ api.closeDialog?.(); api.openAISettings?.(); });
   bind('probe',async()=>{
-    const result=await host.probe(num('port'));
-    get('server').textContent=result.ready?(result.busy?'本机队列正忙':'本机模型与节点就绪'):(result.error||'缺少 '+result.missing.join('、'));
+    const port=await syncComfyPort();
+    const result=await host.probe(port);
+    get('server').textContent=result.ready?(result.busy?'本机队列正忙':'本机模型与节点就绪'):(result.error||'缺少 '+(result.missing||[]).join('、'));
   });
   let planning=false,proposal='';
   bind('plan',async()=>{
@@ -254,7 +267,7 @@ export function openWorkshop(api){
       proposal=result.prompt;get('advice').hidden=false;
       get('advice').querySelector('p').textContent=[result.plan,result.prompt,result.advice].join('\n\n');
       note('分镜已返回，请核对后采用。');
-    }finally{planning=false;get('plan').textContent='用 Codex 写分镜';}
+    }finally{planning=false;get('plan').textContent='用本机 CLI 写分镜';}
   });
   bind('use',()=>{get('prompt').value=proposal;});
   let jobs=[];
@@ -342,8 +355,9 @@ export function openWorkshop(api){
       watch.stop();root.inert=true;
       try{
         note('正在按外置模板预检并提交任务，勿重复点击。');
+        const port=await syncComfyPort();
         const created=await host.submitWorkflow({
-          templateId:tpl.template_id,revision:tpl.revision,port:num('port'),values,uploads,
+          templateId:tpl.template_id,revision:tpl.revision,port,values,uploads,
           character:value('character'),action:value('motion'),foot:[num('x'),num('y')],color:value('color'),
           profileRevision:loadedProfile?.revision??null
         });

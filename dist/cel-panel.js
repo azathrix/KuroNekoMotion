@@ -3,15 +3,13 @@ import {motions} from './cel-frames.js';
 const num=(id,label,value,min=0,max=2048)=>`<label>${label}<input id="cel-${id}" type="number" value="${value}" min="${min}" max="${max}"></label>`;
 const file=(id,label,multiple='')=>`<label class="cel-file">${label}<input id="cel-${id}" type="file" accept=".png,image/png" ${multiple}></label>`;
 const check=(id,label,on=false)=>`<label class="cel-check"><input id="cel-${id}" type="checkbox" ${on?'checked':''}>${label}</label>`;
-const secret=(id,name)=>`<div class="cel-row"><label>${name}<input type="password" id="cel-${id}" maxlength="1024" autocomplete="off" placeholder="不显示已存密钥"></label>
-  <button id="cel-${id}-save">保存</button><button id="cel-${id}-clear">清除</button></div>`;
 
 export const panel=`<div id="celWorkshop">
   <aside>
-    <h3>动作设计</h3>
+    <h3>序列帧工坊</h3>
     <div class="cel-row">
-      <label>用途<select id="cel-kind"><option value="character">角色整套动画（先不分层）</option><option value="effect">独立特效（刀光/爆炸/法术）</option></select></label>
-      <label>角色/特效名<input id="cel-character" maxlength="60" placeholder="角色或特效名"></label>
+      <label>用途<select id="cel-kind"><option value="character">整身角色序列</option><option value="effect">独立特效序列</option></select></label>
+      <label>对象名称<input id="cel-character" maxlength="60" placeholder="角色或特效名称"></label>
     </div>
     <div class="cel-row">
       <label>动作<select id="cel-motion">${Object.entries(motions).map(([id,[name]])=>`<option value="${id}">${name}</option>`).join('')}</select></label>
@@ -19,9 +17,11 @@ export const panel=`<div id="celWorkshop">
     </div>
     <small id="cel-profile-note"></small>
     <label>生成方式<select id="cel-model">
-      <option value="workflow">外置 ComfyUI 工作流（热刷新）</option>
-      <option value="h3">H3 · 内置本地</option><option value="wan3">Wan 3 · GRSai</option>
-      <option value="seedance">Seedance 2.5 · EVA</option><option value="art">GPT Image 2.6 · GRSai 原画</option>
+      <option value="workflow">外置 ComfyUI 工作流</option>
+      <option value="h3">本地 H3 视频</option>
+      <option value="wan3">视频协议接口</option>
+      <option value="seedance">异步视频接口</option>
+      <option value="art">生图协议接口</option>
     </select></label>
     <div id="cel-workflow-box" hidden>
       <div class="cel-row">
@@ -49,16 +49,17 @@ export const panel=`<div id="celWorkshop">
       </details>
     </div>
     <label>生成提示词<textarea id="cel-prompt" rows="5" maxlength="10000" spellcheck="false"></textarea></label>
-    <div class="cel-row"><button id="cel-template">恢复模板</button><button id="cel-plan">用 Codex 写分镜</button></div>
-    <small>点击写分镜会通过本机 CLI 发送表单文字，不传参考图。建议可修改。</small>
+    <div class="cel-row"><button id="cel-template">恢复模板</button><button id="cel-plan">用本机 CLI 写分镜</button></div>
+    <small>点击写分镜会通过本机 CLI（Codex / OpenCode）发送表单文字，不传参考图。</small>
     <div id="cel-advice" hidden><p></p><button id="cel-use">采用建议提示词</button></div>
-    <details id="cel-config"><summary>连接与密钥</summary>
-      <small id="cel-environment">正在检查本机环境…</small>
-      <div class="cel-row">${num('port','ComfyUI 端口',18826,1,65535)}<button id="cel-probe">检测本地 H3</button></div>
-      <small id="cel-server"></small>
-      ${secret('grsai','GRSai') }${secret('eva','EVA')}
-      <small>密钥用系统加密保存在此电脑。清除后回退到 GrsaiKey / EvaKey 环境变量。</small>
-    </details>
+    <div id="cel-config" class="cel-row" style="align-items:center;justify-content:space-between;gap:6px;padding:6px 0">
+      <small id="cel-environment">正在读取统一 AI 设置…</small>
+      <div class="cel-row" style="flex:0 0 auto">
+        <button id="cel-probe" type="button">检测 ComfyUI</button>
+        <button id="cel-open-ai-settings" type="button">打开 AI 设置…</button>
+      </div>
+    </div>
+    <small id="cel-server"></small>
     <div class="cel-row cel-submit"><label id="cel-seed-wrap">种子<input type="number" id="cel-seed" min="0" max="2147483647" value="321106"></label><button id="cel-send" class="cel-main">本地生成</button></div>
   </aside>
   <section>

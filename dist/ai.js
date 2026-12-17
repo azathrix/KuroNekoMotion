@@ -183,12 +183,36 @@ export function createAIController({getProject, getAnimationId, getSelectedBone,
   };
 
   function settingsHTML() {
+    const slotRow = (slot, title, protocols) => `
+      <fieldset class="stack" data-ai-slot="${slot}" style="border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0">
+        <legend style="font-size:12px;font-weight:600;padding:0 4px">${title}</legend>
+        <div class="form-row"><label>协议</label><select name="ai-${slot}-protocol">${protocols.map(([v,l])=>`<option value="${v}">${l}</option>`).join('')}</select></div>
+        <div class="form-row"><label>API 地址</label><input name="ai-${slot}-url" type="url" placeholder="https://api.example.com/v1" spellcheck="false" autocomplete="off"></div>
+        <div class="form-row"><label>模型 ID</label><div class="row" style="gap:6px"><input name="ai-${slot}-model" list="ai-models-${slot}" placeholder="点击扫描或手动填写" spellcheck="false" autocomplete="off" style="flex:1;min-width:0"><button type="button" class="btn secondary small" data-ai-scan="${slot}">扫描模型</button></div><datalist id="ai-models-${slot}"></datalist></div>
+        <div class="form-row"><label>API Key</label><div class="row" style="gap:6px"><input name="ai-${slot}-key" type="password" placeholder="本地服务可留空" autocomplete="off" style="flex:1;min-width:0"><button type="button" class="btn ghost small" data-ai-clear-slot="${slot}">清除</button></div></div>
+      </fieldset>`;
     return `<section class="ai-settings-fields stack" data-ai-settings>
-      <div class="form-row"><label>API 地址</label><input name="ai-base-url" type="url" value="${escape(connection.baseUrl)}" placeholder="https://api.example.com/v1" spellcheck="false" autocomplete="off"><small>兼容 Chat Completions；填写 /v1 地址或完整 /chat/completions 路径。</small></div>
-      <div class="form-row"><label>模型 ID</label><input name="ai-model" value="${escape(connection.model)}" placeholder="填写服务商提供的模型 ID" spellcheck="false" autocomplete="off"></div>
-      <div class="form-row"><label>API Key <span class="muted">· 本地服务可留空</span></label><input name="ai-api-key" type="password" value="" placeholder="${connection.apiKey ? '本次会话已保存；留空保持原值' : '仅保留在本次页面会话'}" autocomplete="off"><small>请求直接发往你填写的服务。密钥不会写入工程、浏览器存储或导出文件。</small></div>
-      <div class="row" style="flex-wrap:wrap"><button type="button" class="btn primary small" data-ai-save>保存连接</button><button type="button" class="btn secondary small" data-ai-test>测试连接</button><button type="button" class="btn ghost small" data-ai-clear>清除</button></div>
-      <p class="muted" style="font-size:12px" data-ai-settings-status aria-live="polite">${connection.verified ? '已收到接口的真实响应。' : connection.configured ? '连接已配置，尚未验证。' : '连接后才能调用模型；下面的本地快捷动作无需连接。'}</p>
+      <fieldset class="stack" style="border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0">
+        <legend style="font-size:12px;font-weight:600;padding:0 4px">文本模型（对话 / 分镜 / 动作助手）</legend>
+        <div class="form-row"><label>协议</label><select name="ai-text-protocol"><option value="openai-compatible">OpenAI 兼容协议</option><option value="anthropic">Anthropic 协议</option><option value="cli">本机 CLI</option></select></div>
+        <div class="form-row"><label>API 地址</label><input name="ai-base-url" type="url" value="${escape(connection.baseUrl)}" placeholder="https://api.example.com/v1" spellcheck="false" autocomplete="off"><small>兼容各类中转站与本地服务；填写 /v1 地址即可。</small></div>
+        <div class="form-row"><label>模型 ID</label><div class="row" style="gap:6px"><input name="ai-model" list="ai-models-text" value="${escape(connection.model)}" placeholder="点击扫描或填写模型 ID" spellcheck="false" autocomplete="off" style="flex:1;min-width:0"><button type="button" class="btn secondary small" data-ai-scan="text">扫描模型</button></div><datalist id="ai-models-text"></datalist></div>
+        <div class="form-row"><label>API Key <span class="muted">· 本地服务可留空</span></label><input name="ai-api-key" type="password" value="" placeholder="${connection.apiKey ? '已保存；留空保持原值' : '仅保存在当前软件用户数据区'}" autocomplete="off"></div>
+      </fieldset>
+      ${slotRow('image', '生图模型（原画 / 参考图）', [['openai-compatible','OpenAI Images 兼容协议'],['async-task','通用异步任务协议'],['comfyui','本地 ComfyUI']])}
+      ${slotRow('video', '视频模型（序列帧生成）', [['async-task','通用异步任务协议'],['openai-compatible','OpenAI 兼容协议'],['comfyui','本地 ComfyUI']])}
+      <fieldset class="stack" style="border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0">
+        <legend style="font-size:12px;font-weight:600;padding:0 4px">本地 ComfyUI 与外置工作流</legend>
+        <div class="form-row"><label>服务地址</label><div class="row" style="gap:6px"><input name="ai-comfy-url" type="url" value="http://127.0.0.1:8000" placeholder="http://127.0.0.1:8000" spellcheck="false" style="flex:1;min-width:0"><button type="button" class="btn secondary small" data-ai-probe-comfy>检测</button></div></div>
+        <div class="form-row"><label>外置工作流目录（留空则自动扫描程序同级 workflows/）</label><input name="ai-workflow-dir" placeholder="可选自定义工作流目录路径" spellcheck="false"></div>
+      </fieldset>
+      <fieldset class="stack" style="border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0">
+        <legend style="font-size:12px;font-weight:600;padding:0 4px">本机 CLI 工具</legend>
+        <div class="row" style="gap:6px"><select name="ai-cli-preferred" style="flex:1"><option value="auto">自动选择已安装 CLI</option><option value="codex">Codex CLI</option><option value="opencode">OpenCode CLI</option></select><button type="button" class="btn secondary small" data-ai-scan-cli>扫描 CLI</button></div>
+        <small class="muted" data-ai-cli-status>点击扫描自动检测 codex / opencode 安装状态</small>
+      </fieldset>
+      <div class="row" style="flex-wrap:wrap"><button type="button" class="btn primary small" data-ai-save>保存全部设置</button><button type="button" class="btn secondary small" data-ai-test>测试文本连接</button><button type="button" class="btn ghost small" data-ai-clear>清除文本密钥</button></div>
+      <p class="muted" style="font-size:12px" data-ai-settings-status aria-live="polite">${connection.verified ? '已收到接口的真实响应。' : connection.configured ? '连接已配置，尚未验证。' : '所有设置与密钥独立保存在本软件用户数据区，不写入工程文件。'}</p>
     </section>`;
   }
 
@@ -211,14 +235,120 @@ export function createAIController({getProject, getAnimationId, getSelectedBone,
     if (!root || root.dataset.bound === 'true') return;
     root.dataset.bound = 'true';
     const status = message => { const target = root.querySelector('[data-ai-settings-status]'); if (target) target.textContent = message; };
-    root.querySelector('[data-ai-save]').onclick = () => {
-      try { saveSettings(root); status('连接已保存，仅保留在本次会话。'); notify('模型连接已保存'); refresh(false); }
-      catch (error) { status(cleanError(error)); }
+    const hostAi = globalThis.atelierHost?.ai;
+
+    async function hydrateFromHost() {
+      if (!hostAi?.get) return;
+      try {
+        const saved = await hostAi.get();
+        if (!saved) return;
+        const setVal = (sel, v) => { const el = root.querySelector(sel); if (el && v !== undefined) el.value = v; };
+        setVal('[name="ai-text-protocol"]', saved.text?.protocol || 'openai-compatible');
+        if (saved.text?.baseUrl) { setVal('[name="ai-base-url"]', saved.text.baseUrl); connection.baseUrl = saved.text.baseUrl; }
+        if (saved.text?.model) { setVal('[name="ai-model"]', saved.text.model); connection.model = saved.text.model; connection.configured = true; }
+        if (saved.text?.hasKey) { const ki = root.querySelector('[name="ai-api-key"]'); if (ki) ki.placeholder = '已加密保存在本软件用户数据区；留空保持原值'; }
+        for (const slot of ['image', 'video']) {
+          setVal(`[name="ai-${slot}-protocol"]`, saved[slot]?.protocol || (slot === 'image' ? 'openai-compatible' : 'async-task'));
+          setVal(`[name="ai-${slot}-url"]`, saved[slot]?.baseUrl || '');
+          setVal(`[name="ai-${slot}-model"]`, saved[slot]?.model || '');
+          if (saved[slot]?.hasKey) { const ki = root.querySelector(`[name="ai-${slot}-key"]`); if (ki) ki.placeholder = '已加密保存；留空保持原值'; }
+        }
+        setVal('[name="ai-comfy-url"]', saved.comfyui?.url || 'http://127.0.0.1:8000');
+        setVal('[name="ai-workflow-dir"]', saved.comfyui?.workflowDir || '');
+        setVal('[name="ai-cli-preferred"]', saved.cli?.preferred || 'auto');
+      } catch {}
+    }
+    void hydrateFromHost();
+
+    async function persistAllToHost() {
+      if (!hostAi?.save) return;
+      const val = sel => root.querySelector(sel)?.value?.trim() || '';
+      const payload = {
+        text: { protocol: val('[name="ai-text-protocol"]') || 'openai-compatible', baseUrl: val('[name="ai-base-url"]'), model: val('[name="ai-model"]'), apiKey: root.querySelector('[name="ai-api-key"]')?.value?.trim() || undefined },
+        image: { protocol: val('[name="ai-image-protocol"]') || 'openai-compatible', baseUrl: val('[name="ai-image-url"]'), model: val('[name="ai-image-model"]'), apiKey: root.querySelector('[name="ai-image-key"]')?.value?.trim() || undefined },
+        video: { protocol: val('[name="ai-video-protocol"]') || 'async-task', baseUrl: val('[name="ai-video-url"]'), model: val('[name="ai-video-model"]'), apiKey: root.querySelector('[name="ai-video-key"]')?.value?.trim() || undefined },
+        comfyui: { url: val('[name="ai-comfy-url"]') || 'http://127.0.0.1:8000', workflowDir: val('[name="ai-workflow-dir"]') },
+        cli: { preferred: val('[name="ai-cli-preferred"]') || 'auto' },
+      };
+      await hostAi.save(payload);
+      for (const s of ['image', 'video']) { const k = root.querySelector(`[name="ai-${s}-key"]`); if (k) k.value = ''; }
+    }
+
+    root.querySelector('[data-ai-save]').onclick = async () => {
+      try {
+        const hasTextModel = Boolean(root.querySelector('[name="ai-model"]')?.value?.trim());
+        if (hasTextModel || !hostAi?.save) saveSettings(root);
+        await persistAllToHost();
+        status(hostAi?.save ? '全部 AI 与服务设置已独立保存到黑猫用户数据区。' : '连接已保存，仅保留在本次会话。');
+        notify('AI 设置已保存');
+        refresh(false);
+      } catch (error) { status(cleanError(error)); }
     };
-    root.querySelector('[data-ai-clear]').onclick = () => {
+    root.querySelector('[data-ai-clear]').onclick = async () => {
       activeRequest?.abort(); connection = {baseUrl:'https://api.openai.com/v1', model:'', apiKey:'', configured:false, verified:false};
       root.querySelector('[name="ai-api-key"]').value = ''; root.querySelector('[name="ai-api-key"]').placeholder = '仅保留在本次页面会话';
-      root.querySelector('[name="ai-model"]').value = ''; status('连接与密钥已清除。'); refresh(false);
+      root.querySelector('[name="ai-model"]').value = '';
+      if (hostAi?.clearSecret) await hostAi.clearSecret('text').catch(() => {});
+      status('连接与密钥已清除。'); refresh(false);
+    };
+    for (const btn of (root.querySelectorAll?.('[data-ai-clear-slot]') || [])) {
+      btn.onclick = async () => {
+        const slot = btn.dataset.aiClearSlot;
+        const ki = root.querySelector(`[name="ai-${slot}-key"]`);
+        if (ki) { ki.value = ''; ki.placeholder = '本地服务可留空'; }
+        if (hostAi?.clearSecret) await hostAi.clearSecret(slot).catch(() => {});
+        status(`已清除 ${slot} 槽位密钥。`);
+      };
+    }
+    for (const btn of (root.querySelectorAll?.('[data-ai-scan]') || [])) {
+      btn.onclick = async () => {
+        const slot = btn.dataset.aiScan;
+        const baseUrl = (slot === 'text' ? root.querySelector('[name="ai-base-url"]') : root.querySelector(`[name="ai-${slot}-url"]`))?.value?.trim() || '';
+        const protocol = root.querySelector(`[name="ai-${slot}-protocol"]`)?.value || 'openai-compatible';
+        const apiKey = (slot === 'text' ? root.querySelector('[name="ai-api-key"]') : root.querySelector(`[name="ai-${slot}-key"]`))?.value?.trim() || '';
+        btn.disabled = true;
+        try {
+          let models = [];
+          if (hostAi?.scanModels) {
+            const res = await hostAi.scanModels({ slot, baseUrl, protocol, apiKey });
+            models = res.models || [];
+          } else {
+            const target = baseUrl.replace(/\/+$/, '') + '/models';
+            const headers = apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
+            const r = await fetch(target, { headers });
+            const j = await r.json();
+            models = (Array.isArray(j?.data) ? j.data : Array.isArray(j?.models) ? j.models : []).map(m => typeof m === 'string' ? m : m?.id || m?.name).filter(Boolean).sort();
+          }
+          const dl = root.querySelector(`#ai-models-${slot}`);
+          if (dl) dl.replaceChildren(...models.map(id => { const o = document.createElement('option'); o.value = id; return o; }));
+          const modelInput = slot === 'text' ? root.querySelector('[name="ai-model"]') : root.querySelector(`[name="ai-${slot}-model"]`);
+          if (modelInput && !modelInput.value && models.length) modelInput.value = models[0];
+          status(`已从接口扫描到 ${models.length} 个模型，可在输入框下拉选用。`);
+        } catch (err) { status(cleanError(err)); }
+        finally { btn.disabled = false; }
+      };
+    }
+    const probeBtn = root.querySelector('[data-ai-probe-comfy]');
+    if (probeBtn) probeBtn.onclick = async () => {
+      const url = root.querySelector('[name="ai-comfy-url"]')?.value?.trim() || 'http://127.0.0.1:8000';
+      probeBtn.disabled = true;
+      try {
+        const res = hostAi?.probeComfyui ? await hostAi.probeComfyui(url) : { ok: false, error: '需桌面版检测本地服务' };
+        status(res.ok ? `ComfyUI 已连接（${res.url}，${res.busy ? `队列运行中 ${res.running}/${res.pending}` : '空闲就绪'}）。` : `ComfyUI 未连通：${res.error || '请检查地址与端口'}`);
+      } catch (err) { status(cleanError(err)); }
+      finally { probeBtn.disabled = false; }
+    };
+    const cliBtn = root.querySelector('[data-ai-scan-cli]');
+    if (cliBtn) cliBtn.onclick = async () => {
+      cliBtn.disabled = true;
+      try {
+        const res = hostAi?.scanClis ? await hostAi.scanClis() : { clis: [] };
+        const label = (res.clis || []).map(c => c.installed ? `${c.name} ${c.version}` : `${c.name} 未安装`).join(' · ');
+        const target = root.querySelector('[data-ai-cli-status]');
+        if (target) target.textContent = label || '未检测到本机 CLI';
+        status('本机 CLI 扫描完成：' + (label || '无'));
+      } catch (err) { status(cleanError(err)); }
+      finally { cliBtn.disabled = false; }
     };
     root.querySelector('[data-ai-test]').onclick = async event => {
       const button = event.currentTarget;

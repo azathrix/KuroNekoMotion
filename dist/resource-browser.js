@@ -14,7 +14,7 @@ export const RESOURCE_BROWSER_VIEW_KEY = 'atelier-motion-resource-view';
 const columnNames = {name:'名称',type:'类型',size:'尺寸',references:'引用'};
 const nameOrder = new Intl.Collator('zh-CN',{numeric:true,sensitivity:'base'});
 let resourceBrowserCount = 0;
-const resourceType = item => item.kind==='scene' ? `${item.category || '通用'}预设` : resourceKinds[item.kind] || item.kind;
+const resourceType = item => item.kind==='scene' ? `${item.category || '通用'}预设` : item.subkind==='sheet' ? `图集 · ${item.sprites.length} 切片` : item.subkind==='frame' ? '动画帧' : resourceKinds[item.kind] || item.kind;
 const resourceArea = item => Number.isFinite(item.width) && Number.isFinite(item.height) && item.width>0 && item.height>0 ? item.width*item.height : null;
 
 /** Sort only the view; missing dimensions stay last in either direction. */
@@ -42,7 +42,7 @@ export function sortResourceItems(items, key='source', direction='ascending') {
  * Importing this module is safe without document, window or a mounted editor.
  */
 export function initResourceBrowser(api) {
-  const {container, getProject, commit, onImport, onPlace, onPlaceMany, onReimport, onOpenScene, onReveal, onImportFiles,
+  const {container, getProject, commit, onImport, onPlace, onPlaceMany, onReimport, onOpenScene, onReveal, onImportFiles, onEditSprites,
     contextMenu=openContextMenu, toast=()=>{}} = api;
   if (!container || typeof getProject !== 'function') throw Error('资源库需要内容容器和 getProject。');
   const doc = container.ownerDocument;
@@ -201,8 +201,9 @@ export function initResourceBrowser(api) {
       `<form class="rb-rename-form"><input aria-label="资源名称" value="${esc(item.name)}" maxlength="120" required><button type="submit" aria-label="保存名称" title="保存名称">${icon('check',14)}</button><button type="button" data-rb-action="cancel-rename" aria-label="取消重命名">${icon('x',14)}</button></form>`:
       `<strong class="rb-detail-name" title="${esc(item.name)}">${esc(item.name)}</strong>`}
       <span class="rb-detail-type">${item.legacy?'原始设计图 · 只读':resourceKinds[item.kind]} · ${item.kind==='scene'?`${item.nodeCount} 个节点 · 版本 ${item.revision}`:dimensions(item)}</span>
-      <div class="rb-detail-actions"><button type="button" data-rb-action="place" ${canPlace(item)?'':'disabled'} title="${canPlace(item)?'放入当前预设，继续调整节点位置':'请先打开分层场景'}">${icon('plus',13)}放入场景</button>${item.kind==='scene'?`<button type="button" data-rb-action="open" ${onOpenScene?'':'disabled'} title="编辑共享的源预设">${icon('settings',13)}编辑源</button>`:''}${item.kind==='texture'&&!item.readOnly?`<button type="button" data-rb-action="reimport" ${canReimport(item)?'':'disabled'} title="选择同尺寸图片，更新全部使用位置">${icon('upload',13)}重新导入</button>`:''}<button type="button" class="rb-compact-action" data-rb-action="more" aria-label="资源操作" title="资源操作">${icon('chevron-down',13)}</button></div>
+      <div class="rb-detail-actions"><button type="button" data-rb-action="place" ${canPlace(item)?'':'disabled'} title="${canPlace(item)?'放入当前预设，继续调整节点位置':'请先打开分层场景'}">${icon('plus',13)}放入场景</button>${item.kind==='scene'?`<button type="button" data-rb-action="open" ${onOpenScene?'':'disabled'} title="编辑共享的源预设">${icon('settings',13)}编辑源</button>`:''}${item.kind==='texture'&&!item.readOnly&&onEditSprites?`<button type="button" data-rb-action="edit-sprites" title="打开 Unity 风格 Sprite 切片编辑器（批量切图 / Pivot）">${icon('grid',13)}切片编辑</button>`:''}${item.kind==='texture'&&!item.readOnly?`<button type="button" data-rb-action="reimport" ${canReimport(item)?'':'disabled'} title="选择同尺寸图片，更新全部使用位置">${icon('upload',13)}重新导入</button>`:''}<button type="button" class="rb-compact-action" data-rb-action="more" aria-label="资源操作" title="资源操作">${icon('chevron-down',13)}</button></div>
     </div></div>
+    ${item.kind==='texture'&&item.sprites?.length?`<details class="rb-usages" open><summary>已切分 Sprite · ${item.sprites.length} 项（目录：${esc(item.folder||'Sheets')}）</summary><div class="rb-usage-list">${item.sprites.slice(0,24).map(s=>`<div style="display:flex;justify-content:space-between;padding:2px 6px;font-size:11.5px"><span>${esc(s.name)}</span><small class="muted">${s.rect.width}×${s.rect.height} · Pivot (${s.pivot.x},${s.pivot.y})</small></div>`).join('')}${item.sprites.length>24?`<small class="muted" style="padding:2px 6px">…共 ${item.sprites.length} 个切片</small>`:''}</div></details>`:''}
     <details class="rb-usages"><summary>${icon('link',12)}${item.usages.length?`使用位置 · ${item.usages.length} 处`:'尚未使用，可拖入场景'}</summary>${item.usages.length?`<div class="rb-usage-list">${item.usages.map((use,index)=>`<button type="button" data-rb-usage="${index}" ${(use.kind==='document'||!onReveal)&&!(use.kind==='source'&&onOpenScene)?'disabled':''}><span>${esc(use.name)}</span><small>${esc(use.detail)}</small>${icon('arrow-right',12)}</button>`).join('')}</div>`:'<p>移除未使用资源可撤销。场景内节点不会随资源重命名。</p>'}</details>`;
     details.querySelectorAll('[data-rb-scene]').forEach(paintScene);
     if(editingName) {
@@ -325,6 +326,7 @@ export function initResourceBrowser(api) {
       {label:'定位使用位置',disabled:!firstUse||(!onReveal&&!(firstUse.kind==='source'&&onOpenScene)),action:()=>reveal(firstUse)},
       {separator:true},
       {label:'重命名',shortcut:'F2',disabled:!commit||current.readOnly||!canWrite(),action:()=>beginRename(current)},
+      ...(current.kind==='texture'&&onEditSprites?[{label:'Sprite 切片编辑器…',disabled:current.readOnly||!canWrite(),action:()=>run(()=>onEditSprites(ref(current)))}]:[]),
       ...(current.kind==='texture'?[{label:current.readOnly?'重新导入（原图只读）':'重新导入同尺寸图片…',disabled:!canReimport(current),reason:current.readOnly?'原始设计图只读；请从图片新建分层工程。':'重新导入会更新全部使用位置，保留节点、动作和蒙皮。',action:()=>reimport(current)}]:[]),
       {label:current.canRemove?'移除资源':'移除资源（仍在使用）',shortcut:'Delete',disabled:!commit||!current.canRemove||!canWrite(),action:removeSelection}
     ]});
@@ -372,6 +374,7 @@ export function initResourceBrowser(api) {
       if(name==='place')placeSelection();
       if(name==='remove')removeSelection();
       if(name==='reimport')reimport(item);
+      if(name==='edit-sprites'&&item&&onEditSprites)run(()=>onEditSprites(ref(item)));
       if(name==='clear-selection')select(null);
       if(name==='toggle-details'){detailsOpen=!detailsOpen;renderDetails();}
       if(name==='open'&&item&&onOpenScene)run(()=>onOpenScene(item.id));

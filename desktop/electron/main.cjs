@@ -8,6 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { registerCelHost } = require('./cel-host.cjs');
 const { registerMotionHost } = require('./motion-host.cjs');
+const { registerAISettingsHost } = require('./ai-settings.cjs');
 
 const APP_SCHEME = 'app';
 const APP_HOST = 'atelier-motion';
@@ -318,7 +319,8 @@ app.whenReady().then(async () => {
   const picker = SMOKE_TEST || SMOKE_LAUNCHER ? {showOpenDialog:async()=>({canceled:false,filePaths:[app.getPath('userData')]})} : dialog;
   registerFolderHost({app, dialog:picker, ipcMain, shell}, () => mainWindow);
   registerMotionHost({ app, ipcMain }, () => mainWindow);
-  registerCelHost({ app, ipcMain, safeStorage, dialog, shell }, () => mainWindow);
+  const aiStore = registerAISettingsHost({ app, ipcMain, safeStorage }, () => mainWindow);
+  registerCelHost({ app, ipcMain, safeStorage, dialog, shell, aiStore }, () => mainWindow);
   registerAppProtocol();
   createWindow();
   app.on('activate', () => {

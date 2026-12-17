@@ -2,7 +2,7 @@
   "schema_version": 1,
   "template_id": "h3.fx.text",
   "revision": 1,
-  "title": "独立特效 · 纯文本零图（爆炸 / 法术 / 刀光）",
+  "title": "纯文本特效序列",
   "kind": "effect",
   "graph": "fx-text.api.json",
   "profile": "h3.t2v.int8.turbo8.v1_1",

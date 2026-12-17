@@ -21,6 +21,12 @@ contextBridge.exposeInMainWorld('atelierHost', Object.freeze({
       if (result.error) throw Error(result.error);
       return result.value;
     }]))),
+  ai: Object.freeze(Object.fromEntries(['get','save','clearSecret','scanModels','scanClis','probeComfyui'].map(name =>
+    [name,async (...args) => {
+      const result = await ipcRenderer.invoke('kuro:ai:'+name,...args);
+      if (result.error) throw Error(result.error);
+      return result.value;
+    }]))),
   os: process.platform,
   smokeTest: process.argv.includes('--atelier-smoke-test')
 }));

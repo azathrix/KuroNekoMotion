@@ -2,6 +2,16 @@
 
 [版本规则与后续计划](docs/VERSIONING.md)
 
+## 0.85.0 · 统一协议化 AI 设置、细化资源目录与 Sprite 切片编辑器
+
+**更新类型**　功能更新
+
+- 统一按协议配置文本、生图、视频单槽位模型与本地 ComfyUI / CLI（Codex、OpenCode），独立保存至黑猫用户数据区，支持自动扫描 /models；工坊与外置工作流模板名称全面规范化。
+- 新增结构化资源目录（Sheets / Frames / Textures / SharedTextures）与 .sprites.json 伴生清单，资源库清晰区分预设、Sprite 图集与动画帧，并完全向后兼容旧工程目录。
+- 新增 Unity 风格 Sprite 切片编辑器，支持自动 Alpha 连通块识别与碎片合并、网格批量切片、默认居中 Pivot、批量设置 Pivot/重命名、洋葱皮逐帧预览及图片轨 spriteId 实时联动。
+
+**工程兼容性**　完全兼容现有 .kuro 工程与平铺 Textures/ 目录；新建工程与制作台落盘角色目录默认采用结构化目录与 .sprites.json 清单。
+
 ## 0.84.2 · 通用动画片段导出与多视觉事件标记
 
 **更新类型**　功能更新
