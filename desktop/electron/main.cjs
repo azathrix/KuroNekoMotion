@@ -66,6 +66,52 @@ if (!gotLock) {
 
 let mainWindow = null;
 
+function parseLaunchTarget(argv) {
+  let projectDir = '';
+  let assetId = '';
+  const list = Array.isArray(argv) ? argv.slice(1) : [];
+  for (const raw of list) {
+    const arg = String(raw || '').trim();
+    if (!arg) continue;
+    if (arg.startsWith('--project=')) {
+      projectDir = arg.slice('--project='.length).replace(/^"+|"+$/g, '').trim();
+    } else if (arg.startsWith('--asset=')) {
+      assetId = arg.slice('--asset='.length).replace(/^"+|"+$/g, '').trim();
+    } else if (!arg.startsWith('-') && !projectDir) {
+      const cleaned = arg.replace(/^"+|"+$/g, '').trim();
+      try {
+        if (cleaned && fs.existsSync(cleaned)) {
+          const st = fs.statSync(cleaned);
+          const dir = st.isDirectory() ? cleaned : path.dirname(cleaned);
+          if (fs.existsSync(path.join(dir, 'project.kuro'))) {
+            projectDir = dir;
+          }
+        }
+      } catch {}
+    }
+  }
+  if (projectDir) {
+    try {
+      const resolved = path.resolve(projectDir);
+      if (fs.existsSync(path.join(resolved, 'project.kuro'))) {
+        return { projectDir: resolved, assetId };
+      }
+    } catch {}
+  }
+  return null;
+}
+
+let pendingLaunchTarget = (SMOKE_TEST || SMOKE_LAUNCHER) ? null : parseLaunchTarget(process.argv);
+let activeLaunchTarget = pendingLaunchTarget;
+
+ipcMain.handle('kuro:launch-target:take', (event) => {
+  const contents = mainWindow?.webContents;
+  if (!contents || event.sender !== contents || event.senderFrame !== contents.mainFrame || !contents.getURL().startsWith(APP_ORIGIN + '/')) return null;
+  const target = pendingLaunchTarget;
+  pendingLaunchTarget = null;
+  return target;
+});
+
 ipcMain.handle('kuro:bank', async (event, runtime) => {
   const contents = mainWindow?.webContents;
   if (!contents || event.sender !== contents || event.senderFrame !== contents.mainFrame || !contents.getURL().startsWith(APP_ORIGIN + '/')) throw Error('无效的工作区。');
@@ -308,16 +354,22 @@ function createWindow() {
   mainWindow = win;
 }
 
-app.on('second-instance', () => {
+app.on('second-instance', (_event, commandLine) => {
   if (!mainWindow || HIDDEN) return;
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.focus();
+  const next = parseLaunchTarget(commandLine);
+  if (next) {
+    pendingLaunchTarget = next;
+    activeLaunchTarget = next;
+    mainWindow.webContents.send('kuro:launch-target', next);
+  }
 });
 
 app.whenReady().then(async () => {
   const {registerFolderHost} = await import('./folder-host.mjs');
   const picker = SMOKE_TEST || SMOKE_LAUNCHER ? {showOpenDialog:async()=>({canceled:false,filePaths:[app.getPath('userData')]})} : dialog;
-  registerFolderHost({app, dialog:picker, ipcMain, shell}, () => mainWindow);
+  registerFolderHost({app, dialog:picker, ipcMain, shell, getLaunchDir: () => activeLaunchTarget?.projectDir || ''}, () => mainWindow);
   registerMotionHost({ app, ipcMain }, () => mainWindow);
   const aiStore = registerAISettingsHost({ app, ipcMain, safeStorage }, () => mainWindow);
   registerCelHost({ app, ipcMain, safeStorage, dialog, shell, aiStore }, () => mainWindow);

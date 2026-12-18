@@ -7,7 +7,7 @@ import {openFolderStore} from './folder-store.mjs';
 
 // The renderer receives opaque handles. Only the native picker and this
 // process's recent-project list can grant access to a project directory.
-export function registerFolderHost({app,dialog,ipcMain,shell},getWindow) {
+export function registerFolderHost({app,dialog,ipcMain,shell,getLaunchDir},getWindow) {
   const stores=new Map(),recentFile=path.join(app.getPath('userData'),'folder-projects.json');
   let recent,parent;
   async function list() {
@@ -85,6 +85,11 @@ export function registerFolderHost({app,dialog,ipcMain,shell},getWindow) {
       return attach(path.join(parent.path,leaf),true);
     },
     async open(key) {
+      if (key === '__launch__') {
+        const launchDir = typeof getLaunchDir === 'function' ? String(getLaunchDir() || '').trim() : '';
+        if (!launchDir) throw Error('未指定启动工程目录。');
+        return attach(launchDir, false);
+      }
       if (key) {
         const row=(await list()).find(r=>r.id===key);
         if (!row) throw Error('找不到这个工程，请重新选择 project.kuro。');

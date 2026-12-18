@@ -3757,11 +3757,40 @@ async function openProjectManager({startup=false,create=false,examples=false}={}
       void stageImport(readProjectDrop(event.dataTransfer));
     };
 }
+async function applyLaunchTarget(target){
+  if(!target?.projectDir||!folderHost)return false;
+  const curDir=String(projectController.folderPath?.()||'').trim().toLowerCase();
+  const wantDir=String(target.projectDir||'').trim().toLowerCase();
+  let ok=curDir&&wantDir&&curDir===wantDir;
+  if(!ok){
+    ok=await projectController.openFolder('__launch__');
+  }
+  if(!ok)return false;
+  hideStartupScreen();
+  enterEditorWorkspace();
+  if(target.assetId){
+    const proj=projectController.getProject?.();
+    const assets=proj?.assets||{};
+    let matchId=assets[target.assetId]?target.assetId:'';
+    if(!matchId){
+      const low=String(target.assetId).toLowerCase();
+      matchId=Object.keys(assets).find(k=>k.toLowerCase()===low||String(assets[k]?.name||'').toLowerCase()===low)||'';
+    }
+    if(matchId)await projectController.openAsset(matchId);
+  }
+  return true;
+}
 async function init(){
   let installed=false;
   const startInManager=document.body?.dataset.startup==='manager';
   syncWorkspaceAccess();await writer.acquire();await trimOfflineDownloads();
   if('serviceWorker' in navigator&&location.protocol!=='app:')navigator.serviceWorker.register('./sw.js').catch(()=>{});
+  window.atelierHost?.launchTarget?.onRequest?.(target=>{void applyLaunchTarget(target);});
+  const initialLaunch=await window.atelierHost?.launchTarget?.take?.().catch(()=>null);
+  if(initialLaunch?.projectDir&&writer.writable){
+    const opened=await applyLaunchTarget(initialLaunch);
+    if(opened)return;
+  }
   if(startInManager&&writer.writable){
     await openProjectManager({startup:true});
     return;

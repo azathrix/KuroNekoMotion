@@ -1,5 +1,9 @@
 // Newest first. Run `npm run version:sync` after editing the current entry.
 export const releases=[
+  {version:'0.85.1',kind:'fix',title:'支持外部直开工程与定位场景资源',changes:[
+    '支持通过命令行参数 --project=<工程目录>（或直接传入含 project.kuro 的工程路径）与 --asset=<资源ID> 启动后自动跳过最近项目页直接进入工程并定位到对应场景/角色。',
+    '单实例唤醒（second-instance）时同步响应新的工程与资源定位指令，方便由 Game Editor 一键直达精修。'
+  ],compatibility:'完全兼容现有 .kuro 工程与桌面启动器默认行为。'},
   {version:'0.85.0',stageStart:true,kind:'feature',title:'统一协议化 AI 设置、细化资源目录与 Sprite 切片编辑器',changes:[
     '统一按协议配置文本、生图、视频单槽位模型与本地 ComfyUI / CLI（Codex、OpenCode），独立保存至黑猫用户数据区，支持自动扫描 /models；工坊与外置工作流模板名称全面规范化。',
     '新增结构化资源目录（Sheets / Frames / Textures / SharedTextures）与 .sprites.json 伴生清单，资源库清晰区分预设、Sprite 图集与动画帧，并完全向后兼容旧工程目录。',

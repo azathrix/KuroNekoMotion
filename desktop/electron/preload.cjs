@@ -28,7 +28,16 @@ contextBridge.exposeInMainWorld('atelierHost', Object.freeze({
       return result.value;
     }]))),
   os: process.platform,
-  smokeTest: process.argv.includes('--atelier-smoke-test')
+  smokeTest: process.argv.includes('--atelier-smoke-test'),
+  launchTarget: Object.freeze({
+    take: () => ipcRenderer.invoke('kuro:launch-target:take'),
+    onRequest: callback => {
+      if (typeof callback !== 'function') return () => {};
+      const listener = (_event, payload) => { void callback(payload); };
+      ipcRenderer.on('kuro:launch-target', listener);
+      return () => ipcRenderer.removeListener('kuro:launch-target', listener);
+    }
+  })
 }));
 
 let handleMotion;
